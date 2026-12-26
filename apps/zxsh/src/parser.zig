@@ -4547,6 +4547,12 @@ const Parser = struct {
                 if (stage.redirects.len != 0) return self.unsupported(pipe, "redirections before the final pipeline segment");
             }
             const redirects = pipeline.tail[last].redirects;
+            for (redirects) |redirect| if (redirect.stream == .stdin) {
+                const span = head.join(redirect.span);
+                const message = "stdin redirection is only valid on the first byte pipeline segment";
+                try self.diags.add(.{ .code = "check.pipeline-stdin", .message = message, .span = span, .label = message });
+                return error.Reported;
+            };
             if (redirects.len > 1 or (redirects.len == 1 and redirects[0].stream != .stdout)) return self.unsupported(pipe, "these statement pipeline redirections");
             var span = head.join(pipeline.end);
             var command = scanned.command;
@@ -4878,8 +4884,9 @@ const Parser = struct {
             }
             if (kind == .run and words.items.len != 0) if (redirectOperator(text_all[pos..])) |operator| {
                 const at: Span = .{ .start = pos, .end = pos + operator.len };
-                if (duplication != null) return self.unsupported(at, "combined descriptor redirections");
-                for (redirects.items) |prior| if (prior.stream == operator.stream) return self.unsupported(at, "redirections and pipelines");
+                // The duplicate names the descriptor from before this redirect.
+                if (duplication) |dup| if ((dup.stream() orelse operator.stream) == operator.stream) return self.unsupported(at, "combined descriptor redirections");
+                for (redirects.items) |prior| if (prior.stream == operator.stream and operator.stream != .stdin) return self.unsupported(at, "redirections and pipelines");
                 pos = at.end;
                 while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
                 if (pos >= text_all.len or isWordEnd(text_all[pos]) or text_all[pos] == '&' or text_all[pos] == '>' or text_all[pos] == '<' or text_all[pos] == '|') {
@@ -6945,7 +6952,19 @@ const Parser = struct {
                     self.advance();
                     if (self.tok.tag != .lparen or (self.tok.span.start != name_span.end and (!self.spacedCallOpens() or self.dottedStatementHead(e)))) {
                         e = try self.newExpr(e.span.join(name_span), .{ .field = .{ .target = e, .name = self.text(name_span), .name_span = name_span } });
-                        if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
+                        if (self.tok.tag == .lbrace and !self.field_before_block) {
+                            if (e.kind.field.target.kind != .name or !std.mem.eql(u8, e.kind.field.target.kind.name, "process") or !std.mem.eql(u8, e.kind.field.name, "command"))
+                                return self.unsupported(self.tok.span, "a block after a field");
+                            const block = try self.parseBlock();
+                            try self.diags.add(.{
+                                .code = "parse.builder-block",
+                                .message = "a command plan is built with `process.command_argv`",
+                                .span = block.span,
+                                .label = "a builder block is not a call argument",
+                                .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = e.span, .label = "this call takes no block" }}),
+                                .note = "write `process.command_argv(target, [target, args...], cwd: p\"dir\", timeout: 5s)`: the words of `run` are the target and the argv list, and each `name = value` field is a named argument",
+                            });
+                        }
                         continue;
                     }
                     if (ast.SchemaPolicy.fromMethod(self.text(name_span)) != null) {

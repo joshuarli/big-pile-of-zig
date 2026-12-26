@@ -704,6 +704,15 @@ pub const Overlay = struct { name: []const u8, value: Word };
 pub const Duplication = struct {
     span: Span,
     kind: enum { stdin_from_stdin, stdout_from_stderr, unsupported },
+
+    /// The stream of the command that it replaces.
+    pub fn stream(self: Duplication) ?Redirect.Stream {
+        return switch (self.kind) {
+            .stdin_from_stdin => .stdin,
+            .stdout_from_stderr => .stdout,
+            .unsupported => null,
+        };
+    }
 };
 
 pub const Redirect = struct {

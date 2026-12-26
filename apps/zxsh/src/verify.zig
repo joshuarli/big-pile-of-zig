@@ -2025,8 +2025,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
                 (flags.propagates and (inst.op == .run or inst.d != @intFromEnum(ir.RunForm.status))) or
                 (flags.tried and inst.op == .run_capture and inst.d != @intFromEnum(ir.RunForm.status))) return "bad run flags";
-            if (flags.duplication == .invalid or (flags.duplication != .none and
-                (flags.stdin != .none or flags.stdout != .none or flags.stderr != .none))) return "bad run descriptor duplication";
+            if (flags.duplication == .invalid or (flags.duplication == .stdin_from_stdin and flags.stdin != .none) or
+                (flags.duplication == .stdout_from_stderr and flags.stdout != .none)) return "bad run descriptor duplication";
             if (inst.op == .run_capture) {
                 const form = std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad run_capture form";
                 const result = s.table().desc(s.typeOf(inst.a) orelse return "bad run_capture result");

@@ -12992,6 +12992,18 @@ const Checker = struct {
                 }
             }
             for (cmd.redirects) |redirect| {
+            if (stdinRedirects(cmd.redirects) > 1) {
+                for (cmd.redirects) |redirect| if (redirect.stream == .stdin) try self.checkRunWord(redirect.target, .input);
+                for (cmd.redirects) |redirect| {
+                    if (redirect.stream != .stdin or redirect.target.parts.len != 1 or redirect.target.parts[0] != .value or
+                        self.facts.types[redirect.target.parts[0].value.id] != .bytes) continue;
+                    const message = "Bytes input cannot compete with another stdin source";
+                    try self.err("check.stdin-source", message, span, message);
+                    return;
+                }
+                try self.unsupported(span, "redirections and pipelines");
+                return;
+            }
                 if (propagation == .status) try self.checkRunFailure(redirect.span, "a status form's redirection requires the `error` effect", null);
                 const kind: RunWord = if (propagation == .pipeline_statement)
                     .pipeline_output
@@ -33705,6 +33717,12 @@ fn statusRunCanFail(command: ast.Command) bool {
 
 fn propagatingRunValue(expression: *const ast.Expr) bool {
     return switch (expression.kind) {
+fn stdinRedirects(redirects: []const ast.Redirect) usize {
+    var count: usize = 0;
+    for (redirects) |redirect| count += @intFromBool(redirect.stream == .stdin);
+    return count;
+}
+
         .run_capture => |run_form| run_form.form != .status and !run_form.captured,
         .@"try" => |inner| unparen(inner).kind == .run_capture and !unparen(inner).kind.run_capture.captured,
         else => false,
