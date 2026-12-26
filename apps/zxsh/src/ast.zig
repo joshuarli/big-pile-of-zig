@@ -211,6 +211,10 @@ pub const BinaryOp = enum {
         return op == .eq or op == .ne;
     }
 
+    pub fn isComparison(op: BinaryOp) bool {
+        return op.isEquality() or op.isOrdering() or op.isMembership();
+    }
+
     /// The operators that must be grouped explicitly when mixed.
     pub fn isLogical(op: BinaryOp) bool {
         return op == .@"and" or op == .@"or" or op == .fallback;

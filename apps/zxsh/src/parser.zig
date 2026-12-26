@@ -2890,7 +2890,7 @@ const Parser = struct {
             if (alternative_arms.items.len != 0) for (patterns.items) |pattern| {
                 if (bindsPatternName(pattern)) return self.unsupported(pattern.span, "this match pattern");
             };
-            if (side == null and wildcard and patterns.items.len == 0 and !current_else and !self.isIdent("if")) {
+            if (side == null and wildcard and patterns.items.len == 0 and !current_else and !self.isIdent("if") and !self.isIdent("when")) {
                 const file = self.source.fileAt(constructor_start.start);
                 const input = self.source.text;
                 const prefix = input[file.start..constructor_start.start];
@@ -2907,7 +2907,14 @@ const Parser = struct {
                 });
                 saw_else = true;
             }
-            const guard = if (self.isIdent("if")) blk: {
+            const foreign_guard = !current_else and self.isIdent("when");
+            if (foreign_guard) try self.diags.add(try self.diags.withEdit(self.source, .{
+                .code = "parse.match-guard",
+                .message = "a match guard is written `if`, not `when`",
+                .span = self.tok.span,
+                .label = "use `if` here",
+            }, "write `if`", .{ .span = self.tok.span, .replacement = "if", .exact = true }));
+            const guard = if (foreign_guard or self.isIdent("if")) blk: {
                 if (current_else) {
                     const message = "an `else` match arm takes no guard; write `_ if COND =>` for a guarded arm";
                     try self.diags.add(.{ .code = "parse.match-else-arm", .message = message, .span = self.tok.span, .label = message });
@@ -3547,6 +3554,51 @@ const Parser = struct {
         return probe.next().tag == .fat_arrow;
     }
 
+    /// Reads the `else` that continues the `if` whose block ends at `closing`, and
+    /// tells whether it stands for `else if`, as a misspelled `elif` does, whose
+    /// token stays for the nested `if`. No statement starts with `else`, so one on a
+    /// later line belongs to this `if` too, unless it is the `else =>` of a match.
+    fn consumeElse(self: *Parser, closing: Span) Error!?bool {
+        if (self.tok.tag == .newline) {
+            var probe = self.lex;
+            var keyword = probe.next();
+            while (keyword.tag == .newline) keyword = probe.next();
+            if (keyword.tag != .ident) return null;
+            const after = probe.next().tag;
+            const elif = std.mem.eql(u8, self.text(keyword.span), "elif") and after != .eq and after != .fat_arrow and after != .newline and after != .eof;
+            if (!elif and (!std.mem.eql(u8, self.text(keyword.span), "else") or after == .fat_arrow)) return null;
+            const finding: diag.Diagnostic = .{
+                .code = "parse.detached-else",
+                .message = "`else` must be on the same line as the `}` that closes the `if` block",
+                .span = keyword.span,
+                .label = "a newline before `else` ends the `if` statement",
+                .note = "the rule: a newline ends the `if` statement at its `}`, and no statement begins with `else`",
+            };
+            const brace: Span = .{ .start = closing.end - 1, .end = closing.end };
+            const gap = std.mem.trim(u8, self.source.text[closing.end..keyword.span.start], " \t\r\n");
+            try self.diags.add(if (gap.len != 0) finding else try self.diags.withEdit(self.source, finding, "join `else` to the closing `}`", .{
+                .span = brace.join(keyword.span),
+                .replacement = try self.diags.fmt("{s} {s}", .{ self.text(brace), if (elif) "else if" else "else" }),
+                .exact = true,
+            }));
+            self.skipNewlines();
+        }
+        if (self.isIdent("elif")) {
+            try self.diags.add(.{
+                .code = "parse.foreign-syntax",
+                .message = "XSH spells `elif` as `else if`",
+                .span = self.tok.span,
+                .label = "write `else if`",
+                .help = "replace with `else if` -> else if",
+                .fix_edit = .{ .span = self.tok.span, .replacement = "else if" },
+            });
+            return true;
+        }
+        if (!self.conditionalElse()) return null;
+        self.advance();
+        return self.isIdent("if");
+    }
+
     // In a statement match, `if ... { ... } else =>` starts the fallback arm.
     fn conditionalElse(self: *Parser) bool {
         return self.isIdent("else") and !(self.endsMatchArmBody() and self.startsElseArm());
@@ -3564,18 +3616,8 @@ const Parser = struct {
         if (selected == true) self.loop_break = null;
         var end = then.span;
         var otherwise: ?ast.Else = null;
-        const elif = self.isIdent("elif");
-        if (elif or self.conditionalElse()) {
-            if (elif) {
-                try self.diags.add(.{
-                    .code = "parse.foreign-syntax",
-                    .message = "XSH spells `elif` as `else if`",
-                    .span = self.tok.span,
-                    .label = "write `else if`",
-                    .help = "replace with `else if` -> else if",
-                });
-            } else self.advance();
-            if (elif or self.isIdent("if")) {
+        if (try self.consumeElse(then.span)) |another| {
+            if (another) {
                 try self.enter(self.tok.span);
                 defer self.leave();
                 const nested = try self.parseIf();
@@ -3750,18 +3792,17 @@ const Parser = struct {
         var otherwise: ?*ast.Block = null;
         if (kind == .loop) {
             otherwise = try self.singleStatementBlock(try self.newStmt(start, .@"break"));
-        } else if (self.conditionalElse()) {
-            const after_else = self.tok.span.end;
-            self.advance();
-            if (kind == .guard and self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
-            const block = if (kind == .guard)
-                try self.parseErrorHandlerBlock(after_else)
-            else if (self.isIdent("if"))
-                try self.patternElseIfBlock(kind == .value)
-            else
-                try self.parseBlock();
-            end = block.span;
-            otherwise = block;
+        } else if (kind == .guard) {
+            if (self.conditionalElse()) {
+                const after_else = self.tok.span.end;
+                self.advance();
+                if (self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
+                otherwise = try self.parseErrorHandlerBlock(after_else);
+                end = otherwise.?.span;
+            }
+        } else if (try self.consumeElse(then.span)) |another| {
+            otherwise = if (another) try self.patternElseIfBlock(kind == .value) else try self.parseBlock();
+            end = otherwise.?.span;
         }
         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
         if (nested) |inner| {
@@ -3856,9 +3897,8 @@ const Parser = struct {
         const subject = try self.parseExpr();
         self.field_before_block = saved;
         const matched = try self.parseBlock();
-        const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.conditionalElse()) blk: {
-            self.advance();
-            break :blk if (self.isIdent("if")) try self.patternElseIfBlock(kind == .value) else try self.parseBlock();
+        const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (try self.consumeElse(matched.span)) |another| blk: {
+            break :blk if (another) try self.patternElseIfBlock(kind == .value) else try self.parseBlock();
         } else blk: {
             if (kind == .value) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             const empty = try self.arena.create(ast.Block);
@@ -6374,12 +6414,17 @@ const Parser = struct {
                 if (min_level > (if (operator.joined) operator.op.level() else 1)) return lhs;
                 const word = if (operator.op == .@"or") "or" else "and";
                 const spelling = if (operator.op == .@"or") "||" else "&&";
+                const input = self.source.text;
+                const before = operator.span.start == 0 or std.ascii.isWhitespace(input[operator.span.start - 1]);
+                const after = operator.span.end == input.len or std.ascii.isWhitespace(input[operator.span.end]);
+                const spaced = try self.diags.fmt("{s}{s}{s}", .{ if (before) "" else " ", word, if (after) "" else " " });
                 try self.diags.add(.{
                     .code = "parse.unsupported-boolean-operator",
                     .message = try self.diags.fmt("unsupported operator '{s}': XSH boolean operators are the word forms '{s}'", .{ spelling, word }),
                     .span = operator.span,
                     .label = try self.diags.fmt("use '{s}' instead of '{s}'", .{ word, spelling }),
-                    .help = try self.diags.fmt("replace with `{s}` -> {s}", .{ word, word }),
+                    .help = try self.diags.fmt("replace with `{s}` -> {s}", .{ word, spaced }),
+                    .fix_edit = .{ .span = operator.span, .replacement = spaced, .exact = true },
                 });
                 if (!operator.joined) return lhs;
             } else if (self.isIdent("then") and min_level <= 1) {
@@ -6851,16 +6896,28 @@ const Parser = struct {
             try self.enter(start);
             defer self.leave();
             self.advance();
-            const operand = try self.parseUnary(postfix);
+            // `not` takes the whole comparison, as it does where it is an operator.
+            const operand = if (not_prefix) try self.parseBinary(ast.BinaryOp.@"and".level() + 1) else try self.parseUnary(postfix);
             if (not_prefix) {
                 const written = std.mem.trim(u8, self.text(operand.span), " \t\r\n");
-                try self.diags.add(.{
+                const loose = switch (operand.kind) {
+                    .binary, .path_conversion, .text_conversion, .is_type => true,
+                    .@"try" => |converted| converted.kind == .method and converted.kind.method.conversion,
+                    .scalar_match => |match| match.pattern_test,
+                    .method => |method| method.conversion,
+                    else => false,
+                };
+                const negated = try if (loose) self.diags.fmt("!({s})", .{written}) else self.diags.fmt("!{s}", .{written});
+                const help = try self.diags.fmt("write `{s}`", .{negated});
+                const finding: diag.Diagnostic = .{
                     .code = "parse.not-prefix",
-                    .message = try self.diags.fmt("`not` is not a prefix operator; negate with `!{s}`", .{written}),
+                    .message = try self.diags.fmt("`not` is not a prefix operator; negate with `{s}`", .{negated}),
                     .span = start,
                     .label = "XSH negates with `!`; `not` only appears in `not in`",
-                    .help = try self.diags.fmt("write `!{s}`", .{written}),
-                });
+                    .help = help,
+                };
+                const gap = std.mem.trim(u8, self.source.text[start.end..operand.span.start], " \t\r\n");
+                try self.diags.add(if (gap.len != 0) finding else try self.diags.withEdit(self.source, finding, help, .{ .span = start.join(operand.span), .replacement = negated, .exact = true }));
             }
             return self.newExpr(start.join(operand.span), .{ .unary = .{ .op = unary, .operand = operand } });
         }
@@ -7426,7 +7483,15 @@ const Parser = struct {
                 try self.diags.fmt("write `{s}:`", .{name})
             else
                 try self.diags.fmt("write `{s}: {s}`", .{ name, self.text(value.span) });
-            try self.diags.add(.{ .code = "parse.quoted-field-label", .message = "a field label that is an identifier is written without quotes", .span = name_span, .label = "write the label bare", .note = note });
+            const rule = try self.diags.fmt("the rule: a label that is an identifier is written bare and still names the key \"{s}\"; quotes are only for labels that are not identifiers, such as `\"a-b\": 1`", .{name});
+            try self.diags.add(try self.diags.withEdit(self.source, .{
+                .code = "parse.quoted-field-label",
+                .message = "a field label that is an identifier is written without quotes",
+                .span = name_span,
+                .label = "write the label bare",
+                .note = note,
+                .additional_notes = try self.arena.dupe([]const u8, &.{rule}),
+            }, "write the label bare", .{ .span = name_span, .replacement = name, .exact = true }));
         }
         return .{ .name = name, .path_tail = try path_tail.toOwnedSlice(self.arena), .path_spans = try path_spans.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
     }
@@ -8269,6 +8334,10 @@ const Parser = struct {
                     if (next.tag == .ident and std.mem.eql(u8, self.text(next.span), "run")) if (try self.parseRunForm(next.span.end)) |form| {
                         return self.parseCapturedRun(t.span, next.span, form);
                     };
+                    if (next.tag != .newline and next.tag != .semicolon and next.tag != .eof) {
+                        self.advance();
+                        return self.rejectTryExpression(t.span);
+                    }
                 }
                 if (std.mem.eql(u8, word, "within")) {
                     self.advance();
@@ -8449,11 +8518,74 @@ const Parser = struct {
                 const name = next.next();
                 if (name.tag == .lparen and name.span.start == t.span.end) return self.rejectCommandSubstitution(t.span);
                 if (name.tag != .ident or name.span.start != t.span.end) return self.unsupported(t.span, "this `$` expression");
-                const label = try self.diags.fmt("use `{s}` here, not `${s}`", .{ self.text(name.span), self.text(name.span) });
-                return self.fail("parse.expected-expression", "`$name` is command-word syntax; in expression context, use `name` directly", t.span.join(name.span), label);
+                const written = self.text(name.span);
+                const span = t.span.join(name.span);
+                const finding: diag.Diagnostic = .{
+                    .code = "parse.dollar-name",
+                    .message = "`$name` is command-word syntax; in expression context, use `name` directly",
+                    .span = span,
+                    .label = try self.diags.fmt("use `{s}` here, not `${s}`", .{ written, written }),
+                };
+                try self.diags.add(if (isKeyword(written)) finding else try self.diags.withEdit(self.source, finding, try self.diags.fmt("write `{s}`", .{written}), .{ .span = span, .replacement = written, .exact = true }));
+                self.advance();
+                self.advance();
+                if (self.tok.tag == .eq) return error.Reported;
+                return self.newExpr(span, .{ .name = written });
             },
             .at => return self.unsupported(t.span, "this `@` expression"),
             else => return self.expectedExpression(),
+        }
+    }
+
+    /// `try` before an expression, whose failure is already a value. The operand
+    /// stands for the whole, so that later mistakes show in the same run.
+    fn rejectTryExpression(self: *Parser, keyword: Span) Error!*ast.Expr {
+        const head = self.tok;
+        var probe = self.lex;
+        const scope_head = head.tag == .ident and eqlAny(self.text(head.span), &.{ "cd", "env", "umask", "tempdir", "within", "with" }) and probe.next().tag != .dot;
+        const operand = try self.parseBinary(0);
+        const written = std.mem.trim(u8, self.text(operand.span), " \t\r\n");
+        const scope = scope_head and std.mem.endsWith(u8, written, "}");
+        const line = if (std.mem.indexOfScalar(u8, written, '\n')) |end| std.mem.trimEnd(u8, written[0..end], "\r") else written;
+        const single = line.len == written.len;
+        const shown = if (single) line else try self.diags.fmt("{s} ...", .{line});
+        var finding: diag.Diagnostic = .{
+            .code = "parse.try-expression",
+            .message = try self.diags.fmt("`try` takes a block or a run form, not the expression `{s}`", .{shown}),
+            .span = operand.span,
+            .label = if (scope) "this scope block already yields a `Result`" else "expected `{` to start block",
+        };
+        if (scope) {
+            finding.help = "the scope block already yields a `Result` when used as a value: drop `try`";
+            finding.fix_edit = .{ .span = .{ .start = keyword.start, .end = operand.span.start }, .replacement = "", .exact = true };
+            try self.diags.add(finding);
+            return operand;
+        }
+        const calls = operand.kind == .call or (operand.kind == .method and !operand.kind.method.conversion);
+        const block = try self.diags.fmt("try {{ {s}{s} }}", .{ shown, if (calls) "?" else "" });
+        const help = if (self.propagatesInside(operand.span))
+            try self.diags.fmt("`?` passes a failure on, so capture it inside a block: write `{s}`", .{block})
+        else
+            try self.diags.fmt("a call that can fail already returns its `Result`: drop `try` (`let r = {s}`) to keep the `Result`, or write `{s}` to capture failures inside a larger block", .{ shown, block });
+        const fix = if (!self.propagatesInside(operand.span)) shown else if (operand.kind == .@"try") block else null;
+        finding.help = help;
+        if (single) if (fix) |replacement| {
+            finding.help = try self.diags.fmt("{s} -> {s}", .{ help, replacement });
+            finding.fix_edit = .{ .span = keyword.join(operand.span), .replacement = replacement, .exact = true };
+        };
+        try self.diags.add(finding);
+        return operand;
+    }
+
+    /// Whether a `?` in `span` passes a failure on, unlike the one of `?.` and `?[`.
+    fn propagatesInside(self: *const Parser, span: Span) bool {
+        var probe = lexer.Lexer.init(self.source.text, span.start, span.end);
+        while (true) {
+            const token = probe.next();
+            if (token.tag == .eof) return false;
+            if (token.tag != .question) continue;
+            const after = probe.next().tag;
+            if (after != .dot and after != .lbracket) return true;
         }
     }
 
@@ -8658,9 +8790,9 @@ const Parser = struct {
         const enclosing = self.loop_break;
         defer self.loop_break = enclosing;
         if (selected == true) self.loop_break = null;
-        if (!self.isIdent("else")) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
-        self.advance();
-        const otherwise = if (self.isIdent("if")) blk: {
+        const another = (try self.consumeElse(then.span)) orelse
+            return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
+        const otherwise = if (another) blk: {
             const nested = try self.parseIfExpr();
             break :blk try self.singleStatementBlock(try self.newStmt(nested.span, .{ .expr = nested }));
         } else try self.parseBlock();

@@ -1898,6 +1898,9 @@ const Checker = struct {
     empty_map_types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     command_spawned: bool = false,
     grouped_command_target: ?u32 = null,
+    /// The outermost `??` of the chain that a `??` ends.
+    fallback_chains: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
+    mixed_fallbacks: std.ArrayList(Span) = .empty,
     run_try: ?u32 = null,
     literal_inference: ?*LiteralInference = null,
     /// The `try` around the callback of the settled stage being checked.
@@ -25731,6 +25734,141 @@ const Checker = struct {
         return self.checkOperand(operand);
     }
 
+    fn mixesLogical(op: ast.BinaryOp, operand: *const ast.Expr) bool {
+        return op.isLogical() and operand.kind == .binary and operand.kind.binary.op.isLogical() and operand.kind.binary.op != op;
+    }
+
+    fn mixedLogical(self: *Checker, operand: Span) error{OutOfMemory}!diag.Diagnostic {
+        const grouped = try self.diags.fmt("({s})", .{self.source.slice(operand)});
+        return .{
+            .code = "check.mixed-logical",
+            .message = "group `and`, `or`, and `??` explicitly when mixing them",
+            .span = operand,
+            .label = "add parentheses around the intended operand",
+            .help = try self.diags.fmt("add parentheses -> {s}", .{grouped}),
+            .fix_edit = .{ .span = operand, .replacement = grouped, .exact = true },
+        };
+    }
+
+    /// Grouping an `and` inside a mixed `??` would settle which operand the
+    /// fallback belongs to.
+    fn insideMixedFallback(self: *const Checker, operand: Span) bool {
+        for (self.mixed_fallbacks.items) |fallback| {
+            if (fallback.start <= operand.start and operand.end <= fallback.end) return true;
+        }
+        return false;
+    }
+
+    /// Reports a `??` mixed with `and` or `or`: the fallback that was meant, where
+    /// only one reading can be, and otherwise both readings.
+    fn mixedFallback(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!void {
+        const b = e.kind.binary;
+        const outer = self.fallback_chains.get(e.id) orelse e;
+        if (b.rhs.kind == .binary and b.rhs.kind.binary.op == .fallback) try self.fallback_chains.put(self.arena, b.rhs.id, outer);
+        if (!mixesLogical(.fallback, b.lhs) and !mixesLogical(.fallback, b.rhs)) return;
+        try self.mixed_fallbacks.append(self.arena, e.span);
+        const intended = intendedFallback(outer, e) orelse return self.addGrouping(.{
+            .code = "check.mixed-logical",
+            .message = "group `and`, `or`, and `??` explicitly when mixing them",
+            .span = e.span,
+            .label = "add parentheses around the intended operand",
+            .note = "`(flag ?? other) and ready` always tests `ready`; `flag ?? (other and ready)` tests it only when `flag` is missing",
+        });
+        for (self.diags.items.items) |reported| {
+            if (std.mem.eql(u8, reported.code, "check.mixed-logical") and std.meta.eql(reported.span, intended)) return;
+        }
+        try self.addGrouping(try self.mixedLogical(intended));
+    }
+
+    /// The `n ?? 0` of `ready and n ?? 0 > 2 and open`, or the `flag ?? false` of
+    /// `flag ?? false and ready`, from the start of a longer chain of fallbacks. A
+    /// literal beside `??` that is no `Bool` is the fallback of a compared value, as a
+    /// comparison gives a `Bool`, and a `Bool` literal beside `and` or `or` is the
+    /// fallback, as the two would otherwise reduce to one operand.
+    fn intendedFallback(outer: *const ast.Expr, e: *const ast.Expr) ?Span {
+        var start: *const ast.Expr = outer.kind.binary.lhs;
+        while (start.kind == .binary and start.kind.binary.op.isLogical()) start = start.kind.binary.rhs;
+        const tested = start.kind == .binary and start.kind.binary.op.isComparison();
+        if (tested) start = start.kind.binary.rhs;
+        if (start.kind == .unary and start.kind.unary.op == .not) return null;
+        var end = e;
+        while (end.kind == .binary and end.kind.binary.op == .fallback) end = end.kind.binary.rhs;
+        var innermost: ?ast.BinaryOp = null;
+        while (end.kind == .binary) {
+            innermost = end.kind.binary.op;
+            end = end.kind.binary.lhs;
+        }
+        const beside_logical = innermost == null or innermost.?.isLogical();
+        const compared = if (beside_logical) tested else innermost.?.isComparison() and !tested;
+        const value = if (end.kind == .unary and end.kind.unary.op == .neg) end.kind.unary.operand else end;
+        const literal = switch (value.kind) {
+            .int, .uint, .float, .duration, .string, .fstring, .path, .fpath, .bytes => true,
+            else => false,
+        };
+        if (!(compared and literal) and !(!tested and beside_logical and value.kind == .boolean)) return null;
+        return .{ .start = start.span.start, .end = end.span.end };
+    }
+
+    /// Whether only `??` stands between the operands of the fallback `b`.
+    fn plainlyWritten(self: *Checker, b: anytype) bool {
+        return std.mem.eql(u8, std.mem.trim(u8, self.source.slice(.{ .start = b.lhs.span.end, .end = b.rhs.span.start }), " \t\r\n"), "??");
+    }
+
+    fn groupFallback(self: *Checker, grouped: Span, value: Type) error{OutOfMemory}!void {
+        try self.diags.add(try self.diags.withEdit(self.source, .{
+            .code = "check.ambiguous-grouping",
+            .message = "group a `??` that a comparison applies to",
+            .span = grouped,
+            .label = "add parentheses around this operand",
+            .note = try self.diags.fmt("the rule: `??` binds looser than a comparison, so without parentheses the fallback for this {s} is the comparison's Bool", .{try self.typeName(value)}),
+        }, "add parentheses", .{ .span = grouped, .replacement = try self.diags.fmt("({s})", .{self.source.slice(grouped)}), .exact = true }));
+    }
+
+    /// Whether a comparison's `Bool` cannot stand for a value of this type.
+    fn refusesBool(self: *Checker, value: Type) bool {
+        return value != .poison and !self.facts.table.isOpen(value) and !self.facts.table.assignable(.bool, value);
+    }
+
+    /// `a < b ?? c` recovers the `Bool` of `a < b`, which never fails. Where `b` can be
+    /// absent or failed and holds no `Bool`, the fallback was meant for `b`.
+    /// `reported` counts the diagnostics from before the comparison was checked.
+    fn comparedFallback(self: *Checker, b: anytype, reported: usize) error{OutOfMemory}!bool {
+        if (b.lhs.kind != .binary or !b.lhs.kind.binary.op.isComparison() or !self.plainlyWritten(b)) return false;
+        switch (unparen(b.rhs).kind) {
+            .null, .block => return false,
+            .binary => |binary| if (binary.op.isBoolean()) return false,
+            else => {},
+        }
+        const fallible = b.lhs.kind.binary.rhs;
+        const value = self.facts.table.view().fallbackPayload(self.solver.resolve(self.facts.types[fallible.id])) orelse return false;
+        if (!self.refusesBool(value)) return false;
+        // The grouping explains what the comparison said about its operand. Two
+        // Optionals may be compared, and that `Bool` may take a fallback.
+        var kept = reported;
+        const items = &self.diags.items;
+        for (items.items[reported..]) |finding| {
+            if (std.meta.eql(finding.span, b.lhs.span) or std.meta.eql(finding.span, unparen(fallible).span)) continue;
+            items.items[kept] = finding;
+            kept += 1;
+        }
+        if (kept == items.items.len) return false;
+        items.shrinkRetainingCapacity(kept);
+        try self.mismatch(b.rhs.span, value, try self.checkOperandExpected(b.rhs, value));
+        try self.groupFallback(fallible.span.join(b.rhs.span), value);
+        return true;
+    }
+
+    /// `a ?? b != c` falls back to the `Bool` of `b != c`, as `??` binds loosest. Where
+    /// `a` holds no `Bool`, the comparison was meant for the whole `a ?? b`.
+    fn fallbackComparison(self: *Checker, b: anytype, value: Type) error{OutOfMemory}!bool {
+        if (b.rhs.kind != .binary or !b.rhs.kind.binary.op.isComparison() or !self.plainlyWritten(b) or !self.refusesBool(value)) return false;
+        const comparison = b.rhs.kind.binary;
+        try self.mismatch(comparison.lhs.span, value, try self.checkOperandExpected(comparison.lhs, value));
+        _ = try self.checkOperandExpected(comparison.rhs, if (comparison.op.isMembership()) null else value);
+        try self.groupFallback(b.lhs.span.join(comparison.lhs.span), value);
+        return true;
+    }
+
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (b.op == .fallback and b.rhs.kind == .block) {
             if (b.rhs.kind.block.excess_parameter != null) {
@@ -25752,20 +25890,14 @@ const Checker = struct {
                     .span = operand.span,
                     .label = "add parentheses around this operand",
                     .help = try self.diags.fmt("add parentheses -> ({s})", .{self.source.slice(operand.span)}),
-                    .fix_edit = .{ .span = operand.span, .replacement = try self.diags.fmt("({s})", .{self.source.slice(operand.span)}) },
+                    .fix_edit = .{ .span = operand.span, .replacement = try self.diags.fmt("({s})", .{self.source.slice(operand.span)}), .exact = true },
                 });
-            } else if (b.op.isLogical() and operand.kind == .binary and operand.kind.binary.op.isLogical() and operand.kind.binary.op != b.op) {
+            } else if (b.op != .fallback and mixesLogical(b.op, operand) and !self.insideMixedFallback(operand.span)) {
                 // XSH reports the grouping and keeps checking the operands.
-                try self.addGrouping(.{
-                    .code = "check.mixed-logical",
-                    .message = "group `and`, `or`, and `??` explicitly when mixing them",
-                    .span = operand.span,
-                    .label = "add parentheses around the intended operand",
-                    .help = try self.diags.fmt("add parentheses -> ({s})", .{self.source.slice(operand.span)}),
-                    .fix_edit = .{ .span = operand.span, .replacement = try self.diags.fmt("({s})", .{self.source.slice(operand.span)}) },
-                });
+                try self.addGrouping(try self.mixedLogical(operand.span));
             }
         }
+        if (b.op == .fallback) try self.mixedFallback(e);
         try self.redundantParens(b.lhs, .{ .lhs = b.op });
         try self.redundantParens(b.rhs, .{ .rhs = b.op });
         const control = (b.op == .@"and" or b.op == .@"or") and self.control_conditions.contains(e.id);
@@ -25828,10 +25960,14 @@ const Checker = struct {
             _ = try self.checkOperand(b.rhs);
             return .bool;
         }
+        if (b.op == .fallback and try self.comparedFallback(b, left_diagnostics)) return .bool;
         const declared_lhs = self.projectionDeclared(unparen(b.lhs));
         const plain_fallback = b.op == .fallback and self.plainPostfixOperand(lhs);
         const proven_fallback = plain_fallback or (b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and
             self.solver.resolve(lhs) == self.solver.resolve(self.facts.table.view().present(declared_lhs)));
+        if (b.op == .fallback) if (if (proven_fallback) lhs else self.facts.table.view().fallbackPayload(lhs)) |value| {
+            if (try self.fallbackComparison(b, value)) return .bool;
+        };
         const before_fallback = if (proven_fallback) try self.saveProofState() else null;
         const fallback_effects = if (proven_fallback and self.ctx.kind == .proc) blk: {
             const info = self.facts.funcs[self.ctx.func.?];
@@ -32847,7 +32983,7 @@ const Checker = struct {
             .span = e.span,
             .label = "add parentheses around this operand",
             .help = try self.diags.fmt("add parentheses -> ({s})", .{written}),
-            .fix_edit = .{ .span = e.span, .replacement = try self.diags.fmt("({s})", .{written}) },
+            .fix_edit = .{ .span = e.span, .replacement = try self.diags.fmt("({s})", .{written}), .exact = true },
         });
     }
 
