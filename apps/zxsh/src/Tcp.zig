@@ -306,7 +306,7 @@ pub fn resolve(arena: Allocator, host: []const u8, port: u16) error{OutOfMemory}
     };
     var found: ?*std.c.addrinfo = null;
     const status = std.c.getaddrinfo(try arena.dupeSentinel(u8, host, 0), try std.fmt.allocPrintSentinel(arena, "{d}", .{port}, 0), &hints, &found);
-    if (@intFromEnum(status) != 0) return .{ .failure = try std.fmt.allocPrint(arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(status)))}) };
+    if (@backingInt(status) != 0) return .{ .failure = try std.fmt.allocPrint(arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@backingInt(status)))}) };
     defer if (found) |list| std.c.freeaddrinfo(list);
     var addresses: std.ArrayList(net.Address) = .empty;
     var entry = found;
@@ -444,7 +444,7 @@ pub fn connect(address: *const net.Address, deadline: Deadline) Error!Socket {
     var len: linux.socklen_t = @sizeOf(i32);
     const status = linux.errno(linux.getsockopt(fd, linux.SOL.SOCKET, linux.SO.ERROR, @ptrCast(&pending), &len));
     if (status != .SUCCESS) return deadline.failure.system(status);
-    if (pending != 0) return deadline.failure.system(@enumFromInt(@as(u16, @intCast(pending))));
+    if (pending != 0) return deadline.failure.system(@fromBackingInt(@intCast(@as(u16, @intCast(pending)))));
     return named(fd, address.*, deadline.failure);
 }
 

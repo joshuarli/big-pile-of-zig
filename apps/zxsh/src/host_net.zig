@@ -183,7 +183,7 @@ pub const LinuxSocket = struct {
                         if (status > 0 or status < -std.math.maxInt(u16)) return .{ .errno = .BADMSG };
                         if (status < 0) {
                             const code: u16 = @intCast(-status);
-                            return .{ .errno = @enumFromInt(code) };
+                            return .{ .errno = @fromBackingInt(@intCast(code)) };
                         }
                     } else if (body.len != 0 or header.kind == netlink.constants.value("NLMSG_ERROR").?) return .{ .errno = .BADMSG };
                     finished = true;
