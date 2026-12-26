@@ -15,6 +15,7 @@ Common options:
 
 Start here:
   Read help          xsht help [COMMAND|TOPIC]
+  Learn the language xsht guide [TOPIC...]
   Validate source    xsht check [PATH...]
   Format source      xsht fmt [FILE...]
   Improve source     xsht lint [FILE...]
@@ -38,6 +39,19 @@ help — Show the reference, a command's help or a help topic
   Examples:
     xsht help check
     xsht help config
+
+guide — Print the guide to writing XSH
+  xsht guide [TOPIC...]
+  xsht guide --list
+
+  Without TOPIC, prints the whole guide except the porting guides, `python` and `typescript`.
+
+  --list  List the topics
+
+  Examples:
+    xsht guide
+    xsht guide processes results
+    xsht guide python
 
 check — Parse and type-check scripts
   xsht check [--summary] [--format text|json] [--annotate[=default|signatures|locals|all|CLASS,...]] [--compare-with ORIGINAL_ROOT] [--candidate-root CANDIDATE_ROOT] [PATH...]
@@ -64,7 +78,7 @@ lint — Run quality checks and optional fixes
   xsht lint --list [--format text|jsonl]
 
   --fix                  Apply safe autofixes
-  --only RULE[,RULE...]  Report and fix only the named lint codes
+  --only RULE[,RULE...]  Report and fix only the named lint codes; `exact` names every exact repair
   --runless              Reject external commands unless configured
   --deny-notes           Exit 1 when a note is reported
   --list                 List every selectable code with a summary
@@ -189,6 +203,7 @@ test — Run discovered tests
   --exact                Match each FILTER exactly
   --exact-id ID          Select an exact test ID (repeatable; cannot combine with FILTER or --exact)
   --exact-ids-file PATH  Select exact test IDs from a nonempty JSON string array (cannot combine with FILTER, --exact, or --exact-id)
+  --isolate-files        Run each test file in its own process, so a test that aborts fails alone (cannot combine with --list or --list-json)
   --progress             Report native test discovery progress on stderr
   --events-jsonl PATH    Create a schema-1 test lifecycle event stream
   --cov                  Print source coverage
@@ -222,7 +237,6 @@ refactor — Rewrite scripts with AST patterns
   xsht refactor [--dry-run] PATTERN REPLACEMENT [FILE...]
 
   Replaces each span `xsht grep PATTERN` matches; captures keep their source text.
-  Does not format the result; run `xsht fmt` afterwards.
 
   --dry-run  Show changes without modifying files
 
@@ -232,7 +246,6 @@ refactor — Rewrite scripts with AST patterns
 Common workflows:
 
   xsht check .
-  xsht fmt --check .
   xsht lint --fix .
   xsht test --cov
 
@@ -255,6 +268,26 @@ Usage:
   Examples:
     xsht help check
     xsht help config
+
+  -h, --help  Show help
+
+See `xsht --help` for every command and help topic.
+
+=== guide ===
+xsht guide — Print the guide to writing XSH
+
+Usage:
+  xsht guide [TOPIC...]
+  xsht guide --list
+
+  Without TOPIC, prints the whole guide except the porting guides, `python` and `typescript`.
+
+  --list  List the topics
+
+  Examples:
+    xsht guide
+    xsht guide processes results
+    xsht guide python
 
   -h, --help  Show help
 
@@ -399,6 +432,10 @@ Usage:
 
   --check  Check formatting without rewriting
 
+  Who runs it:
+    For a person who wants their own files laid out. Agents, checks, fixes and
+    builds do not run it, and no check depends on layout.
+
   Configuration:
     The width is `[format] line-width` (default 120). Directory discovery also
     skips files that `[format] exclude` matches. See `xsht help config`.
@@ -418,7 +455,7 @@ Usage:
   xsht lint --list [--format text|jsonl]
 
   --fix                  Apply safe autofixes
-  --only RULE[,RULE...]  Report and fix only the named lint codes
+  --only RULE[,RULE...]  Report and fix only the named lint codes; `exact` names every exact repair
   --runless              Reject external commands unless configured
   --deny-notes           Exit 1 when a note is reported
   --list                 List every selectable code with a summary
@@ -438,11 +475,19 @@ Usage:
     still applies. Inferred-return rules stay off when `[check] annotate` writes
     returns.
 
-    A fix scoped by `--only` edits only the selected spans and formats no other
-    bytes; an unscoped fix formats each rewritten file. Every fix candidate is
-    reparsed and rechecked, and a fix is declined when it adds checker
-    diagnostics or drops comments. `--runless` reports external-command use
-    unless `[lint] runless-except` permits the command. `--list` prints the rule
+    `--only exact` selects the repairs of rejected source that can mean only one
+    program, such as a detached `else` or `&&` for `and`. It leaves out fixes
+    that choose for the author, such as discarding an ignored result.
+    `xsht lint --fix --only exact FILE` is therefore safe to run before reading
+    the errors.
+
+    A fix changes only the text it replaces and never formats the file. Every
+    fix candidate is reparsed and rechecked, and a fix is declined when it adds
+    checker diagnostics or drops comments. Before that, `--fix` repairs rejected
+    spellings that have one exact replacement, such as a detached `else`. Those
+    repairs are kept while other errors remain; a file under an invalid config
+    is left unchanged. `--runless` reports external-command use unless
+    `[lint] runless-except` permits the command. `--list` prints the rule
     catalog; `--format jsonl` prints it for tools. Rule switches and excludes
     are in `xsht help config`.
 
@@ -685,9 +730,10 @@ Usage:
     Cross-thread frees debit the freeing thread, not the allocating site.
     `unobserved` lists the remaining gaps.
 
-    Ordinary `par-map` merges worker profiles into the parent report. The fused
-    `par-map`/`reduce` route omits worker attribution and increments
-    `completeness.dropped`.
+    Ordinary and queue-fed `par-map` merge worker calls into the parent report.
+    Queue-fed stages report callback attribution but not worker lifetime
+    timings. The fused `par-map`/`reduce` route omits worker attribution and
+    increments `completeness.dropped`.
 
   Completeness:
     Each evaluator keeps up to 32768 distinct call paths. Past that limit it
@@ -839,6 +885,7 @@ Usage:
   --exact                Match each FILTER exactly
   --exact-id ID          Select an exact test ID (repeatable; cannot combine with FILTER or --exact)
   --exact-ids-file PATH  Select exact test IDs from a nonempty JSON string array (cannot combine with FILTER, --exact, or --exact-id)
+  --isolate-files        Run each test file in its own process, so a test that aborts fails alone (cannot combine with --list or --list-json)
   --progress             Report native test discovery progress on stderr
   --events-jsonl PATH    Create a schema-1 test lifecycle event stream
   --cov                  Print source coverage
@@ -854,17 +901,40 @@ Usage:
     `xsht test` discovers native `test NAME { ... }` declarations under
     `tests/`, or under the config's `test_roots` (see `xsht help config`). It
     does not take trace options. Selected declarations of one source module
-    share one prepared program.
+    share one prepared program, and all of them run on threads of one process.
+
+  Isolation (--isolate-files):
+    `--isolate-files` runs each test file in a process of its own. A test that
+    aborts, or that a signal ends, then fails with its ID and the signal, a new
+    process runs the rest of its file, and every other test still reports a
+    result. Selection, skips, failures, timeouts, output, coverage and exit
+    status are otherwise those of an ordinary run.
+
+    The differences: tests of one file run one after another, `--jobs` counts
+    files, and each process checks its file again, which costs CPU time. A test
+    reads an empty standard input. Finding and checking the test files still
+    happens in the runner itself, so a crash there ends the run. Each process
+    prepares its own file and evaluates its top-level declarations, so a crash
+    there ends only that file.
+
+    Processes that a test leaves behind are killed when its file's process ends.
+    On Linux that covers every descendant and needs procfs with child lists; on
+    macOS it covers the ones that stay in the process's session. A process that
+    does not respond within 30 seconds of its test's limit is killed and the
+    test reports the timeout. `--isolate-files` cannot combine with `--list` or
+    `--list-json`.
 
   Selecting tests:
     `FILTER` selects the IDs that contain it, and `--exact` selects the one ID
     equal to it; several FILTERs select every ID any of them selects. Running,
-    `--list` and `--list-json` all reject an absent exact ID. `--exact-id`
-    freezes a set across modules. `--exact-ids-file` reads the set from a JSON
-    array of strings: the array and each ID must be nonempty, and the file must
-    be a regular file of at most 16 MiB (a symlink to one is accepted). Every
-    requested ID must exist and occur once, also when listing. `--list-json`
-    prints the matching IDs as one JSON array, also IDs that contain newlines.
+    `--list` and `--list-json` all reject an absent exact ID. Running also
+    rejects a FILTER that selects nothing; the listing options print an empty
+    list. `--exact-id` freezes a set across modules. `--exact-ids-file` reads
+    the set from a JSON array of strings: the array and each ID must be
+    nonempty, and the file must be a regular file of at most 16 MiB (a symlink
+    to one is accepted). Every requested ID must exist and occur once, also when
+    listing. `--list-json` prints the matching IDs as one JSON array, also IDs
+    that contain newlines.
 
     Selection is validated before any test starts. A selected module's compiler
     diagnostics stay compiler diagnostics, not missing IDs, and invalid
@@ -912,7 +982,7 @@ Usage:
     running that case, even with parallel workers. After a process abort,
     inspect complete start rows without a matching finish to find the possible
     active IDs. A missing finish does not by itself identify the cause of an
-    abort.
+    abort; `--isolate-files` does.
 
     A consumer must reject unknown schemas, malformed or duplicate records,
     invalid order, missing terminal outcomes and streams without the final row:
@@ -920,8 +990,9 @@ Usage:
     status to agree with the final row, because a failed final write or flush
     can leave readable bytes while the runner exits unsuccessfully. Durations
     describe execution and scheduling, not performance. Nested `test.run_*`
-    results keep their raw child `status`; native cases run in-process and have
-    no child exit status.
+    results keep their raw child `status`; native cases have no exit status of
+    their own, and one whose isolated process died has the signal in its
+    reason's `detail`.
 
   Coverage (--cov):
     `--cov` reports statement-derived line coverage, and with `--api`
@@ -998,7 +1069,6 @@ Usage:
   xsht refactor [--dry-run] PATTERN REPLACEMENT [FILE...]
 
   Replaces each span `xsht grep PATTERN` matches; captures keep their source text.
-  Does not format the result; run `xsht fmt` afterwards.
 
   --dry-run  Show changes without modifying files
 
@@ -1040,7 +1110,8 @@ xsht help config — xsht-config.ini lookup, discovery and keys
     - `exclude`: globs that discovery skips.
     - `module_path`: module roots, searched after file-relative lookup and
       `XSH_MODULE_PATH` (default: the config's directory).
-    - `test_roots`: where `xsht test` looks (default `tests/`).
+    - `test_roots`: where `xsht test` looks (default `tests/`). Each entry must
+      exist.
     - `[check] annotate`: the classes a bare `xsht check --annotate` writes.
     - `[format] line-width`: a positive integer (default 120).
     - `[format] exclude`: globs that `xsht fmt` discovery also skips.

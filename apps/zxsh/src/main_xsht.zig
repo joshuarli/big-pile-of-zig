@@ -185,6 +185,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
     }
     if (std.mem.eql(u8, command, "api")) return @import("xsht_api.zig").run(arena, io, &out.interface, &err.interface, args);
+    if (std.mem.eql(u8, command, "guide")) return @import("xsht_guide.zig").run(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "highlight")) return highlight(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "ast")) return inspectSyntax(arena, io, &out.interface, &err.interface, args);
@@ -1774,8 +1775,7 @@ fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, e
         else
             xsht_annotate.Policy.defaults,
     };
-    const width = try discovery.lineWidth(path);
-    const rewritten = (try xsht_annotate.rewrite(arena, source, analysis, policy, width)) orelse return null;
+    const rewritten = (try xsht_annotate.rewrite(arena, source, analysis, policy)) orelse return null;
     if (std.mem.eql(u8, source.text[0..source.files[0].end], rewritten)) return rewritten;
     const checked = try zxsh.prepareScript(arena, io, env, path, rewritten, .check);
     if (checked != .prepared or checked.prepared != .program) return null;

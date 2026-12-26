@@ -1,7 +1,7 @@
 //! `xsht lint --fix` on one script, as Rust XSH does it: every round applies
-//! the edits that do not overlap, formats the text unless `--only` selects the
-//! edits, and checks the whole program again. A text that checks worse than the
-//! script did is never written.
+//! the edits that do not overlap and checks the whole program again. Every other
+//! byte stays as it was written. A text that checks worse than the script did is
+//! never written.
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const diag = zxsh.diag;
@@ -163,7 +163,7 @@ const Fixer = struct {
     }
 
     /// `text` without the needless parentheses inside `places`, which a rule
-    /// writes around what it puts together. A formatted text has none.
+    /// writes around what it puts together.
     fn ungrouped(self: *Fixer, work: std.mem.Allocator, text: []const u8, places: []Span) ![]const u8 {
         for (places) |place| {
             if (std.mem.indexOfScalar(u8, text[place.start..place.end], '(') != null) break;
@@ -207,12 +207,7 @@ const Fixer = struct {
     fn apply(self: *Fixer, work: std.mem.Allocator, text: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
         var written: std.ArrayList(Span) = .empty;
         const rewritten = (try edited(work, text, edits, &written)) orelse return null;
-        if (self.options.only.len != 0) {
-            const shorter = try self.ungrouped(work, rewritten, written.items);
-            return shorter;
-        }
-        const source = try zxsh.Source.init(work, self.path, rewritten);
-        return (try xsht_format.format(work, source, try self.discovery.lineWidth(self.path))) orelse rewritten;
+        return try self.ungrouped(work, rewritten, written.items);
     }
 
     fn run(self: *Fixer, original: []const u8, prepared: zxsh.Prepared, analysis: *const zxsh.Analysis) !Outcome {
