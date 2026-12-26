@@ -159,3 +159,36 @@ pub const Reader = struct {
         return 0;
     }
 };
+
+test "a match that reaches back almost the whole window is copied right" {
+    const Compressor = @import("Compressor.zig");
+    const gpa = std.testing.allocator;
+    var options: Compressor.Options = .preset(6, false);
+    options.dictionary = Compressor.dictionary_min;
+    var compressor: Compressor = try .init(gpa, options, null);
+    defer compressor.deinit();
+    var random: std.Random.DefaultPrng = .init(0);
+    var block: [4096]u8 = undefined;
+    random.fill(&block);
+    for ([_]usize{ 4096, 4095, 4000, 3900 }) |period| {
+        var plain: [4 * block.len]u8 = undefined;
+        for (&plain, 0..) |*byte, i| byte.* = block[i % period];
+        const format: Compressor.Format = .{ .alone = .{} };
+        const packed_bytes = try gpa.alloc(u8, Compressor.bound(format, plain.len));
+        defer gpa.free(packed_bytes);
+        const packed_len = try compressor.compress(&plain, packed_bytes, format);
+        // The matches are found, or nothing here is copied.
+        try std.testing.expect(packed_len < period + 1000);
+        var window: [block.len]u8 = undefined;
+        var z: Decompress = .init(&window, .alone, .{});
+        var out: [plain.len]u8 = undefined;
+        var taken: usize = 0;
+        var given: usize = 0;
+        while (given < out.len) {
+            const step = try z.decode(packed_bytes[taken..packed_len], out[given..]);
+            taken += step.in_len;
+            given += step.out_len;
+        }
+        try std.testing.expectEqualSlices(u8, &plain, &out);
+    }
+}
