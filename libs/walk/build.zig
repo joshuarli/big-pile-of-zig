@@ -134,6 +134,7 @@ pub fn build(b: *std.Build) !void {
         "tests/xsh_contract.zig",
         "tests/git_compat.zig",
         "tests/api_test.zig",
+        "tests/allocation_failure_test.zig",
         "tests/non_utf8_linux.zig",
         "src/walker.zig",
         "src/gitignore.zig",
