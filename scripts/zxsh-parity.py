@@ -2053,7 +2053,7 @@ CARGO_MUSL_UNAVAILABLE = 'staged PATH lacks x86_64-linux-musl-gcc for the Linux 
 # must match on every host that has IPv6.
 IPV6_SOCKET_REFUSED = 'linux-socket: Address family not supported by protocol (os error 97)'
 IPV6_CASES = {
-    'core/tests/test-nc.xsh::test_nc_connects_over_ipv6_loopback': 'no IPv6 loopback in this network namespace',
+    'core/tests/test-nc.xsh::test_nc_connects_over_ipv6_loopback': 'IPv6 TCP socket family is unavailable',
     'core/tests/test-ping.xsh::test_ping_reports_replies_over_ipv6': 'ICMP datagram sockets are not permitted for this group',
     'core/tests/test-tracepath.xsh::test_tracepath_discovers_the_ipv6_loopback_mtu':
         'requires a UDP socket for the requested address family',
@@ -2094,6 +2094,24 @@ def proc_modules_unavailable() -> bool:
     return not Path('/proc/modules').exists()
 
 
+# They expect cksum to use AVX-512 wherever the CPU has it, but its CRC needs VPCLMULQDQ too.
+CKSUM_AVX512_CASES = {
+    f'core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_{name}': 'cksum: avx512 support not detected'
+    for name in ('flag', 'with_glibc_tunables')
+}
+CKSUM_AVX512_UNAVAILABLE = 'the CPU has AVX-512 without VPCLMULQDQ, so this case was not measured'
+
+
+@cache
+def cksum_avx512_unavailable() -> bool:
+    try:
+        lines = Path('/proc/cpuinfo').read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return False
+    flags = next((line.split() for line in lines if line.startswith('flags')), [])
+    return 'avx512f' in flags and 'vpclmulqdq' not in flags
+
+
 def cargo_musl_unavailable() -> bool:
     return shutil.which('x86_64-linux-musl-gcc', path=SYSTEM_PATH) is None
 
@@ -2118,7 +2136,8 @@ def mountpoint_show_unavailable() -> bool:
 def unmeasured_reason(case_id: str) -> str:
     """Why a host that lacks a kernel feature cannot measure this case."""
     for cases, reason in ((IPV6_CASES, IPV6_UNAVAILABLE), (PROC_MODULES_CASES, PROC_MODULES_UNAVAILABLE),
-                          (MOUNTPOINT_SHOW_FAILURES, MOUNTPOINT_SHOW_UNAVAILABLE)):
+                          (MOUNTPOINT_SHOW_FAILURES, MOUNTPOINT_SHOW_UNAVAILABLE),
+                          (CKSUM_AVX512_CASES, CKSUM_AVX512_UNAVAILABLE)):
         if case_id in cases:
             return reason
     return ''
@@ -2127,7 +2146,8 @@ def unmeasured_reason(case_id: str) -> str:
 def unmeasured_detail(case_id: str) -> str:
     """The message this case stops at on this host, or '' where it can run."""
     for cases, unavailable in ((IPV6_CASES, ipv6_unavailable), (PROC_MODULES_CASES, proc_modules_unavailable),
-                               (MOUNTPOINT_SHOW_FAILURES, mountpoint_show_unavailable)):
+                               (MOUNTPOINT_SHOW_FAILURES, mountpoint_show_unavailable),
+                               (CKSUM_AVX512_CASES, cksum_avx512_unavailable)):
         if case_id in cases:
             return cases[case_id] if unavailable() else ''
     return ''
@@ -2326,6 +2346,7 @@ def recorded_failure_controls() -> tuple[int, int]:
             fixture_checks += 1
     for name, case_id, detail in [(name, *item) for name, cases in (
             ('ipv6', IPV6_CASES), ('proc_modules', PROC_MODULES_CASES), ('mountpoint_show', MOUNTPOINT_SHOW_FAILURES),
+            ('cksum_avx512', CKSUM_AVX512_CASES),
     ) for item in cases.items()]:
         outcome = 'skipped' if name == 'ipv6' and detail != IPV6_SOCKET_REFUSED else 'failed'
         refused = {'outcome': outcome, 'reason': {'detail': detail}}

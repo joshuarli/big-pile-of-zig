@@ -583,7 +583,8 @@ hashes for the commit. It cannot drop IDs, update the frontier or qualify a rele
 
 **Hosts that lack a kernel feature.** Some native cases need IPv6 sockets,
 `/proc/modules` or util-linux `mountpoint --show`. Docker's default seccomp
-profile can block the last one. The native gate checks for each feature. Where
+profile can block the last one. Two `cksum --debug` cases can't run on a CPU
+that has AVX-512 but not VPCLMULQDQ. The native gate checks for each feature. Where
 one is missing, it reports the listed cases as `needs_environment` if both
 tools stop at the recorded message in the same run. They are not measured
 there and do not count as matches. Protected IDs among them stay in the
