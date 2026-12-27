@@ -132,6 +132,7 @@ jobs:
   # The native cases that a machine without IPv6, /proc/modules, `mountpoint --show` or VPCLMULQDQ leaves
   # unmeasured, with ZXSH against the outcomes of the reference.
   unmeasured:
+    needs: run
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
