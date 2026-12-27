@@ -97,6 +97,59 @@ test "a link target is followed through the other links" {
     try expectTree(tmp.dir, "d/\nd/data=1\nd/file->up/d/data\nd/up->..\ndangling->no/such\nloop-a->loop-b\nloop-b->loop-a\n");
 }
 
+/// Counts the most memory in use at one time.
+const Peak = struct {
+    child: std.mem.Allocator,
+    now: usize = 0,
+    most: usize = 0,
+
+    fn allocator(self: *Peak) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = std.mem.Allocator.noResize, .remap = std.mem.Allocator.noRemap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const self: *Peak = @ptrCast(@alignCast(ctx));
+        const memory = self.child.rawAlloc(len, alignment, ra) orelse return null;
+        self.now += len;
+        self.most = @max(self.most, self.now);
+        return memory;
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ra: usize) void {
+        const self: *Peak = @ptrCast(@alignCast(ctx));
+        self.now -= memory.len;
+        self.child.rawFree(memory, alignment, ra);
+    }
+};
+
+test "many long links take little memory" {
+    const gpa = testing.allocator;
+    // Names that are not there, and names that all are.
+    const missing: [2000][2]u8 = @splat("n/".*);
+    const present: [800][5]u8 = @splat("d/../".*);
+    for ([_][]const u8{ std.mem.sliceAsBytes(&missing), std.mem.sliceAsBytes(&present) }) |target| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        var members: [101]Member = undefined;
+        members[0] = .{ "d", .directory, "" };
+        var names: [100][8]u8 = undefined;
+        for (&names, members[1..], 0..) |*name, *member, index| {
+            member.* = .{ try std.fmt.bufPrint(name, "l{d}", .{index}), .symlink, target };
+        }
+        const bytes = try tarOf(gpa, &members);
+        defer gpa.free(bytes);
+        var peak: Peak = .{ .child = gpa };
+        var budget: extract.budget.Budget = .init(.{}, null);
+        _ = try run(testing.io, peak.allocator(), tmp.dir, bytes, .{}, &budget);
+        // The archive holds 400,000 bytes of targets.
+        errdefer std.debug.print("{d} bytes\n", .{peak.most});
+        try testing.expect(peak.most < 3 << 20);
+        // One link's needs are part of the workspace budget.
+        budget = .init(.{ .workspace_bytes = extract.fixed_workspace + 32 * 1024 }, null);
+        try testing.expectError(error.LimitExceeded, extract.extract(testing.io, gpa, .{ .root = .{ .fd = tmp.dir.handle }, .destination = "other", .archive = bytes, .budget = &budget }));
+    }
+}
+
 test "links in the destination are followed too, and nothing is written through them" {
     const io = testing.io;
     var tmp = testing.tmpDir(.{});

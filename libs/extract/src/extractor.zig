@@ -364,6 +364,7 @@ fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !
         .files = std.StringHashMap(void).init(arena_alloc),
         .target = if (existing) target_root else null,
         .stage_name = stage_name,
+        .scratch = charged.allocator(),
     };
 
     while (true) {
@@ -432,6 +433,8 @@ const State = struct {
     /// The destination, when it exists already.
     target: ?Root,
     stage_name: []const u8,
+    /// For what is freed again before the end, charged to the workspace.
+    scratch: Allocator,
     report: Report = .{},
 
     fn apply(self: *State, entry: archive.Entry, contents: *Io.Reader) !void {
@@ -630,8 +633,8 @@ const State = struct {
                 switch (existing.kind) {
                     .sym_link => {
                         if (child.kind != .sym_link) return true;
-                        const old = try self.linkTarget(target, path);
-                        if (!std.mem.eql(u8, old, try self.linkTarget(self.root, path))) return true;
+                        const old = try self.linkTarget(self.gpa, target, path);
+                        if (!std.mem.eql(u8, old, try self.linkTarget(self.gpa, self.root, path))) return true;
                     },
                     .directory => if (child.kind == .directory) try pending.append(self.gpa, path),
                     else => {},
@@ -676,29 +679,39 @@ const State = struct {
     const Tree = enum { current, published };
 
     fn follow(self: *State, tree: Tree, link: []const u8) !Lead {
+        // What one link needs is given back before the next one.
+        var arena: std.heap.ArenaAllocator = .init(self.scratch);
+        defer arena.deinit();
+        const scratch = arena.allocator();
         var pending: std.ArrayList([]const u8) = .empty;
-        try self.pushParts(&pending, link);
-        var reached: std.ArrayList([]const u8) = .empty;
-        var in_directory = true;
+        try pushParts(scratch, &pending, link);
+        var reached: std.ArrayList(u8) = .empty;
         var followed: usize = 0;
         while (pending.pop()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
+            const parent = reached.items.len;
             if (std.mem.eql(u8, part, "..")) {
-                if (!in_directory) return .unknown;
-                if (reached.pop() == null) return .outside;
+                if (parent == 0) return .outside;
+                reached.shrinkRetainingCapacity(std.mem.lastIndexOfScalar(u8, reached.items, '/') orelse 0);
                 continue;
             }
-            try reached.append(self.gpa, part);
-            switch (try self.node(tree, try std.mem.join(self.gpa, "/", reached.items))) {
+            try self.budget.checkpoint();
+            if (parent != 0) try reached.append(scratch, '/');
+            try reached.appendSlice(scratch, part);
+            switch (try self.node(scratch, tree, reached.items)) {
                 .directory => {},
-                .other => in_directory = false,
+                // Nothing is below a name that is not a directory.
+                .other => {
+                    while (pending.pop()) |rest| if (std.mem.eql(u8, rest, "..")) return .unknown;
+                    return .inside;
+                },
                 .link => |target| {
                     // Only a link that was in the destination can be absolute.
                     if (target.len != 0 and target[0] == '/') return .outside;
                     followed += 1;
                     if (followed > max_followed_links) return .inside;
-                    _ = reached.pop();
-                    try self.pushParts(&pending, target);
+                    reached.shrinkRetainingCapacity(parent);
+                    try pushParts(scratch, &pending, target);
                 },
             }
         }
@@ -706,25 +719,25 @@ const State = struct {
     }
 
     /// Pushes a path's parts so that the first is popped first.
-    fn pushParts(self: *State, pending: *std.ArrayList([]const u8), path: []const u8) !void {
+    fn pushParts(gpa: Allocator, pending: *std.ArrayList([]const u8), path: []const u8) !void {
         var parts = std.mem.splitBackwardsScalar(u8, path, '/');
-        while (parts.next()) |part| try pending.append(self.gpa, part);
+        while (parts.next()) |part| try pending.append(gpa, part);
     }
 
     const Node = union(enum) { directory, link: []const u8, other };
 
     /// What path is in tree. A staged member comes before what the
     /// destination has.
-    fn node(self: *State, tree: Tree, path: []const u8) !Node {
+    fn node(self: *State, gpa: Allocator, tree: Tree, path: []const u8) !Node {
         if (tree == .published) {
             if (!self.links_staged) if (self.links.get(path)) |target| return .{ .link = target };
-            if (try self.nodeIn(self.root, path)) |found| return found;
+            if (try self.nodeIn(gpa, self.root, path)) |found| return found;
         }
-        if (self.target) |target| if (try self.nodeIn(target, path)) |found| return found;
+        if (self.target) |target| if (try self.nodeIn(gpa, target, path)) |found| return found;
         return .other;
     }
 
-    fn nodeIn(self: *State, root: Root, path: []const u8) !?Node {
+    fn nodeIn(self: *State, gpa: Allocator, root: Root, path: []const u8) !?Node {
         const info = root.statNoFollow(self.io, path) catch |err| switch (err) {
             // The destination can have a link where the stage has a directory.
             error.FileNotFound, error.NotDir, error.SymLinkLoop, error.NameTooLong => return null,
@@ -734,14 +747,14 @@ const State = struct {
         };
         return switch (info.kind) {
             .directory => .directory,
-            .sym_link => .{ .link = try self.linkTarget(root, path) },
+            .sym_link => .{ .link = try self.linkTarget(gpa, root, path) },
             else => .other,
         };
     }
 
-    fn linkTarget(self: *State, root: Root, path: []const u8) ![]const u8 {
+    fn linkTarget(self: *State, gpa: Allocator, root: Root, path: []const u8) ![]const u8 {
         var buffer: [std.fs.max_path_bytes]u8 = undefined;
-        return self.gpa.dupe(u8, try root.readLink(self.io, path, &buffer));
+        return gpa.dupe(u8, try root.readLink(self.io, path, &buffer));
     }
 
     /// Sets the modes of the new directories, a directory before its parent.

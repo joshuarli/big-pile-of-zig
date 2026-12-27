@@ -64,7 +64,8 @@ fn unpack(io: std.Io, gpa: std.mem.Allocator, bytes: []const u8) !void {
   scratch, `extract.fixed_workspace` (TAR block and copy buffers, the gzip
   decoder and window, the source buffer; about 200 KiB), taken before
   anything is staged, plus every live allocation of the TAR reader's
-  extension headers and sparse maps, which are released entry by entry.
+  extension headers and sparse maps, which are released entry by entry, and
+  what following one symbolic link takes, released before the next.
   Entry names kept for collision and hard-link checks are charged to the
   index budget instead. Each concurrent extraction has its own scratch, so
   N concurrent extractions use N times that workspace; the default 1 GiB
