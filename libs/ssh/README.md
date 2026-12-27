@@ -151,6 +151,7 @@ revocation and wildcard cases are ported from XSH's `known_hosts.rs` tests.
 
 ```
 ./zig build test-unit -Dmodule=ssh
+./zig build fuzz -Dmodule=ssh
 ./zig build --build-file libs/ssh/build.zig test-rekey-peers
 ./zig build --build-file libs/ssh/build.zig test-key-parser-safety
 cd libs/ssh && ../../zig build test-openssh-peer

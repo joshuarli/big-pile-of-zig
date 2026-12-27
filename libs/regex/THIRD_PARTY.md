@@ -12,4 +12,8 @@ Each snapshot keeps its unmodified `LICENSE` and `.donor` marker. The rest
 of `src/` is first-party code. The spectra snapshot carries a local regex-lite
 mode in `Syntax.zig`, `syntax/parse.zig`, and `hir/translate.zig`. The mode
 matches Unicode scalars with ASCII shorthands, boundaries and case folding.
-`Regex.zig` reads a group number in a template as Rust does.
+As in regex-lite, a group under `{0}` is no group, and a count after inline
+flags repeats what is before them. `Regex.zig` reads a group number in a
+template as Rust does. `donor/src/fuzz.zig` and `test/property.zig` run the
+donor's properties on the fuzzer; three donor tests give their memory back, and
+one runs more cases to meet its own count.

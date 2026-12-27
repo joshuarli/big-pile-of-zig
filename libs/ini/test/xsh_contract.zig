@@ -479,3 +479,10 @@ test "a value that spans lines is refused when its first line needs quotes" {
         try std.testing.expectError(error.UnsupportedValue, xsh.encode(arena, &document));
     }
 }
+
+test "a key and a section can't share a name" {
+    var document: xsh.Document = .{};
+    defer document.deinit(std.testing.allocator);
+    try document.putGlobal(std.testing.allocator, "a", .{ .string = "1" });
+    try std.testing.expectError(error.DuplicateKey, document.putSectionField(std.testing.allocator, "a", "b", .{ .string = "2" }));
+}

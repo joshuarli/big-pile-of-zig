@@ -66,6 +66,9 @@ test "unified diff reports hunks and prints the git-identical body" {
     try testing.expectEqual(@as(u64, 0), same.files);
     try testing.expectEqual(@as(u64, 0), same.hunks);
     try testing.expectError(error.Diff, patch.diffUnified(alloc, "a\n", "b\n", -1, .{}));
+    const wide = try patch.diffUnified(alloc, "a\nb\n", "a\nc\n", 5_000_000_000, .{});
+    defer alloc.free(wide.text);
+    try testing.expectEqualStrings("--- original\n+++ modified\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n", wide.text);
 }
 
 test "create, modify and delete publish through the root" {

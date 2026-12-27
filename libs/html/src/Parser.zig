@@ -1244,7 +1244,8 @@ fn inTableText(self: *Parser, tok: *Token) Allocator.Error!Next {
         return .done;
     }
     switch (self.pending_text) {
-        .whitespace => try self.insertChars(self.pending.items),
+        // The text can be nothing but the NULs dropped above.
+        .whitespace => if (self.pending.items.len != 0) try self.insertChars(self.pending.items),
         .mixed => {
             // The "anything else" rules of "in table", one class at a time.
             self.foster = .on;
@@ -2314,5 +2315,18 @@ test "the input may be split anywhere" {
         try testing.expectEqual(a.parent, b.parent);
         try testing.expectEqual(a.next_sibling, b.next_sibling);
         try testing.expectEqual(std.meta.activeTag(a.data), std.meta.activeTag(b.data));
+    }
+}
+
+test "a NUL in a table leaves no text node" {
+    var doc = try parse(testing.allocator, "<table>\x00<tr>", .{});
+    defer doc.deinit();
+    var node: Node.Index = .root;
+    for ([_][]const u8{ "html", "body", "table", "tbody", "tr" }) |name| {
+        var children = doc.children(node);
+        if (std.mem.eql(u8, name, "body")) try testing.expectEqualStrings("head", doc.element(children.next().?).?.name);
+        node = children.next().?;
+        try testing.expectEqualStrings(name, (doc.element(node) orelse return error.TextNode).name);
+        try testing.expectEqual(null, children.next());
     }
 }

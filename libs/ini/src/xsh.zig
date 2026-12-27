@@ -126,6 +126,7 @@ pub const Document = struct {
         value: Value,
         failure: ?*Failure,
     ) Error!void {
+        if (self.globals.contains(section_name)) return fail(alloc, failure, error.DuplicateKey, "`{s}` is a key and a section", .{section_name});
         const entry = try self.sections.getOrPut(alloc, section_name);
         if (!entry.found_existing) entry.value_ptr.* = .{};
         if (entry.value_ptr.fields.contains(name)) return fail(alloc, failure, error.DuplicateKey, "duplicate key `{s}`", .{name});

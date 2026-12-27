@@ -74,7 +74,7 @@ pub fn parse(bytes: []const u8) Error!Code {
         if (byte < '0' or byte > '9') return error.InvalidCode;
         value = value * 10 + (byte - '0');
     }
-    return .fromInt(@intCast(value));
+    return std.enums.fromInt(Code, value) orelse .unknown;
 }
 
 /// Decode a `grpc-message` field. Every byte stands for itself except `%`,
@@ -169,6 +169,8 @@ test "grpc-status parses decimal and nothing else" {
     try testing.expectEqual(Code.resource_exhausted, try parse("8"));
     try testing.expectEqual(Code.unauthenticated, try parse("016"));
     try testing.expectEqual(Code.internal, try parse("13"));
+    try testing.expectEqual(Code.unknown, try parse("256"));
+    try testing.expectEqual(Code.unknown, try parse("999"));
 
     try testing.expectError(error.Missing, parse(""));
     try testing.expectError(error.InvalidCode, parse("-1"));

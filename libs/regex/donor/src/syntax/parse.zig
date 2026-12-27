@@ -43,7 +43,7 @@ fn parseTrusted(c: Context, pattern: []const u8) Error!Ast {
         },
         .rust => if (c.syntax.unicode_sets or (c.syntax.regex_lite and !c.syntax.utf8)) return notInDialect(c),
     }
-    var p: Parser = .{ .arena = c.arena, .pattern = pattern, .limits = c.limits, .diagnostic = c.diagnostic, .lookaround = c.syntax.regex_lite_lookaround };
+    var p: Parser = .{ .arena = c.arena, .pattern = pattern, .limits = c.limits, .diagnostic = c.diagnostic, .regex_lite = c.syntax.regex_lite, .lookaround = c.syntax.regex_lite_lookaround };
     p.finite_reference = c.syntax.regex_lite_finite_reference and !c.syntax.case_insensitive and !c.syntax.swap_greed;
     const ast = try p.run(c.syntax.ignore_whitespace);
     if (p.has_lookbehind) {
@@ -53,7 +53,9 @@ fn parseTrusted(c: Context, pattern: []const u8) Error!Ast {
             if (node.kind == .lookaround and node.kind.lookaround.direction == .behind and
                 widths[@backingInt(node.kind.lookaround.sub)] == null)
                 return p.fail(node.span.start, node.span.end, .variable_lookbehind);
-            widths[i] = ast.scalarWidth(node.kind, widths[0..i]);
+            // regex-lite forgets what is under `{0}`, whatever its width.
+            const gone = c.syntax.regex_lite and node.kind == .repetition and node.kind.repetition.max == 0;
+            widths[i] = if (gone) 0 else ast.scalarWidth(node.kind, widths[0..i]);
         }
     }
     return ast;
@@ -97,6 +99,7 @@ const Parser = struct {
     class_items: std.ArrayList(Ast.ClassItem) = .empty,
     children: std.ArrayList(Ast.Index) = .empty,
     captures: u32 = 0,
+    regex_lite: bool,
     names: std.ArrayList([]const u8) = .empty,
 
     fn fail(p: *Parser, start: u32, stop: u32, reason: Reason) error{Invalid} {
@@ -477,10 +480,20 @@ const Parser = struct {
             p.at += 1;
             greedy = false;
         }
-        const target = frame.items.pop() orelse return p.fail(start, p.at, .repetition_missing);
-        const target_node = p.nodes.items[@backingInt(target)];
-        if (target_node.kind == .flags) return p.fail(start, p.at, .repetition_missing);
-        try frame.items.append(p.arena, try p.add(target_node.span.start, .{ .repetition = .{ .min = min, .max = max, .greedy = greedy, .sub = target } }));
+        const items = frame.items.items;
+        var after = items.len;
+        while (after > 0) : (after -= 1) {
+            const switched = switch (p.nodes.items[@backingInt(items[after - 1])].kind) {
+                .flags => |set| set,
+                else => break,
+            };
+            // In regex-lite, `a(?i)*` repeats the `a`. Whether `U` turned the
+            // repetition around isn't known here.
+            if (!p.regex_lite or switched.set.swap_greed or switched.clear.swap_greed) return p.fail(start, p.at, .repetition_missing);
+        }
+        if (after == 0) return p.fail(start, p.at, .repetition_missing);
+        const target = items[after - 1];
+        items[after - 1] = try p.add(p.nodes.items[@backingInt(target)].span.start, .{ .repetition = .{ .min = min, .max = max, .greedy = greedy, .sub = target } });
     }
 
     fn count(p: *Parser, start: u32) Error!u32 {

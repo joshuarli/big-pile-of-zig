@@ -392,6 +392,14 @@ test "a line continuation accepts U+2028" {
     try testing.expectEqualStrings("one two", parsed.value.string);
 }
 
+test "a string may hold U+2028 and U+2029, as in JSON" {
+    for ([_][]const u8{ "\"a\u{2028}b\u{2029}\"", "'a\u{2028}\\x62\u{2029}'" }) |source| {
+        var parsed = try parseFromSlice(Value, testing.allocator, source, .{});
+        defer parsed.deinit();
+        try testing.expectEqualStrings("a\u{2028}b\u{2029}", parsed.value.string);
+    }
+}
+
 test "the source must be UTF-8" {
     inline for (.{ "\xFF", "\"\xFF\"" }) |source| {
         try testing.expectError(

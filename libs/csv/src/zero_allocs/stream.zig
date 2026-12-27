@@ -1,216 +1,79 @@
+const std = @import("std");
 const common = @import("../common.zig");
 const CsvReadError = common.CsvReadError;
-const ParseBoolError = common.ParseBoolError;
-const decode = @import("../internal/decode_writer.zig");
-const std = @import("std");
 
-// DO NOT CHANGE
 const chunk_size = 64;
-const ChunkMask = u64;
-const quotes: @Vector(chunk_size, u8) = @splat(@as(u8, '"'));
 
-const ChunkWriteRes = enum { FINISHED_FIELD, PARTIAL_FIELD, WROTE_NOTHING };
-const ChunkFieldCover = enum(u8) { COMPLETE, INCOMPLETE, INVALID };
+/// Checks the input one chunk at a time, whatever the chunks cut in two.
+const Checker = struct {
+    state: enum {
+        field_start,
+        plain,
+        quoted,
+        /// After a quote in quoted text: it ends the text or escapes a quote.
+        quote,
+        /// After text that follows the closing quote.
+        stray,
+        /// After the first half of a line ending.
+        line_end,
+    } = .field_start,
 
-/// Creates match bit string
-fn match(ch: u8, slice: []const u8) u64 {
-    var res: u64 = 0;
-    for (slice, 0..) |c, i| {
-        res |= @as(u64, @intFromBool(c == ch)) << @truncate(i);
-    }
-    return res;
-}
-
-/// Calculates quoted region mask
-fn quotedRegions(m: u64) u64 {
-    var x: u64 = m;
-    var res: u64 = x;
-    while (x != 0) : (x = x & x - 1) {
-        const x1: u64 = @bitCast(-%@as(i64, @bitCast(x)));
-        res = res ^ (x1 ^ x);
-    }
-    return res;
-}
-
-const Chunk = struct {
-    quoted: ChunkMask = 0,
-    quotes: ChunkMask = 0,
-    crs: ChunkMask = 0,
-    next_delim_track: ChunkMask = 0,
-    delims: ChunkMask = 0,
-    bytes: [chunk_size]u8 = undefined,
-    field_cover: ChunkFieldCover = .INCOMPLETE,
-    len: u8 = 0,
-    offset: u8 = 0,
-    end_seps_passed: bool = false,
-    opts: common.CsvOpts = .{},
-
-    pub fn clear(self: *@This()) void {
-        self.quoted = 0;
-        self.quotes = 0;
-        self.crs = 0;
-        self.next_delim_track = 0;
-        self.delims = 0;
-        self.len = 0;
-        self.offset = 0;
-        self.field_cover = .INVALID;
-    }
-
-    fn populate(self: *@This(), prev: *const Chunk) CsvReadError!ChunkFieldCover {
-        const chunk = self.bytes[0..self.len];
-        const quote = self.opts.column_quote;
-        const comma = self.opts.column_delim;
-        const cr = self.opts.column_line_end_prefix;
-        const lf = self.opts.column_line_end;
-
-        self.quotes = match(quote, chunk);
-        const commas = match(comma, chunk);
-        self.crs = if (cr) |r| match(r, chunk) else 0;
-        var lfs = match(lf, chunk);
-
-        // Add a "terminator" chunk
-        if (chunk.len < chunk_size) {
-            lfs |= @as(u64, 1) << @truncate(chunk.len);
+    fn check(self: *Checker, bytes: []const u8, at_end: bool, opts: common.CsvOpts) CsvReadError!void {
+        for (bytes) |byte| {
+            const quote = byte == opts.column_quote;
+            self.state = switch (self.state) {
+                .quoted => if (quote) .quote else .quoted,
+                .line_end => if (byte == opts.column_line_end) .field_start else return error.InvalidLineEnding,
+                .field_start, .plain, .quote, .stray => if (quote) switch (self.state) {
+                    .field_start, .quote => .quoted,
+                    else => return error.UnexpectedQuote,
+                } else if (byte == opts.column_delim or byte == opts.column_line_end or byte == opts.column_line_end_prefix) state: {
+                    if (self.state == .stray) return error.QuotePrematurelyTerminated;
+                    break :state if (byte == opts.column_line_end_prefix) .line_end else .field_start;
+                } else switch (self.state) {
+                    .field_start, .plain => .plain,
+                    else => .stray,
+                },
+            };
         }
-
-        const carry: u64 = @bitCast(-%@as(
-            i64,
-            @bitCast(prev.quoted >> (chunk_size - 1)),
-        ));
-        self.quoted = quotedRegions(self.quotes) ^ carry;
-
-        const unquoted = ~self.quoted;
-
-        const delim_commas = commas & unquoted;
-        const delim_crs = self.crs & unquoted;
-        const delim_lfs = lfs & unquoted;
-        self.next_delim_track = delim_commas | delim_crs | delim_lfs;
-        self.delims = self.next_delim_track;
-
-        const expected_lfs = (delim_crs << 1) | (prev.crs >> (chunk_size - 1));
-        const mcheck_lfs = expected_lfs & delim_lfs;
-
-        if (@popCount(expected_lfs) != @popCount(mcheck_lfs)) {
-            return CsvReadError.InvalidLineEnding;
-        }
-
-        defer {
-            // if we ended on a CR previously, make sure to clear it from the
-            // field separators, otherwise we end up getting a bad start position
-            // We don't remove it from field_seps since we need it for line
-            // ending validation
-            if (prev.crs & (1 << (chunk_size - 1)) != 0) {
-                self.clearNextDelim();
-            }
-        }
-
-        const expected_start_seps = (self.stringStarts() & ~(prev.stringEnds() >> (chunk_size - 1)));
-        const expected_end_seps = ((self.stringEnds() << 1) | (prev.stringEnds() >> (chunk_size - 1))) & (~self.stringStarts());
-        const delim_seps_start = (self.delims << 1) | (prev.delims >> (chunk_size - 1));
-
-        const mcheck_delim_end = self.delims & expected_end_seps;
-        const mcheck_delim_start = delim_seps_start & expected_start_seps;
-
-        self.end_seps_passed = @popCount(expected_end_seps) == @popCount(mcheck_delim_end);
-        const start_seps_passed = @popCount(expected_start_seps) == @popCount(mcheck_delim_start);
-
-        if (!start_seps_passed) {
-            return CsvReadError.UnexpectedQuote;
-        }
-
-        return .INCOMPLETE;
-    }
-
-    pub fn readFrom(self: *@This(), reader: anytype, prev: *const Chunk) !void {
-        self.offset = 0;
-        self.len = @truncate(try reader.readSliceShort(&self.bytes));
-        self.field_cover = try self.populate(prev);
-    }
-
-    fn strings(self: *const @This()) u64 {
-        return self.quotes | self.quoted;
-    }
-
-    fn stringStarts(self: *const @This()) u64 {
-        const str = self.strings();
-        return str & ~(str << 1);
-    }
-
-    fn stringEnds(self: *const @This()) u64 {
-        const str = self.strings();
-        return str & ~(str >> 1);
-    }
-
-    fn nextDelim(self: *const @This()) u8 {
-        return @intCast(@ctz(self.next_delim_track));
-    }
-
-    fn clearNextDelim(self: *@This()) void {
-        self.next_delim_track = self.next_delim_track & ~(@as(u64, 1) << @truncate(self.nextDelim()));
-    }
-
-    fn atEnd(self: *const @This()) bool {
-        return self.len < chunk_size;
-    }
-
-    fn consumed(self: *const @This()) bool {
-        return self.offset >= self.len;
-    }
-
-    fn isEnd(self:*const @This()) bool {
-        const chunk = self.bytes[self.offset .. self.len];
-        if (chunk.len == 0) return true;
-        if (chunk.len == 1 and chunk[0] == self.opts.column_line_end) return true;
-        if (self.opts.column_line_end_prefix) |cr| {
-            if (chunk.len == 2 and chunk[0] == cr and chunk[1] == self.opts.column_line_end) return true;
-        }
-        return false;
+        if (self.state == .stray) return error.QuotePrematurelyTerminated;
+        if (at_end) switch (self.state) {
+            .quoted => return error.UnexpectedEndOfFile,
+            .line_end => return error.InvalidLineEnding,
+            else => {},
+        };
     }
 };
 
-const ParserState = struct {
-    prev_chunk: Chunk = .{},
-    cur_chunk: Chunk = .{},
-    next_chunk: Chunk = .{},
-
-    field_separators: u64 = 0,
-
-    at_end: bool = false,
-    need_init: bool = true,
-    erred: bool = false,
-    field_start: bool = true,
-};
-
-/// Fast fields parser
-/// Parses individual fields and marks fields at the end of a row
+/// Parses individual fields and marks fields at the end of a row. It reads the
+/// input in small chunks, and never more than one chunk past a field. A chunk
+/// that is malformed fails before any field that it completes.
 pub fn Parser(comptime Reader: type, comptime Writer: type) type {
     return struct {
         pub const ReadError = Reader.Error || CsvReadError || error{EndOfStream};
         pub const WriteError = Writer.Error;
         pub const Error = ReadError || WriteError;
         _reader: Reader,
-        _state: ParserState = .{},
         _opts: common.CsvOpts = .{},
+        _buffer: [chunk_size]u8 = undefined,
+        _start: usize = 0,
+        _end: usize = 0,
+        _checker: Checker = .{},
+        /// The chunks read for the current field.
+        _chunks: usize = 0,
+        _at_end: bool = false,
+        /// A field comes next even when no byte does: at the start of the
+        /// input and after a delimiter.
+        _field_due: bool = true,
         _row_end: bool = false,
+        /// A read that failed after a complete field. The next call returns it.
+        _failure: ?Error = null,
+        _erred: bool = false,
 
         /// Initializes a parser
         pub fn init(reader: Reader, opts: common.CsvOpts) @This() {
             std.debug.assert(opts.valid());
-            return @This(){
-                ._reader = reader,
-                ._opts = opts,
-                ._state = ParserState{
-                    .prev_chunk = Chunk{
-                        .opts = opts,
-                    },
-                    .next_chunk = Chunk{
-                        .opts = opts,
-                    },
-                    .cur_chunk = Chunk{
-                        .opts = opts,
-                    },
-                },
-            };
+            return .{ ._reader = reader, ._opts = opts };
         }
 
         pub fn atRowEnd(self: *const @This()) bool {
@@ -219,198 +82,90 @@ pub fn Parser(comptime Reader: type, comptime Writer: type) type {
 
         /// Returns if a parser is done
         pub fn done(self: *const @This()) bool {
-            if (self._state.erred) {
-                return true;
-            }
-            if (self._state.field_start) {
-                return false;
-            }
-            if (self._state.need_init) {
-                return false;
-            }
-            if (self._state.cur_chunk.consumed()) {
-                if (self._state.cur_chunk.atEnd()) {
-                    return true;
-                }
-                if (self._state.next_chunk.len == 0) {
-                    return true;
-                }
-            } else if (self._state.cur_chunk.atEnd() and self._state.cur_chunk.isEnd()) {
-                return true;
-            }
-            return false;
-        }
-
-        fn nextChunk(self: *@This()) Error!void {
-            std.debug.assert(self._state.prev_chunk.len <= chunk_size);
-            std.debug.assert(self._state.cur_chunk.len <= chunk_size);
-            std.debug.assert(self._state.next_chunk.len <= chunk_size);
-
-            defer self._state.need_init = false;
-            const at_end = self._state.next_chunk.atEnd();
-
-            const tmp = self._state.prev_chunk;
-            self._state.prev_chunk = self._state.cur_chunk;
-            self._state.cur_chunk = self._state.next_chunk;
-            self._state.next_chunk = tmp;
-
-            if (!self._state.need_init and at_end) {
-                self._state.next_chunk.clear();
-                return;
-            }
-
-            // Don't read from a reader when we're done
-            std.debug.assert(!self.done());
-            try self._state.next_chunk.readFrom(&self._reader, &self._state.cur_chunk);
+            if (self._erred) return true;
+            if (self._field_due or self._failure != null) return false;
+            return self._at_end and self._start == self._end;
         }
 
         /// Gets the next CSV field
         pub fn next(self: *@This(), writer: *Writer) Error!void {
-            if (self.done()) {
-                return;
-            }
-            var d = decode.init(writer, self._opts);
-            self.nextImpl(&d) catch |err| {
-                self._state.erred = true;
+            if (self.done()) return;
+            self.field(writer) catch |err| {
+                self._erred = true;
                 return err;
             };
         }
 
-        /// Gets the next CSV field
-        fn nextImpl(self: *@This(), writer: anytype) Error!void {
-            std.debug.assert(!self.done());
-            // lazy init our parser
-            if (self._state.need_init) {
-                self._state.next_chunk.delims = @as(ChunkMask, 1 << @truncate(chunk_size - 1));
-                self._state.next_chunk.next_delim_track = @as(ChunkMask, 1 << @truncate(chunk_size - 1));
-                try self.nextChunk();
-                try self.nextChunk();
-                std.debug.assert(!self._state.need_init);
-                _ = try self.validateChunk();
+        fn field(self: *@This(), writer: *Writer) Error!void {
+            if (self._failure) |err| return err;
+            self._field_due = false;
+            self._chunks = 0;
+            if (try self.peek() == self._opts.column_quote) {
+                self._start += 1;
+                try self.quotedText(writer);
+            } else {
+                try self.plainText(writer);
             }
-
-            self._state.field_start = false;
-            self._row_end = false;
-
-            const MAX_ITER = self._opts.max_iter;
-            var index: usize = 0;
-            while (index < MAX_ITER) : (index += 1) {
-                const write_state = try self.writeChunk(writer);
-                switch (write_state) {
-                    .FINISHED_FIELD => return,
-                    else => {},
-                }
-
-                try self.nextChunk();
-                _ = try self.validateChunk();
+            const end = try self.peek();
+            if (end != null) self._start += 1;
+            self._field_due = end == self._opts.column_delim;
+            self._row_end = !self._field_due;
+            if (end != null and end == self._opts.column_line_end_prefix) {
+                _ = try self.peek();
+                self._start += 1;
             }
-
-            return CsvReadError.InternalLimitReached;
+            // `done` has to know whether anything follows.
+            _ = self.peek() catch |err| {
+                self._failure = err;
+            };
         }
 
-        fn writeChunk(self: *@This(), writer: anytype) Error!ChunkWriteRes {
-            const cr = self._opts.column_line_end_prefix;
-            const lf = self._opts.column_line_end;
-            const comma = self._opts.column_delim;
-
-            std.debug.assert(self._state.cur_chunk.len <= chunk_size);
-            if (self._state.cur_chunk.len == 0) {
-                return .FINISHED_FIELD;
+        fn quotedText(self: *@This(), writer: *Writer) Error!void {
+            const quote = self._opts.column_quote;
+            while (true) {
+                const bytes = try self.buffered();
+                const length = std.mem.indexOfScalar(u8, bytes, quote) orelse bytes.len;
+                try writer.writeAll(bytes[0..length]);
+                self._start += length;
+                if (length == bytes.len) continue;
+                self._start += 1;
+                if (try self.peek() != quote) return;
+                self._start += 1;
+                try writer.writeByte(quote);
             }
-
-            if (self._state.cur_chunk.consumed()) {
-                return .WROTE_NOTHING;
-            }
-
-            var offset = self._state.cur_chunk.offset;
-            if (offset == 0) {
-                if (self._state.prev_chunk.len > 0) {
-                    if (self._state.prev_chunk.bytes[self._state.prev_chunk.len - 1] == cr) {
-                        if (self._state.cur_chunk.bytes[offset] == lf) {
-                            offset = 1;
-                        }
-                    }
-                }
-            }
-            std.debug.assert(offset <= chunk_size);
-            std.debug.assert(offset < self._state.cur_chunk.len);
-
-            if (self._state.cur_chunk.next_delim_track == 0) {
-                const field = self._state.cur_chunk.bytes[offset..self._state.cur_chunk.len];
-                if (field[field.len - 1] == comma) {
-                    self._state.field_start = true;
-                }
-                try writer.writeAll(field);
-                self._state.cur_chunk.offset = chunk_size + 1;
-                return .PARTIAL_FIELD;
-            }
-
-            const out_delim = self._state.cur_chunk.nextDelim();
-            std.debug.assert(out_delim <= chunk_size);
-
-            const end_index = @min(out_delim, self._state.cur_chunk.len - 1);
-            std.debug.assert(end_index < chunk_size);
-            std.debug.assert(end_index < self._state.cur_chunk.len);
-
-            const field = self._state.cur_chunk.bytes[offset..out_delim];
-            var row_end = false;
-
-            if (self._state.cur_chunk.atEnd() or self._state.next_chunk.len == 0) {
-                if (out_delim >= self._state.cur_chunk.len) {
-                    row_end = true;
-                }
-            }
-            if (self._state.cur_chunk.bytes[end_index] == cr) {
-                row_end = true;
-            } else if (self._state.cur_chunk.bytes[end_index] == lf) {
-                row_end = true;
-            }
-
-            if (self._state.cur_chunk.bytes[end_index] == comma) {
-                self._state.field_start = true;
-                row_end = false;
-            }
-
-            try writer.writeAll(field);
-
-            self._state.cur_chunk.offset = out_delim + 1;
-            self._state.cur_chunk.clearNextDelim();
-
-            if (self._state.cur_chunk.bytes[end_index] == cr) {
-                self._state.cur_chunk.offset = out_delim + 2;
-                self._state.cur_chunk.clearNextDelim();
-                row_end = true;
-            }
-            self._row_end = row_end;
-            return .FINISHED_FIELD;
         }
 
-        fn validateChunk(self: *@This()) CsvReadError!ChunkFieldCover {
-            const cr = self._opts.column_line_end_prefix;
-            if (self._state.cur_chunk.atEnd() or self._state.next_chunk.len == 0) {
-                const last_bit_quoted = (self._state.cur_chunk.quoted >> @truncate(chunk_size - 1)) & 1;
-                const last_quote_end = (self._state.cur_chunk.stringEnds() >> @truncate(chunk_size - 1)) & 1;
-                if (last_bit_quoted == 1 and last_quote_end != 0) {
-                    return CsvReadError.UnexpectedEndOfFile;
-                }
-
-                if (self._state.cur_chunk.len > 0) {
-                    if (self._state.cur_chunk.bytes[self._state.cur_chunk.len - 1] == cr) {
-                        return CsvReadError.InvalidLineEnding;
-                    }
-                } else if (self._state.prev_chunk.len > 0) {
-                    if (self._state.prev_chunk.bytes[self._state.prev_chunk.len - 1] == cr) {
-                        return CsvReadError.InvalidLineEnding;
-                    }
-                }
-            } else if (!self._state.cur_chunk.end_seps_passed) {
-                return CsvReadError.QuotePrematurelyTerminated;
+        fn plainText(self: *@This(), writer: *Writer) Error!void {
+            const opts = self._opts;
+            while (true) {
+                const bytes = try self.buffered();
+                const length = for (bytes, 0..) |byte, i| {
+                    if (byte == opts.column_delim or byte == opts.column_line_end or byte == opts.column_line_end_prefix) break i;
+                } else bytes.len;
+                try writer.writeAll(bytes[0..length]);
+                self._start += length;
+                if (length < bytes.len or bytes.len == 0) return;
             }
+        }
 
-            if (self._state.cur_chunk.next_delim_track != 0) {
-                return .COMPLETE;
+        fn peek(self: *@This()) Error!?u8 {
+            const bytes = try self.buffered();
+            return if (bytes.len == 0) null else bytes[0];
+        }
+
+        /// The bytes that are checked and not used yet. Empty only at the end
+        /// of the input.
+        fn buffered(self: *@This()) Error![]const u8 {
+            if (self._start == self._end and !self._at_end) {
+                if (self._chunks == self._opts.max_iter) return error.InternalLimitReached;
+                self._chunks += 1;
+                self._start = 0;
+                self._end = 0;
+                self._end = try self._reader.readSliceShort(&self._buffer);
+                self._at_end = self._end < chunk_size;
+                try self._checker.check(self._buffer[0..self._end], self._at_end, self._opts);
             }
-            return .INCOMPLETE;
+            return self._buffer[self._start..self._end];
         }
     };
 }

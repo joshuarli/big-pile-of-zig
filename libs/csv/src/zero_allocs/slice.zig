@@ -316,8 +316,6 @@ pub const FieldParser = struct {
             const match_commas = match(comma, chunk);
 
             const match_crs = if (cr) |r| match(r, chunk) else @as(u64, 0);
-            defer self._state.prev_cr = match_crs;
-
             var match_lfs = match(lf, chunk);
 
             const len: u8 = extract;
@@ -337,6 +335,7 @@ pub const FieldParser = struct {
 
             const field_commas = match_commas & unquoted;
             const field_crs = match_crs & unquoted;
+            defer self._state.prev_cr = field_crs;
             const field_lfs = match_lfs & unquoted;
 
             const expected_lfs = (field_crs << 1) | (self._state.prev_cr >> (chunk_size - 1));
@@ -371,7 +370,7 @@ pub const FieldParser = struct {
             const expected_starts = quote_starts & ~(self._state.prev_quote_ends >> (chunk_size - 1));
             defer self._state.prev_quote_ends = quote_ends;
 
-            const at_end = self.startPos() + chunk_size >= self._text.len;
+            const at_end = next_chunk_start + chunk_size >= self._text.len;
 
             if (at_end) {
                 const last_bit_quoted = (quoted >> @truncate(chunk_size - 1)) & 1;
@@ -393,7 +392,7 @@ pub const FieldParser = struct {
             const masked_end_seps = self._state.field_separators & expected_end_seps;
             const masked_sep_start = field_seps_start & expected_starts;
 
-            if (!at_end and expected_end_seps != masked_end_seps) {
+            if (expected_end_seps != masked_end_seps) {
                 self.err = CsvReadError.QuotePrematurelyTerminated;
                 return null;
             }
@@ -437,6 +436,10 @@ pub const FieldParser = struct {
                 // Additionally, we need to not output an empty field on the LF
                 self._state.field_separators = 0;
                 self._state.skip = true;
+                // The LF can be the last byte, so no chunk is left to check it
+                if (end_pos + 1 >= self._text.len or self._text[end_pos + 1] != lf) {
+                    self.err = CsvReadError.InvalidLineEnding;
+                }
             }
         }
 

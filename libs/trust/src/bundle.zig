@@ -75,7 +75,10 @@ fn anchorCertificate(alloc: std.mem.Allocator, body: []const u8) Error!Certifica
 /// Decode every certificate in `pem`. All returned slices belong to `alloc`.
 pub fn parse(alloc: std.mem.Allocator, pem: []const u8) Error![]Certificate {
     var certificates: std.ArrayList(Certificate) = .empty;
-    errdefer certificates.deinit(alloc);
+    errdefer {
+        for (certificates.items) |certificate| alloc.free(certificate.der);
+        certificates.deinit(alloc);
+    }
 
     var rest = pem;
     while (true) {
@@ -100,7 +103,8 @@ pub fn parse(alloc: std.mem.Allocator, pem: []const u8) Error![]Certificate {
             }
             const body_start = line.text.len + 1;
             const body = rest[body_start .. body_start + body_len];
-            try certificates.append(alloc, try anchorCertificate(alloc, body));
+            try certificates.ensureUnusedCapacity(alloc, 1);
+            certificates.appendAssumeCapacity(try anchorCertificate(alloc, body));
             rest = section_end;
         } else {
             if (!explanatoryTextIsValid(line.text)) return error.MalformedMarker;

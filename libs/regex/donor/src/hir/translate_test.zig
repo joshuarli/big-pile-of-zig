@@ -369,6 +369,7 @@ fn anyTranslation(_: void, case: *shakedown.Case) !void {
     const s = case.source;
     const n = shakedown.gen.intRange(s, usize, 0, 32);
     const pattern = try case.gpa.alloc(u8, n);
+    defer case.gpa.free(pattern);
     for (pattern) |*b| b.* = alphabet[shakedown.gen.intRange(s, usize, 0, alphabet.len - 1)];
     const options = [_]Syntax{ .{}, .{ .unicode = false }, .{ .utf8 = false, .unicode = false }, .{ .case_insensitive = true }, ecma, annex_b, sets, with(ecma, true), with(annex_b, true), with(sets, true) };
     const syntax = options[shakedown.gen.intRange(s, usize, 0, options.len - 1)];

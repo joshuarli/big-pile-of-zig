@@ -28,7 +28,6 @@ pub const Error = error{ SyntaxError, OutOfMemory };
 /// so recursive descent cannot overflow the stack on hostile input.
 const max_depth = 256;
 
-const line_separator_message = "U+2028 and U+2029 must be escaped in a string";
 const name_escape_message = "a name escape is `\\u` and four hexadecimal digits";
 const string_line_message = "a string cannot span lines without a backslash";
 const string_end_message = "the string does not end";
@@ -224,11 +223,8 @@ fn parseString(self: *Parser) Error![]const u8 {
             i += 1;
             continue;
         }
-        const sequence = self.sequenceAt(i);
-        if (sequence.cp == 0x2028 or sequence.cp == 0x2029) {
-            return self.failAt(i, i + sequence.len, line_separator_message, .{});
-        }
-        i += sequence.len;
+        // U+2028 and U+2029 end a line, but may stand in a string as in JSON.
+        i += self.sequenceAt(i).len;
     }
     return self.failAt(start - 1, self.source.len, string_end_message, .{});
 }
@@ -256,9 +252,6 @@ fn parseEscapedString(self: *Parser, quote: u8, start: usize) Error![]const u8 {
             continue;
         }
         const sequence = self.sequenceAt(self.index);
-        if (sequence.cp == 0x2028 or sequence.cp == 0x2029) {
-            return self.failAt(self.index, self.index + sequence.len, line_separator_message, .{});
-        }
         try out.appendSlice(self.allocator, self.source[self.index..][0..sequence.len]);
         self.index += sequence.len;
     }

@@ -222,3 +222,20 @@ test "hold: STORE and DEFLATE ZIP fixtures match their libarchive manifests" {
         }
     }
 }
+
+test "a GNU header refuses an owner past its field" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    var tw: archive.tar.Writer = .init(&out.writer, &.{}, .{ .format = .gnu });
+    // Eight bytes in base-256 hold a sign and 62 bits.
+    const most = std.math.maxInt(u62);
+    try std.testing.expectError(error.Unrepresentable, tw.add(.{ .entry = .{ .name = "a", .gid = most + 1 } }, ""));
+    try tw.add(.{ .entry = .{ .name = "a", .uid = most, .gid = most } }, "");
+    try tw.finish();
+    var in: std.Io.Reader = .fixed(out.written());
+    var tr: archive.tar.Reader = .init(std.testing.allocator, &in, &.{}, .{});
+    defer tr.deinit();
+    const entry = (try tr.next()).?;
+    try std.testing.expectEqual(most, entry.uid.?);
+    try std.testing.expectEqual(most, entry.gid.?);
+}

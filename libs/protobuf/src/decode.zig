@@ -458,17 +458,28 @@ fn appendPacked(
     field: Field,
 ) Error!void {
     const payload = try payloadBytes(ctx, field.expect(.len));
-    var iterator: Field.Len.PackedIterator(E, packedEncoding(f.elem)) = .{
+    const Number = if (f.elem == .@"enum") i32 else E;
+    var iterator: Field.Len.PackedIterator(Number, packedEncoding(f.elem)) = .{
         .data = payload,
         .pos = 0,
     };
-    while (try iterator.next()) |element| try list.append(ctx.gpa, element);
+    while (try iterator.next()) |number| {
+        try list.append(ctx.gpa, if (comptime f.elem == .@"enum")
+            std.enums.fromInt(E, number) orelse return Error.UnknownEnumValue
+        else
+            number);
+    }
 }
 
 /// The bytes of a length-delimited field, borrowed or copied depending on the
 /// source.
 fn payloadBytes(ctx: *Ctx, len: Field.Len) Error![]const u8 {
-    return if (ctx.copy) len.bytesAlloc(ctx.gpa) else len.data();
+    if (ctx.copy) return len.bytesAlloc(ctx.gpa);
+    return len.data() catch |err| switch (err) {
+        // The buffer is the whole input.
+        error.NotBuffered => error.Truncated,
+        else => |other| other,
+    };
 }
 
 fn packedEncoding(comptime elem: proto.Elem) wire.Encoding {
@@ -477,4 +488,50 @@ fn packedEncoding(comptime elem: proto.Elem) wire.Encoding {
         .@"enum" => .varint,
         else => @compileError("only numbers pack"),
     };
+}
+
+const testing = std.testing;
+
+const TestNote = struct {
+    pub const protobuf: proto.Descriptor(@This()) = .{
+        .marks = proto.field(1),
+        .text = proto.string(2),
+        .stamp = proto.fixed(3),
+    };
+    marks: []const enum(i32) { none = 0, low = -1, high = 2 } = &.{},
+    text: []const u8 = "",
+    stamp: u64 = 0,
+};
+
+test "packed enum values are read, and one without a tag is refused" {
+    const low = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01";
+    var parsed = try decodeFromSlice(TestNote, testing.allocator, "\x0a\x0c\x02\x00" ++ low, .{});
+    defer parsed.deinit();
+    try testing.expectEqualDeep(TestNote{ .marks = &.{ .high, .none, .low } }, parsed.value);
+    try testing.expectError(error.UnknownEnumValue, decodeFromSlice(TestNote, testing.allocator, "\x0a\x01\x07", .{}));
+}
+
+test "a cut message is truncated, whatever holds it" {
+    const cut = [_][]const u8{
+        "\x80", // a tag
+        "\x12\x05abc", // a string
+        "\x19\x01\x02", // a fixed integer
+        "\x12\x80\x80\x80\x80\x80\x20a", // a string of a terabyte
+    };
+    for (cut) |bytes| {
+        try testing.expectError(error.Truncated, decodeFromSlice(TestNote, testing.allocator, bytes, .{}));
+        var fixed: Io.Reader = .fixed(bytes);
+        var step: [1]u8 = undefined;
+        var limited: Io.Reader.Limited = .init(&fixed, .unlimited, &step);
+        try testing.expectError(error.Truncated, decode(TestNote, testing.allocator, &limited.interface, .{}));
+    }
+}
+
+test "a reader with a small buffer gives a fixed integer" {
+    var fixed: Io.Reader = .fixed("\x19\x01\x00\x00\x00\x00\x00\x00\x80");
+    var step: [1]u8 = undefined;
+    var limited: Io.Reader.Limited = .init(&fixed, .unlimited, &step);
+    var parsed = try decode(TestNote, testing.allocator, &limited.interface, .{});
+    defer parsed.deinit();
+    try testing.expectEqual(1 << 63 | 1, parsed.value.stamp);
 }

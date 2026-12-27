@@ -96,3 +96,48 @@ test "formula escaping covers a leading tab and carriage return" {
     defer alloc.free(text);
     try std.testing.expectEqualStrings("\"'\t=1\",\"'\r=1\",x\t=1\n", text);
 }
+
+/// The fields of `text`, one per line, as the stream parser and the slice
+/// parser find them. A malformed text gives null for both.
+fn bothParsers(arena: std.mem.Allocator, text: []const u8) !?[]const u8 {
+    var streamed: std.Io.Writer.Allocating = .init(arena);
+    const reader: std.Io.Reader = .fixed(text);
+    var stream = csv.zero_allocs.stream.init(reader, std.Io.Writer, .{});
+    const stream_ok = while (!stream.done()) {
+        stream.next(&streamed.writer) catch break false;
+        try streamed.writer.writeAll(if (stream.atRowEnd()) "$\n" else "|\n");
+    } else true;
+
+    var sliced: std.Io.Writer.Allocating = .init(arena);
+    var slices = csv.zero_allocs.slice.fieldsInit(text, .{});
+    while (slices.next()) |item| {
+        try item.field.decode(&sliced.writer);
+        try sliced.writer.writeAll(if (item.row_end) "$\n" else "|\n");
+    }
+    try std.testing.expectEqual(stream_ok, slices.err == null);
+    if (!stream_ok) return null;
+    try std.testing.expectEqualStrings(sliced.written(), streamed.written());
+    return streamed.written();
+}
+
+test "a field can end anywhere in a chunk" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const padding: [140]u8 = @splat('x');
+    for (0..padding.len) |length| {
+        const pad = padding[0..length];
+        for ([_][]const u8{ "", "a", "\"", "a\"", "\r", "\r\n", "a\",\"b" }) |second| {
+            var output: std.Io.Writer.Allocating = .init(alloc);
+            try csv.writer.rowStr(&output.writer, &.{ pad, second }, .{});
+            try csv.writer.rowStr(&output.writer, &.{ "", "end" }, .{});
+            const wanted = try std.mem.concat(alloc, u8, &.{ pad, "|\n", second, "$\n|\nend$\n" });
+            try std.testing.expectEqualStrings(wanted, (try bothParsers(alloc, output.written())).?);
+        }
+        for ([_][]const u8{ "\rx", "\r", "\"\"x", "\"\"x\n", "\"" }) |stray| {
+            const text = try std.mem.concat(alloc, u8, &.{ pad, if (stray[0] == '"') "," else "", stray });
+            try std.testing.expectEqual(null, try bothParsers(alloc, text));
+        }
+        _ = arena.reset(.retain_capacity);
+    }
+}
