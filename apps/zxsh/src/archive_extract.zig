@@ -717,8 +717,7 @@ const Run = struct {
         while (pending.pop()) |directory_path| {
             const found = self.children(self.holder, directory_path) catch |err| switch (err) {
                 error.OutOfMemory => return err,
-                // What cannot be listed was there before and is left as it is.
-                error.Failed => continue,
+                error.Failed => if (try self.closedByOthers(directory_path)) continue else return err,
             };
             for (found) |child| {
                 try self.checkpoint();
@@ -732,6 +731,23 @@ const Run = struct {
                 }
             }
         }
+    }
+
+    /// Whether a directory cannot be listed because another user closed it. No extraction of this user
+    /// put links there. One of its own can be there with a mode like 0311, which must not hide them.
+    fn closedByOthers(self: *Run, path: []const u8) Error!bool {
+        const at = try self.atPath(self.holder, path);
+        defer at.close();
+        const fd = openRetry(at.dir, at.leaf, .{ .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
+        if (fd >= 0) {
+            _ = c.close(fd);
+            return false;
+        }
+        if (posix.errno(fd) != .ACCES) return false;
+        return switch (try self.metadataPath(self.holder, path)) {
+            .stat => |stat| stat.uid != c.geteuid(),
+            .errno => false,
+        };
     }
 
     /// The destination as it is, or as it will be after the extraction.
@@ -1805,6 +1821,16 @@ test "archive extract resolves a link target through links already in the destin
         try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, if (added[0].len == 1) "later/s" else "later/d/v").errno);
     }
     try testing.expectEqual(null, try testLinks(&tmp, "later", .Refuse, &.{.{ "s", '2', "d", "" }}));
+
+    // Nor by hiding that link in a directory that its owner cannot list. Root can.
+    try testing.expectEqual(null, try testLinks(&tmp, "hidden", .Refuse, &.{.{ "d/t", '2', "../s/..", "" }}));
+    try testing.expectEqual(@as(c_int, 0), c.fchmodat(tmp.dir.handle, "hidden/d", 0o311, 0));
+    defer _ = c.fchmodat(tmp.dir.handle, "hidden/d", 0o755, 0);
+    for ([_]archive_codec.Collision{ .Refuse, .Replace }) |collision| {
+        try testing.expect(try testLinks(&tmp, "hidden", collision, &.{.{ "s", '2', ".", "" }}) != null);
+        try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "hidden/s").errno);
+    }
+    try testing.expectEqual(null, try testLinks(&tmp, "hidden", .Refuse, &.{.{ "f", '0', "", "1" }}));
 
     // A staged directory takes the place of a link, so nothing goes through it.
     try tmp.dir.createDirPath(testing.io, "own");
