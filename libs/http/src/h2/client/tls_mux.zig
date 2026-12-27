@@ -323,16 +323,15 @@ pub const Mux = struct {
     thread: ?std.Thread = null,
 
     /// Allocate a mux and take ownership of an established h2 TLS connection.
+    /// On failure the connection is still the caller's to release.
     pub fn create(
         allocator: Allocator,
         io: Io,
-        transport_connection: transport.Connection,
+        connection: transport.Connection,
         options: Options,
     ) !*Mux {
-        var connection = transport_connection;
         const self = try allocator.create(Mux);
         errdefer allocator.destroy(self);
-        errdefer connection.deinit();
         try self.init(allocator, io, connection, options);
         return self;
     }
