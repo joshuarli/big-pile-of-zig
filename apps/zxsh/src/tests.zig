@@ -4416,6 +4416,7 @@ test "match fallback preserves required separators and conditional branches" {
     defer state.deinit();
     const arena = state.allocator();
     try expectDiagnostic(arena, "var n = 0; match 1 { 1 => if true { n = 1 } else => n = 2, 2 => n = 3 }\n", "parse.match-else-arm");
+    try expectDiagnostic(arena, "match 1 {\n  else when true => print 1\n}\n", "parse.match-else-arm");
     const invalid = [_][]const u8{
         "var n = 0; match 1 { 1 => n = 1 else => n = 2 }\n",
         "let x = match 1 { 1 => 2 else => 3 }\n",

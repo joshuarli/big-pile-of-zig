@@ -3004,8 +3004,8 @@ const Parser = struct {
                 });
                 saw_else = true;
             }
-            const foreign_guard = !current_else and self.isIdent("when");
-            if (foreign_guard) try self.diags.add(try self.diags.withEdit(self.source, .{
+            const foreign_guard = self.isIdent("when");
+            if (foreign_guard and !current_else) try self.diags.add(try self.diags.withEdit(self.source, .{
                 .code = "parse.match-guard",
                 .message = "a match guard is written `if`, not `when`",
                 .span = self.tok.span,
