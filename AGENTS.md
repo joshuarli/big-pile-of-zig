@@ -6,6 +6,9 @@
   `agent-admit --class bench --name bpz-build --memory-max 12G -- ./zig build ...`.
   A build in the session leaf shares its budget; the Zig compiler's parallel
   processes reach 6G, and `memory.oom.group` then kills the session with it.
+- New code that allocates comes with an allocation-failure test
+  (`docs/testing.md`). Zig conventions and the 0.18 lane are in
+  `docs/zig-modernization.md`.
 - Open work is in `TODO.md`, managed with the `todo` CLI.
 - "Continue the campaign" means the loop in `docs/roadmap.md`, section
   "Working the campaign". Follow its sequence, import procedure, definition of

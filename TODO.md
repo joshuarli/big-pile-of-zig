@@ -1,7 +1,7 @@
 Prefix: BPOZ
 Next: 336
 
-`baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+`baskingspot/bs` stays out of scope.
 
 ### BPOZ-182 · P1 · Make the lane build and test loop efficient across worktrees
 
