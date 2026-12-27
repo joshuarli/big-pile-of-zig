@@ -1456,12 +1456,12 @@ fn processFlightBytes(self: *ClientHandshake, payload: []const u8) FlightError!v
     if (payload.len == 0) return error.UnexpectedMessage;
     var reader: HandshakeReader = .init(payload);
     while (true) {
-        const msg = reader.next() catch |err| switch (err) {
+        const msg = (reader.next() catch |err| switch (err) {
             error.UnexpectedEof => {
                 try self.stashHandshakeFragment(payload[reader.r.end..]);
                 return;
             },
-        } orelse return;
+        }) orelse return;
         try self.processFlightMessage(msg);
         if (self.state() == .send_finished) {
             if (reader.r.remaining().len != 0) return error.UnexpectedMessage;
@@ -1473,13 +1473,13 @@ fn processFlightBytes(self: *ClientHandshake, payload: []const u8) FlightError!v
 fn processFlightBuffer(self: *ClientHandshake) FlightError!void {
     var reader: HandshakeReader = .init(self.handshake_buf.constSlice());
     while (true) {
-        const msg = reader.next() catch |err| switch (err) {
+        const msg = (reader.next() catch |err| switch (err) {
             error.UnexpectedEof => {
                 const partial = self.handshake_buf.constSlice()[reader.r.end..];
                 self.handshake_buf.retainFrom(partial) catch unreachable;
                 return;
             },
-        } orelse {
+        }) orelse {
             self.handshake_buf.clear();
             return;
         };

@@ -1707,7 +1707,7 @@ test "Reader: a checksummed raw-block frame folds inside the copy" {
     var src: usize = 0;
     for ([_]usize{ first_len, second_len }, 0..) |size, i| {
         const last: u24 = if (i == 1) 1 else 0;
-        writeInt(u24, framed[at..][0..3], last | @as(u24, @intCast(size)) << 3);
+        writeInt(u24, framed[at..][0..3], last | (@as(u24, @intCast(size)) << 3));
         at += 3;
         fastmem.copy(u8, framed[at..][0..size], data[src..][0..size]);
         src += size;

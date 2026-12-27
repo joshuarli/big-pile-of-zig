@@ -615,7 +615,7 @@ fn rewriteSignatureSchemeListForTest(ext_data: []u8, schemes: []const SignatureS
     assert(schemes.len != 0);
     var i: usize = 2;
     while (i < ext_data.len) : (i += 2) {
-        const scheme = schemes[(i - 2) / 2 % schemes.len];
+        const scheme = schemes[((i - 2) / 2) % schemes.len];
         memx.writeInt(u16, ext_data[i..][0..2], @backingInt(scheme));
     }
 }
@@ -731,7 +731,7 @@ fn acceptWithSignatureSchemesForTest(
     ) orelse unreachable);
     var i: usize = 2;
     while (i < sig_algs.len) : (i += 2) {
-        const scheme = schemes[(i - 2) / 2 % schemes.len];
+        const scheme = schemes[((i - 2) / 2) % schemes.len];
         memx.writeInt(u16, sig_algs[i..][0..2], @backingInt(scheme));
     }
     var record: [1024]u8 = undefined;

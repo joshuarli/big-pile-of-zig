@@ -340,7 +340,7 @@ fn nextKey(key: u32, len: u32) u32 {
 }
 
 fn entry(len: u32, value: u32) u16 {
-    return @intCast(len << 12 | value);
+    return @intCast((len << 12) | value);
 }
 
 /// Builds the table for the code whose lengths are `lengths` into the
@@ -544,7 +544,7 @@ fn readGroup(br: *BitReader, cache_size: usize, tables: []u16, at: usize) Error!
         const r: u32 = tables[g.table[1]] & 0xfff;
         const b: u32 = tables[g.table[2]] & 0xfff;
         const a: u32 = tables[g.table[3]] & 0xfff;
-        g.literal = a << 24 | r << 16 | b;
+        g.literal = (a << 24) | (r << 16) | b;
     }
     return .{ .group = g, .len = used };
 }
@@ -669,7 +669,7 @@ const Stream = struct {
         // it uses: the pixel loop is short of registers.
         const cache: u3 = @intFromBool(cache_bits != 0);
         const tail: u3 = @intFromBool(main and s.tail_read and br.size >= 8);
-        switch (cache << 2 | @as(u3, @intFromBool(meta)) << 1 | tail) {
+        switch ((cache << 2) | (@as(u3, @intFromBool(meta)) << 1) | tail) {
             inline else => |k| {
                 const shape: Shape = .{ .cache = k & 4 != 0, .meta = k & 2 != 0, .tail = k & 1 != 0 };
                 // A tail read has no color cache (`tailRead`), and only the
@@ -791,12 +791,12 @@ const Stream = struct {
                 }
                 var c: u32 = undefined;
                 if (g.trivial) {
-                    c = g.literal | @as(u32, sym) << 8;
+                    c = g.literal | (@as(u32, sym) << 8);
                 } else {
                     const r: u32 = hot.symbol(br, tables, g.table[1], g.root[1]);
                     const b: u32 = hot.symbol(br, tables, g.table[2], g.root[2]);
                     const a: u32 = hot.symbol(br, tables, g.table[3], g.root[3]);
-                    c = a << 24 | r << 16 | @as(u32, sym) << 8 | b;
+                    c = (a << 24) | (r << 16) | (@as(u32, sym) << 8) | b;
                 }
                 ring[ri] = c;
                 if (use_cache) cache[(0x1e35a7bd *% c) >> shift] = c;
@@ -1042,12 +1042,12 @@ fn addGreen(row: []u32) void {
     while (i + 8 <= row.len) : (i += 8) {
         const c: V = row[i..][0..8].*;
         const g = (c >> @splat(8)) & @as(V, @splat(0xff));
-        const rb = ((c & @as(V, @splat(0x00ff00ff))) +% (g << @splat(16) | g)) & @as(V, @splat(0x00ff00ff));
+        const rb = ((c & @as(V, @splat(0x00ff00ff))) +% ((g << @splat(16)) | g)) & @as(V, @splat(0x00ff00ff));
         row[i..][0..8].* = (c & @as(V, @splat(0xff00ff00))) | rb;
     }
     for (row[i..]) |*px| {
         const g = (px.* >> 8) & 0xff;
-        px.* = (px.* & 0xff00ff00) | (((px.* & 0x00ff00ff) +% (g << 16 | g)) & 0x00ff00ff);
+        px.* = (px.* & 0xff00ff00) | (((px.* & 0x00ff00ff) +% ((g << 16) | g)) & 0x00ff00ff);
     }
 }
 
@@ -1094,7 +1094,7 @@ fn colorSpan(e: u32, span: []u32) void {
         const g = c >> 8;
         const r = ((c >> 16) +% delta(e, g)) & 0xff;
         const b = (c +% delta(e >> 8, g) +% delta(e >> 16, r)) & 0xff;
-        px.* = (c & 0xff00ff00) | r << 16 | b;
+        px.* = (c & 0xff00ff00) | (r << 16) | b;
     }
 }
 
@@ -1160,8 +1160,8 @@ pub fn decode(
     var cur_w = width;
     var seen: u4 = 0;
     while (br.read(1) == 1) {
-        const kind: Kind = @enumFromInt(br.read(2));
-        const bit = @as(u4, 1) << @intFromEnum(kind);
+        const kind: Kind = @fromBackingInt(@intCast(br.read(2)));
+        const bit = @as(u4, 1) << @backingInt(kind);
         if (seen & bit != 0) return error.BadLossless;
         seen |= bit;
         var t: Transform = .{ .kind = kind, .width = cur_w };

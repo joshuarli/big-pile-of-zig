@@ -333,13 +333,13 @@ inline fn tail16(s: []const u8) @Vector(16, u8) {
     if (r >= 8) {
         const lo = std.mem.readInt(u64, s[0..8], .little);
         const hi = std.mem.readInt(u64, s[r - 8 ..][0..8], .little);
-        x = lo | @as(u128, hi) << @intCast(8 * (r - 8));
+        x = lo | (@as(u128, hi) << @intCast(8 * (r - 8)));
     } else if (r >= 4) {
         const lo = std.mem.readInt(u32, s[0..4], .little);
         const hi = std.mem.readInt(u32, s[r - 4 ..][0..4], .little);
-        x = lo | @as(u64, hi) << @intCast(8 * (r - 4));
+        x = lo | (@as(u64, hi) << @intCast(8 * (r - 4)));
     } else if (r > 0) {
-        x = @as(u32, s[0]) | @as(u32, s[r / 2]) << @intCast(8 * (r / 2)) | @as(u32, s[r - 1]) << @intCast(8 * (r - 1));
+        x = @as(u32, s[0]) | (@as(u32, s[r / 2]) << @intCast(8 * (r / 2))) | (@as(u32, s[r - 1]) << @intCast(8 * (r - 1)));
     }
     return @bitCast(std.mem.nativeToLittle(u128, x));
 }
@@ -819,7 +819,7 @@ test "bitmask sets no bits above the last lane of a short vector" {
     inline for (.{ 2, 4 }) |n| {
         for (0..1 << n) |k| {
             var lanes: [n]u64 = undefined;
-            for (&lanes, 0..) |*x, i| x.* = if (k >> @intCast(i) & 1 != 0) 7 else 2;
+            for (&lanes, 0..) |*x, i| x.* = if ((k >> @intCast(i)) & 1 != 0) 7 else 2;
             var v: @Vector(n, u64) = lanes;
             std.mem.doNotOptimizeAway(&v);
             const five: @Vector(n, u64) = @splat(5);

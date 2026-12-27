@@ -608,7 +608,7 @@ pub fn fillShape(shape: Shape, buf: []u8) void {
             var rng: DefaultPrng = .init(0x5CEBE1);
             for (buf) |*byte| {
                 const x: u16 = rng.random().int(u8);
-                byte.* = @truncate(x * x >> 10);
+                byte.* = @truncate((x * x) >> 10);
             }
         },
         .words => {

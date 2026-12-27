@@ -245,10 +245,10 @@ pub const Walker = struct {
         }
         var failure: ?Io.Dir.Iterator.Error = null;
         while (true) {
-            const item = open.iter.next(io) catch |err| {
+            const item = (open.iter.next(io) catch |err| {
                 failure = err;
                 break;
-            } orelse break;
+            }) orelse break;
             if (self.skipped(item.name)) continue;
             const name = try backing.dupe(u8, item.name);
             items.append(backing, .{ .name = name, .kind = self.kindOf(open.dir, io, item) }) catch |err| {
@@ -389,10 +389,10 @@ pub const Walker = struct {
         while (self.stack.items.len != 0) {
             if (self.unopened) return error.DescendFailed;
             const frame = &self.stack.items[self.stack.items.len - 1];
-            const item = self.pull(frame, io) catch |err| {
+            const item = (self.pull(frame, io) catch |err| {
                 try self.fail(.read, frame.rel, err);
                 return error.EntryFailed;
-            } orelse {
+            }) orelse {
                 var done = self.stack.pop().?;
                 done.deinit(backing, io);
                 continue;

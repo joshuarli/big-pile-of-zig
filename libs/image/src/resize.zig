@@ -1550,7 +1550,7 @@ pub fn orient(dst: PixelBuffer, src: PixelBuffer, orientation: Orientation) Orie
     try dst.check();
     try src.check();
     if (dst.format != src.format) return error.FormatMismatch;
-    const swap = @intFromEnum(orientation) >= @intFromEnum(Orientation.left_top);
+    const swap = @backingInt(orientation) >= @backingInt(Orientation.left_top);
     const w = if (swap) src.height else src.width;
     const h = if (swap) src.width else src.height;
     if (dst.width != w or dst.height != h) return error.SizeMismatch;
@@ -1815,7 +1815,7 @@ test "orient applies each EXIF orientation" {
     };
     for (cases) |c| {
         var out: [6]u8 = undefined;
-        const swap = @intFromEnum(c[0]) >= @intFromEnum(Orientation.left_top);
+        const swap = @backingInt(c[0]) >= @backingInt(Orientation.left_top);
         const dst = try PixelBuffer.init(&out, .gray8, if (swap) 2 else 3, if (swap) 3 else 2);
         try orient(dst, src, c[0]);
         try testing.expectEqualSlices(u8, c[1], &out);
@@ -1827,7 +1827,7 @@ test "orient moves whole pixels, strided, and checks its buffers" {
     // turned a quarter clockwise into 10 by 7, past the tile size in
     // neither direction but crossing the stride; four turns are the start.
     var a: [10 * 9 * 3]u8 = undefined;
-    for (&a, 0..) |*v, i| v.* = @intCast(i / 3 % 9 + i / (9 * 3) * 7);
+    for (&a, 0..) |*v, i| v.* = @intCast((i / 3) % 9 + i / (9 * 3) * 7);
     const src = try PixelBuffer.initStride(&a, .rgb8, 7, 10, 9 * 3);
     var b: [7 * 10 * 3]u8 = undefined;
     var c: [10 * 7 * 3]u8 = undefined;

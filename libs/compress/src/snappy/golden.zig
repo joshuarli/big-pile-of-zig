@@ -382,7 +382,7 @@ test "golden decode: literal + copy2 + literal (golang TestDecodeLengthOffset)" 
                 p += 1;
                 internal.constant.copyInto(prefix, input_buf[p..][0..prefix.len]);
                 p += prefix.len;
-                input_buf[p] = @as(u8, @intCast(length - 1)) << 2 | 0b10; // tagCopy2
+                input_buf[p] = (@as(u8, @intCast(length - 1)) << 2) | 0b10; // tagCopy2
                 input_buf[p + 1] = @truncate(@as(u32, @intCast(offset)));
                 input_buf[p + 2] = 0x00;
                 p += 3;

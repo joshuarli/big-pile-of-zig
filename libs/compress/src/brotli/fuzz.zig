@@ -1872,10 +1872,10 @@ fn fuzzHeaders(_: void, smith: *Smith) anyerror!void {
     const blocks = 1 + rangeAtMost(smith, 0, 7);
     var i: usize = 0;
     while (i < blocks) : (i += 1) {
-        const meta = frame.nextMetaBlock(bits.BitReader, &br, &header) catch |err| {
+        const meta = (frame.nextMetaBlock(bits.BitReader, &br, &header) catch |err| {
             try testing.expect(isFrameRefusal(err));
             return;
-        } orelse return;
+        }) orelse return;
         try testing.expect(meta.mlen >= 1 and meta.mlen <= 1 << 24);
         if (meta.kind == .uncompressed) return; // the payload is not parsed here
         try checkHeader(&header);

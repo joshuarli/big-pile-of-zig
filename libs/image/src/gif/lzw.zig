@@ -39,11 +39,11 @@ inline fn append(t: *Table, k: u16, tail: u64, meta: u32, code: u16, byte: u8) v
     const len = meta >> 16;
     const rest: u6 = @intCast(((len - 1) & 7) + 1);
     if (rest < 8) {
-        t.tail[k] = tail | @as(u64, byte) << (rest * 8);
+        t.tail[k] = tail | (@as(u64, byte) << (rest * 8));
         t.meta[k] = meta + 0x10000;
     } else {
         t.tail[k] = byte;
-        t.meta[k] = (len + 1) << 16 | code;
+        t.meta[k] = ((len + 1) << 16) | code;
     }
 }
 
@@ -323,7 +323,7 @@ test "round trip: strings, a full table, and deferred clears" {
                     // Runs, so strings grow long (past 8 bytes, many chunks).
                     0 => if (i % 3000 < 1500) 0 else 1,
                     1 => random.int(u8),
-                    2 => i / 7 % 5,
+                    2 => (i / 7) % 5,
                     else => (i * i / 31) % 13,
                 };
                 b.* = @as(u8, @truncate(v)) & mask;

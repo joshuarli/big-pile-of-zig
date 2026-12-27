@@ -405,5 +405,5 @@ fn xgetbv0() u64 {
           [edx] "={edx}" (edx),
         : [index] "{ecx}" (@as(u32, 0)),
     );
-    return @as(u64, edx) << 32 | eax;
+    return (@as(u64, edx) << 32) | eax;
 }

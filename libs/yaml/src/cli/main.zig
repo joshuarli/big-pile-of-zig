@@ -361,13 +361,13 @@ fn compose(arena: Allocator, path: []const u8, text: []const u8, options: Option
     c.* = .init(arena, text, options.composer);
     var roots: std.ArrayList(*yaml.Composer.Node) = .empty;
     while (true) {
-        const document = c.next() catch |err| switch (err) {
+        const document = (c.next() catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             else => {
                 finding.* = .{ .path = path, .text = text, .diagnostic = c.diagnostic };
                 return null;
             },
-        } orelse return .{ .roots = roots.items, .composer = c };
+        }) orelse return .{ .roots = roots.items, .composer = c };
         try roots.append(arena, document.root);
     }
 }
@@ -565,7 +565,7 @@ fn get(arena: Allocator, io: Io, out: *Io.Writer, args: Args) !u8 {
     const docs = try readDocuments(arena, io, file, args.options, &status) orelse return status;
     const roots = docs.roots;
     const at = args.options.document orelse 0;
-    if (args.options.document == null and roots.len != 1 or at >= roots.len) {
+    if ((args.options.document == null and roots.len != 1) or at >= roots.len) {
         std.debug.print("yaml: {s}: the stream holds {d} document{s}: choose one with --document <n>, from 0\n", .{ file, roots.len, if (roots.len == 1) "" else "s" });
         return 1;
     }

@@ -934,7 +934,7 @@ test "an all-literals block carries the nbSeq == 0 section" {
     var rng: std.Random.DefaultPrng = .init(0x5CEBE1);
     for (&source) |*byte| {
         const x: u16 = rng.random().int(u8);
-        byte.* = @truncate(x * x >> 10);
+        byte.* = @truncate((x * x) >> 10);
     }
     try expectBlockRoundTrip(&rig, &source, source.len);
 }

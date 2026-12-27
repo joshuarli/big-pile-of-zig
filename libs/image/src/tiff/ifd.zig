@@ -516,7 +516,7 @@ pub fn loadValues(
             .bits, .compression, .format, .extra => true,
             else => false,
         };
-        if (layout and !which.layout or !layout and !which.rest) continue;
+        if ((layout and !which.layout) or (!layout and !which.rest)) continue;
         if (!item.field.present()) continue;
         if (item.kind == .colormap and p.photometric != 3) continue;
         items[n] = item;

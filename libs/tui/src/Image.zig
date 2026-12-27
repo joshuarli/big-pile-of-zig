@@ -251,7 +251,7 @@ fn drawPlaceholder(self: Image, win: Window, opts: DrawOptions) !void {
 /// 23 keeps these ids apart from the renderer's per-cell placement ids, and
 /// the id still fits in the 24-bit underline color.
 pub fn placeholderId(rows: u16, cols: u16) u32 {
-    return 1 << 23 | (@as(u32, rows) & 0x3fff) << 9 | (cols & 0x1ff);
+    return (1 << 23) | ((@as(u32, rows) & 0x3fff) << 9) | (cols & 0x1ff);
 }
 
 const placeholder_char = fmt.comptimePrint("{u}", .{kitty.placeholder});

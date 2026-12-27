@@ -774,7 +774,7 @@ pub const Time = struct {
                             }
                             for (@min(frac_end - i, 9)..9) |_| nanos *= 10;
                             time.millisecond = @intCast(nanos / ns_per_ms);
-                            time.microsecond = @intCast(nanos / ns_per_us % 1000);
+                            time.microsecond = @intCast((nanos / ns_per_us) % 1000);
                             time.nanosecond = @intCast(nanos % 1000);
                             i = frac_end;
                         },
@@ -1149,9 +1149,9 @@ pub const Time = struct {
 
     test "malformed dates are errors" {
         for ([_][]const u8{
-            "20241234567890", "2024-00-10", "2024-13-01", "2024-02-30", "2023-02-29",  "2024-000",      "2023-366",      "2024-1",
-            "2024-02-1",  "20240010",   "2024-02-12T24", "2024-02-12T1", "2024-02-12T11:60", "2024-02-12T11:5", "2024-02-12T11:22:",
-            "2024-02-12T11:22:61", "2024-02-12T11:22:33.", "2024-02-12T11:22:33.x", "2024-02-12T11:22:33+", "2024-02-12T11:22:33+1", "2024-02-12T11:22:33+01:6", "+123-01-01",
+            "20241234567890",       "2024-00-10",            "2024-13-01",           "2024-02-30",            "2023-02-29",               "2024-000",        "2023-366",          "2024-1",
+            "2024-02-1",            "20240010",              "2024-02-12T24",        "2024-02-12T1",          "2024-02-12T11:60",         "2024-02-12T11:5", "2024-02-12T11:22:", "2024-02-12T11:22:61",
+            "2024-02-12T11:22:33.", "2024-02-12T11:22:33.x", "2024-02-12T11:22:33+", "2024-02-12T11:22:33+1", "2024-02-12T11:22:33+01:6", "+123-01-01",
         }) |text| {
             try std.testing.expectError(error.InvalidISO8601, Time.fromISO8601(text));
         }
@@ -1164,7 +1164,7 @@ pub const Time = struct {
             try std.testing.expectError(error.InvalidFormat, Time.fromRFC1123(header[0..length]));
         }
         for ([_][]const u8{
-            "31 Feb 1969 23:32:54 GMT", "0 Feb 1969 23:32:54 GMT", "13 Feb 1969 24:32:54 GMT",
+            "31 Feb 1969 23:32:54 GMT", "0 Feb 1969 23:32:54 GMT",  "13 Feb 1969 24:32:54 GMT",
             "13 Feb 1969 23:60:54 GMT", "13 Feb 1969 23:32:61 GMT", "13 Feb 1969 :32:54 GMT",
         }) |text| {
             try std.testing.expectError(error.InvalidFormat, Time.fromRFC5322(text));
@@ -1879,14 +1879,14 @@ pub fn civilFromDays(days: Days) Date {
 
     // Adjust for 100/400 leap year rule, reverse day count
     const rev: u64 = d_shift -% @as(u64, @bitCast(@as(i64, days)));
-    const cen: u64 = @truncate(@as(u128, c1) * rev >> 64);
+    const cen: u64 = @truncate((@as(u128, c1) * rev) >> 64);
     const jul: u64 = rev +% cen -% cen / 4;
 
     // Determine year and year-part
     const num: u128 = @as(u128, c2) * jul;
     const yrs: u64 = y_shift -% @as(u64, @truncate(num >> 64));
     const low: u64 = @truncate(num);
-    const ypt: u64 = @truncate(@as(u128, 24451 * scale) * low >> 64);
+    const ypt: u64 = @truncate((@as(u128, 24451 * scale) * low) >> 64);
 
     // Year-modulo-bitshift for leap years
     const bump: u64, const shift: u64, const month: u64 = if (is_arm) blk: {
@@ -1902,7 +1902,7 @@ pub fn civilFromDays(days: Days) Date {
     };
 
     const n: u64 = (yrs % 4) * (16 * scale) +% shift -% ypt;
-    const day: u64 = @truncate(@as(u128, c3) * (n % (2048 * scale)) >> 64);
+    const day: u64 = @truncate((@as(u128, c3) * (n % (2048 * scale))) >> 64);
 
     return .{
         .year = @intCast(@as(i64, @bitCast(yrs)) + @as(i64, @intCast(bump))),

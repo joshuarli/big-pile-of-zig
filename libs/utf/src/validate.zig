@@ -184,7 +184,7 @@ fn utf32WithErrorsKernel(units: []const u32) Result {
         if (neon and !utf32KeyBad(@max(utf32Key(a), utf32Key(b)))) return .ok(len);
         if (!neon and !@reduce(.Or, (a > max) | (b > max) | (a -% d < w) | (b -% d < w))) return .ok(len);
         const shift: u6 = @intCast(len - n32);
-        return utf32Fail(utf32Above(a) | utf32Above(b) << shift, utf32Surrogates(a) | utf32Surrogates(b) << shift);
+        return utf32Fail(utf32Above(a) | (utf32Above(b) << shift), utf32Surrogates(a) | (utf32Surrogates(b) << shift));
     }
     if (len <= 4 * n32) {
         // Up to four blocks, the first two and the last two, overlapping
@@ -201,9 +201,9 @@ fn utf32WithErrorsKernel(units: []const u32) Result {
         };
         const key = @max(@max(utf32Key(v[0]), utf32Key(v[1])), @max(utf32Key(v[2]), utf32Key(v[3])));
         if (!utf32KeyBad(key)) return .ok(len);
-        const above = utf32Above(v[0]) | utf32Above(v[1]) << n32 | utf32Above(v[2]) << s2 | utf32Above(v[3]) << s3;
-        const surr = utf32Surrogates(v[0]) | utf32Surrogates(v[1]) << n32 |
-            utf32Surrogates(v[2]) << s2 | utf32Surrogates(v[3]) << s3;
+        const above = utf32Above(v[0]) | (utf32Above(v[1]) << n32) | (utf32Above(v[2]) << s2) | (utf32Above(v[3]) << s3);
+        const surr = utf32Surrogates(v[0]) | (utf32Surrogates(v[1]) << n32) |
+            (utf32Surrogates(v[2]) << s2) | (utf32Surrogates(v[3]) << s3);
         return utf32Fail(above, surr);
     }
     const pos = utf32BadBlock(units);
@@ -272,7 +272,7 @@ inline fn highMask(s: []const u8) u64 {
     if (len <= 32) {
         const lo: u64 = simd.bitmask(simd.load16(s) >= k16);
         const hi: u64 = simd.bitmask(simd.load16(s[len - 16 ..]) >= k16);
-        return lo | hi << @intCast(len - 16);
+        return lo | (hi << @intCast(len - 16));
     }
     // One block in one register: a tenth faster than two 32-byte halves
     // (docs/slop/results/calls-20261031.md).
@@ -280,7 +280,7 @@ inline fn highMask(s: []const u8) u64 {
     if (W == 32) {
         const lo: u64 = simd.bitmask(@as(*align(1) const V, @ptrCast(s[0..32])).* >= k);
         const hi: u64 = simd.bitmask(@as(*align(1) const V, @ptrCast(s[len - 32 ..][0..32])).* >= k);
-        return lo | hi << @intCast(len - 32);
+        return lo | (hi << @intCast(len - 32));
     }
     var m: u64 = 0;
     inline for (0..2) |j| {
@@ -631,7 +631,7 @@ fn utf16WithErrors(comptime endian: std.builtin.Endian, units: []const u16) Resu
         const sa = surrogateMasks(endian, a);
         const sb = surrogateMasks(endian, b);
         const shift: u6 = @intCast(len - n16);
-        return unpaired(sa.high | @as(u64, sb.high) << shift, sa.low | @as(u64, sb.low) << shift, len);
+        return unpaired(sa.high | (@as(u64, sb.high) << shift), sa.low | (@as(u64, sb.low) << shift), len);
     }
     const pos = utf16BadBlock(endian, units);
     if (pos == none) return .ok(len);
@@ -646,7 +646,7 @@ fn utf16WithErrors(comptime endian: std.builtin.Endian, units: []const u16) Resu
     // A high one in the last lane pairs with the unit after the block, but
     // the block failed on an error in an earlier lane, or a low one there.
     const unfollowed = s.high & ~(s.low >> 1);
-    return .fail(.surrogate, pos + @ctz((s.low & ~(s.high << 1 | @intFromBool(pending))) | unfollowed));
+    return .fail(.surrogate, pos + @ctz((s.low & ~((s.high << 1) | @intFromBool(pending))) | unfollowed));
 }
 
 fn isHigh(unit: u16) bool {
@@ -748,7 +748,7 @@ fn highLanes(comptime endian: std.builtin.Endian) [n16]i32 {
 inline fn utf16Block(comptime endian: std.builtin.Endian, block: Units16, pending: Mask16) Mask16 {
     if (!hasSurrogate(endian, block)) return if (pending != 0) bad_block else 0;
     const s = surrogateMasks(endian, block);
-    if (s.low != (s.high << 1 | pending)) return bad_block;
+    if (s.low != ((s.high << 1) | pending)) return bad_block;
     return s.high >> (n16 - 1);
 }
 const bad_block: Mask16 = 2;
@@ -818,7 +818,7 @@ inline fn utf16BadBlock(comptime endian: std.builtin.Endian, units: []const u16)
                 const j = i + k * n16;
                 const block = if (neon) simd.loadVolatile(Units16, units[j..]) else simd.load(u16, units[j..]);
                 const s = surrogateMasks(endian, block);
-                if (s.low != (s.high << 1 | pending)) return j;
+                if (s.low != ((s.high << 1) | pending)) return j;
                 pending = s.high >> (n16 - 1);
             }
         }
@@ -879,7 +879,7 @@ inline fn utf32Surrogates(v: Units32) u64 {
 /// The failure at the first value marked in `above` or `surr`.
 inline fn utf32Fail(above: u64, surr: u64) Result {
     const at = @ctz(above | surr);
-    return .fail(if (above >> @intCast(at) & 1 != 0) .too_large else .surrogate, at);
+    return .fail(if ((above >> @intCast(at)) & 1 != 0) .too_large else .surrogate, at);
 }
 
 inline fn utf32BadBlock(units: []const u32) usize {

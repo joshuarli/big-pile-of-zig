@@ -94,7 +94,7 @@ pub fn parseStatus(text: []const u8) Error!Status {
 pub fn maskNumbers(writer: anytype, mask: u64) !void {
     var first = true;
     for (0..capability_bits) |bit| {
-        if (mask >> @intCast(bit) & 1 == 0) continue;
+        if ((mask >> @intCast(bit)) & 1 == 0) continue;
         if (!first) try writer.writeByte(',');
         try writer.print("{d}", .{bit});
         first = false;

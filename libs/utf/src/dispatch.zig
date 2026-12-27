@@ -285,7 +285,7 @@ inline fn fromWord(comptime T: type, w: usize) T {
     inline for (0..count) |i| {
         const name = comptime compat.fieldName(s, i);
         const field_t = comptime compat.FieldType(s, i);
-        @field(x, name) = scalarFromWord(field_t, w >> at & ((1 << @bitSizeOf(field_t)) - 1));
+        @field(x, name) = scalarFromWord(field_t, (w >> at) & ((1 << @bitSizeOf(field_t)) - 1));
         at += @bitSizeOf(field_t);
     }
     return x;
@@ -377,7 +377,7 @@ inline fn toResultAs(comptime t: bool, r: anytype) RetAs(@TypeOf(r), t) {
                     break :blk high;
                 }
                 std.debug.assert(second >> (@bitSizeOf(usize) - 8) == 0);
-                break :blk @as(W, tag | second << 8) | high;
+                break :blk @as(W, tag | (second << 8)) | high;
             }
             var w: W = 0;
             inline for (0..count) |k| {
@@ -554,25 +554,25 @@ fn detectX86() std.Target.Cpu.Feature.Set {
     const max = cpuid(0, 0)[0];
     const l1 = cpuid(1, 0);
     for (leaf1_ecx) |b| {
-        if (l1[2] >> b[1] & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
+        if ((l1[2] >> b[1]) & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
     }
     if (max >= 7) {
         const l7 = cpuid(7, 0);
         for (leaf7_ebx) |b| {
-            if (l7[1] >> b[1] & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
+            if ((l7[1] >> b[1]) & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
         }
         for (leaf7_ecx) |b| {
-            if (l7[2] >> b[1] & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
+            if ((l7[2] >> b[1]) & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
         }
     }
     if (cpuid(0x80000000, 0)[0] >= 0x80000001) {
         const e1 = cpuid(0x80000001, 0);
         if (e1[2] & 1 != 0) set.addFeature(compat.enumToInt(x86.Feature.sahf));
-        if (e1[2] >> 5 & 1 != 0) set.addFeature(compat.enumToInt(x86.Feature.lzcnt));
+        if ((e1[2] >> 5) & 1 != 0) set.addFeature(compat.enumToInt(x86.Feature.lzcnt));
     }
     // XCR0: SSE and AVX state (bits 1, 2); AVX-512 opmask and upper ZMM
     // state (bits 5, 6, 7). Readable only when the OS set OSXSAVE.
-    const xcr0: u32 = if (l1[2] >> 27 & 1 != 0) xgetbv() else 0;
+    const xcr0: u32 = if ((l1[2] >> 27) & 1 != 0) xgetbv() else 0;
     if (xcr0 & 0x6 != 0x6) {
         for ([_]x86.Feature{ .avx, .avx2, .fma, .f16c }) |f| set.removeFeature(compat.enumToInt(f));
     }

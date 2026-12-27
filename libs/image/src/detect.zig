@@ -125,7 +125,7 @@ fn isWbmp(p: []const u8) bool {
             if (i >= p.len or n == 4) return false;
             const b = p[i];
             i += 1;
-            v = v << 7 | (b & 0x7f);
+            v = (v << 7) | (b & 0x7f);
             if (b & 0x80 == 0) break;
         }
         if (v == 0) return false;

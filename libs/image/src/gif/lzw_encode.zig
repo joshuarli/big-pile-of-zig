@@ -83,7 +83,7 @@ pub const Encoder = struct {
         const mask = table.len - 1;
         while (i < indices.len) : (i += 1) {
             const k = indices[i];
-            const key = prefix << 8 | k;
+            const key = (prefix << 8) | k;
             var slot: usize = (key *% 0x9E3779B1) >> e.shift;
             const found = probe: while (true) {
                 const v = table[slot];
@@ -97,7 +97,7 @@ pub const Encoder = struct {
             if (found) continue;
             try e.emit(@intCast(prefix));
             if (e.enc_next < max_codes) {
-                table[slot] = key << 12 | e.enc_next;
+                table[slot] = (key << 12) | e.enc_next;
                 e.enc_next += 1;
             } else {
                 // The table is full: a clear code instead of an entry.
@@ -177,7 +177,7 @@ fn roundTrip(data: []const u8, min_bits: u4) !void {
     // In pieces of several sizes, so state carries across calls.
     var i: usize = 0;
     var step: usize = 1;
-    while (i < data.len) : (step = step * 3 % 97 + 1) {
+    while (i < data.len) : (step = (step * 3) % 97 + 1) {
         const n = @min(step, data.len - i);
         try e.write(data[i..][0..n]);
         i += n;

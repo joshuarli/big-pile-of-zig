@@ -829,7 +829,7 @@ fn writeSize(bw: *BitWriter, w: u32, h: u32) void {
     const ratios = [7][2]u64{ .{ 1, 1 }, .{ 12, 10 }, .{ 4, 3 }, .{ 3, 2 }, .{ 16, 9 }, .{ 5, 4 }, .{ 2, 1 } };
     var ratio: u32 = 0;
     for (ratios, 1..) |r, i| {
-        if (@as(u64, h) * r[0] % r[1] == 0 and @as(u64, h) * r[0] / r[1] == w) {
+        if ((@as(u64, h) * r[0]) % r[1] == 0 and @as(u64, h) * r[0] / r[1] == w) {
             ratio = @intCast(i);
             break;
         }
@@ -1130,7 +1130,7 @@ fn encodeImpl(
             }
             for (tokens[0..n], store[stored..][0..n]) |t, *o| {
                 if (t.value >= 1 << 21 or t.ctx >= 1 << 11) keep = false;
-                o.* = t.ctx | t.value << 11;
+                o.* = t.ctx | (t.value << 11);
             }
             stored += n;
         }

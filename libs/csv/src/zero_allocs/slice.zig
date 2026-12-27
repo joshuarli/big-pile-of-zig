@@ -470,7 +470,7 @@ pub const FieldParser = struct {
         while (x != 0) {
             const x1: u64 = @bitCast(-%@as(i64, @bitCast(x)));
             res = res ^ (x1 ^ x);
-            x = x & x - 1;
+            x = x & (x - 1);
         }
         return res;
     }
@@ -941,7 +941,7 @@ test "row end empty row" {
     const rows = 11 * repeat;
 
     var parser = Parser.init(input, .{});
-    var cnt : usize = 0;
+    var cnt: usize = 0;
     while (parser.next()) |_| {
         cnt += 1;
     }
@@ -978,4 +978,3 @@ test "row end empty row" {
 //     try std.testing.expectEqual(114393, lines);
 //     try std.testing.expectEqual(915144, count);
 // }
-

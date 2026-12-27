@@ -330,7 +330,7 @@ fn readExtension(d: *Decoder) Error!void {
             const b = try d.take(5);
             if (b[4] != 0) return error.BadBlock;
             d.control = .{
-                .disposal = @intCast(b[0] >> 2 & 7),
+                .disposal = @intCast((b[0] >> 2) & 7),
                 .transparent = if (b[0] & 1 != 0) b[3] else null,
                 .delay = std.mem.readInt(u16, b[1..3], .little),
             };
@@ -702,7 +702,7 @@ const TestGif = struct {
     }
 
     fn control(t: *TestGif, disposal: u3, transparent: ?u8, delay: u16) !void {
-        try t.put(&.{ 0x21, 0xf9, 4, @as(u8, disposal) << 2 | @intFromBool(transparent != null) });
+        try t.put(&.{ 0x21, 0xf9, 4, (@as(u8, disposal) << 2) | @intFromBool(transparent != null) });
         try t.int(delay);
         try t.put(&.{ transparent orelse 0, 0 });
     }
@@ -771,7 +771,7 @@ test "a still image, in order and interlaced, through any reader" {
     const h = 29;
     var indices: [w * h]u8 = undefined;
     // Smooth runs and noise, so strings are long and short.
-    for (&indices, 0..) |*v, i| v.* = if (i % 200 < 120) @intCast(i / 50 % 256) else random.int(u8);
+    for (&indices, 0..) |*v, i| v.* = if (i % 200 < 120) @intCast((i / 50) % 256) else random.int(u8);
     const work = try a.alloc(u8, work_len);
     defer a.free(work);
     for ([_]bool{ false, true }) |interlaced| {
@@ -1079,7 +1079,7 @@ test "ICC and XMP blobs, before and after the frames, through any reader" {
         /// Checks the pieces come in order, with a length only on the last.
         fn write(context: *anyopaque, blob: decode.Blob, at: u64, bytes: []const u8) void {
             const s: *Self = @ptrCast(@alignCast(context));
-            const k = @intFromEnum(blob.kind);
+            const k = @backingInt(blob.kind);
             std.debug.assert(at == s.ends[k]);
             std.debug.assert(!s.last[k]);
             const to: []u8 = if (blob.kind == .icc) &s.icc else &s.xmp;

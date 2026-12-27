@@ -103,12 +103,12 @@ fn runTable(comptime bits: u4, comptime codes: anytype) [1 << bits]u16 {
     for (codes ++ extended_codes) |c| {
         const len = c[0].len;
         var v: u16 = 0;
-        for (c[0]) |ch| v = v << 1 | (ch - '0');
+        for (c[0]) |ch| v = (v << 1) | (ch - '0');
         const fill = 1 << (bits - len);
         for (0..fill) |k| {
             const i = (@as(usize, v) << (bits - len)) | k;
             if (t[i] != 0) @compileError("codes overlap");
-            t[i] = @as(u16, c[1]) << 4 | len;
+            t[i] = (@as(u16, c[1]) << 4) | len;
         }
     }
     return t;
@@ -130,9 +130,9 @@ const mode_table = blk: {
     var t: [128]u8 = @splat(0);
     for (codes) |c| {
         var v: u8 = 0;
-        for (c[0]) |ch| v = v << 1 | (ch - '0');
+        for (c[0]) |ch| v = (v << 1) | (ch - '0');
         const len = c[0].len;
-        for (0..1 << (7 - len)) |k| t[(@as(usize, v) << (7 - len)) | k] = @as(u8, @intFromEnum(c[1])) << 4 | len;
+        for (0..1 << (7 - len)) |k| t[(@as(usize, v) << (7 - len)) | k] = (@as(u8, @backingInt(c[1])) << 4) | len;
     }
     break :blk t;
 };
@@ -335,7 +335,7 @@ pub const Decoder = struct {
             const m = mode_table[@intCast(try d.peek(7))];
             if (m == 0) return error.BadFax;
             try d.advance(@intCast(m & 15));
-            switch (@as(Mode, @enumFromInt(m >> 4))) {
+            switch (@as(Mode, @fromBackingInt(@intCast(m >> 4)))) {
                 .invalid => unreachable,
                 .extension => return error.Unsupported,
                 .pass => {
@@ -463,12 +463,12 @@ test "the tables are prefix-free and complete" {
     // decodes back.
     for (white_codes ++ extended_codes) |c| {
         var v: usize = 0;
-        for (c[0]) |ch| v = v << 1 | (ch - '0');
+        for (c[0]) |ch| v = (v << 1) | (ch - '0');
         try testing.expectEqual(c[1], white_table[v << @intCast(12 - c[0].len)] >> 4);
     }
     for (black_codes ++ extended_codes) |c| {
         var v: usize = 0;
-        for (c[0]) |ch| v = v << 1 | (ch - '0');
+        for (c[0]) |ch| v = (v << 1) | (ch - '0');
         try testing.expectEqual(c[1], black_table[v << @intCast(13 - c[0].len)] >> 4);
     }
 }

@@ -117,7 +117,7 @@ const expand: [256][8]u8 = blk: {
     @setEvalBranchQuota(4000);
     var t: [256][8]u8 = undefined;
     for (&t, 0..) |*px, b| {
-        for (px, 0..) |*p, i| p.* = if (b >> (7 - i) & 1 != 0) 255 else 0;
+        for (px, 0..) |*p, i| p.* = if ((b >> (7 - i)) & 1 != 0) 255 else 0;
     }
     break :blk t;
 };
@@ -204,7 +204,7 @@ test "multi-byte integers" {
     try testing.expectEqual(1, config.height);
     for (0..300) |x| {
         const b = file[5 + x / 8];
-        try testing.expectEqual(@as(u8, if (b >> @intCast(7 - x % 8) & 1 != 0) 255 else 0), out[x]);
+        try testing.expectEqual(@as(u8, if ((b >> @intCast(7 - x % 8)) & 1 != 0) 255 else 0), out[x]);
     }
     _ = try testDecode("\x00\x00\x80\x80\x01\x01\x80", .gray8, out[0..1]);
     // Any number of leading zero groups: a height of 12 in nine octets, as

@@ -3604,7 +3604,7 @@ pub const Server = struct {
         if (early.* != .accepted or early.accepted.end != .pending)
             return error.UnexpectedMessage;
         const accepted = &early.accepted;
-        assert(accepted.received <= accepted.limit orelse std.math.maxInt(u32));
+        assert(accepted.received <= (accepted.limit orelse std.math.maxInt(u32)));
         const limit = accepted.limit orelse std.math.maxInt(u32);
         if (content_len > limit - accepted.received) return error.UnexpectedMessage;
         accepted.received += content_len;
@@ -3711,8 +3711,8 @@ pub const Server = struct {
     ) Error!void {
         const negotiation = self.phase.wait_flight;
         assert(!creds.required.eql(.empty));
-        if (capabilities.approved_only and
-            !capabilities.supportsCertificateVerifyScheme(creds.signer.scheme) or
+        if ((capabilities.approved_only and
+            !capabilities.supportsCertificateVerifyScheme(creds.signer.scheme)) or
             !negotiation.offered_signature_schemes.contains(creds.signer.scheme) or
             !negotiation.offered_cert_signature_schemes.containsAll(creds.required))
             return error.NoCommonSignatureScheme;

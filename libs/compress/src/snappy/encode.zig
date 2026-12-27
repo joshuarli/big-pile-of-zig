@@ -69,7 +69,7 @@ const prime6bytes: u64 = 227718039650203;
 
 /// Hash the low 6 bytes of `u` into a table index.
 inline fn hash6(u: u64) usize {
-    return @intCast((u << 16) *% prime6bytes >> @intCast(64 - table_bits));
+    return @intCast(((u << 16) *% prime6bytes) >> @intCast(64 - table_bits));
 }
 
 /// Load 8 bytes from `b[i..]` as a little-endian u64. `i + 8` must be within
@@ -362,12 +362,12 @@ fn emitCopy(target: []u8, offset: usize, match_len: usize) usize {
         // 4-byte offset: chew through `max_copy_len`-byte chunks, then a
         // final copy-4.
         while (length > max_copy_len) {
-            target[i] = (max_copy_len - 1) << 2 | 0b11; // length 64
+            target[i] = ((max_copy_len - 1) << 2) | 0b11; // length 64
             writeInt(u32, target[i + 1 ..][0..4], @intCast(offset));
             i += 5;
             length -= max_copy_len;
         }
-        target[i] = @as(u8, @intCast(length - 1)) << 2 | 0b11;
+        target[i] = (@as(u8, @intCast(length - 1)) << 2) | 0b11;
         writeInt(u32, target[i + 1 ..][0..4], @intCast(offset));
         return i + 5;
     }
@@ -376,21 +376,21 @@ fn emitCopy(target: []u8, offset: usize, match_len: usize) usize {
     // <= `max_copy_len` (and, because the chunk is 60 not 64, >= 4 when we
     // entered this branch with length > `max_copy_len`).
     while (length > max_copy_len) {
-        target[i] = (copy2_chunk_len - 1) << 2 | 0b10; // length 60
+        target[i] = ((copy2_chunk_len - 1) << 2) | 0b10; // length 60
         writeInt(u16, target[i + 1 ..][0..2], @intCast(offset));
         i += 3;
         length -= copy2_chunk_len;
     }
 
     if (length >= 12 or offset >= 2048) {
-        target[i] = @as(u8, @intCast(length - 1)) << 2 | 0b10;
+        target[i] = (@as(u8, @intCast(length - 1)) << 2) | 0b10;
         writeInt(u16, target[i + 1 ..][0..2], @intCast(offset));
         return i + 3;
     }
     // 1-byte offset copy: length 4..11, offset < 2048 (the top three offset
     // bits ride in the tag byte, the low eight in the byte after it).
-    target[i] = @as(u8, @intCast(offset >> 8)) << 5 |
-        @as(u8, @intCast(length - 4)) << 2 | 0b01;
+    target[i] = (@as(u8, @intCast(offset >> 8)) << 5) |
+        (@as(u8, @intCast(length - 4)) << 2) | 0b01;
     target[i + 1] = @truncate(offset);
     return i + 2;
 }

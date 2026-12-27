@@ -36,7 +36,7 @@ pub fn encodeRow(row: []const u8, dst: []u8) usize {
         // The bytes in the literal packet being filled.
         const filled = (i - lit) % 128;
         const room = filled != 0 and filled != 127;
-        const repeat = run >= 3 or run == 2 and (!room or i + 2 == row.len or runAt(row, i + 2) >= 2);
+        const repeat = run >= 3 or (run == 2 and (!room or i + 2 == row.len or runAt(row, i + 2) >= 2));
         if (!repeat) {
             i += run;
             continue;

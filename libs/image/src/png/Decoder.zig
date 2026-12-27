@@ -517,7 +517,7 @@ fn readOther(d: *Decoder, c: Chunk) Error!void {
             // White, red, green, blue there; red, green, blue, white here.
             var v: [8]f32 = undefined;
             for (&v, 0..) |*x, i| {
-                const at = (i + 2) % 8 * 4;
+                const at = ((i + 2) % 8) * 4;
                 x.* = @as(f32, @floatFromInt(std.mem.readInt(u32, b[at..][0..4], .big))) / 100_000;
             }
             d.metadata.primaries = v;
@@ -1482,7 +1482,7 @@ fn compressRows(raw: []const u8, w: u32, h: u32, bits: u32, interlaced: bool, ra
 fn getBits(row: []const u8, x: usize, bits: u32) u64 {
     if (bits >= 8) {
         var v: u64 = 0;
-        for (row[x * bits / 8 ..][0 .. bits / 8]) |b| v = v << 8 | b;
+        for (row[x * bits / 8 ..][0 .. bits / 8]) |b| v = (v << 8) | b;
         return v;
     }
     const at = x * bits;
@@ -1533,8 +1533,8 @@ test "every color type, depth, and interlacing, with and without tRNS" {
         const kind = kinds[round % kinds.len];
         const color = kind[0];
         const depth = kind[1];
-        const interlaced = round / kinds.len % 2 == 1;
-        const key = color < 4 and round / kinds.len / 2 % 2 == 1;
+        const interlaced = (round / kinds.len) % 2 == 1;
+        const key = color < 4 and (round / kinds.len / 2) % 2 == 1;
         const w = 1 + random.uintLessThan(u32, if (round % 7 == 0) 300 else 13);
         const h = 1 + random.uintLessThan(u32, 12);
         const ihdr: Ihdr = .{ .width = w, .height = h, .depth = depth, .color = color, .interlaced = interlaced };
@@ -1557,7 +1557,7 @@ test "every color type, depth, and interlacing, with and without tRNS" {
             for (0..ihdr.channels()) |_| {
                 // Small values often, so the tRNS key matches some pixels.
                 const s = if (random.boolean()) random.uintAtMost(u64, max) else random.uintAtMost(u64, 1);
-                v = v << @intCast(depth) | s;
+                v = (v << @intCast(depth)) | s;
             }
             setBits(raw[y * stride ..], x, bits, v);
         };
@@ -1633,7 +1633,7 @@ test "every color type, depth, and interlacing, with and without tRNS" {
         try testing.expectEqual(!key and color != 4 and color != 6, config.is_opaque);
         try testing.expectEqualSlices(u8, want, got);
         // Any other format is the native pixels converted.
-        const other: PixelFormat = @enumFromInt(round % 20);
+        const other: PixelFormat = @fromBackingInt(@intCast(round % 20));
         const conv = try a.alloc(u8, PixelBuffer.len(other, w, h).?);
         defer a.free(conv);
         _ = try testDecode(png.bytes.items, other, conv);

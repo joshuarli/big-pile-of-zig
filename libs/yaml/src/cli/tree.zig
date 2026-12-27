@@ -112,10 +112,10 @@ fn lookupMerged(arena: Allocator, mapping: *const Node, key: []const u8, m: Merg
     var pairs = yaml.merge.Pairs.init(arena, mapping, m.composer, m.max_depth) catch return error.OutOfMemory;
     defer pairs.deinit();
     while (true) {
-        const pair = pairs.next() catch |err| switch (err) {
+        const pair = (pairs.next() catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             else => return .{ .failed = .{ .err = err, .at = pairs.failed_at } },
-        } orelse return .{ .found = null };
+        }) orelse return .{ .found = null };
         const k = pair.key.target();
         if (k.data == .scalar and std.mem.eql(u8, k.data.scalar.value, key)) return .{ .found = pair.value };
     }
@@ -197,13 +197,13 @@ const Builder = struct {
         defer it.deinit();
         var out: std.ArrayList(Value.Pair) = .empty;
         while (true) {
-            const pair = it.next() catch |err| switch (err) {
+            const pair = (it.next() catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
                     b.failure.* = .{ .err = err, .at = it.failed_at };
                     return error.MergeFailed;
                 },
-            } orelse return out.items;
+            }) orelse return out.items;
             try out.append(b.arena, .{ .key = try b.build(pair.key), .value = try b.build(pair.value) });
         }
     }
