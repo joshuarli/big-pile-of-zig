@@ -56,7 +56,6 @@ pub fn main(init: std.process.Init) !u8 {
 
     var write_buffer: [64 * 1024]u8 = undefined;
     var stdout_writer: Io.File.Writer = .init(.stdout(), io, &write_buffer);
-    defer stdout_writer.interface.flush() catch {};
 
     if (std.mem.eql(u8, args[1], "encode-dict") or
         std.mem.eql(u8, args[1], "encode-raw-dict") or
@@ -95,6 +94,7 @@ pub fn main(init: std.process.Init) !u8 {
                 return 1;
             };
             try stdout_writer.interface.writeAll(target[0..frame_len]);
+            try stdout_writer.interface.flush();
             return 0;
         }
         const buffer = try arena.create(zstd.Writer.DefaultBuffer);
@@ -109,6 +109,7 @@ pub fn main(init: std.process.Init) !u8 {
             print("zstd-oracle: {s}\n", .{@errorName(err)});
             return 1;
         };
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -136,6 +137,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         };
         try stdout_writer.interface.writeAll(target[0..frame_len]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -154,6 +156,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         };
         try stdout_writer.interface.writeAll(target[0..frame_len]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -193,6 +196,7 @@ pub fn main(init: std.process.Init) !u8 {
                 return 1;
             };
         }
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -248,6 +252,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         };
         try stdout_writer.interface.writeAll(target[0..decoded_len]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 

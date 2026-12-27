@@ -44,6 +44,7 @@ pub fn main(init: std.process.Init) !u8 {
     var stderr_buf: [4096]u8 = undefined;
     var stderr_writer = stderr_file.writer(io, &stderr_buf);
     const stderr = &stderr_writer.interface;
+    // ziglint-ignore: Z026 -- there is nowhere left to report a lost stderr
     defer stderr.flush() catch {};
 
     // `initAllocator`, not `init`: this ships a Windows build, and the
@@ -615,13 +616,13 @@ fn printRuleHelp(io: Io, config: *const Config, environ_map: *const std.process.
     var buf: [8192]u8 = undefined;
     var writer = stdout_file.writer(io, &buf);
     const out = &writer.interface;
-    defer out.flush() catch {};
 
     if (config.explain_rule) |rule| {
         try explain.printRule(out, rule, &config.file_config, use_color);
     } else {
         try explain.printIndex(out, use_color);
     }
+    try out.flush();
 
     return 0;
 }

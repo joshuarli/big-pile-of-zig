@@ -1617,8 +1617,10 @@ fn checkEmptyCatch(self: *Linter, node: Ast.Node.Index) void {
 
     if (!self.isEmptyBlock(rhs)) return;
 
-    // Skip if under a defer node
-    if (self.isUnderDefer(node)) return;
+    // Cleanup has nobody to tell, except that a buffered writer's last flush is
+    // where a full disk or a closed pipe shows: dropped, the output is cut short
+    // and the program still reports success.
+    if (self.isUnderDefer(node) and !self.isDeferredFlush(node, data[0])) return;
 
     const catch_token = self.tree.nodeMainToken(node);
     const loc = self.tree.tokenLocation(0, catch_token);
@@ -2170,6 +2172,16 @@ fn isEmptyBlock(self: *Linter, node: Ast.Node.Index) bool {
         },
         else => false,
     };
+}
+
+fn isDeferredFlush(self: *Linter, node: Ast.Node.Index, operand: Ast.Node.Index) bool {
+    const parent = self.parent_map[@backingInt(node)].unwrap() orelse return false;
+    if (self.tree.nodeTag(parent) != .@"defer") return false;
+    var buf: [1]Ast.Node.Index = undefined;
+    const call = self.tree.fullCall(&buf, operand) orelse return false;
+    if (self.tree.nodeTag(call.ast.fn_expr) != .field_access) return false;
+    const name = self.tree.nodeData(call.ast.fn_expr).node_and_token[1];
+    return std.mem.eql(u8, self.tree.tokenSlice(name), "flush");
 }
 
 fn isUnderDefer(self: *Linter, node: Ast.Node.Index) bool {
@@ -2944,7 +2956,8 @@ fn report(self: *Linter, loc: Ast.Location, rule: rules.Rule, context: []const u
 }
 
 fn reportWithFixes(self: *Linter, loc: Ast.Location, rule: rules.Rule, context: []const u8, fixes: []const Fix) void {
-    if (self.isIgnored(loc.line, rule)) return;
+    // A file that does not parse is unchecked, whatever its comments ask for.
+    if (rule != .Z003 and self.isIgnored(loc.line, rule)) return;
 
     const line: u32 = @intCast(loc.line + 1);
     const column: u32 = @intCast(loc.column + 1);
@@ -2992,6 +3005,11 @@ test "Z003: detect parse error" {
 
 test "Z003: valid code no parse error" {
     try expectFindings(.{ .Z003 = 0 }, "const x: u32 = 42;");
+}
+
+test "Z003: cannot be suppressed" {
+    try expectFindings(.{ .Z003 = 1 }, "const x = ; // ziglint-ignore: Z003");
+    try expectFindings(.{ .Z003 = 1 }, "// ziglint-ignore-start\nconst x = ;");
 }
 
 test "Z005: detect lowercase type function" {
@@ -4229,7 +4247,18 @@ test "Z026: detect empty catch with payload" {
 test "Z026: allow catch in defer" {
     try expectFindings(.{ .Z026 = 0 },
         \\fn foo() void {
+        \\    defer dir.deleteTree("tmp") catch {};
+        \\    defer flush() catch {};
+        \\    defer writer.flush() catch |err| log.warn("{t}", .{err});
+        \\}
+    );
+}
+
+test "Z026: a deferred flush loses output" {
+    try expectFindings(.{ .Z026 = 2 },
+        \\fn foo() void {
         \\    defer writer.flush() catch {};
+        \\    defer file_writer.interface.flush() catch {};
         \\}
     );
 }
