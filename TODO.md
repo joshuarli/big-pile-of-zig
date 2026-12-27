@@ -39,16 +39,6 @@ Next: 336
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-334 · P1 · `extract`, `ssh` and `regex` have no fuzz target in the lane
-
-- **Area:** Fuzzing
-- **Where:** build/catalog.zig (the `fuzz` field); libs/{extract,ssh,regex}
-- **Problem:** The `fuzz` step covers 30 packages. `extract` and `ssh` read untrusted input and no target covers them. `regex` has targets that the step does not run. The targets for the other 17 packages of this ticket found 15 faults, each fixed with a regression test.
-- **Recommendation:** Give each package a coverage-guided target in the `fuzz` step that checks a property: write then read gives the same value, the whole input against pieces of it, two implementations against each other, or a stated limit. Leave a package out only with a reason. Fix what the targets find, with the reduced input as a regression test.
-- **Acceptance:** Each listed package has a target that the `fuzz` step runs, or a stated reason for none. Each target runs 100,000 inputs in ReleaseSafe, or as many as fit in 5 minutes, without a finding.
-- **Fix with:** test-audit
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3

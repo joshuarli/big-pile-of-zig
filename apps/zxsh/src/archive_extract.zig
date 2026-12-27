@@ -731,29 +731,39 @@ const Run = struct {
     const Tree = enum { current, published };
 
     fn follow(self: *Run, tree: Tree, link: []const u8, entry: []const u8) Error!Lead {
+        // What one link needs is given back before the next one.
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const scratch = arena.allocator();
         var pending: std.ArrayList([]const u8) = .empty;
-        try self.pushParts(&pending, link);
-        var reached: std.ArrayList([]const u8) = .empty;
-        var in_directory = true;
+        try pushParts(scratch, &pending, link);
+        var reached: std.ArrayList(u8) = .empty;
         var followed: usize = 0;
         while (pending.pop()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
+            const parent = reached.items.len;
             if (std.mem.eql(u8, part, "..")) {
-                if (!in_directory) return .unknown;
-                if (reached.pop() == null) return .outside;
+                if (parent == 0) return .outside;
+                reached.shrinkRetainingCapacity(std.mem.lastIndexOfScalar(u8, reached.items, '/') orelse 0);
                 continue;
             }
-            try reached.append(self.state(), part);
-            switch (try self.node(tree, try joinPath(self.state(), reached.items), entry)) {
+            try self.checkpoint();
+            if (parent != 0) try reached.append(scratch, '/');
+            try reached.appendSlice(scratch, part);
+            switch (try self.node(scratch, tree, reached.items, entry)) {
                 .directory => {},
-                .other => in_directory = false,
+                // Nothing is below a name that is not a directory.
+                .other => {
+                    while (pending.pop()) |rest| if (std.mem.eql(u8, rest, "..")) return .unknown;
+                    return .inside;
+                },
                 .link => |target| {
                     // Only a link that was in the destination can be absolute.
                     if (target.len != 0 and target[0] == '/') return .outside;
                     followed += 1;
                     if (followed > max_followed_links) return .inside;
-                    _ = reached.pop();
-                    try self.pushParts(&pending, target);
+                    reached.shrinkRetainingCapacity(parent);
+                    try pushParts(scratch, &pending, target);
                 },
             }
         }
@@ -761,24 +771,31 @@ const Run = struct {
     }
 
     /// Pushes a path's parts so that the first one is popped first.
-    fn pushParts(self: *Run, pending: *std.ArrayList([]const u8), path: []const u8) Error!void {
+    fn pushParts(gpa: Allocator, pending: *std.ArrayList([]const u8), path: []const u8) error{OutOfMemory}!void {
         var it = std.mem.splitBackwardsScalar(u8, path, '/');
-        while (it.next()) |part| try pending.append(self.state(), part);
+        while (it.next()) |part| try pending.append(gpa, part);
     }
 
     const Node = union(enum) { directory, link: []const u8, other };
 
     /// What path is in tree. A staged member comes before what the
-    /// destination has.
-    fn node(self: *Run, tree: Tree, path: []const u8, entry: []const u8) Error!Node {
+    /// destination has. A link's target is gpa's or a staged link's own.
+    fn node(self: *Run, gpa: Allocator, tree: Tree, path: []const u8, entry: []const u8) Error!Node {
         if (tree == .published and !self.links_staged) if (self.links.get(path)) |meta| return .{ .link = meta.link.? };
+        // The look-ups leave copies of the path in the state.
+        const kept = self.names;
+        self.names = .init(self.gpa);
+        defer {
+            self.names.deinit();
+            self.names = kept;
+        }
         const roots = [_]posix.fd_t{ self.stage, self.holder };
         const first: usize = if (tree == .published) 0 else 1;
         for (roots[first..if (self.target == .existing) 2 else 1]) |root| {
             switch (try self.metadataPath(root, path)) {
                 .stat => |stat| return switch (stat.mode & posix.S.IFMT) {
                     posix.S.IFDIR => .directory,
-                    posix.S.IFLNK => .{ .link = try self.readLink(root, path, entry) },
+                    posix.S.IFLNK => .{ .link = try gpa.dupe(u8, try self.readLink(root, path, entry)) },
                     else => .other,
                 },
                 .errno => |code| switch (code) {
@@ -1669,6 +1686,60 @@ test "archive extract resolves a link target through the other links" {
         .{ "loop-b", '2', "loop-a", "" },
     }));
     try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, "ordinary/d/file", true).stat.size);
+}
+
+/// Counts the most memory in use at one time.
+const Peak = struct {
+    child: Allocator,
+    now: usize = 0,
+    most: usize = 0,
+
+    fn allocator(self: *Peak) Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = Allocator.noResize, .remap = Allocator.noRemap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const self: *Peak = @ptrCast(@alignCast(ctx));
+        const memory = self.child.rawAlloc(len, alignment, ra) orelse return null;
+        self.now += len;
+        self.most = @max(self.most, self.now);
+        return memory;
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ra: usize) void {
+        const self: *Peak = @ptrCast(@alignCast(ctx));
+        self.now -= memory.len;
+        self.child.rawFree(memory, alignment, ra);
+    }
+};
+
+test "archive extract takes little memory for many long links" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    // Names that are not there, and names that all are.
+    const missing: [2000][2]u8 = @splat("n/".*);
+    const present: [800][5]u8 = @splat("d/../".*);
+    for ([_][]const u8{ std.mem.sliceAsBytes(&missing), std.mem.sliceAsBytes(&present) }) |target| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const long = try std.mem.concat(gpa, u8, &.{ target, "\x00" });
+        defer gpa.free(long);
+        var names: [100][8]u8 = undefined;
+        var members: [201]Member = undefined;
+        members[0] = .{ "d", '5', "", "" };
+        for (&names, 0..) |*name, index| {
+            members[1 + 2 * index] = .{ "././@LongLink", 'K', "", long };
+            members[2 + 2 * index] = .{ try std.fmt.bufPrint(name, "l{d}", .{index}), '2', "", "" };
+        }
+        const tar = try testTar(gpa, @ptrCast(&members));
+        defer gpa.free(tar);
+        var peak: Peak = .{ .child = gpa };
+        try testing.expectEqual(null, try testPublish(peak.allocator(), &tmp, tar, true, .{}));
+        errdefer std.debug.print("{d} bytes\n", .{peak.most});
+        try testing.expect(peak.most < 3 << 20);
+        var found: [std.fs.max_path_bytes]u8 = undefined;
+        try testing.expectEqualStrings(target, found[0..try tmp.dir.readLink(testing.io, "out/l99", &found)]);
+    }
 }
 
 test "archive extract resolves a link target through links already in the destination" {

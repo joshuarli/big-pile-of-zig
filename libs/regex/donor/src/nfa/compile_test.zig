@@ -507,6 +507,7 @@ fn anyCompile(_: void, case: *shakedown.Case) !void {
     const s = case.source;
     const n = shakedown.gen.intRange(s, usize, 0, 24);
     const pattern = try case.gpa.alloc(u8, n);
+    defer case.gpa.free(pattern);
     for (pattern) |*b| b.* = alphabet[shakedown.gen.intRange(s, usize, 0, alphabet.len - 1)];
     const options = [_]Syntax{ .{}, .{ .unicode = false }, .{ .utf8 = false, .unicode = false }, .{ .case_insensitive = true }, ecma, .{ .dialect = .ecmascript, .unicode = false }, .{ .dialect = .ecmascript, .unicode_sets = true } };
     const syntax = options[shakedown.gen.intRange(s, usize, 0, options.len - 1)];
@@ -546,6 +547,7 @@ fn anyCompile(_: void, case: *shakedown.Case) !void {
     }
 
     const slots = try case.gpa.alloc(?usize, nfa.slots());
+    defer case.gpa.free(slots);
     var haystack: [8]u8 = undefined;
     const len = shakedown.gen.intRange(s, usize, 0, haystack.len);
     for (haystack[0..len]) |*b| b.* = "ab\n1_ "[shakedown.gen.intRange(s, usize, 0, 5)];

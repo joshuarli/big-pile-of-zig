@@ -680,6 +680,48 @@ test "a cache leaves most of its memory unwritten and never reads it first" {
     }
 }
 
+test "a group under {0} is no group, as in regex-lite" {
+    const a = testing.allocator;
+    for ([_]struct { []const u8, usize }{
+        .{ "b(a){0}", 1 },
+        .{ "b(?:(a)|(c)){0}", 1 },
+        .{ "(b)(?P<n>a){0}", 2 },
+        .{ "(a){0}(b)", 3 },
+        .{ "(b)(a)?", 3 },
+    }) |case| {
+        var re = try regex.Regex.compile(a, case[0], .{});
+        defer re.deinit();
+        try testing.expectEqual(case[1], re.captureCount());
+        var cache = try re.cache(a);
+        defer cache.deinit();
+        var groups: [3]?Span = undefined;
+        try testing.expect(try re.captures(&cache, "b", groups[0..case[1]]));
+        try testing.expectEqual(@as(?Span, .{ .start = 0, .end = 1 }), groups[0]);
+    }
+}
+
+test "a lookbehind may hold anything under {0}, as in regex-lite" {
+    const a = testing.allocator;
+    var re = try regex.Regex.compile(a, "(?<=x(?:a?){0})b", .{ .lookaround = true });
+    defer re.deinit();
+    var cache = try re.cache(a);
+    defer cache.deinit();
+    try testing.expectEqual(@as(?Span, .{ .start = 2, .end = 3 }), try re.find(&cache, "bxb"));
+    try testing.expectError(error.Invalid, regex.Regex.compile(a, "(?<=x(?:a?){1})b", .{ .lookaround = true }));
+}
+
+test "a count after inline flags repeats what is before them, as in regex-lite" {
+    const a = testing.allocator;
+    var re = try regex.Regex.compile(a, "^xa(?i)(?s)*b$", .{});
+    defer re.deinit();
+    var cache = try re.cache(a);
+    defer cache.deinit();
+    for ([_][]const u8{ "xb", "xaaB" }) |text| try testing.expect(try re.isMatch(&cache, text));
+    // The flag holds only after its place.
+    try testing.expect(!try re.isMatch(&cache, "xaAb"));
+    for ([_][]const u8{ "(?i)*", "a|(?i)*", "a(?U)*" }) |pattern| try testing.expectError(error.Invalid, regex.Regex.compile(a, pattern, .{}));
+}
+
 test "the backtracker finds what regex-lite finds" {
     const a = testing.allocator;
     const Case = struct { pattern: []const u8, text: []const u8, spans: []const ?Span };

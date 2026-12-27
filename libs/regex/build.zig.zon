@@ -4,6 +4,7 @@
     .fingerprint = 0x4204f8cacc26f35d,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .shakedown = .{ .path = "../shakedown", .lazy = true },
         .testingx = .{ .path = "../testingx", .lazy = true },
     },
     .paths = .{
