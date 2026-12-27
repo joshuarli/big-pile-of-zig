@@ -5774,6 +5774,20 @@ test "null does not stand in for the error of a Result without a value" {
     }
 }
 
+test "a process failure beside another nominal error leaves a function with Error" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    _ = try prepared(arena_state.allocator(),
+        \\proc both() [process, net, error] {
+        \\  let child = spawn run true ?
+        \\  run true
+        \\  let _ = net.listen("127.0.0.1", 0)?
+        \\}
+        \\let outcome: Result[Unit, Error] = both()
+        \\
+    );
+}
+
 test "grouped CLI help caps padding without truncating long commands" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

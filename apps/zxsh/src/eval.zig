@@ -26864,9 +26864,12 @@ const Machine = struct {
                 };
                 const frame = self.frames.items[self.frames.items.len - 1];
                 const code = self.p.functions[frame.func].code;
+                // Not every instruction has a place in the source.
+                var at = code.start + frame.pc -| 1;
+                while (at > code.start and self.p.code[at].span == ir.none) at -= 1;
                 var buffer: [80]u8 = undefined;
                 self.failure = .{ .runtime_error = .{
-                    .kind = "within-deadline", .message = try self.arena.dupe(u8, limit.message(&buffer)), .span = self.p.code[code.start + frame.pc -| 1].span,
+                    .kind = "within-deadline", .message = try self.arena.dupe(u8, limit.message(&buffer)), .span = if (self.p.code[at].span == ir.none) 0 else self.p.code[at].span,
                 } };
             },
         }

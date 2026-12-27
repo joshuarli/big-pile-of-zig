@@ -7068,7 +7068,10 @@ const Checker = struct {
                         }
                     } else if (self.ctx.inferred_failure == .nominal) {
                         const failure = self.ctx.inferred_nominal_failure.?;
-                        if (result == .typed_result and result.typed_result.failure != failure) {
+                        if (self.inferBroadFailure(failure) and result != .result) {
+                            // A failed process beside another error leaves only Error in common.
+                            info.ret = try self.facts.table.result(self.arena, if (result == .typed_result) result.typed_result.item else inferred);
+                        } else if (result == .typed_result and result.typed_result.failure != failure) {
                             try self.unsupported(func.body.span, "inferred mixed Result failure types");
                         } else if (result != .typed_result and result != .result) {
                             info.ret = try self.facts.table.typedResult(self.arena, inferred, failure);

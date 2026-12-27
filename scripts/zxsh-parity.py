@@ -510,7 +510,9 @@ DEV_FIXTURES = {
         'bench/consolidation/xsh/json.xsh',
         'dev/performance/focused_driver.xsh',
         'dev/performance/focused.xsh'),
-    'dev/tests/test-performance-par-map.xsh': ('dev/performance/par_map/artifact-hashes.xsh',),
+    'dev/tests/test-performance-par-map.xsh': (
+        'dev/performance/par_map/artifact-hashes.xsh',
+        'dev/performance/par_map/setup-one.xsh', 'dev/performance/par_map/setup-many.xsh'),
     'dev/tests/test-performance-workloads.xsh': (
         'bench/stdlib-port/cold_trivial.xsh',
         'bench/stdlib-port/cold_template.xsh',
@@ -537,8 +539,6 @@ DEV_FIXTURES = {
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
-    'dev/tests/test-performance-par-map.xsh': (
-        'dev/performance/par_map/setup-one.xsh', 'dev/performance/par_map/setup-many.xsh'),
     'dev/tests/test-performance-profile-bench.xsh': ('bench/stdlib-port/cold_trivial.xsh',),
     'dev/tests/test-performance-fingerprint.xsh': (
         'dev/performance/cli/fingerprint.xsh', 'dev/performance/fingerprint/confined-read.xsh',
