@@ -600,3 +600,33 @@ test "parseDocumentsInPieces: no cut after a `...` with a document after it on i
     try expectReadAlike(threaded.io(), "... c\n{d: e}: f\n", .{}, 1);
     try expectReadAlike(threaded.io(), "--- a\n... c\n--- b\n", .{}, 1);
 }
+
+test "merges, UTF-16 and streams free what they took when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            const merging = "a: &a {k0: 0, k1: 1, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7, k8: 8}\n" ++
+                "b: &b {<<: *a, l0: 0, l1: 1, l2: 2, l3: 3, l4: 4, l5: 5, l6: 6, l7: 7, l8: 8}\nc: {<<: [*a, *b], k0: 9}\n";
+            const merged = try yaml.parseFromSlice(yaml.Value, gpa, merging, .{ .merge_keys = true });
+            merged.deinit();
+            const documents = try yaml.parseDocuments([]const u8, gpa, "\xff\xfea\x00\n\x00-\x00-\x00-\x00 \x00b\x00\n\x00", .{});
+            documents.deinit();
+            const pieces = try @import("construct.zig").parseDocumentsInPieces(yaml.Value, std.Io.Threaded.global_single_threaded.io(), gpa, "--- [a, b]\n--- {c: d}\n--- e\n", .{}, 1);
+            pieces.deinit();
+        }
+    }.run, .{});
+}
+
+test "XSH's streams and encoder free what they took when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            var reader: std.Io.Reader = .fixed("a: &x [b, !!binary aGk=]\n---\n<<: {c: 1}\nd: *y\n---\ne\n");
+            var stream: yaml.xsh.Stream = .init(gpa, &reader, .{});
+            defer stream.deinit();
+            while (try stream.next()) |item| {
+                const value = item.value orelse continue;
+                const text = try yaml.xsh.encodeAlloc(gpa, value);
+                gpa.free(text);
+            }
+        }
+    }.run, .{});
+}
