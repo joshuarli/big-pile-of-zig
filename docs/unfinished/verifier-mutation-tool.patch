@@ -1,0 +1,226 @@
+diff --git a/apps/zxsh/src/audit_main.zig b/apps/zxsh/src/audit_main.zig
+new file mode 100644
+index 000000000..4d28a839c
+--- /dev/null
++++ b/apps/zxsh/src/audit_main.zig
+@@ -0,0 +1,84 @@
++const std = @import("std");
++const zxsh = @import("zxsh.zig");
++const ir = zxsh.ir;
++const m = @import("audit_mutate.zig");
++
++const Page = extern struct { next: u64, accepted: u64, rejected: u64, addr: u64, text_len: u32, msg_len: u32, text: [600]u8, msg: [200]u8 };
++var page: *Page = undefined;
++var in_child = false;
++
++pub const panic = std.debug.FullPanic(onPanic);
++fn onPanic(msg: []const u8, addr: ?usize) noreturn {
++    if (in_child) {
++        page.addr = addr orelse 0;
++        page.msg_len = @intCast(@min(msg.len, page.msg.len));
++        @memcpy(page.msg[0..page.msg_len], msg[0..page.msg_len]);
++        std.c._exit(77);
++    }
++    std.debug.defaultPanic(msg, addr);
++}
++
++fn child(program: ir.Program, seed: u64, count: u64) void {
++    var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    var i = page.next;
++    while (i < count) : (i += 1) {
++        page.next = i;
++        _ = state.reset(.retain_capacity);
++        const arena = state.allocator();
++        var rng = std.Random.DefaultPrng.init(seed *% 1_000_003 +% i);
++        var log: std.ArrayList(u8) = .empty;
++        const p = m.mutate(arena, rng.random(), program, &log) catch std.c._exit(1);
++        page.text_len = @intCast(@min(log.items.len, page.text.len));
++        @memcpy(page.text[0..page.text_len], log.items[0..page.text_len]);
++        switch (zxsh.verify.verify(arena, p) catch std.c._exit(1)) {
++            .ok => page.accepted += 1,
++            .failed => page.rejected += 1,
++        }
++    }
++    page.next = count;
++}
++
++/// --audit ITERATIONS SEED PURPOSE FILE...
++pub fn main(init: std.process.Init.Minimal) !u8 {
++    var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++    const arena = state.allocator();
++    var threaded: std.Io.Threaded = .init(std.heap.page_allocator, .{});
++    const io = threaded.io();
++    const argv = try init.args.toSlice(arena);
++    const count = try std.fmt.parseInt(u64, argv[2], 10);
++    const seed = try std.fmt.parseInt(u64, argv[3], 10);
++    const purpose: zxsh.Purpose = if (std.mem.eql(u8, argv[4], "tests")) .tests else .run;
++    const mapped = try std.posix.mmap(null, 4096, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED, .ANONYMOUS = true }, -1, 0);
++    page = @ptrCast(@alignCast(mapped.ptr));
++    const cwd = try std.process.currentPathAlloc(io, arena);
++    var programs: usize = 0;
++    for (argv[5..]) |path| {
++        var file_state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
++        defer file_state.deinit();
++        const fa = file_state.allocator();
++        const text = std.Io.Dir.cwd().readFileAlloc(io, path, fa, .limited(1 << 24)) catch continue;
++        const loaded = switch (try zxsh.loader.load(fa, io, cwd, path, text, null)) { .loaded => |l| l, else => continue };
++        const program = switch (zxsh.prepareLoaded(fa, loaded, purpose) catch continue) { .program => |p| p.ir, .rejected => continue };
++        programs += 1;
++        page.next = 0;
++        var crashes: u32 = 0;
++        while (page.next < count and crashes < 400) {
++            const pid = std.c.fork();
++            if (pid == 0) {
++                in_child = true;
++                child(program, seed, count);
++                std.c._exit(0);
++            }
++            var status: c_int = 0;
++            _ = std.c.waitpid(pid, &status, 0);
++            if (status == 0) break;
++            crashes += 1;
++            if (status == 77 << 8) {
++                std.debug.print("CRASH 0x{x} {s} | {s} {d} | {s}\n", .{ page.addr, page.msg[0..page.msg_len], path, page.next, page.text[0..page.text_len] });
++            } else std.debug.print("DIED {d} | {s} {d} | {s}\n", .{ status, path, page.next, page.text[0..page.text_len] });
++            page.next += 1;
++        }
++    }
++    std.debug.print("DONE programs={d} accepted={d} rejected={d}\n", .{ programs, page.accepted, page.rejected });
++    return 0;
++}
+diff --git a/apps/zxsh/src/audit_mutate.zig b/apps/zxsh/src/audit_mutate.zig
+new file mode 100644
+index 000000000..eb199570f
+--- /dev/null
++++ b/apps/zxsh/src/audit_mutate.zig
+@@ -0,0 +1,115 @@
++//! Scratch audit tool, not product code. Mutates prepared programs and records every verifier crash.
++const std = @import("std");
++const zxsh = @import("zxsh.zig");
++const ir = zxsh.ir;
++const verify = zxsh.verify;
++const cache = zxsh.prepared_cache;
++
++pub const Shared = extern struct { next: u64, accepted: u64, rejected: u64, len: u32, text: [400]u8 };
++
++pub fn value(r: std.Random, old: u32, limit: usize) u32 {
++    const l: u32 = @intCast(@min(limit, 1 << 30));
++    return switch (r.uintLessThan(u8, 9)) {
++        0 => old +% 1,
++        1 => old -% 1,
++        2 => 0,
++        3 => ir.none,
++        4 => ir.none - 1,
++        5 => l,
++        6 => 0x7fff_ffff,
++        7 => r.uintLessThan(u32, 8),
++        else => if (l == 0) 1 else r.uintLessThan(u32, l),
++    };
++}
++
++fn pick(comptime T: type, r: std.Random, items: []T) ?*T {
++    if (items.len == 0) return null;
++    return &items[r.uintLessThan(usize, items.len)];
++}
++
++pub fn mutate(arena: std.mem.Allocator, r: std.Random, base: ir.Program, log: *std.ArrayList(u8)) !ir.Program {
++    var p = base;
++    const code = try arena.dupe(ir.Inst, base.code);
++    const functions = try arena.dupe(ir.Function, base.functions);
++    const slots = try arena.dupe(ir.Type, base.slot_types);
++    const extra = try arena.dupe(u32, base.extra);
++    const stages = try arena.dupe(ir.TraceStage, base.trace_stages);
++    const captures = try arena.dupe(u32, base.captures);
++    const assertions = try arena.dupe(ir.Assertion, base.assertions);
++    p.code = code;
++    p.functions = functions;
++    p.slot_types = slots;
++    p.extra = extra;
++    p.trace_stages = stages;
++    p.captures = captures;
++    p.assertions = assertions;
++    for (0..1 + r.uintLessThan(usize, 2)) |_| switch (r.uintLessThan(u8, 20)) {
++        0...12 => if (pick(ir.Inst, r, code)) |inst| {
++            const limit = @max(code.len, slots.len);
++            const at = (@intFromPtr(inst) - @intFromPtr(code.ptr)) / @sizeOf(ir.Inst);
++            const field = r.uintLessThan(u8, 8);
++            const before = inst.*;
++            switch (field) {
++                0, 7 => inst.a = value(r, inst.a, limit),
++                1 => inst.b = value(r, inst.b, limit),
++                2 => inst.c = value(r, inst.c, limit),
++                3 => inst.d = value(r, inst.d, limit),
++                4 => inst.span = value(r, inst.span, base.spans.len),
++                5 => inst.op = r.enumValue(ir.Op),
++                else => inst.* = code[r.uintLessThan(usize, code.len)],
++            }
++            try log.print(arena, "code[{d}] {s} {d},{d},{d},{d},{d} -> {s} {d},{d},{d},{d},{d}; ", .{ at, @tagName(before.op), before.a, before.b, before.c, before.d, before.span, @tagName(inst.op), inst.a, inst.b, inst.c, inst.d, inst.span });
++        },
++        13, 14 => if (pick(ir.Function, r, functions)) |f| {
++            const field = r.uintLessThan(u8, 12);
++            switch (field) {
++                0 => f.kind = r.enumValue(ir.FuncKind),
++                1 => f.params = value(r, f.params, f.slots.len),
++                2 => f.ret = @enumFromInt(value(r, @intFromEnum(f.ret), base.types.len)),
++                3 => f.slots.start = value(r, f.slots.start, slots.len),
++                4 => f.slots.len = value(r, f.slots.len, slots.len),
++                5 => f.code.start = value(r, f.code.start, code.len),
++                6 => f.code.len = value(r, f.code.len, code.len),
++                7 => f.captures = .{ .start = value(r, f.captures.start, captures.len), .len = value(r, f.captures.len, captures.len) },
++                8 => f.worker_slots = if (f.worker_slots) |w| .{ .start = value(r, w.start, extra.len), .len = value(r, w.len, 4) } else .{ .start = value(r, 0, extra.len), .len = 1 },
++                9 => f.call_entrypoints = if (f.call_entrypoints) |w| .{ .start = value(r, w.start, extra.len), .len = value(r, w.len, 4) } else .{ .start = value(r, 0, extra.len), .len = 1 },
++                10 => f.worker_return = .unit,
++                else => f.worker_recovery = @enumFromInt(value(r, 0, base.types.len)),
++            }
++            try log.print(arena, "function[{d}] field {d}; ", .{ (@intFromPtr(f) - @intFromPtr(functions.ptr)) / @sizeOf(ir.Function), field });
++        },
++        15, 16 => if (pick(u32, r, extra)) |e| {
++            const old = e.*;
++            e.* = value(r, old, slots.len);
++            try log.print(arena, "extra {d}->{d}; ", .{ old, e.* });
++        },
++        17 => if (pick(ir.Type, r, slots)) |t| {
++            const old = @intFromEnum(t.*);
++            t.* = @enumFromInt(value(r, old, base.types.len));
++            try log.print(arena, "slot type {d}->{d}; ", .{ old, @intFromEnum(t.*) });
++        },
++        18 => if (pick(ir.TraceStage, r, stages)) |s| {
++            switch (r.uintLessThan(u8, 7)) {
++                0 => s.start = value(r, s.start, code.len),
++                1 => s.end = value(r, s.end, code.len),
++                2 => s.span = value(r, s.span, base.spans.len),
++                3 => s.list = value(r, s.list, slots.len),
++                4 => s.item = value(r, s.item, code.len),
++                5 => s.item_end = value(r, s.item_end, code.len),
++                else => s.producer = value(r, s.producer, code.len),
++            }
++            try log.print(arena, "trace stage {any}; ", .{s.*});
++        } else if (pick(u32, r, captures)) |c| {
++            c.* = value(r, c.*, base.global_types.len);
++        },
++        else => if (pick(ir.Assertion, r, assertions)) |a| {
++            switch (a.detail) {
++                .operands => |o| a.detail = .{ .operands = .{ .left = value(r, o.left, slots.len), .right = o.right } },
++                .reached => |o| a.detail = .{ .reached = value(r, o, slots.len) },
++                .condition => a.message = value(r, a.message, slots.len),
++            }
++            try log.print(arena, "assertion {any}; ", .{a.*});
++        },
++    };
++    return p;
++}
+diff --git a/apps/zxsh/src/main.zig b/apps/zxsh/src/main.zig
+index a9026a153..019f8d033 100644
+--- a/apps/zxsh/src/main.zig
++++ b/apps/zxsh/src/main.zig
+@@ -59,7 +59,10 @@ pub fn installShutdownHandlers() void {
+     }
+ }
+ 
++const audit = @import("audit_main.zig");
++pub const panic = audit.panic;
+ pub fn main(init: std.process.Init.Minimal) !u8 {
++    if (init.args.vector.len > 1 and std.mem.eql(u8, std.mem.span(init.args.vector[1]), "--audit")) return audit.main(init);
+     return @import("cli_main.zig").run(init, run);
+ }
+ 

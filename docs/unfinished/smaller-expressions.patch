@@ -1,0 +1,1338 @@
+diff --git a/apps/zxsh/src/ast.zig b/apps/zxsh/src/ast.zig
+index 5915c37c4..58ccd9714 100644
+--- a/apps/zxsh/src/ast.zig
++++ b/apps/zxsh/src/ast.zig
+@@ -347,12 +347,17 @@ pub const Expr = struct {
+     id: u32,
+     span: Span,
+     kind: Kind,
+-    propagation_span: ?Span = null,
+-    guarded_method_span: ?Span = null,
+     stage_spread_parameter: ?StageParameter = null,
+     grouped_stage_input: bool = false,
+-    shorthand_span: ?Span = null,
+-    wait_until: ?WaitUntilSugar = null,
++    marks: *const Marks = &.{},
++
++    /// What few expressions carry, kept apart because a large program has hundreds of thousands.
++    pub const Marks = struct {
++        propagation_span: ?Span = null,
++        guarded_method_span: ?Span = null,
++        shorthand_span: ?Span = null,
++        wait_until: ?WaitUntilSugar = null,
++    };
+ 
+     pub fn materializedSource(self: *const Expr) *const Expr {
+         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
+@@ -410,7 +415,7 @@ pub const Expr = struct {
+         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
+         if_let_expr: *Stmt,
+         scope: *Stmt,
+-        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr, inferred: ?Span = null, qualifier: ?Span = null },
++        result_match: *const ResultMatch,
+         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
+         scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
+         block: *Block,
+@@ -421,29 +426,13 @@ pub const Expr = struct {
+         collect_stream: *Expr,
+         take_stream: struct { source: *Expr, limit: *Expr, stage: Span },
+         aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
+-        sort_pipeline: struct { source: *Expr, stage: Span, descending: ?*Expr, key: ?KeyCallback },
++        sort_pipeline: *const SortPipeline,
+         count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
+-        key_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage },
+-        shape_pipeline: struct { source: *Expr, stage: Span, operator: ShapeStage },
+-        parallel_pipeline: struct { source: *Expr, stage: Span, jobs: ?*Expr, callback: KeyCallback },
+-        fold_pipeline: struct {
+-            source: *Expr,
+-            initial: *Expr,
+-            stage: Span,
+-            accumulator: []const u8,
+-            accumulator_span: Span,
+-            item: []const u8,
+-            item_span: Span,
+-            body: *Block,
+-        },
+-        reduce_by: struct {
+-            source: *Expr,
+-            stage: Span,
+-            options: ReduceOptions,
+-            binding: []const u8,
+-            binding_span: Span,
+-            body: *Block,
+-        },
++        key_pipeline: *const KeyPipeline,
++        shape_pipeline: *const ShapePipeline,
++        parallel_pipeline: *const ParallelPipeline,
++        fold_pipeline: *const FoldPipeline,
++        reduce_by: *const ReduceBy,
+         table_print: struct { source: *Expr, columns: ?*Expr, stage: Span },
+         buffer_adapter: struct {
+             source: *Expr,
+@@ -453,31 +442,22 @@ pub const Expr = struct {
+         },
+         recovery: *Block,
+         within_scope: struct { limit: *Expr, body: *Block },
+-        retry_delays: struct { delays: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, selector_facet_span: ?Span = null, selector_reject: ?RetrySelectorReject = null, body: *Block },
+-        retry_backoff: struct { first: *Expr, cap: *Expr, limit: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, selector_facet_span: ?Span = null, selector_reject: ?RetrySelectorReject = null, body: *Block },
+-        pipeline: struct {
+-            stage: PipelineStage,
+-            stage_span: Span,
+-            iterable: *Expr,
+-            binding: []const u8,
+-            binding_span: Span,
+-            body: *Block,
+-            suffix: PipelineSuffix = .none,
+-            named_callback: ?*Expr = null,
+-        },
++        retry_delays: *const RetryDelays,
++        retry_backoff: *const RetryBackoff,
++        pipeline: *const Pipeline,
+         paren: *Expr,
+         list: []const *Expr,
+         spread: *Expr,
+         named_spread: *Expr,
+         /// `receiver.name(args)`: a method, or a module function when the
+         /// receiver names a standard module.
+-        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false, conversion_target: ?*TypeExpr = null, removed_fs_command: bool = false },
++        method: *const Method,
+         /// Postfix `?`.
+         @"try": *Expr,
+         /// `run.FORM WORDS`, or `run WORDS` in value position.
+-        run_capture: RunCapture,
++        run_capture: *const RunCapture,
+         /// `run.stream --text WORDS`: the child's stdout lines.
+-        run_stream: Command,
++        run_stream: *const Command,
+         /// `spawn run WORDS` or `spawn PLAN`: a started child's handle.
+         spawn: Spawn,
+         wait: *Expr,
+@@ -502,8 +482,63 @@ pub const Expr = struct {
+             bare: bool = false,
+         },
+     };
++
++    pub const ResultMatch = struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr, inferred: ?Span = null, qualifier: ?Span = null };
++
++    pub const SortPipeline = struct { source: *Expr, stage: Span, descending: ?*Expr, key: ?KeyCallback };
++
++    pub const KeyPipeline = struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage };
++
++    pub const ShapePipeline = struct { source: *Expr, stage: Span, operator: ShapeStage };
++
++    pub const ParallelPipeline = struct { source: *Expr, stage: Span, jobs: ?*Expr, callback: KeyCallback };
++
++    pub const FoldPipeline = struct {
++        source: *Expr,
++        initial: *Expr,
++        stage: Span,
++        accumulator: []const u8,
++        accumulator_span: Span,
++        item: []const u8,
++        item_span: Span,
++        body: *Block,
++    };
++
++    pub const ReduceBy = struct {
++        source: *Expr,
++        stage: Span,
++        options: ReduceOptions,
++        binding: []const u8,
++        binding_span: Span,
++        body: *Block,
++    };
++
++    pub const RetryDelays = struct { delays: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, selector_facet_span: ?Span = null, selector_reject: ?RetrySelectorReject = null, body: *Block };
++
++    pub const RetryBackoff = struct { first: *Expr, cap: *Expr, limit: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, selector_facet_span: ?Span = null, selector_reject: ?RetrySelectorReject = null, body: *Block };
++
++    pub const Pipeline = struct {
++        stage: PipelineStage,
++        stage_span: Span,
++        iterable: *Expr,
++        binding: []const u8,
++        binding_span: Span,
++        body: *Block,
++        suffix: PipelineSuffix = .none,
++        named_callback: ?*Expr = null,
++    };
++
++    pub const Method = struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false, conversion_target: ?*TypeExpr = null, removed_fs_command: bool = false };
+ };
+ 
++/// Whether a node points at a `T` only to stay small: a walk goes on into it as into the node.
++pub fn isPayload(comptime T: type) bool {
++    return switch (T) {
++        Expr, Block, Stmt, TypeExpr, Func => false,
++        else => true,
++    };
++}
++
+ pub const SelectorAccess = enum { direct, guarded };
+ 
+ pub const MapEntry = union(enum) {
+@@ -835,23 +870,10 @@ pub const Stmt = struct {
+         assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
+         env_assign: struct { name: []const u8, op: AssignOp, value: *Expr },
+         expr: *Expr,
+-        command: Command,
++        command: *const Command,
+         deferred: struct { body: *Block, on_error: bool },
+         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: ?Comprehension = null },
+-        if_let: struct {
+-            pattern: IfPattern,
+-            name: ?[]const u8,
+-            name_span: Span,
+-            fields: ?[]const BindingField = null,
+-            value: *Expr,
+-            then: *Block,
+-            otherwise: ?*Block,
+-            continuation: bool = false,
+-            list_match: bool = false,
+-            record_match: bool = false,
+-            pattern_test: bool = false,
+-            ty: ?*TypeExpr = null,
+-        },
++        if_let: *const IfLet,
+         @"while": While,
+         @"for": ForLoop,
+         @"with": struct { bindings: []const ResourceBinding, body: *Block },
+@@ -862,26 +884,45 @@ pub const Stmt = struct {
+         assert: struct { cond: *Expr, message: ?*Expr },
+         exit: *Expr,
+         guard: struct { cond: *Expr, otherwise: *Block },
+-        result_match: struct {
+-            value: *Expr,
+-            success_name: []const u8,
+-            success_pattern_span: ?Span,
+-            failure_pattern_span: Span,
+-            success_span: Span,
+-            success: *Stmt,
+-            error_pattern: ?ErrorFieldPattern,
+-            error_binding: ?ErrorBinding,
+-            failure: *Stmt,
+-            value_form: ?*Expr = null,
+-        },
++        result_match: *const ResultMatch,
+         func: *Func,
+         /// `use a.b` or `use a.b as alias`.
+         use: struct { segments: []const []const u8, alias: []const u8, explicit_alias: bool },
+-        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, bounds: ?IntegerRange = null, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false },
++        type_decl: *const TypeDecl,
+         @"break",
+         break_value: *Expr,
+         @"continue",
+     };
++
++    pub const IfLet = struct {
++        pattern: IfPattern,
++        name: ?[]const u8,
++        name_span: Span,
++        fields: ?[]const BindingField = null,
++        value: *Expr,
++        then: *Block,
++        otherwise: ?*Block,
++        continuation: bool = false,
++        list_match: bool = false,
++        record_match: bool = false,
++        pattern_test: bool = false,
++        ty: ?*TypeExpr = null,
++    };
++
++    pub const ResultMatch = struct {
++        value: *Expr,
++        success_name: []const u8,
++        success_pattern_span: ?Span,
++        failure_pattern_span: Span,
++        success_span: Span,
++        success: *Stmt,
++        error_pattern: ?ErrorFieldPattern,
++        error_binding: ?ErrorBinding,
++        failure: *Stmt,
++        value_form: ?*Expr = null,
++    };
++
++    pub const TypeDecl = struct { name: []const u8, name_span: Span, value: *TypeExpr, bounds: ?IntegerRange = null, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false };
+ };
+ 
+ pub const Program = struct {
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 46fc63ea6..43eb8f526 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -8612,7 +8612,7 @@ const Checker = struct {
+             },
+             .assign => try self.checkAssignment(stmt),
+             .command => |cmd| {
+-                try self.checkCommand(stmt.span, cmd, .statement);
++                try self.checkCommand(stmt.span, cmd.*, .statement);
+                 if (cmd.try_operand != null and cmd.kind != .run) try self.rejectTryOnPlainValue(stmt.span, .unit, null, false);
+             },
+             .deferred => |cleanup| {
+@@ -14598,8 +14598,8 @@ const Checker = struct {
+                 };
+             },
+             .run_stream => |command| {
+-                if (try self.refuseSplices(command)) return .poison;
+-                try self.checkCommand(e.span, command, .statement);
++                if (try self.refuseSplices(command.*)) return .poison;
++                try self.checkCommand(e.span, command.*, .statement);
+                 return self.facts.table.stream(self.arena, if (command.stream_bytes) .bytes else .str);
+             },
+             .spawn => |spawned| {
+@@ -17919,7 +17919,7 @@ const Checker = struct {
+     }
+ 
+     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+-        const guarded = !propagated and !m.conversion and m.receiver.kind == .@"try" and m.receiver.guarded_method_span != null and
++        const guarded = !propagated and !m.conversion and m.receiver.kind == .@"try" and m.receiver.marks.guarded_method_span != null and
+             guardedRecordReceiver(m) == null and guardedBuiltinReceiver(m) == null;
+         const saved_guarded = self.guarded_optional_receiver;
+         defer self.guarded_optional_receiver = saved_guarded;
+@@ -19740,8 +19740,8 @@ const Checker = struct {
+         const canonical = self.bindingInScope("args");
+         const shadowed = canonical == null or canonical.?.ref != .global or canonical.?.ref.global != args_global;
+         const span: Span = .{ .start = e.span.end - @as(u32, "ARGV".len), .end = e.span.end };
+-        const replacement: ?[]const u8 = if (shadowed) null else if (e.shorthand_span != null) "ARGV: args" else "args";
+-        try self.removedVocabulary(span, e.shorthand_span orelse span, "ARGV", "args", replacement, if (shadowed)
++        const replacement: ?[]const u8 = if (shadowed) null else if (e.marks.shorthand_span != null) "ARGV: args" else "args";
++        try self.removedVocabulary(span, e.marks.shorthand_span orelse span, "ARGV", "args", replacement, if (shadowed)
+             "A local `args` binding shadows script arguments; rename it or capture script arguments before entering that scope."
+         else
+             null);
+@@ -22188,7 +22188,9 @@ const Checker = struct {
+             return .poison;
+         };
+         const method = try self.arena.create(ast.Expr);
+-        method.* = .{ .id = e.id, .span = e.span, .kind = .{ .method = .{ .receiver = receiver, .name = mapped, .name_span = m.name_span, .args = rest_args, .named = rest_named } } };
++        const call = try self.arena.create(ast.Expr.Method);
++        call.* = .{ .receiver = receiver, .name = mapped, .name_span = m.name_span, .args = rest_args, .named = rest_named };
++        method.* = .{ .id = e.id, .span = e.span, .kind = .{ .method = call } };
+         const fallible = try self.methodType(method, method.kind.method, propagated, expected);
+         return fallible;
+     }
+@@ -22237,7 +22239,9 @@ const Checker = struct {
+                 }
+                 try named.appendSlice(self.arena, m.named);
+                 const method = try self.arena.create(ast.Expr);
+-                method.* = .{ .id = e.id, .span = e.span, .kind = .{ .method = .{ .receiver = subject, .name = name, .name_span = m.name_span, .args = positional.items, .named = named.items } } };
++                const call = try self.arena.create(ast.Expr.Method);
++                call.* = .{ .receiver = subject, .name = name, .name_span = m.name_span, .args = positional.items, .named = named.items };
++                method.* = .{ .id = e.id, .span = e.span, .kind = .{ .method = call } };
+                 ty = try self.methodType(method, method.kind.method, propagated, expected);
+             } else {
+                 for (rest) |arg| _ = try self.checkExpr(arg);
+@@ -22994,7 +22998,7 @@ const Checker = struct {
+             defer self.run_try = saved;
+             return self.checkExpr(inner);
+         }
+-        if (e.guarded_method_span) |span| switch (operand.kind) {
++        if (e.marks.guarded_method_span) |span| switch (operand.kind) {
+             .string, .int, .float, .uint, .boolean, .bytes, .path => {
+                 _ = try self.checkExpr(inner);
+                 const message = "`?.` requires an Optional or Result value";
+@@ -23161,7 +23165,7 @@ const Checker = struct {
+             defer self.stream_result_iterator = saved_stream_iterator;
+             if (inner.kind == .call) self.stream_result_iterator = inner.id;
+             const ty = try self.checkExprExpected(inner, operand_expected orelse retry_error_context);
+-            if (e.guarded_method_span != null and self.facts.table.view().present(ty) == .any)
++            if (e.marks.guarded_method_span != null and self.facts.table.view().present(ty) == .any)
+                 return self.rejectAnyUse(inner.span, "a method receiver");
+             if (self.optional_record_receiver == e.id) {
+                 const view = self.facts.table.view();
+@@ -23178,8 +23182,8 @@ const Checker = struct {
+             if (ty == .unit) {
+                 if (try self.liftImplicitUnitResult(inner)) |result| return self.checkPropagationType(result, e.span);
+             }
+-            if (e.guarded_method_span == null and self.plainPostfixOperand(ty)) return self.plainPropagation(e, ty);
+-            if (e.guarded_method_span == null and self.facts.table.view().isOptional(ty)) {
++            if (e.marks.guarded_method_span == null and self.plainPostfixOperand(ty)) return self.plainPropagation(e, ty);
++            if (e.marks.guarded_method_span == null and self.facts.table.view().isOptional(ty)) {
+                 try self.rejectTryOnPlainValue(e.span, ty, inner, true);
+                 return .poison;
+             }
+@@ -23192,7 +23196,7 @@ const Checker = struct {
+             }
+             const payload = try self.checkPropagationType(ty, e.span);
+             if (self.guarded_optional_receiver == e.id and self.facts.table.view().isOptional(payload)) {
+-                return self.rejectHeldOptional(e.guarded_method_span.?, "check.optional-method");
++                return self.rejectHeldOptional(e.marks.guarded_method_span.?, "check.optional-method");
+             }
+             return payload;
+         }
+@@ -23273,9 +23277,9 @@ const Checker = struct {
+         }
+         if (self.facts.host_calls.get(inner.id)) |call| {
+             if (!call.signature().fallible) {
+-                if (e.guarded_method_span != null and !self.facts.table.view().isOptional(ty)) {
++                if (e.marks.guarded_method_span != null and !self.facts.table.view().isOptional(ty)) {
+                     const message = "`?.` requires an Optional or Result value";
+-                    try self.err("check.null-safe-field", message, e.guarded_method_span.?, message);
++                    try self.err("check.null-safe-field", message, e.marks.guarded_method_span.?, message);
+                     return .poison;
+                 }
+                 if (self.plainPostfixOperand(ty)) return self.plainPropagation(e, ty);
+@@ -32162,7 +32166,7 @@ fn propagatesFailure(block: *const ast.Block) bool {
+             }
+             switch (@typeInfo(T)) {
+                 .pointer => |pointer| switch (pointer.size) {
+-                    .one => return walks(value.*, depth + 1),
++                    .one => return walks(value.*, depth + @intFromBool(!ast.isPayload(pointer.child))),
+                     .slice => {
+                         if (pointer.child == u8) return false;
+                         for (value) |child| if (walks(child, depth + 1)) return true;
+diff --git a/apps/zxsh/src/check_resource.zig b/apps/zxsh/src/check_resource.zig
+index f12b6ab56..3d2aa81c0 100644
+--- a/apps/zxsh/src/check_resource.zig
++++ b/apps/zxsh/src/check_resource.zig
+@@ -263,6 +263,8 @@ const Analyzer = struct {
+                     try self.scope(node.stmts, node.span);
+                 } else if (mode == .mentions and pointer.child == ast.Stmt) {
+                     try self.statement(node, scope_span);
++                } else if (comptime ast.isPayload(pointer.child)) {
++                    try self.children(node.*, scope_span, mode);
+                 },
+                 else => {},
+             },
+diff --git a/apps/zxsh/src/lower.zig b/apps/zxsh/src/lower.zig
+index 778aed08a..007124446 100644
+--- a/apps/zxsh/src/lower.zig
++++ b/apps/zxsh/src/lower.zig
+@@ -3439,7 +3439,7 @@ const Lowerer = struct {
+                     try self.write(ref, converted);
+                 } else try self.write(ref, result);
+             },
+-            .command => |cmd| try self.command(s, cmd),
++            .command => |cmd| try self.command(s, cmd.*),
+             .deferred => |cleanup| {
+                 const body = cleanup.body;
+                 const registration = self.here();
+@@ -4047,7 +4047,7 @@ const Lowerer = struct {
+     }
+ 
+     fn emitRunStream(self: *Lowerer, e: *const ast.Expr, dst: u32) Error!void {
+-        const cmd = e.kind.run_stream;
++        const cmd = e.kind.run_stream.*;
+         try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(self.runFlags(cmd)), .span = try self.span(e.span) });
+     }
+ 
+@@ -6245,7 +6245,7 @@ const Lowerer = struct {
+                 if (guard) |selection| return self.finishGuardedSelection(selection, result);
+                 return result;
+             },
+-            .run_capture => |capture| return self.runCapture(e, capture),
++            .run_capture => |capture| return self.runCapture(e, capture.*),
+             .run_stream => {
+                 const dst = try self.temp(self.typeOf(e));
+                 try self.emitRunStream(e, dst);
+@@ -6271,7 +6271,7 @@ const Lowerer = struct {
+                 return dst;
+             },
+             .@"try" => |inner| {
+-                const propagation_span = e.propagation_span orelse e.span;
++                const propagation_span = e.marks.propagation_span orelse e.span;
+                 if (self.facts.plain_propagations.contains(e.id)) return self.expr(inner);
+                 if (inner.kind == .scope and check.withExpressionDiverges(inner)) return self.expr(inner);
+                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
+@@ -6384,7 +6384,7 @@ const Lowerer = struct {
+                         }
+                     } else data = try self.expr(data_expr);
+                     const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
+-                    const write_spans = if (e.propagation_span != null) spans else try self.spanThroughLinePair(inner.span, propagation_span);
++                    const write_spans = if (e.marks.propagation_span != null) spans else try self.spanThroughLinePair(inner.span, propagation_span);
+                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .path_write_atomic) .path_write_atomic else .path_write, .a = failable, .b = receiver, .c = data, .d = mode, .span = write_spans });
+                     return self.propagateResult(failable, .unit, write_spans, propagation_span);
+                 }
+diff --git a/apps/zxsh/src/parser.zig b/apps/zxsh/src/parser.zig
+index 0c3b7ae2c..998ff5482 100644
+--- a/apps/zxsh/src/parser.zig
++++ b/apps/zxsh/src/parser.zig
+@@ -447,6 +447,20 @@ const Parser = struct {
+         return e;
+     }
+ 
++    /// A payload its node points at.
++    fn keep(self: *Parser, comptime T: type, value: T) Error!*const T {
++        const kept = try self.arena.create(T);
++        kept.* = value;
++        return kept;
++    }
++
++    /// Points a node at a copy of its payload with one field changed.
++    fn amend(self: *Parser, payload: anytype, comptime field: []const u8, value: @FieldType(std.meta.Child(@TypeOf(payload.*)), field)) Error!void {
++        var amended = payload.*.*;
++        @field(amended, field) = value;
++        payload.* = try self.keep(@TypeOf(amended), amended);
++    }
++
+     fn newStmt(self: *Parser, span: Span, kind: ast.Stmt.Kind) Error!*ast.Stmt {
+         const s = try self.arena.create(ast.Stmt);
+         s.* = .{ .span = span, .kind = kind };
+@@ -515,7 +529,7 @@ const Parser = struct {
+                 if (!self.isIdent("type") or !self.nextIsIdent()) return self.unsupported(start, "this nominal declaration");
+                 const declaration = try self.parseTypeDecl();
+                 declaration.span = start.join(declaration.span);
+-                declaration.kind.type_decl.nominal = true;
++                try self.amend(&declaration.kind.type_decl, "nominal", true);
+                 return declaration;
+             }
+             if (std.mem.eql(u8, word, "enum") and self.nextIsIdent()) return self.parseEnum();
+@@ -717,13 +731,13 @@ const Parser = struct {
+             return self.unsupported(value.span, "a module function called in command style");
+         var span = value.span;
+         while (!scopeCommandEnd(self.tok)) span = span.join(scopeCommandWord(&self.lex, &self.tok));
+-        const call = try self.newExpr(span, .{ .method = .{
++        const call = try self.newExpr(span, .{ .method = try self.keep(ast.Expr.Method, .{
+             .receiver = field.target,
+             .name = field.name,
+             .name_span = field.name_span,
+             .args = &.{},
+             .removed_fs_command = true,
+-        } });
++        }) });
+         return self.newStmt(span, .{ .expr = call });
+     }
+ 
+@@ -1051,9 +1065,9 @@ const Parser = struct {
+ 
+         const fs = try self.newExpr(start, .{ .name = "fs" });
+         const beside = try self.newExpr(start, .{ .name = hidden });
+-        const sibling = try self.newExpr(start.join(replace), .{ .method = .{
++        const sibling = try self.newExpr(start.join(replace), .{ .method = try self.keep(ast.Expr.Method, .{
+             .receiver = fs, .name = "temp_sibling", .name_span = replace, .args = try self.arena.dupe(*ast.Expr, &.{beside}),
+-        } });
++        }) });
+         const temporary_span = as_word.join(name_span);
+         const temporary = try self.newExpr(temporary_span, .{ .@"try" = sibling });
+         const bind_temporary = try self.newStmt(temporary_span, .{ .let = .{
+@@ -1062,10 +1076,10 @@ const Parser = struct {
+ 
+         const temporary_path = try self.newExpr(name_span, .{ .name = name });
+         const yes_missing = try self.newExpr(start, .{ .boolean = true });
+-        const discard = try self.newExpr(name_span, .{ .method = .{
++        const discard = try self.newExpr(name_span, .{ .method = try self.keep(ast.Expr.Method, .{
+             .receiver = temporary_path, .name = "remove", .name_span = name_span, .args = &.{},
+             .named = try self.arena.dupe(ast.NamedArg, &.{.{ .name = "missing_ok", .name_span = start, .value = yes_missing, .span = start }}),
+-        } });
++        }) });
+         const discard_block = try self.singleStatementBlock(try self.newStmt(name_span, .{ .expr = discard }));
+         discard_block.deferred_call = .implicit;
+         const cleanup = try self.newStmt(name_span, .{ .deferred = .{ .body = discard_block, .on_error = false } });
+@@ -1074,13 +1088,13 @@ const Parser = struct {
+         const source = try self.newExpr(name_span, .{ .name = name });
+         const to = try self.newExpr(destination.span, .{ .name = hidden });
+         const overwrite = try self.newExpr(as_word, .{ .boolean = true });
+-        const move = try self.newExpr(replace.join(destination.span), .{ .method = .{
++        const move = try self.newExpr(replace.join(destination.span), .{ .method = try self.keep(ast.Expr.Method, .{
+             .receiver = source, .name = "rename", .name_span = replace, .args = &.{},
+             .named = try self.arena.dupe(ast.NamedArg, &.{
+                 .{ .name = "to", .name_span = start, .value = to, .span = start },
+                 .{ .name = "overwrite", .name_span = start, .value = overwrite, .span = start },
+             }),
+-        } });
++        }) });
+         const publish_span = replace.join(as_word);
+         const publish = try self.newStmt(publish_span, .{ .expr = try self.newExpr(publish_span, .{ .@"try" = move }) });
+ 
+@@ -1522,12 +1536,12 @@ const Parser = struct {
+         const delay_arg = try self.newExpr(start, .{ .name = "%delay" });
+         const sleep_args = try self.arena.alloc(*ast.Expr, 1);
+         sleep_args[0] = delay_arg;
+-        const sleep_call = try self.newExpr(start, .{ .method = .{
++        const sleep_call = try self.newExpr(start, .{ .method = try self.keep(ast.Expr.Method, .{
+             .receiver = time_receiver,
+             .name = "sleep",
+             .name_span = start,
+             .args = sleep_args,
+-        } });
++        }) });
+         const sleep_stmt = try self.newStmt(start, .{ .expr = sleep_call });
+         var loop_stmts: std.ArrayList(*ast.Stmt) = .empty;
+         try loop_stmts.append(self.arena, check_stmt);
+@@ -1593,7 +1607,7 @@ const Parser = struct {
+         const outer_block = try self.arena.create(ast.Block);
+         outer_block.* = .{ .span = outer_span, .stmts = try outer_stmts.toOwnedSlice(self.arena), .generated = true };
+         const outer = try self.newExpr(outer_span, .{ .block = outer_block });
+-        outer.wait_until = .{ .span = start.join(statement_end), .condition = condition, .limit = limit, .pace = pace };
++        try self.amend(&outer.marks, "wait_until", .{ .span = start.join(statement_end), .condition = condition, .limit = limit, .pace = pace });
+         return self.newStmt(start.join(statement_end), .{ .expr = outer });
+     }
+ 
+@@ -1845,7 +1859,7 @@ const Parser = struct {
+         switch (stmt.kind) {
+             .func => |f| f.exported = true,
+             .let => |*l| l.exported = true,
+-            .type_decl => |*t| t.exported = true,
++            .type_decl => |*t| try self.amend(t, "exported", true),
+             else => unreachable,
+         }
+         stmt.span = start.join(stmt.span);
+@@ -1937,7 +1951,7 @@ const Parser = struct {
+         self.advance();
+         const value = try self.arena.create(ast.TypeExpr);
+         value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena), .variant_payloads = if (has_payload) try variant_payloads.toOwnedSlice(self.arena) else null, .wire_values = if (backed) try wire_values.toOwnedSlice(self.arena) else null, .wire_expressions = try wire_expressions.toOwnedSlice(self.arena) };
+-        return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
++        return self.newStmt(start.join(end), .{ .type_decl = try self.keep(ast.Stmt.TypeDecl, .{ .name = self.text(name), .name_span = name, .value = value }) });
+     }
+ 
+     const enum_migration = "tagged unions use `enum Name { A, B }`; replace this `type` declaration";
+@@ -2060,14 +2074,14 @@ const Parser = struct {
+             const inclusive = self.tok.tag == .eq and self.tok.span.start == dots.span.end;
+             if (inclusive) self.advance();
+             const high = try self.rangeBound(name_span);
+-            return self.newStmt(start.join(high[1]), .{ .type_decl = .{
++            return self.newStmt(start.join(high[1]), .{ .type_decl = try self.keep(ast.Stmt.TypeDecl, .{
+                 .name = self.text(name_span), .name_span = name_span, .value = value,
+                 .parameters = try parameters.toOwnedSlice(self.arena),
+                 .bounds = .{ .low = low[0], .high = high[0], .first = low[1], .last = high[1], .inclusive = inclusive },
+-            } });
++            }) });
+         }
+         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
+-        return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value, .parameters = try parameters.toOwnedSlice(self.arena) } });
++        return self.newStmt(start.join(value.span), .{ .type_decl = try self.keep(ast.Stmt.TypeDecl, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .parameters = try parameters.toOwnedSlice(self.arena) }) });
+     }
+ 
+     fn parseErrorDecl(self: *Parser) Error!*ast.Stmt {
+@@ -2120,7 +2134,7 @@ const Parser = struct {
+         }
+         const value = try self.arena.create(ast.TypeExpr);
+         value.* = .{ .name = "", .span = start.join(end), .args = &.{}, .error_variants = try variants.toOwnedSlice(self.arena) };
+-        return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
++        return self.newStmt(start.join(end), .{ .type_decl = try self.keep(ast.Stmt.TypeDecl, .{ .name = self.text(name), .name_span = name, .value = value }) });
+     }
+ 
+     fn parseResultMatch(self: *Parser) Error!*ast.Stmt {
+@@ -2198,7 +2212,7 @@ const Parser = struct {
+             arms[1] = .{ .pattern = .err, .span = failure.body.span, .binding = failure.binding, .value = err_value };
+             break :blk try self.newExpr(start.join(close), .{ .result_match_values = .{ .value = value, .arms = arms } });
+         } else null;
+-        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = binding_name, .success_span = success_name, .success_pattern_span = success_pattern, .failure_pattern_span = failure.span, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body, .value_form = value_form } });
++        return self.newStmt(start.join(close), .{ .result_match = try self.keep(ast.Stmt.ResultMatch, .{ .value = value, .success_name = binding_name, .success_span = success_name, .success_pattern_span = success_pattern, .failure_pattern_span = failure.span, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body, .value_form = value_form }) });
+     }
+ 
+     fn openMatchArms(self: *Parser) Error!void {
+@@ -2349,7 +2363,7 @@ const Parser = struct {
+         } else null;
+         const close = try self.expect(.rbrace, "`}`");
+         const span = start.join(close.span);
+-        const matched = try self.newStmt(span, .{ .if_let = .{
++        const matched = try self.newStmt(span, .{ .if_let = try self.keep(ast.Stmt.IfLet, .{
+             .pattern = pattern,
+             .name = null,
+             .name_span = pattern_span,
+@@ -2359,7 +2373,7 @@ const Parser = struct {
+             .otherwise = fallback,
+             .list_match = pattern == .list,
+             .record_match = fields != null,
+-        } });
++        }) });
+         return self.newExpr(span, .{ .if_let_expr = matched });
+     }
+ 
+@@ -2794,7 +2808,7 @@ const Parser = struct {
+         const otherwise = try self.parseMatchArm(context);
+         self.skipTerminators();
+         const close = (try self.expect(.rbrace, "`}`")).span;
+-        return self.newExpr(start.join(close), .{ .result_match = .{ .value = value, .module = module, .family = self.text(family), .variant = self.text(variant), .fields = fields, .literals = try literals.toOwnedSlice(self.arena), .failure = failure, .otherwise = otherwise } });
++        return self.newExpr(start.join(close), .{ .result_match = try self.keep(ast.Expr.ResultMatch, .{ .value = value, .module = module, .family = self.text(family), .variant = self.text(variant), .fields = fields, .literals = try literals.toOwnedSlice(self.arena), .failure = failure, .otherwise = otherwise }) });
+     }
+ 
+     fn parseResultConstructorArms(self: *Parser, start: Span, subject: *ast.Expr) Error!*ast.Expr {
+@@ -3545,10 +3559,10 @@ const Parser = struct {
+             otherwise = block;
+         }
+         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
+-        return self.newStmt(start.join(end), .{ .if_let = .{
++        return self.newStmt(start.join(end), .{ .if_let = try self.keep(ast.Stmt.IfLet, .{
+             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
+             .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields, .record_match = binding_fields != null and kind != .guard, .ty = annotation,
+-        } });
++        }) });
+     }
+ 
+     fn patternElseIfBlock(self: *Parser, value: bool) Error!*ast.Block {
+@@ -3774,7 +3788,7 @@ const Parser = struct {
+             break :blk try self.parseExpr();
+         };
+         const indexed: ast.ForBinding = if (index) |position| blk: {
+-            iterable = try self.newExpr(iterable.span, .{ .shape_pipeline = .{ .source = iterable, .stage = iterable.span, .operator = .enumerate } });
++            iterable = try self.newExpr(iterable.span, .{ .shape_pipeline = try self.keep(ast.Expr.ShapePipeline, .{ .source = iterable, .stage = iterable.span, .operator = .enumerate }) });
+             const value_target: @FieldType(ast.BindingField, "target") = switch (binding) {
+                 .name => |name| .{ .name = if (std.mem.eql(u8, name, "_")) null else name },
+                 .record => |fields| .{ .record = fields },
+@@ -4346,17 +4360,17 @@ const Parser = struct {
+                 span = span.join(self.tok.span);
+                 self.advance();
+             }
+-            const expression = try self.newExpr(span, .{ .run_capture = .{
++            const expression = try self.newExpr(span, .{ .run_capture = try self.keep(ast.RunCapture, .{
+                 .form = .bytes,
+                 .command = command,
+                 .tail = pipeline.tail,
+                 .pipeline_statement = true,
+-            } });
++            }) });
+             return self.newStmt(span, .{ .expr = expression });
+         }
+-        const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
++        const command = try self.newStmt(head.join(scanned.end), .{ .command = try self.keep(ast.Command, scanned.command) });
+         if (self.tok.tag == .question) {
+-            command.kind.command.try_operand = command.span;
++            try self.amend(&command.kind.command, "try_operand", command.span);
+             command.span = command.span.join(self.tok.span);
+             self.advance();
+         }
+@@ -4411,11 +4425,11 @@ const Parser = struct {
+         const last = pipeline.end;
+         const end = if (self.bracket_depth > 0 and self.tok.tag == .question and self.tok.span.start == last.end) self.tok.span else last;
+         return self.newExpr(head.join(end), switch (form.kind) {
+-            .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command, .tail = pipeline.tail } },
++            .capture => |capture| .{ .run_capture = try self.keep(ast.RunCapture, .{ .form = capture, .command = scanned.command, .tail = pipeline.tail }) },
+             .stream => |stream| blk: {
+                 var command = scanned.command;
+                 command.stream_bytes = stream == .bytes;
+-                break :blk .{ .run_stream = command };
++                break :blk .{ .run_stream = try self.keep(ast.Command, command) };
+             },
+         });
+     }
+@@ -4461,7 +4475,7 @@ const Parser = struct {
+             const message = "`try` keeps the run form's failure as a value, and `?` would propagate it; write one of them";
+             return self.fail("parse.expected-token", message, at, message);
+         }
+-        if (run.kind == .run_capture) run.kind.run_capture.captured = true;
++        if (run.kind == .run_capture) try self.amend(&run.kind.run_capture, "captured", true);
+         const stmt = try self.newStmt(run.span, .{ .expr = run });
+         return self.newExpr(keyword.join(run.span), .{ .recovery = try self.singleStatementBlock(stmt) });
+     }
+@@ -5411,10 +5425,10 @@ const Parser = struct {
+                 .body = try self.singleStatementBlock(try self.newStmt(value.span, .{ .expr = value })),
+             };
+         };
+-        return self.newExpr(source.span.join(end), .{ .pipeline = .{
++        return self.newExpr(source.span.join(end), .{ .pipeline = try self.keep(ast.Expr.Pipeline, .{
+             .stage = operation, .stage_span = start.join(end), .iterable = source,
+             .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
+-        } });
++        }) });
+     }
+ 
+     fn namedStageCall(self: *Parser, callback: *ast.Expr, binding: []const u8, pipe: Span) Error!*ast.Expr {
+@@ -5424,9 +5438,9 @@ const Parser = struct {
+             .name => |name| return self.newExpr(callback.span, .{ .call = .{
+                 .callee = name, .callee_span = callback.span, .args = args,
+             } }),
+-            .field => |field| if (field.access == .direct) return self.newExpr(callback.span, .{ .method = .{
++            .field => |field| if (field.access == .direct) return self.newExpr(callback.span, .{ .method = try self.keep(ast.Expr.Method, .{
+                 .receiver = field.target, .name = field.name, .name_span = field.name_span, .args = args,
+-            } }),
++            }) }),
+             else => {},
+         }
+         return self.unsupported(pipe, "the `|>` operator");
+@@ -5481,7 +5495,7 @@ const Parser = struct {
+             if (named_callback != null) return self.expectedExpression();
+             return self.unsupported(operator, "the `|>` operator");
+         }
+-        return self.newExpr(source.span.join(end), .{ .pipeline = .{
++        return self.newExpr(source.span.join(end), .{ .pipeline = try self.keep(ast.Expr.Pipeline, .{
+             .stage = operation,
+             .stage_span = value.span,
+             .iterable = source,
+@@ -5489,7 +5503,7 @@ const Parser = struct {
+             .binding_span = stage,
+             .body = try self.singleStatementBlock(try self.newStmt(value.span, .{ .expr = value })),
+             .named_callback = named_callback,
+-        } });
++        }) });
+     }
+ 
+     fn extendValuePipeline(self: *Parser, expression: *ast.Expr, operator: Span) Error!bool {
+@@ -5497,8 +5511,9 @@ const Parser = struct {
+         const stage = expression.kind.pipeline.stage;
+         if (stage != .map and stage != .tee and stage != .where and stage != .flat_map) return false;
+         if (stage != .map and stage != .tee and self.isIdent("sort")) return false;
+-        const suffix = &expression.kind.pipeline.suffix;
+-        if (stage == .map and self.isIdent("sort") and suffix.* == .none) {
++        const pipeline = &expression.kind.pipeline;
++        const suffix = pipeline.*.suffix;
++        if (stage == .map and self.isIdent("sort") and suffix == .none) {
+             const name = self.tok.span;
+             if (self.stageSuffix("by") != null) return false;
+             self.advance();
+@@ -5515,24 +5530,24 @@ const Parser = struct {
+             } else {
+                 expression.span = expression.span.join(name);
+             }
+-            suffix.* = .{ .sort = .{ .span = name, .descending = descending } };
++            try self.amend(pipeline, "suffix", .{ .sort = .{ .span = name, .descending = descending } });
+             return true;
+         }
+-        if (self.isIdent("take") and (suffix.* == .none or (suffix.* == .sort and suffix.sort.take == null))) {
++        if (self.isIdent("take") and (suffix == .none or (suffix == .sort and suffix.sort.take == null))) {
+             const name = self.tok.span;
+             self.advance();
+             if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
+             const args = try self.parseArgs(name);
+             if (args.positional.len != 1 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
+             expression.span = expression.span.join(args.close);
+-            if (suffix.* == .sort) {
+-                suffix.sort.take = args.positional[0];
+-            } else {
+-                suffix.* = .{ .take = args.positional[0] };
+-            }
++            const take = args.positional[0];
++            try self.amend(pipeline, "suffix", switch (suffix) {
++                .sort => |sort| .{ .sort = .{ .span = sort.span, .descending = sort.descending, .take = take } },
++                else => .{ .take = take },
++            });
+             return true;
+         }
+-        if (self.isIdent("count") and suffix.* == .none) {
++        if (self.isIdent("count") and suffix == .none) {
+             const name = self.tok.span;
+             var probe = self.lex;
+             if (probe.next().tag == .lbrace) return false;
+@@ -5542,7 +5557,7 @@ const Parser = struct {
+                 if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
+                 break :blk args.close;
+             } else name;
+-            suffix.* = .count;
++            try self.amend(pipeline, "suffix", .count);
+             expression.span = expression.span.join(end);
+             return true;
+         }
+@@ -5564,9 +5579,9 @@ const Parser = struct {
+             try self.parseReduceOptions(args, pipe);
+         var end = stage;
+         const callback = try self.parseKeyCallback(null, stage, pipe, &end);
+-        const reduced = try self.newExpr(source.span.join(end), .{ .reduce_by = .{
++        const reduced = try self.newExpr(source.span.join(end), .{ .reduce_by = try self.keep(ast.Expr.ReduceBy, .{
+             .source = source, .stage = stage.join(end), .options = options, .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
+-        } });
++        }) });
+         return if (self.memberFollows()) self.parsePostfixOn(reduced, .all) else reduced;
+     }
+ 
+@@ -5626,14 +5641,14 @@ const Parser = struct {
+         self.advance();
+         if (self.tok.tag != .lparen) {
+             if (kind != .shuffle and kind != .enumerate) return self.unsupported(pipe, "the `|>` operator");
+-            return self.newExpr(source.span.join(name), .{ .shape_pipeline = .{
++            return self.newExpr(source.span.join(name), .{ .shape_pipeline = try self.keep(ast.Expr.ShapePipeline, .{
+                 .source = source, .stage = name, .operator = if (kind == .enumerate) .enumerate else .{ .shuffle = null },
+-            } });
++            }) });
+         }
+         const args = try self.parseArgs(name);
+         if (kind == .enumerate) {
+             if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
+-            const enumerated = try self.newExpr(source.span.join(args.close), .{ .shape_pipeline = .{ .source = source, .stage = name.join(args.close), .operator = .enumerate } });
++            const enumerated = try self.newExpr(source.span.join(args.close), .{ .shape_pipeline = try self.keep(ast.Expr.ShapePipeline, .{ .source = source, .stage = name.join(args.close), .operator = .enumerate }) });
+             return if (self.tok.tag == .dot) self.parsePostfixOn(enumerated, .all) else enumerated;
+         }
+         if (args.positional.len != 0 and args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
+@@ -5680,7 +5695,7 @@ const Parser = struct {
+                 break :blk .{ .range = .{ .bounds = bounds } };
+             },
+         };
+-        const shaped = try self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
++        const shaped = try self.newExpr(source.span.join(stage), .{ .shape_pipeline = try self.keep(ast.Expr.ShapePipeline, .{ .source = source, .stage = stage, .operator = operator }) });
+         return if (self.tok.tag == .dot or self.tok.tag == .lbracket) self.parsePostfixOn(shaped, .all) else shaped;
+     }
+ 
+@@ -5856,11 +5871,11 @@ const Parser = struct {
+             break :blk block;
+         };
+         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+-        return self.newExpr(source.span.join(body.span), .{ .fold_pipeline = .{
++        return self.newExpr(source.span.join(body.span), .{ .fold_pipeline = try self.keep(ast.Expr.FoldPipeline, .{
+             .source = source, .initial = initial, .stage = stage.join(body.span),
+             .accumulator = accumulator, .accumulator_span = parameters[0],
+             .item = item, .item_span = parameters[1], .body = body,
+-        } });
++        }) });
+     }
+ 
+     fn stageSuffix(self: *Parser, name: []const u8) ?Span {
+@@ -5913,9 +5928,9 @@ const Parser = struct {
+         }
+         const key = if (by != null) try self.parseKeyCallback(named_key, name, pipe, &end) else null;
+         if (self.tok.tag == .dot or self.tok.tag == .minus) return self.unsupported(pipe, "the `|>` operator");
+-        const sorted = try self.newExpr(source.span.join(end), .{ .sort_pipeline = .{
++        const sorted = try self.newExpr(source.span.join(end), .{ .sort_pipeline = try self.keep(ast.Expr.SortPipeline, .{
+             .source = source, .stage = name.join(end), .descending = descending, .key = key,
+-        } });
++        }) });
+         return if (self.tok.tag == .lbracket) self.parsePostfixOn(sorted, .all) else sorted;
+     }
+ 
+@@ -6025,9 +6040,9 @@ const Parser = struct {
+         var end = start;
+         const key = try self.parseKeyCallback(null, start, pipe, &end);
+         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+-        return self.newExpr(source.span.join(end), .{ .key_pipeline = .{
++        return self.newExpr(source.span.join(end), .{ .key_pipeline = try self.keep(ast.Expr.KeyPipeline, .{
+             .source = source, .stage = start.join(end), .key = key, .operator = operator,
+-        } });
++        }) });
+     }
+ 
+     fn parseParallelStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+@@ -6050,9 +6065,9 @@ const Parser = struct {
+         var end = start;
+         const callback = try self.parseKeyCallback(null, start, pipe, &end);
+         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+-        const mapped = try self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
++        const mapped = try self.newExpr(source.span.join(end), .{ .parallel_pipeline = try self.keep(ast.Expr.ParallelPipeline, .{
+             .source = source, .stage = start.join(end), .jobs = jobs, .callback = callback,
+-        } });
++        }) });
+         return if (self.tok.tag == .lbracket) self.parsePostfixOn(mapped, .all) else mapped;
+     }
+ 
+@@ -6092,10 +6107,10 @@ const Parser = struct {
+         if (count == 0 and target.kind == .call) {
+             const call = target.kind.call;
+             const receiver = try self.newExpr(operator, .{ .name = synthetic });
+-            target.kind = .{ .method = .{ .receiver = receiver, .name = call.callee, .name_span = call.callee_span, .args = call.args, .named = call.named } };
++            target.kind = .{ .method = try self.keep(ast.Expr.Method, .{ .receiver = receiver, .name = call.callee, .name_span = call.callee_span, .args = call.args, .named = call.named }) };
+         } else if (count == 0 and target.kind == .method and target.kind.method.receiver.kind == .name) {
+             const input_arg = try self.newExpr(operator, .{ .name = synthetic });
+-            target.kind.method.args = try std.mem.concat(self.arena, *ast.Expr, &.{ &.{input_arg}, target.kind.method.args });
++            try self.amend(&target.kind.method, "args", try std.mem.concat(self.arena, *ast.Expr, &.{ &.{input_arg}, target.kind.method.args }));
+         } else if (count > 1) return self.fail("parse.pipeline-hole", "a value pipeline call requires exactly one whole argument placeholder", first_hole.?, "place `_` as one positional argument or named argument value of the immediate call") else if (count != 1) return self.unsupported(operator, "this value pipeline placeholder");
+         const binding = try self.newStmt(input.span, .{ .let = .{ .mutable = false, .constant = false, .pipeline_input = true, .name = synthetic, .name_span = operator, .ty = null, .value = input } });
+         const tail = try self.newStmt(stage.span, .{ .expr = stage });
+@@ -6147,9 +6162,9 @@ const Parser = struct {
+                         self.advance();
+                         const args = try self.parseArgs(name);
+                         if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(operator, "arguments to pipeline count");
+-                        lhs = try self.newExpr(lhs.span.join(args.close), .{ .method = .{
++                        lhs = try self.newExpr(lhs.span.join(args.close), .{ .method = try self.keep(ast.Expr.Method, .{
+                             .receiver = lhs, .name = "len", .name_span = name, .args = &.{}, .pipeline_count = true,
+-                        } });
++                        }) });
+                         continue;
+                     }
+                 }
+@@ -6304,14 +6319,14 @@ const Parser = struct {
+                 };
+                 const binding = if (binding_span) |span| self.text(span) else "\x00stage-item";
+                 const span = lhs.span.join(body.span);
+-                lhs = try self.newExpr(span, .{ .pipeline = .{
++                lhs = try self.newExpr(span, .{ .pipeline = try self.keep(ast.Expr.Pipeline, .{
+                     .stage = stage,
+                     .stage_span = stage_start.join(body.span),
+                     .iterable = lhs,
+                     .binding = binding,
+                     .binding_span = binding_span orelse operator,
+                     .body = body,
+-                } });
++                }) });
+                 if ((self.tok.tag == .question and self.tok.span.start == body.span.end) or self.tok.tag == .lbracket or self.memberFollows()) {
+                     lhs = try self.parsePostfixOn(lhs, .all);
+                 }
+@@ -6329,12 +6344,12 @@ const Parser = struct {
+                     const yes = try self.newExpr(pattern.span, .{ .boolean = true });
+                     const no = try self.newExpr(pattern.span, .{ .boolean = false });
+                     const span = lhs.span.join(pattern.span);
+-                    const branch = try self.newStmt(span, .{ .if_let = .{
++                    const branch = try self.newStmt(span, .{ .if_let = try self.keep(ast.Stmt.IfLet, .{
+                         .pattern = .{ .list = pattern }, .name = null, .name_span = pattern.span, .value = lhs,
+                         .then = try self.singleStatementBlock(try self.newStmt(pattern.span, .{ .expr = yes })),
+                         .otherwise = try self.singleStatementBlock(try self.newStmt(pattern.span, .{ .expr = no })),
+                         .pattern_test = true,
+-                    } });
++                    }) });
+                     lhs = try self.newExpr(span, .{ .if_let_expr = branch });
+                     continue;
+                 }
+@@ -6459,14 +6474,14 @@ const Parser = struct {
+                         continue;
+                     }
+                 }
+-                const parsed = try self.newExpr(span, .{ .method = .{
++                const parsed = try self.newExpr(span, .{ .method = try self.keep(ast.Expr.Method, .{
+                     .receiver = lhs,
+                     .name = if (std.mem.eql(u8, target.name, "Int")) "parse_int" else if (std.mem.eql(u8, target.name, "UInt")) "parse_uint" else if (std.mem.eql(u8, target.name, "Float")) "parse_float" else "",
+                     .name_span = operator.join(target.span),
+                     .args = &.{},
+                     .conversion = true,
+                     .conversion_target = target,
+-                } });
++                }) });
+                 lhs = try self.newExpr(span, .{ .@"try" = parsed });
+                 continue;
+             }
+@@ -6665,14 +6680,14 @@ const Parser = struct {
+                     if (e.kind == .index or ((e.kind == .call or e.kind == .method) and self.tok.span.start == e.span.end)) {
+                         const start = self.tok.span;
+                         const args = try self.parseArgs(e.span);
+-                        e = try self.newExpr(e.span.join(args.close), .{ .method = .{
++                        e = try self.newExpr(e.span.join(args.close), .{ .method = try self.keep(ast.Expr.Method, .{
+                             .receiver = e,
+                             .name = "",
+                             .name_span = start,
+                             .args = args.positional,
+                             .named = args.named,
+                             .indexed_call = true,
+-                        } });
++                        }) });
+                         continue;
+                     }
+                     return e;
+@@ -6708,12 +6723,12 @@ const Parser = struct {
+                             const close = try self.expect(.rparen, "`)` after require schema");
+                             const positional = try self.arena.alloc(*ast.Expr, 1);
+                             positional[0] = argument;
+-                            e = try self.newExpr(e.span.join(close.span), .{ .method = .{
++                            e = try self.newExpr(e.span.join(close.span), .{ .method = try self.keep(ast.Expr.Method, .{
+                                 .receiver = e,
+                                 .name = self.text(name_span),
+                                 .name_span = name_span,
+                                 .args = positional,
+-                            } });
++                            }) });
+                             continue;
+                         }
+                     }
+@@ -6723,14 +6738,14 @@ const Parser = struct {
+                         try self.parseCodecSchemaArgs(name_span, if (std.mem.eql(u8, name, "read_as")) "path" else "text")
+                     else
+                         try self.parseArgs(name_span);
+-                    if (e.kind == .@"try" and e.propagation_span != null) e.guarded_method_span = e.span.join(args.close);
+-                    e = try self.newExpr(e.span.join(args.close), .{ .method = .{
++                    if (e.kind == .@"try" and e.marks.propagation_span != null) try self.amend(&e.marks, "guarded_method_span", e.span.join(args.close));
++                    e = try self.newExpr(e.span.join(args.close), .{ .method = try self.keep(ast.Expr.Method, .{
+                         .receiver = e,
+                         .name = self.text(name_span),
+                         .name_span = name_span,
+                         .args = args.positional,
+                         .named = args.named,
+-                    } });
++                    }) });
+                 },
+                 .question => {
+                     if (postfix == .before_try) return e;
+@@ -6765,7 +6780,7 @@ const Parser = struct {
+                                 e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
+                                 const name = self.text(member.span);
+                                 if (ast.SchemaPolicy.fromMethod(name) == null) {
+-                                    e.propagation_span = receiver_span;
++                                    try self.amend(&e.marks, "propagation_span", receiver_span);
+                                 }
+                                 continue;
+                             }
+@@ -7130,7 +7145,7 @@ const Parser = struct {
+             if (eqlAny(name, &.{ "true", "false", "null" })) return self.rejectSetLiteral(open, name_span);
+             if (isKeyword(name)) try self.keywordLabelBinding(name_span);
+             const shorthand = try self.newExpr(name_span, .{ .name = self.text(name_span) });
+-            shorthand.shorthand_span = name_span;
++            try self.amend(&shorthand.marks, "shorthand_span", name_span);
+             break :blk shorthand;
+         } else return self.unsupported(name_span, "this record or map literal");
+         if (quoted and path_tail.items.len == 0 and isIdentText(name)) {
+@@ -7545,7 +7560,7 @@ const Parser = struct {
+                 const module = if (part_count == 3) parts[2] else null;
+                 const family = parts[1];
+                 const variant = parts[0];
+-                return self.newExpr(value.span.join(close.span), .{ .result_match = .{
++                return self.newExpr(value.span.join(close.span), .{ .result_match = try self.keep(ast.Expr.ResultMatch, .{
+                     .value = value,
+                     .qualifier = if (head.kind == .field) head.kind.field.target.span else null,
+                     .module = module,
+@@ -7555,7 +7570,7 @@ const Parser = struct {
+                     .literals = try literals.toOwnedSlice(self.arena),
+                     .failure = try self.newExpr(start, .{ .boolean = true }),
+                     .otherwise = try self.newExpr(start, .{ .boolean = false }),
+-                } });
++                }) });
+             }
+         }
+         if (after_payload.tag == .ident and std.mem.eql(u8, self.text(after_payload.span), "is")) {
+@@ -7599,7 +7614,7 @@ const Parser = struct {
+             const fields = try self.parseBindingFields(&literals);
+             try self.rejectPatternTestBindings(fields.fields);
+             const end = (try self.expect(.rparen, "`)`")).span;
+-            return self.newExpr(value.span.join(end), .{ .result_match = .{
++            return self.newExpr(value.span.join(end), .{ .result_match = try self.keep(ast.Expr.ResultMatch, .{
+                 .value = value,
+                 .module = null,
+                 .family = self.text(payload.span),
+@@ -7608,7 +7623,7 @@ const Parser = struct {
+                 .literals = try literals.toOwnedSlice(self.arena),
+                 .failure = try self.newExpr(start, .{ .boolean = true }),
+                 .otherwise = try self.newExpr(start, .{ .boolean = false }),
+-            } });
++            }) });
+         }
+         if (close.tag != .rparen) return null;
+         self.lex = probe;
+@@ -7634,11 +7649,11 @@ const Parser = struct {
+         const bound = try self.newExpr(pattern_span, .{ .name = hidden });
+         const tested = try self.newExpr(pattern_span, .{ .is_type = .{ .value = bound, .ty = ty, .pattern_span = pattern_span } });
+         const no = try self.newExpr(pattern_span, .{ .boolean = false });
+-        const branch = try self.newStmt(span, .{ .if_let = .{
++        const branch = try self.newStmt(span, .{ .if_let = try self.keep(ast.Stmt.IfLet, .{
+             .pattern = if (ok) .ok else .err, .name = hidden, .name_span = pattern_span, .value = value,
+             .then = try self.singleStatementBlock(try self.newStmt(pattern_span, .{ .expr = tested })),
+             .otherwise = try self.singleStatementBlock(try self.newStmt(pattern_span, .{ .expr = no })),
+-        } });
++        }) });
+         return self.newExpr(span, .{ .if_let_expr = branch });
+     }
+ 
+@@ -7670,7 +7685,7 @@ const Parser = struct {
+             self.tok = close;
+         } else return null;
+         const end = (try self.expect(.rparen, "`)`")).span;
+-        const matched = try self.newExpr(value.span.join(end), .{ .result_match = .{
++        const matched = try self.newExpr(value.span.join(end), .{ .result_match = try self.keep(ast.Expr.ResultMatch, .{
+             .value = value,
+             .module = null,
+             .family = "",
+@@ -7680,7 +7695,7 @@ const Parser = struct {
+             .failure = try self.newExpr(start, .{ .boolean = true }),
+             .otherwise = try self.newExpr(start, .{ .boolean = false }),
+             .inferred = dot.join(pattern_end),
+-        } });
++        }) });
+         return matched;
+     }
+ 
+@@ -7886,10 +7901,10 @@ const Parser = struct {
+                         const item = try self.newExpr(t.span, .{ .name = binding });
+                         if (self.tok.tag == .lparen and self.tok.span.start == name.end) {
+                             const args = try self.parseArgs(name);
+-                            return self.newExpr(t.span.join(args.close), .{ .method = .{
++                            return self.newExpr(t.span.join(args.close), .{ .method = try self.keep(ast.Expr.Method, .{
+                                 .receiver = item, .name = self.text(name), .name_span = name,
+                                 .args = args.positional, .named = args.named,
+-                            } });
++                            }) });
+                         }
+                         return self.newExpr(t.span.join(name), .{ .field = .{ .target = item, .name = self.text(name), .name_span = name } });
+                     }
+@@ -8004,7 +8019,7 @@ const Parser = struct {
+                         const limit = try self.parseHeadDuration("within");
+                         const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
+                         const body = try self.parseBlock();
+-                        return self.newExpr(t.span.join(body.span), .{ .retry_backoff = .{ .first = first, .cap = cap, .limit = limit, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body } });
++                        return self.newExpr(t.span.join(body.span), .{ .retry_backoff = try self.keep(ast.Expr.RetryBackoff, .{ .first = first, .cap = cap, .limit = limit, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body }) });
+                     }
+                     if (self.tok.tag != .lbracket) {
+                         const message = "expected `[` or `backoff` after `retry`";
+@@ -8014,7 +8029,7 @@ const Parser = struct {
+                     if (delays.kind != .list) return self.unsupported(delays.span, "this retry delay list");
+                     const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
+                     const body = try self.parseBlock();
+-                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body } });
++                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = try self.keep(ast.Expr.RetryDelays, .{ .delays = delays, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body }) });
+                 }
+                 if (std.mem.eql(u8, word, "collect")) {
+                     var probe = self.lex;
+@@ -8306,7 +8321,7 @@ const Parser = struct {
+                     const name = self.text(name_span);
+                     if (isKeyword(name)) try self.keywordLabelBinding(name_span);
+                     const shorthand = try self.newExpr(name_span, .{ .name = name });
+-                    shorthand.shorthand_span = name_span.join(colon_span);
++                    try self.amend(&shorthand.marks, "shorthand_span", name_span.join(colon_span));
+                     break :blk shorthand;
+                 }
+                 else
+diff --git a/apps/zxsh/src/xsht_exports.zig b/apps/zxsh/src/xsht_exports.zig
+index 841b40d70..31a7818b1 100644
+--- a/apps/zxsh/src/xsht_exports.zig
++++ b/apps/zxsh/src/xsht_exports.zig
+@@ -373,7 +373,7 @@ fn walkAny(context: *Context, value: anytype, depth: u32) error{OutOfMemory}!voi
+                 if (T == *ast.Expr or T == *const ast.Expr) {
+                     try visitExpr(context, value, depth + 1);
+                 } else {
+-                    try walkAny(context, value.*, depth + 1);
++                    try walkAny(context, value.*, depth + @intFromBool(!ast.isPayload(pointer.child)));
+                 }
+             },
+             .slice => if (pointer.child != u8) for (value) |item| try walkAny(context, item, depth + 1),
+diff --git a/apps/zxsh/src/xsht_format.zig b/apps/zxsh/src/xsht_format.zig
+index e296e7249..5136b92e7 100644
+--- a/apps/zxsh/src/xsht_format.zig
++++ b/apps/zxsh/src/xsht_format.zig
+@@ -164,7 +164,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
+                 (if (binding.exported) @as(usize, 7) else 0) +
+                 (if (binding.ty) |ty| source.slice(ty.span).len + 2 else 0);
+             const over_width = prefix_len + flat.written().len > width;
+-            if (value.wait_until == null and !containsComment(source.slice(value.span))) {
++            if (value.marks.wait_until == null and !containsComment(source.slice(value.span))) {
+                 if (value.kind == .record and over_width and value.kind.record.len != 0)
+                     return writeRecord(arena, out, source, value, value.kind.record, width, indent, .expanded);
+                 if (value.kind == .pipeline and (over_width or hasStageBreak(source, value)))
+@@ -419,7 +419,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
+             const head_text = if (statement.command_head) |head| source.slice(head) else @tagName(command.kind);
+             try out.writeAll(head_text);
+             var column = indent + head_text.len;
+-            const prefix_len = (try writeCommandPrefix(arena, out, source, command, width, indent)) orelse return false;
++            const prefix_len = (try writeCommandPrefix(arena, out, source, command.*, width, indent)) orelse return false;
+             column += prefix_len;
+             if (command.grouped) try out.writeAll(" (\n");
+             for (command.words, 0..) |word, index| {
+@@ -1187,7 +1187,7 @@ fn writeAssignedValue(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxs
+     var flat: std.Io.Writer.Allocating = .init(arena);
+     if (!try writeExpr(arena, &flat.writer, source, value, width, indent)) return false;
+     const over_width = outputColumn(out, indent) + flat.written().len > width;
+-    if ((over_width or (value.kind == .list and hasListBreak(source, value))) and value.wait_until == null and !containsComment(source.slice(value.span))) {
++    if ((over_width or (value.kind == .list and hasListBreak(source, value))) and value.marks.wait_until == null and !containsComment(source.slice(value.span))) {
+         if (value.kind == .list and value.kind.list.len != 0) return writeExpandedList(arena, out, source, value.kind.list, width, indent, false);
+         if (isBranchExpr(value) or value.kind == .binary or value.kind == .paren)
+             return writeExprMode(arena, out, source, value, width, indent, true);
+@@ -1258,7 +1258,7 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
+         if (!try writeArmHead(arena, out, source, arm, width, indent + 2)) return false;
+         try out.writeAll(" => ");
+         const arm_indent = if (multiline) indent + 2 else indent;
+-        if (arm.value.wait_until != null) {
++        if (arm.value.marks.wait_until != null) {
+             try out.writeByte('(');
+             if (!try writeExpr(arena, out, source, arm.value, width, arm_indent)) return false;
+             try out.writeByte(')');
+@@ -1326,7 +1326,7 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
+ }
+ 
+ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize, break_tail: bool) std.Io.Writer.Error!bool {
+-    if (expr.wait_until) |sugar| {
++    if (expr.marks.wait_until) |sugar| {
+         if (desugar_expansion) {
+             const inner = indent + 2;
+             const body_indent = indent + 4;
+@@ -1672,7 +1672,7 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
+                 if (!first) try out.writeAll(", ");
+                 first = false;
+                 try out.print("{s}:", .{arg.name});
+-                if (arg.value.shorthand_span == null) {
++                if (arg.value.marks.shorthand_span == null) {
+                     try out.writeByte(' ');
+                     if (!try writeExpr(arena, out, source, arg.value, width, indent)) return false;
+                 }
+@@ -1741,7 +1741,7 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
+                         try out.splatByteAll(' ', arg_indent);
+                     } else if (i != 0 or call.args.len != 0) try out.writeAll(", ");
+                     try out.print("{s}:", .{arg.name});
+-                    if (arg.value.shorthand_span == null) {
++                    if (arg.value.marks.shorthand_span == null) {
+                         try out.writeByte(' ');
+                         if (!try writeExpr(arena, out, source, arg.value, width, arg_indent)) return false;
+                     }
+@@ -1821,7 +1821,7 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
+             for (call.named) |arg| {
+                 try out.splatByteAll(' ', arg_indent);
+                 try out.print("{s}:", .{arg.name});
+-                if (arg.value.shorthand_span == null) {
++                if (arg.value.marks.shorthand_span == null) {
+                     try out.writeByte(' ');
+                     if (!try writeExpr(arena, out, source, arg.value, width, arg_indent)) return false;
+                 }
+@@ -1894,7 +1894,7 @@ fn hasStageBreak(source: zxsh.Source, expr: *const ast.Expr) bool {
+ fn writePipeline(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize, broken: bool) std.Io.Writer.Error!bool {
+     const pipeline = expr.kind.pipeline;
+     if (pipeline.suffix != .none or (!desugar_expansion and containsComment(source.slice(expr.span)))) return false;
+-    if (broken and pipeline.iterable.kind == .pipeline and pipeline.iterable.wait_until == null) {
++    if (broken and pipeline.iterable.kind == .pipeline and pipeline.iterable.marks.wait_until == null) {
+         if (!try writePipeline(arena, out, source, pipeline.iterable, width, indent, true)) return false;
+     } else if (!try writeExpr(arena, out, source, pipeline.iterable, width, indent)) return false;
+     if (broken) {
+@@ -2063,7 +2063,7 @@ fn writeInlineArgs(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.S
+         if (!first) try out.writeAll(", ");
+         first = false;
+         try out.print("{s}:", .{arg.name});
+-        if (arg.value.shorthand_span == null) {
++        if (arg.value.marks.shorthand_span == null) {
+             try out.writeByte(' ');
+             if (!try writeExpr(arena, out, source, arg.value, width, indent)) return false;
+         }
+@@ -2859,7 +2859,7 @@ fn writeExpandedList(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh
+ fn layoutArgument(arg: *const ast.Expr) bool {
+     return switch (arg.kind) {
+         .record, .list, .string, .regex, .fstring, .fpath => true,
+-        else => isBranchExpr(arg) and arg.wait_until == null,
++        else => isBranchExpr(arg) and arg.marks.wait_until == null,
+     };
+ }
+ 
+@@ -2961,7 +2961,7 @@ fn writeChainSegment(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh
+     for (call.named) |arg| {
+         try out.splatByteAll(' ', arg_indent);
+         try out.print("{s}:", .{arg.name});
+-        if (arg.value.shorthand_span == null) {
++        if (arg.value.marks.shorthand_span == null) {
+             try out.writeByte(' ');
+             if (!try writeExpr(arena, out, source, arg.value, width, arg_indent)) return false;
+         }
+diff --git a/apps/zxsh/src/xsht_lint.zig b/apps/zxsh/src/xsht_lint.zig
+index 073c6b075..c0dd6c076 100644
+--- a/apps/zxsh/src/xsht_lint.zig
++++ b/apps/zxsh/src/xsht_lint.zig
+@@ -1374,7 +1374,7 @@ pub const Findings = struct {
+             };
+             return;
+         } else if (T == ast.NamedArg) {
+-            if (value.value.shorthand_span == null and value.value.kind == .name and std.mem.eql(u8, value.name, value.value.kind.name)) {
++            if (value.value.marks.shorthand_span == null and value.value.kind == .name and std.mem.eql(u8, value.name, value.value.kind.name)) {
+                 const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{
+                     .span = value.span,
+                     .replacement = try std.fmt.allocPrint(self.arena, "{s}:", .{value.name}),
+@@ -2289,7 +2289,7 @@ pub const Findings = struct {
+             !std.mem.eql(u8, variant.fields[0].name, "message")) return;
+         if (family.module == self.file_index) try self.named_messages.append(self.arena, .{ .family = family.name, .variant = variant.name });
+         const arg = named[0];
+-        const span = arg.value.shorthand_span orelse arg.span;
++        const span = arg.value.marks.shorthand_span orelse arg.span;
+         const lead = self.source.slice(.{ .start = arg.span.start, .end = arg.value.span.start });
+         const tail = self.source.slice(.{ .start = arg.value.span.end, .end = span.end });
+         const rest = std.mem.trim(u8, tail, " \t\r\n");
+@@ -3509,7 +3509,7 @@ pub const Findings = struct {
+                 item = arguments[1].?;
+             },
+             .method => {
+-                if (method.receiver.kind == .@"try" and method.receiver.propagation_span != null) {
++                if (method.receiver.kind == .@"try" and method.receiver.marks.propagation_span != null) {
+                     try self.add("lint.prefer-in", "use canonical membership after explicitly handling the Optional or Result", "retain null-safe consumption and operand evaluation order", expr.span, null);
+                     return;
+                 }
+@@ -4799,7 +4799,7 @@ pub const Findings = struct {
+             const arg = pipelineArgument(call, index);
+             if (exprIsDirectName(arg, name)) break arg;
+         } else return;
+-        if (hole.shorthand_span != null or !try self.onlyPipelineRead(first, hole)) return;
++        if (hole.marks.shorthand_span != null or !try self.onlyPipelineRead(first, hole)) return;
+         try self.valuePipeline(.{ .first = first, .second = second }, value, input, hole);
+     }
+ 
+@@ -6342,8 +6342,8 @@ pub const Findings = struct {
+         switch (stmt.kind) {
+             .assert => |a| if (!self.prefer_conversion) try self.tryResultAssertion(a.cond),
+             .command => |command| if (!self.prefer_conversion) {
+-                try self.splicedVector(command);
+-                if (command.kind == .run) try self.redundantRunTry(command, stmt.span);
++                try self.splicedVector(command.*);
++                if (command.kind == .run) try self.redundantRunTry(command.*, stmt.span);
+             },
+             .expr => |expr| {
+                 if (!self.prefer_conversion and expr.kind == .run_capture and expr.kind.run_capture.pipeline_statement) {
+@@ -8662,7 +8662,7 @@ pub const Findings = struct {
+         const view = self.analysis.facts.table.view();
+         const filled = try self.arena.alloc(Type, named.len);
+         for (named, 0..) |arg, i| {
+-            if (!std.mem.eql(u8, schema[i].name, arg.name) or arg.value.shorthand_span != null or arg.value.span.start == arg.span.start) return;
++            if (!std.mem.eql(u8, schema[i].name, arg.name) or arg.value.marks.shorthand_span != null or arg.value.span.start == arg.span.start) return;
+             const ty = fields[findFieldIndex(fields, arg.name) orelse return].ty;
+             for (filled[0..i]) |prev| if (fieldsOverlap(view, prev, ty)) return;
+             filled[i] = ty;
+@@ -9200,7 +9200,7 @@ fn astMayAssignLocal(self: *const Findings, value: anytype, name: []const u8, de
+     }
+     return switch (@typeInfo(T)) {
+         .pointer => |pointer| switch (pointer.size) {
+-            .one => astMayAssignLocal(self, value.*, name, depth + 1),
++            .one => astMayAssignLocal(self, value.*, name, depth + @intFromBool(!ast.isPayload(pointer.child))),
+             .slice => if (pointer.child == u8) false else blk: {
+                 for (value) |child| if (astMayAssignLocal(self, child, name, depth + 1)) break :blk true;
+                 break :blk false;
