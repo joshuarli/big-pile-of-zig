@@ -35,31 +35,30 @@ fn fail(alloc: Allocator, failure: ?*Failure, err: Error, comptime format: []con
     return err;
 }
 
-fn quotedName(alloc: Allocator, text: []const u8) Allocator.Error![]const u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
-    errdefer out.deinit(alloc);
-    try out.append(alloc, '"');
-    const view = std.unicode.Utf8View.init(text) catch return alloc.dupe(u8, text);
-    var points = view.iterator();
-    while (points.nextCodepointSlice()) |slice| {
-        const point = std.unicode.utf8Decode(slice) catch unreachable;
-        switch (point) {
-            '\\' => try out.appendSlice(alloc, "\\\\"),
-            '"' => try out.appendSlice(alloc, "\\\""),
-            '\n' => try out.appendSlice(alloc, "\\n"),
-            '\r' => try out.appendSlice(alloc, "\\r"),
-            '\t' => try out.appendSlice(alloc, "\\t"),
-            0 => try out.appendSlice(alloc, "\\0"),
-            0x01...0x08, 0x0b, 0x0c, 0x0e...0x1f, 0x7f...0x9f, 0xad, 0x200b...0x200f, 0x2028...0x202e, 0x2060...0x2064, 0xfeff => {
-                var buffer: [16]u8 = undefined;
-                try out.appendSlice(alloc, std.fmt.bufPrint(&buffer, "\\u{{{x}}}", .{point}) catch unreachable);
-            },
-            else => try out.appendSlice(alloc, slice),
+/// `text` in the quotes and escapes XSH's messages use.
+const QuotedName = struct {
+    text: []const u8,
+
+    pub fn format(self: QuotedName, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        const view = std.unicode.Utf8View.init(self.text) catch return out.writeAll(self.text);
+        try out.writeByte('"');
+        var points = view.iterator();
+        while (points.nextCodepointSlice()) |slice| {
+            const point = std.unicode.utf8Decode(slice) catch unreachable;
+            switch (point) {
+                '\\' => try out.writeAll("\\\\"),
+                '"' => try out.writeAll("\\\""),
+                '\n' => try out.writeAll("\\n"),
+                '\r' => try out.writeAll("\\r"),
+                '\t' => try out.writeAll("\\t"),
+                0 => try out.writeAll("\\0"),
+                0x01...0x08, 0x0b, 0x0c, 0x0e...0x1f, 0x7f...0x9f, 0xad, 0x200b...0x200f, 0x2028...0x202e, 0x2060...0x2064, 0xfeff => try out.print("\\u{{{x}}}", .{point}),
+                else => try out.writeAll(slice),
+            }
         }
+        try out.writeByte('"');
     }
-    try out.append(alloc, '"');
-    return out.toOwnedSlice(alloc);
-}
+};
 
 pub const Value = union(enum) {
     string: []const u8,
@@ -374,44 +373,18 @@ fn needsQuotes(value: []const u8) bool {
         value[0] == '"' or value[0] == '\'';
 }
 
-fn quoted(alloc: Allocator, value: []const u8) ![]const u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
-    errdefer out.deinit(alloc);
-    try out.append(alloc, '"');
-    for (value) |byte| {
-        if (byte == '\\' or byte == '"') try out.append(alloc, '\\');
-        try out.append(alloc, byte);
-    }
-    try out.append(alloc, '"');
-    return out.toOwnedSlice(alloc);
-}
-
 /// A line of a value that spans lines can't be quoted.
 fn plainLine(line: []const u8) bool {
     return !needsQuotes(line) and line[0] != '#' and line[0] != ';';
 }
 
-fn continuation(alloc: Allocator, value: []const u8) Error![]const u8 {
-    if (std.mem.indexOfScalar(u8, value, '\r') != null) return error.UnsupportedValue;
+/// Whether a value that spans lines can be written as continuation lines.
+fn continuable(value: []const u8) bool {
+    if (value[0] == '\n' or value[value.len - 1] == '\n') return false;
+    if (std.mem.indexOfScalar(u8, value, '\r') != null) return false;
     var lines = std.mem.splitScalar(u8, value, '\n');
-    const first = lines.next().?;
-    if (first.len == 0 or !plainLine(first)) return error.UnsupportedValue;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
-    errdefer out.deinit(alloc);
-    try out.appendSlice(alloc, first);
-    var last = first;
-    while (lines.next()) |line| {
-        last = line;
-        if (line.len == 0) {
-            try out.append(alloc, '\n');
-            continue;
-        }
-        if (!plainLine(line)) return error.UnsupportedValue;
-        try out.appendSlice(alloc, "\n    ");
-        try out.appendSlice(alloc, line);
-    }
-    if (last.len == 0) return error.UnsupportedValue;
-    return out.toOwnedSlice(alloc);
+    while (lines.next()) |line| if (line.len != 0 and !plainLine(line)) return false;
+    return true;
 }
 
 fn writeEntry(alloc: Allocator, out: *std.Io.Writer, key: []const u8, value: Value, failure: ?*Failure) Error!void {
@@ -422,21 +395,24 @@ fn writeEntry(alloc: Allocator, out: *std.Io.Writer, key: []const u8, value: Val
         .bytes => return fail(alloc, failure, error.UnsupportedValue, "Bytes is not representable in ini", .{}),
         .int, .boolean, .null => return fail(alloc, failure, error.UnsupportedValue, "INI fields must be strings", .{}),
     };
-    if (!writableKey(key)) return fail(alloc, failure, error.UnsupportedValue, "key {s} cannot be written", .{try quotedName(alloc, key)});
+    if (!writableKey(key)) return fail(alloc, failure, error.UnsupportedValue, "key {f} cannot be written", .{QuotedName{ .text = key }});
     try out.print("{s} =", .{key});
-    var rendered: []const u8 = undefined;
     if (std.mem.indexOfAny(u8, text, "\n\r") != null) {
-        rendered = continuation(alloc, text) catch |err| switch (err) {
-            error.UnsupportedValue => return fail(alloc, failure, err, "value {s} cannot be written as continuation lines", .{try quotedName(alloc, text)}),
-            else => return err,
-        };
+        if (!continuable(text)) return fail(alloc, failure, error.UnsupportedValue, "value {f} cannot be written as continuation lines", .{QuotedName{ .text = text }});
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        try out.print(" {s}", .{lines.next().?});
+        while (lines.next()) |line| try out.print("{s}{s}", .{ if (line.len == 0) "\n" else "\n    ", line });
     } else if (needsQuotes(text)) {
-        rendered = try quoted(alloc, text);
+        try out.writeAll(" \"");
+        for (text) |byte| {
+            if (byte == '\\' or byte == '"') try out.writeByte('\\');
+            try out.writeByte(byte);
+        }
+        try out.writeByte('"');
     } else {
-        rendered = text;
+        if (text.len > 0 and text[0] != ';') try out.writeByte(' ');
+        try out.writeAll(text);
     }
-    if (rendered.len > 0 and rendered[0] != ';') try out.writeByte(' ');
-    try out.writeAll(rendered);
     try out.writeByte('\n');
 }
 
@@ -491,7 +467,7 @@ pub fn encodeReporting(alloc: Allocator, doc: *const Document, failure: ?*Failur
             continue;
         }
         const entry = sections[section_index];
-        if (!writableSection(entry.name)) return fail(alloc, failure, error.UnsupportedValue, "section {s} cannot be written", .{try quotedName(alloc, entry.name)});
+        if (!writableSection(entry.name)) return fail(alloc, failure, error.UnsupportedValue, "section {f} cannot be written", .{QuotedName{ .text = entry.name }});
         const fields = try sortedFields(alloc, entry.section.fields);
         defer alloc.free(fields);
         for (fields) |field| try writeEntry(alloc, &discard.writer, field.name, field.value, failure);
@@ -500,15 +476,21 @@ pub fn encodeReporting(alloc: Allocator, doc: *const Document, failure: ?*Failur
 
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
-    for (globals) |field| try writeEntry(alloc, &out.writer, field.name, field.value, failure);
-    if (globals.len > 0 and sections.len > 0) try out.writer.writeByte('\n');
+    writeDocument(alloc, &out.writer, globals, sections, failure) catch |err| return switch (err) {
+        error.WriteFailed => error.OutOfMemory,
+        else => err,
+    };
+    return out.toOwnedSlice();
+}
+
+fn writeDocument(alloc: Allocator, out: *std.Io.Writer, globals: []const NamedField, sections: []const NamedSection, failure: ?*Failure) Error!void {
+    for (globals) |field| try writeEntry(alloc, out, field.name, field.value, failure);
+    if (globals.len > 0 and sections.len > 0) try out.writeByte('\n');
     for (sections, 0..) |entry, index| {
-        if (index > 0) try out.writer.writeByte('\n');
-        if (!writableSection(entry.name)) return fail(alloc, failure, error.UnsupportedValue, "section {s} cannot be written", .{try quotedName(alloc, entry.name)});
-        try out.writer.print("[{s}]\n", .{entry.name});
+        if (index > 0) try out.writeByte('\n');
+        try out.print("[{s}]\n", .{entry.name});
         const fields = try sortedFields(alloc, entry.section.fields);
         defer alloc.free(fields);
-        for (fields) |field| try writeEntry(alloc, &out.writer, field.name, field.value, failure);
+        for (fields) |field| try writeEntry(alloc, out, field.name, field.value, failure);
     }
-    return out.toOwnedSlice();
 }
