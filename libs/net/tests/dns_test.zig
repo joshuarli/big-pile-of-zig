@@ -123,24 +123,15 @@ test "short and malformed responses fail without reading past the buffer" {
     ));
 }
 
+fn parseAndFree(allocator: std.mem.Allocator, response: []const u8) !void {
+    const records = try net.dns.parseResponse(allocator, response, 0x4d53, "cname.test", .a, net.dns.max_records);
+    net.dns.freeRecords(allocator, records);
+}
+
 test "record allocation failure leaves no partially owned records" {
     const response = try responseFor("cname.test", .a, .cname_chain);
     defer testing.allocator.free(response);
-    for (0..6) |fail_index| {
-        var failing = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = fail_index });
-        const records = net.dns.parseResponse(
-            failing.allocator(),
-            response,
-            0x4d53,
-            "cname.test",
-            .a,
-            net.dns.max_records,
-        ) catch |err| {
-            try testing.expectEqual(error.OutOfMemory, err);
-            continue;
-        };
-        net.dns.freeRecords(failing.allocator(), records);
-    }
+    try testing.checkAllAllocationFailures(testing.allocator, parseAndFree, .{response});
 }
 
 test "an explicit A lookup reads a real UDP response" {
