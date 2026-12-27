@@ -156,13 +156,13 @@ Next: 336
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-335 · P2 · posix-regex can miss the leftmost match of a pattern with alternations
+### BPOZ-335 · P2 · posix-regex misses matches with an anchor or a counted repeat inside a repeat
 
 - **Area:** Correctness
-- **Where:** libs/posix-regex (the TRE engine that musl also uses); libs/posix-regex/test/fuzz.zig
-- **Problem:** POSIX asks for the match that starts first. With an alternation the engine can return a later one: `(b|a+)(ab|.)` on `baab` gives `aab` instead of `ba`, and `.(b|a)[^a]+(.|a?)` on `abcacb` gives `cacb` instead of `abca`. It also finds no match for `x(^)*` in `x` and for `($|.*)^` in `ba`. glibc gives the right answer each time. Rust XSH has the same engine, and its `grep -oE` prints the same wrong matches.
-- **Recommendation:** Find the cause in the engine's parallel matcher, or answer such patterns with `regex`'s backtracking matcher when it agrees on the syntax. Then remove the exceptions for alternations and anchors from the fuzz target. ZXSH's `grep` changes with it, so decide first whether it may differ from Rust XSH.
-- **Acceptance:** The four patterns give glibc's matches in regression tests. The fuzz target requires the leftmost match for every pattern it makes and passes 100,000 inputs in ReleaseSafe.
+- **Where:** libs/posix-regex/vendor/musl-regex/regcomp.c (the TRE engine that musl also uses); libs/posix-regex/test/fuzz.zig
+- **Problem:** The engine finds no match for `x(^)*` in `x` and for `($|.*)^` in `ba`: it takes one way through what can match nothing, with its anchors. A counted repeat inside another repeat can match too much: `((b{2})?.){2}.` on `abbb` gives `abbb`, and only `abb` is a match. GNU grep gives the right answer each time. Rust XSH has the same engine and the same faults; XSH-718 is its ticket for the counted repeats.
+- **Recommendation:** Fix Rust XSH first, because this is its engine, and import the result. Then let the fuzz target put anchors in repeats and alternations, and write counted repeats.
+- **Acceptance:** The three patterns give GNU grep's matches in regression tests. The fuzz target makes anchors anywhere and counted repeats, and passes 100,000 inputs in ReleaseSafe.
 - **Fix with:** root-cause
 - **Effort:** M
 

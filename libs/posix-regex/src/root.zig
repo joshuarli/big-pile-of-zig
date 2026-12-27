@@ -249,6 +249,28 @@ test "ERE alternation keeps the longest match at the leftmost start" {
     try std.testing.expectEqual(Match{ .start = 0, .end = 2 }, found.slots[1].?);
 }
 
+test "a match that starts later never takes the place of the leftmost one" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const Case = struct { pattern: []const u8, text: []const u8, slots: []const ?Match, flags: Flags = .{ .extended = true } };
+    for ([_]Case{
+        .{ .pattern = "(b|a+)(ab|.)", .text = "baab", .slots = &.{ .{ .start = 0, .end = 2 }, .{ .start = 0, .end = 1 }, .{ .start = 1, .end = 2 } } },
+        .{ .pattern = "(b|a+)(ab|.)", .text = "BAAB", .slots = &.{.{ .start = 0, .end = 2 }}, .flags = .{ .extended = true, .ignore_case = true } },
+        .{ .pattern = "\\(b\\|a\\+\\)\\(ab\\|.\\)", .text = "baab", .slots = &.{.{ .start = 0, .end = 2 }}, .flags = .{} },
+        .{ .pattern = "(a+|.)(.|ab)", .text = "baab", .slots = &.{.{ .start = 0, .end = 2 }} },
+        .{ .pattern = ".(b|a)[^a]+(.|a?)", .text = "abcacb", .slots = &.{.{ .start = 0, .end = 4 }} },
+        .{ .pattern = "b((aa?)+|.)", .text = "bbaaa", .slots = &.{.{ .start = 0, .end = 2 }} },
+        .{ .pattern = "(b.*)+|ab+", .text = "ababa", .slots = &.{.{ .start = 0, .end = 2 }} },
+    }) |case| {
+        errdefer std.debug.print("{s} on {s}\n", .{ case.pattern, case.text });
+        var regex = try Regex.compile(alloc, case.pattern, case.flags);
+        defer regex.deinit();
+        const found = (try regex.captures(alloc, case.text, 0)).?;
+        try std.testing.expectEqualSlices(?Match, case.slots, found.slots[0..case.slots.len]);
+    }
+}
+
 test "offsets, capture count and failure paths match XSH" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
