@@ -43,7 +43,7 @@ print "end"
 
 **Left to do:**
 
-- **Two fixes on a branch, not merged.** The last two commits of `claude/zxsh-audit-4hzjss` make `??` in a command a word's text, as in `let a = run.text echo 3 ?? "zz"`, and make `==` between the statuses of two different commands false. In both cases ZXSH on `main` differs from Rust without a message. They hold their parity cases and need a review, the native inventory and CI.
+- **Unmerged work is on `claude/zxsh-audit-4hzjss`.** It holds three finished fixes, one commit each, for places where ZXSH differs from Rust. `??` in a command becomes a word's text, as in `let a = run.text echo 3 ?? "zz"`. `==` between the statuses of two different commands becomes false. An option may be written with underscores, as in `--max_items=4`, and words that lead to no subcommand reach the script's own `main`. Each needs a review, the native inventory and CI. `docs/unfinished/` there keeps two patches that aren't ready: smaller expression nodes, and a program that looks for verifier crashes.
 - **The newer reference.** #198 (draft) follows XSH `b2930301`, as the [proposal](zxsh-reference-refresh.md) describes. It replaces an earlier plan for `0701d5d2`. One change from that plan isn't in the proposal: `run.status` no longer fails when the program can't start, but gives a status of the kind `"exec"`.
 - **Coverage.** `xsht test --cov` handles test files made of simple functions only, so Buildlib's `make coverage` needs Rust. The order would be: all statements and modules with the text report, then child scripts, then branches in the JSON.
 - **Speed.** Stuff's `deps report` took 252 seconds against 135 for Rust on 2026-12-25. The cause is unknown.
@@ -56,6 +56,8 @@ print "end"
 - ZXSH accepts `let a: List[Unit] = [p(n) for n in l]` where `p` declares no result type; Rust refuses it.
 - After a second stop signal during cleanup, ZXSH leaves out the line `cleanup error [abort]`.
 - `xsht lint` misses a redundant `?` inside `(run.text a ?).trim()`.
+- `g(if s { return } else { return })` as an argument ends the script with 70 before it starts; Rust runs it.
+- A pipeline in a job of a `par-map` on two or more workers gets the stop signal up to 150 ms before the script's hook runs; Rust runs the hook at once.
 
 ### Immediate resume priorities (2026-12-20)
 
