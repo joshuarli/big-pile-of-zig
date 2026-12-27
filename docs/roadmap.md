@@ -2,16 +2,16 @@
 
 ## Status
 
-Consolidation resumed 2026-12-22. ZXSH targets `6aa5a740` on native Linux x86-64 musl first; Rust XSH remains the production default. Z5–Z7 remain open, the Zig ownership consumer lane stays paused, and BPOZ-328 tracks the remaining reference sandbox failure.
+**Stopped by the owner on 2026-12-27.** The correctness and qualification campaign was wound down on 2026-12-25; the [handoff](#handoff-2026-12-27) below says what is left. ZXSH targets `6aa5a740` on native Linux x86-64 musl first; Rust XSH remains the production default. Z5–Z7 remain open, the Zig ownership consumer lane stays paused, and BPOZ-328 tracks the remaining reference sandbox failure.
 
 Two results are tracked separately. Neither implies the other.
 
 - **Native ratchet promotion: done.** The committed Linux baseline protects **16,797 / 17,829** outcomes, promoted from two agreeing native runs (#158). The frontier has 502 gaps. The baseline says which native outcomes may not regress.
-- **Full release qualification: done at `d319a678`.** #166 records the full release check on that commit: 1,307 tests of the own suite, no protected case lost, 2,105 fleet files and 2,481 generated scripts about how a script ends without a difference. Then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. It has no published archive yet: the newest [prerelease](zxsh-experimental.md) is `a181c6c5`, and Buildlib builds `d319a678` from source.
+- **Full release qualification: done at `d319a678`.** #166 records the full release check on that commit: 1,307 tests of the own suite, no protected case lost, 2,105 fleet files and 2,481 generated scripts about how a script ends without a difference. Then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. It has one known wrong exit 0, fixed on `main` by #169 (see the handoff). It has no published archive yet: the newest [prerelease](zxsh-experimental.md) is `a181c6c5`, and Buildlib builds `d319a678` from source.
 
 **On `main` since `d319a678`, and not in the qualified artifact:** signal hooks that run beside the pipeline they interrupt (#167), and `par-map` jobs that end the expression they began, comprehensions in `defer` and comprehensions whose item has no value (#169), among others. `git log --first-parent d319a678..main` lists the rest. The trial stays at `d319a678` and is not moved for each improvement. Caching stays opt-in, and every prepared-cache hit is still verified independently.
 
-**Next:**
+**Next, once the owner resumes the work:**
 
 1. Use `d319a678` on real fleet work, in isolated copies. Buildlib is the first steady user: its pull requests compare ZXSH with the pinned Rust XSH, which stays the default there.
 2. Choose the next performance target from a fresh profile. In the [comparison at `803c911d`](zxsh-fleet.md#cache-modes-on-main-with-the-shipped-rust-binary-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 0.28 times the CPU of warm Rust over the four operations, and 1.01 times at `a181c6c5`.
@@ -19,6 +19,45 @@ Two results are tracked separately. Neither implies the other.
 4. Prepare the next reference. [The proposal](zxsh-reference-refresh.md) measures the drift to XSH `b2930301` and lists the steps. The target above stays canonical until the owner approves the move.
 
 **Hosts.** `Dockerfile.test` needs `adx`. On overlayfs roots where `stat(dir).st_dev != stat(new_file).st_dev`, the `Linux mountpoint observation` app test fails and pinned Rust gives the same answer. Without IPv6 the native gate reports the [listed cases](commands.md) as not measured (#94).
+
+### Handoff (2026-12-27)
+
+The owner wound the campaign down on 2026-12-25 and stopped all work on 2026-12-27. Its last change is #169 (`9c54bee0`). Rust XSH stays the production default, the reference stays `6aa5a740`, and `main` has not had the full release check since `d319a678`.
+
+**Before anyone publishes `d319a678`:** a script can end with 0 there where Rust ends with 3. It takes a `par-map` on two or more workers in which a later job fails in an ordinary way while an earlier one is inside an expression that then hits a fault, such as an index out of range, and a caller that keeps the error. The published `a181c6c5` has the same fault. #169 fixes it on `main`. No script in Stuff, usr or Buildlib was found with this shape, by reading alone. This one ends with 0 on `d319a678` and with 3 on Rust and `main`:
+
+~~~xsh
+proc work() [process, error] -> Result[Unit] {
+  let long = "ab".repeat(20000000)
+  let all = [1, 2] |> par-map(jobs: 2) { |n|
+    if n == 2 { run false }
+    let size = long.upper().byte_len() / (n - 1)
+    size
+  } |> collect()
+  Ok()
+}
+let r = work()
+if r is Err(_) { print "err" }
+print "end"
+~~~
+
+**Left to do:**
+
+- **Unmerged work is on `claude/zxsh-audit-4hzjss`.** It holds three finished fixes, one commit each, for places where ZXSH differs from Rust. `??` in a command becomes a word's text, as in `let a = run.text echo 3 ?? "zz"`. `==` between the statuses of two different commands becomes false. An option may be written with underscores, as in `--max_items=4`, and words that lead to no subcommand reach the script's own `main`. Each needs a review, the native inventory and CI. `docs/unfinished/` there keeps two patches that aren't ready: smaller expression nodes, and a program that looks for verifier crashes.
+- **The newer reference.** #198 (draft) follows XSH `b2930301`, as the [proposal](zxsh-reference-refresh.md) describes. It replaces an earlier plan for `0701d5d2`. One change from that plan isn't in the proposal: `run.status` no longer fails when the program can't start, but gives a status of the kind `"exec"`.
+- **Coverage.** `xsht test --cov` handles test files made of simple functions only, so Buildlib's `make coverage` needs Rust. The order would be: all statements and modules with the text report, then child scripts, then branches in the JSON.
+- **Speed.** Stuff's `deps report` took 252 seconds against 135 for Rust on 2026-12-25. The cause is unknown.
+
+**Checks.** `./zig build zxsh-endings` compares how scripts end and is part of a release check ([its text](zxsh-endings.md)). The suite, the parity cases and the native gate are in [commands](commands.md). Known differences in how scripts end are in `scripts/zxsh_endings/known.txt`, and most others are tickets in `TODO.md`.
+
+**Small differences without a ticket:**
+
+- `==` between two errors made at different places with the same text is true in ZXSH and false in Rust.
+- ZXSH accepts `let a: List[Unit] = [p(n) for n in l]` where `p` declares no result type; Rust refuses it.
+- After a second stop signal during cleanup, ZXSH leaves out the line `cleanup error [abort]`.
+- `xsht lint` misses a redundant `?` inside `(run.text a ?).trim()`.
+- `g(if s { return } else { return })` as an argument ends the script with 70 before it starts; Rust runs it.
+- A pipeline in a job of a `par-map` on two or more workers gets the stop signal up to 150 ms before the script's hook runs; Rust runs the hook at once.
 
 ### Immediate resume priorities (2026-12-20)
 
