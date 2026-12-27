@@ -81,6 +81,7 @@ pub const PatternSegments = struct {
 pub fn splitPatternByDoublestar(allocator: Allocator, pattern: []const u8, flags: ZlobFlags) !PatternSegments {
     if (!flags.doublestar_recursive or mem.find(u8, pattern, "**") == null) {
         var segments = try allocator.alloc([]const u8, 1);
+        errdefer allocator.free(segments);
         segments[0] = pattern;
 
         var contexts = try allocator.alloc(PatternContext, 1);
@@ -1394,6 +1395,7 @@ fn matchPathsImplWithCollector(
     if (paths.len == 0) {
         if (flags.nocheck) {
             var result_paths = try allocator.alloc([]const u8, 1);
+            errdefer allocator.free(result_paths);
             result_paths[0] = try allocator.dupe(u8, compiled.pattern_storage);
             return .{
                 .source = .{ .paths = .{ .items = result_paths, .owns_strings = true } },
@@ -1418,6 +1420,7 @@ fn matchPathsImplWithCollector(
 
     if (matches.items.len == 0 and flags.nocheck) {
         var result_paths = try allocator.alloc([]const u8, 1);
+        errdefer allocator.free(result_paths);
         result_paths[0] = try allocator.dupe(u8, compiled.pattern_storage);
         return .{
             .source = .{ .paths = .{ .items = result_paths, .owns_strings = true } },

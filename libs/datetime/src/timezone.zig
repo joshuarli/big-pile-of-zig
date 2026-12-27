@@ -545,6 +545,7 @@ pub const TZInfo = struct {
 
         // Footer
         var footer: ?[]const u8 = null;
+        errdefer if (footer) |ft| allocator.free(ft);
         var posix: ?Posix = null;
         if (!legacy) {
             if ((try reader.takeByte()) != '\n') return error.Malformed; // An rfc8536 footer must start with a newline
@@ -557,7 +558,6 @@ pub const TZInfo = struct {
                 posix = try Posix.parse(footer.?);
             }
         }
-        errdefer if (footer) |ft| allocator.free(ft);
 
         return .{
             .allocator = allocator,
@@ -788,4 +788,26 @@ test "timezone.zig: Posix.DSTSpec.parse" {
         try std.testing.expectEqual(3, spec.mwd.week);
         try std.testing.expectEqual(.sun, spec.mwd.day);
     }
+}
+
+/// A version 2 file with one time type, "UTC", and the footer `footer`.
+fn testZone(comptime footer: []const u8) []const u8 {
+    const zeros: [31]u8 = @splat(0); // reserved bytes and four empty counts
+    const block = "TZif2" ++ zeros ++ "\x00\x00\x00\x01" ++ "\x00\x00\x00\x04" ++ zeros[0..6].* ++ "UTC\x00";
+    return block ++ block ++ "\n" ++ footer ++ "\n";
+}
+
+test "timezone.zig: TZInfo.parse frees the zone it refuses" {
+    const run = struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            var reader: std.Io.Reader = .fixed(comptime testZone("UTC0"));
+            const zone = try TZInfo.parse(gpa, &reader);
+            defer zone.deinit();
+            try std.testing.expectEqualStrings("UTC", zone.adjust(0).designation);
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, run, .{});
+
+    var reader: std.Io.Reader = .fixed(comptime testZone("UTC0UTC,Q"));
+    try std.testing.expectError(error.InvalidPosix, TZInfo.parse(std.testing.allocator, &reader));
 }

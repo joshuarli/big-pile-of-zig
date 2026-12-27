@@ -367,6 +367,7 @@ fn xdgUserDirLookup(
     var line_it: LineIterator = .init(io, file);
 
     var user_dir: ?[]u8 = null;
+    errdefer if (user_dir) |path| allocator.free(path);
     while (try line_it.next(&buffer)) |line_capture| {
         var line = line_capture;
 

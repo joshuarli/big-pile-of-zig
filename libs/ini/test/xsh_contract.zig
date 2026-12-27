@@ -486,3 +486,30 @@ test "a key and a section can't share a name" {
     try document.putGlobal(std.testing.allocator, "a", .{ .string = "1" });
     try std.testing.expectError(error.DuplicateKey, document.putSectionField(std.testing.allocator, "a", "b", .{ .string = "2" }));
 }
+
+test "encode allocates only what it returns" {
+    var document: xsh.Document = .{};
+    defer document.deinit(std.testing.allocator);
+    try document.putGlobal(std.testing.allocator, "lines", .{ .string = "one\n\ntwo" });
+    try document.putSectionField(std.testing.allocator, "s", "quoted", .{ .string = " a\\\"b " });
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator, doc: *const xsh.Document) !void {
+            const text = try xsh.encode(gpa, doc);
+            defer gpa.free(text);
+            try std.testing.expectEqualStrings("lines = one\n\n    two\n\n[s]\nquoted = \" a\\\\\\\"b \"\n", text);
+        }
+    }.run, .{&document});
+
+    for ([_][]const u8{ "bad=key\t\x01\u{200b}\"\\", "bad=\xff" }, [_][]const u8{
+        "key \"bad=key\\t\\u{1}\\u{200b}\\\"\\\\\" cannot be written",
+        "key bad=\xff cannot be written",
+    }) |key, message| {
+        var refused: xsh.Document = .{};
+        defer refused.deinit(std.testing.allocator);
+        try refused.putGlobal(std.testing.allocator, key, .{ .string = "v" });
+        var failure: xsh.Failure = .{};
+        try std.testing.expectError(error.UnsupportedValue, xsh.encodeReporting(std.testing.allocator, &refused, &failure));
+        defer std.testing.allocator.free(failure.message);
+        try std.testing.expectEqualStrings(message, failure.message);
+    }
+}

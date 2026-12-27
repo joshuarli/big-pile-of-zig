@@ -463,6 +463,22 @@ fn observeMaybe(root: Root, io: Io, path: []const u8) ?Observation {
     return observeEntry(root, io, path) catch null;
 }
 
+const Paths = struct {
+    source: []const u8,
+    dest: []const u8,
+
+    fn free(self: Paths, allocator: std.mem.Allocator) void {
+        allocator.free(self.source);
+        allocator.free(self.dest);
+    }
+};
+
+fn ownPaths(allocator: std.mem.Allocator, source: []const u8, dest: []const u8) !Paths {
+    const owned = try allocator.dupe(u8, source);
+    errdefer allocator.free(owned);
+    return .{ .source = owned, .dest = try allocator.dupe(u8, dest) };
+}
+
 fn appendPlan(
     allocator: std.mem.Allocator,
     root: Root,
@@ -481,9 +497,11 @@ fn appendPlan(
         } else target = .{ .existing = observed };
     }
     const action = try decide(source_obs, target, options);
-    try list.append(allocator, .{
-        .source = try allocator.dupe(u8, source),
-        .destination = try allocator.dupe(u8, destination),
+    try list.ensureUnusedCapacity(allocator, 1);
+    const paths = try ownPaths(allocator, source, destination);
+    list.appendAssumeCapacity(.{
+        .source = paths.source,
+        .destination = paths.dest,
         .source_observation = source_obs,
         .destination_observation = destination_obs,
         .action = action,
@@ -504,17 +522,6 @@ pub fn planExact(
     try validatePath(source);
     try validatePath(destination);
     if (isInside(source, destination)) return error.InvalidInput;
-    if (std.mem.eql(u8, source, destination)) {
-        const source_obs = try observeEntry(root, io, source);
-        const owned = try allocator.dupe(PlannedOperand, &.{.{
-            .source = try allocator.dupe(u8, source),
-            .destination = try allocator.dupe(u8, destination),
-            .source_observation = source_obs,
-            .destination_observation = source_obs,
-            .action = Action.same_entry,
-        }});
-        return .{ .operands = owned };
-    }
     var list: std.ArrayList(PlannedOperand) = .empty;
     errdefer {
         for (list.items) |operand| {
@@ -590,7 +597,7 @@ const Walk = struct {
     progress: *Progress,
     tasks: std.ArrayList(Task) = .empty,
     links: std.AutoHashMapUnmanaged(EntryIdentity, []const u8) = .empty,
-    dirs: std.ArrayList(struct { source: []const u8, dest: []const u8 }) = .empty,
+    dirs: std.ArrayList(Paths) = .empty,
     mount: MountIdentity,
     failure: std.atomic.Value(u8) = .init(0),
     failure_error: anyerror = error.TransferFailed,
@@ -602,10 +609,7 @@ const Walk = struct {
             if (task.hardlink_to) |first| self.allocator.free(first);
         }
         self.tasks.deinit(self.allocator);
-        for (self.dirs.items) |item| {
-            self.allocator.free(item.source);
-            self.allocator.free(item.dest);
-        }
+        for (self.dirs.items) |item| item.free(self.allocator);
         self.dirs.deinit(self.allocator);
         var it = self.links.iterator();
         while (it.next()) |entry| self.allocator.free(entry.value_ptr.*);
@@ -618,15 +622,15 @@ const Walk = struct {
     }
 
     fn walk(self: *Walk, source_root: []const u8, dest_root: []const u8) !void {
-        var stack: std.ArrayList(struct { source: []const u8, dest: []const u8 }) = .empty;
-        defer stack.deinit(self.allocator);
-        try stack.append(self.allocator, .{ .source = try self.allocator.dupe(u8, source_root), .dest = try self.allocator.dupe(u8, dest_root) });
-        while (stack.items.len != 0) {
-            const item = stack.pop().?;
-            defer {
-                self.allocator.free(item.source);
-                self.allocator.free(item.dest);
-            }
+        var stack: std.ArrayList(Paths) = .empty;
+        defer {
+            for (stack.items) |item| item.free(self.allocator);
+            stack.deinit(self.allocator);
+        }
+        try stack.ensureUnusedCapacity(self.allocator, 1);
+        stack.appendAssumeCapacity(try ownPaths(self.allocator, source_root, dest_root));
+        while (stack.pop()) |item| {
+            defer item.free(self.allocator);
             try self.cancellation.check();
             const src_fd = confine.open(self.root.fd, item.source, .dir, 0, true) catch |err| switch (err) {
                 error.FileNotFound => return error.FileNotFound,
@@ -654,10 +658,8 @@ const Walk = struct {
                         const scoped = try self.root.parent(self.io, destination, true);
                         defer scoped.close(self.io);
                         try scoped.dir.createDir(self.io, scoped.name, .fromMode(@intCast(observed.mode & 0o7777)));
-                        try self.dirs.append(self.allocator, .{
-                            .source = try self.allocator.dupe(u8, source),
-                            .dest = try self.allocator.dupe(u8, destination),
-                        });
+                        try self.dirs.ensureUnusedCapacity(self.allocator, 1);
+                        self.dirs.appendAssumeCapacity(try ownPaths(self.allocator, source, destination));
                         try stack.append(self.allocator, .{
                             .source = source,
                             .dest = destination,
@@ -678,11 +680,13 @@ const Walk = struct {
                     },
                     .file => {
                         var hardlink_to: ?[]const u8 = null;
+                        errdefer if (hardlink_to) |first| self.allocator.free(first);
                         if (observed.links > 1) {
                             if (self.links.get(observed.identity)) |first| {
                                 hardlink_to = try self.allocator.dupe(u8, first);
                             } else {
-                                try self.links.put(self.allocator, observed.identity, try self.allocator.dupe(u8, destination));
+                                try self.links.ensureUnusedCapacity(self.allocator, 1);
+                                self.links.putAssumeCapacity(observed.identity, try self.allocator.dupe(u8, destination));
                             }
                         }
                         try self.tasks.append(self.allocator, .{
@@ -852,8 +856,12 @@ fn runChunkTask(walk: *Walk, tasks: []const Task, progress: *Progress) void {
 /// before a destination name is created.
 fn precheck(allocator: std.mem.Allocator, io: Io, root: Root, source: []const u8, options: EngineOptions, cancellation: *const Cancellation, mount: MountIdentity) !void {
     var stack: std.ArrayList([]const u8) = .empty;
-    defer stack.deinit(allocator);
-    try stack.append(allocator, try allocator.dupe(u8, source));
+    defer {
+        for (stack.items) |path| allocator.free(path);
+        stack.deinit(allocator);
+    }
+    try stack.ensureUnusedCapacity(allocator, 1);
+    stack.appendAssumeCapacity(try allocator.dupe(u8, source));
     while (stack.items.len != 0) {
         if (stack.items.len >= max_entries) return error.TooManyEntries;
         const path = stack.pop().?;
@@ -949,10 +957,8 @@ pub fn transferTree(request: TransferRequest) !void {
     if (observed.identity.kind == .directory) {
         try request.root.mkdir(request.io, request.destination, false, @intCast(observed.mode & 0o7777));
         request.progress.discovered_files += 1;
-        try walk.dirs.append(request.allocator, .{
-            .source = try request.allocator.dupe(u8, request.source),
-            .dest = try request.allocator.dupe(u8, request.destination),
-        });
+        try walk.dirs.ensureUnusedCapacity(request.allocator, 1);
+        walk.dirs.appendAssumeCapacity(try ownPaths(request.allocator, request.source, request.destination));
     }
     try walk.walk(request.source, request.destination);
     try walk.runTasks(workers);
@@ -1000,6 +1006,7 @@ pub const Journal = struct {
         _ = try recover(io, root, allocator);
         if (std.c.flock(root.fd, std.posix.LOCK.EX | std.posix.LOCK.NB) != 0)
             return error.SessionBusy;
+        errdefer _ = std.c.flock(root.fd, std.posix.LOCK.UN);
         var entropy: [8]u8 = undefined;
         io.random(&entropy);
         const name = try allocator.alloc(u8, quarantine_prefix.len + 16);
@@ -1123,7 +1130,8 @@ pub fn recover(io: Io, root: Root, allocator: std.mem.Allocator) !Recovery {
     }
     while (try iterator.next(io)) |entry| {
         if (!std.mem.startsWith(u8, entry.name, quarantine_prefix)) continue;
-        try names.append(allocator, try allocator.dupe(u8, entry.name));
+        try names.ensureUnusedCapacity(allocator, 1);
+        names.appendAssumeCapacity(try allocator.dupe(u8, entry.name));
     }
     for (names.items) |name| {
         const outcome = recoverOne(io, root, allocator, name) catch |err| switch (err) {
@@ -1149,8 +1157,9 @@ pub fn discardJournals(io: Io, root: Root, allocator: std.mem.Allocator) !usize 
         names.deinit(allocator);
     }
     while (try iterator.next(io)) |entry| {
-        if (std.mem.startsWith(u8, entry.name, quarantine_prefix))
-            try names.append(allocator, try allocator.dupe(u8, entry.name));
+        if (!std.mem.startsWith(u8, entry.name, quarantine_prefix)) continue;
+        try names.ensureUnusedCapacity(allocator, 1);
+        names.appendAssumeCapacity(try allocator.dupe(u8, entry.name));
     }
     for (names.items) |name| try removeTree(io, root, name);
     return names.items.len;
@@ -1256,6 +1265,12 @@ fn fallbackExchange(io: Io, from: Io.Dir, from_name: []const u8, to: Io.Dir, to_
     try from.rename("0.entry", to, to_name, io);
 }
 
+fn syncFile(io: Io, root: Root, path: []const u8) !void {
+    const opened = try root.openFile(path);
+    defer opened.close(io);
+    try opened.sync(io);
+}
+
 pub const PublishRequest = struct {
     root: Root,
     io: Io,
@@ -1357,17 +1372,13 @@ pub fn publishTree(request: PublishRequest) !void {
         var parent_file: Io.File = .{ .handle = dest_scoped.dir.handle, .flags = .{ .nonblocking = false } };
         try parent_file.sync(request.io);
         try request.authorize(.capture_parent_synced);
-        var journal_file = try request.root.openFile(journal.name);
-        try journal_file.sync(request.io);
-        journal_file.close(request.io);
+        try syncFile(request.io, request.root, journal.name);
         try request.authorize(.capture_directory_synced);
 
         try request.authorize(.before_unlink);
         try removeAny(request.io, request.root, stage);
         try request.authorize(.unlinked);
-        var journal_dir = try request.root.openFile(journal.name);
-        try journal_dir.sync(request.io);
-        journal_dir.close(request.io);
+        try syncFile(request.io, request.root, journal.name);
         try request.authorize(.removal_directory_synced);
         try request.authorize(.before_parent_sync);
         parent_file = .{ .handle = dest_scoped.dir.handle, .flags = .{ .nonblocking = false } };
@@ -1378,9 +1389,7 @@ pub fn publishTree(request: PublishRequest) !void {
     defer request.allocator.free(intent_path);
     try request.root.unlink(request.io, intent_path);
     try request.authorize(.intent_removed);
-    var journal_dir = try request.root.openFile(journal.name);
-    try journal_dir.sync(request.io);
-    journal_dir.close(request.io);
+    try syncFile(request.io, request.root, journal.name);
     try request.authorize(.intent_removal_synced);
     try removeTree(request.io, request.root, journal.name);
     try request.authorize(.stage_cleared);

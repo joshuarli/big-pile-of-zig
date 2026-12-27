@@ -1144,48 +1144,6 @@ pub fn bwtEncode(allocator: Allocator, input: []const u8) !BwtResult {
 	return .{ .data = output, .primary_index = primary_index };
 }
 
-/// Move-To-Front encoding.
-/// Each input byte is replaced by its position in a list that's updated after each byte.
-pub fn mtfEncode(allocator: Allocator, input: []const u8, alphabet: []const u8) ![]u8 {
-	var output = try allocator.alloc(u8, input.len);
-	errdefer allocator.free(output);
-
-	// Initialize MTF list with alphabet
-	var mtf: [256]u8 = undefined;
-	for (alphabet, 0..) |c, i| {
-		mtf[i] = c;
-	}
-	const alpha_len = alphabet.len;
-
-	for (input, 0..) |byte, out_idx| {
-		// Find position of byte in MTF list
-		var pos: usize = 0;
-		while (pos < alpha_len and mtf[pos] != byte) {
-			pos += 1;
-		}
-
-		if (pos >= alpha_len) {
-			// Byte not in alphabet - this shouldn't happen with valid input
-			allocator.free(output);
-			return Error.CorruptData;
-		}
-
-		output[out_idx] = @intCast(pos);
-
-		// Move to front
-		if (pos > 0) {
-			const char = mtf[pos];
-			var j = pos;
-			while (j > 0) : (j -= 1) {
-				mtf[j] = mtf[j - 1];
-			}
-			mtf[0] = char;
-		}
-	}
-
-	return output;
-}
-
 /// Result of encoding a zero run with RUNA/RUNB
 pub const ZeroRunResult = struct {
 	symbols: [32]u8, // Max symbols needed for any run length
@@ -1954,7 +1912,10 @@ pub fn compressWithOptions(allocator: Allocator, input: []const u8, options: Com
 	var aw: std.Io.Writer.Allocating = .fromArrayList(allocator, &output);
 	errdefer aw.deinit();
 	var reader: std.Io.Reader = .fixed(input);
-	try compressStreamWithOptions(allocator, &reader, &aw.writer, options);
+	compressStreamWithOptions(allocator, &reader, &aw.writer, options) catch |err| return switch (err) {
+		error.WriteFailed => error.OutOfMemory,
+		else => |other| other,
+	};
 	output = aw.toArrayList();
 	return output.toOwnedSlice(allocator);
 }
@@ -2017,7 +1978,10 @@ pub fn decompressWithOptions(allocator: Allocator, input: []const u8, options: D
 	var aw: std.Io.Writer.Allocating = .fromArrayList(allocator, &output);
 	errdefer aw.deinit();
 	var reader: std.Io.Reader = .fixed(input);
-	try decompressStream(allocator, &reader, &aw.writer, .{});
+	decompressStream(allocator, &reader, &aw.writer, .{}) catch |err| return switch (err) {
+		error.WriteFailed => error.OutOfMemory,
+		else => |other| other,
+	};
 	output = aw.toArrayList();
 	return output.toOwnedSlice(allocator);
 }

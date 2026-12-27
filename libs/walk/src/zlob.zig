@@ -1088,29 +1088,17 @@ fn globInternalSlice(allocator: std.mem.Allocator, pattern: []const u8, flags: c
 
     // Handle tilde expansion (requires allocation for the expanded pattern)
     var expanded_pattern: ?[:0]const u8 = null;
-    defer if (expanded_pattern) |exp| {
-        allocator.free(exp[0 .. exp.len + 1]);
-    };
+    defer if (expanded_pattern) |exp| allocator.free(exp);
 
     if (gf.tilde and pattern.len > 0 and pattern[0] == '~') {
         // Need null-terminated pattern for expandTilde
-        const pattern_z = try allocator.allocSentinel(u8, pattern.len, 0);
-        @memcpy(pattern_z, pattern);
+        const pattern_z = try allocator.dupeSentinel(u8, pattern, 0);
+        defer allocator.free(pattern_z);
 
-        const result = try expandTilde(allocator, pattern_z, gf);
-        if (result == null) {
-            allocator.free(pattern_z[0 .. pattern.len + 1]);
-            return null;
-        }
-
-        if (result.?.ptr == pattern_z.ptr) {
-            // No expansion happened, free the temp allocation
-            allocator.free(pattern_z[0 .. pattern.len + 1]);
-        } else {
-            // Expansion happened, free the temp and keep expanded
-            allocator.free(pattern_z[0 .. pattern.len + 1]);
+        const result = try expandTilde(allocator, pattern_z, gf) orelse return null;
+        if (result.ptr != pattern_z.ptr) {
             expanded_pattern = result;
-            pattern_slice = expanded_pattern.?;
+            pattern_slice = result;
         }
     }
 
@@ -1225,19 +1213,15 @@ fn globBraceExpand(allocator: std.mem.Allocator, pattern: []const u8, flags: Zlo
         temp_pzlob.zlo_pathc = 0;
         temp_pzlob.zlo_pathv = null;
         temp_pzlob.zlo_offs = 0;
+        defer globfreeInternal(allocator, &temp_pzlob);
 
         // NOCHECK applies to the whole braced pattern (below), not to each
         // alternative: an alternative that matches nothing adds nothing.
         _ = try globSingle(allocator, exp_slice, null, flags.without(.{ .append = true, .nocheck = true }), errfunc, &temp_pzlob, gitignore_filter, io, base_dir, fs_provider);
 
-        // Copy each path's bytes into the shared buffer, then release the
-        // sub-glob's result set.
-        if (temp_pzlob.zlo_pathc > 0) {
-            for (0..temp_pzlob.zlo_pathc) |i| {
-                const path_ptr: [*]const u8 = @ptrCast(temp_pzlob.zlo_pathv[i]);
-                try all_results.appendPath(path_ptr[0..temp_pzlob.zlo_pathlen[i]]);
-            }
-            globfreeInternal(allocator, &temp_pzlob);
+        for (0..temp_pzlob.zlo_pathc) |i| {
+            const path_ptr: [*]const u8 = @ptrCast(temp_pzlob.zlo_pathv[i]);
+            try all_results.appendPath(path_ptr[0..temp_pzlob.zlo_pathlen[i]]);
         }
     }
 

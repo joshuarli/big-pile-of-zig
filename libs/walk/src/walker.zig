@@ -660,8 +660,9 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         const buffer = try allocator.alignedAlloc(u8, .@"8", buffer_size);
         errdefer allocator.free(buffer);
 
-        const dir_stack = std.ArrayList(DirEntry).initCapacity(allocator, 16) catch
+        var dir_stack = std.ArrayList(DirEntry).initCapacity(allocator, 16) catch
             std.ArrayList(DirEntry).empty;
+        errdefer dir_stack.deinit(allocator);
 
         var path_z: [4096:0]u8 = undefined;
         if (start_path.len >= 4096) return error.NameTooLong;
@@ -677,8 +678,10 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             try handleOpenError(start_path, err, config);
             return err;
         };
+        errdefer _ = linux.close(start_fd);
 
         var visited: std.AutoHashMapUnmanaged(InodeKey, void) = .empty;
+        errdefer visited.deinit(allocator);
         var root_key: InodeKey = .{ .dev = 0, .ino = 0 };
         if (config.follow_symlinks) {
             try visited.ensureTotalCapacity(allocator, 256);
@@ -1499,12 +1502,14 @@ const StdFsWalker = struct {
         errdefer dir.close(io);
 
         var dir_stack = std.ArrayList(StackEntry).empty;
+        errdefer dir_stack.deinit(allocator);
         // Only pre-allocate stack if we're doing recursion
         if (config.max_depth > 0) {
             try dir_stack.ensureTotalCapacity(allocator, 64);
         }
 
         var visited: std.AutoHashMapUnmanaged(InodeKey, void) = .empty;
+        errdefer visited.deinit(allocator);
         if (config.follow_symlinks) {
             try visited.ensureTotalCapacity(allocator, 256);
             if (statFd(dir.handle)) |key| {

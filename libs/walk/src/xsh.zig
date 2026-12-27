@@ -382,6 +382,7 @@ pub const Walker = struct {
         if (!self.started) {
             self.started = true;
             self.push(backing, io, self.start) catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
                 try self.fail(.open, if (self.start.len == 0) "." else self.start, err);
                 return error.DescendFailed;
             };
@@ -543,7 +544,10 @@ fn readDirNames(alloc: Allocator, io: Io, root: rootfs.Root, rel: []const u8) Gl
     const dir = openDir(root, rel) catch return error.ReadFailed;
     defer dir.close(io);
     var names: std.ArrayList([]const u8) = .empty;
-    errdefer names.deinit(alloc);
+    errdefer {
+        for (names.items) |name| alloc.free(name);
+        names.deinit(alloc);
+    }
     var iter = dir.iterate();
     while (true) {
         const entry = iter.next(io) catch return error.ReadFailed;
@@ -553,7 +557,8 @@ fn readDirNames(alloc: Allocator, io: Io, root: rootfs.Root, rel: []const u8) Gl
             error.FileNotFound => continue,
             else => return error.ReadFailed,
         };
-        try names.append(alloc, try alloc.dupe(u8, item.name));
+        try names.ensureUnusedCapacity(alloc, 1);
+        names.appendAssumeCapacity(try alloc.dupe(u8, item.name));
     }
     std.mem.sort([]const u8, names.items, {}, lessName);
     return names.toOwnedSlice(alloc);
@@ -574,7 +579,8 @@ fn expand(
     matches: *std.ArrayList([]const u8),
 ) GlobError!void {
     if (index == components.len) {
-        try matches.append(alloc, try alloc.dupe(u8, if (output.len == 0) "." else output));
+        try matches.ensureUnusedCapacity(alloc, 1);
+        matches.appendAssumeCapacity(try alloc.dupe(u8, if (output.len == 0) "." else output));
         return;
     }
     const component = components[index];
@@ -607,9 +613,10 @@ fn expand(
         for (names) |name| {
             if (!include_hidden and name.len != 0 and name[0] == '.') continue;
             if (!componentMatchesInner(component, name)) continue;
+            try matches.ensureUnusedCapacity(alloc, 1);
             const next = try joinComponent(alloc, output, name);
             if (index + 1 == components.len) {
-                try matches.append(alloc, next);
+                matches.appendAssumeCapacity(next);
             } else {
                 defer alloc.free(next);
                 const stat = root.statNoFollow(io, next) catch |err| switch (err) {
@@ -622,6 +629,7 @@ fn expand(
         }
         return;
     }
+    try matches.ensureUnusedCapacity(alloc, 1);
     const next = try joinComponent(alloc, output, component);
     if (index + 1 == components.len) {
         _ = root.stat(io, next) catch |err| {
@@ -631,7 +639,7 @@ fn expand(
                 else => error.ReadFailed,
             };
         };
-        try matches.append(alloc, next);
+        matches.appendAssumeCapacity(next);
         return;
     }
     defer alloc.free(next);

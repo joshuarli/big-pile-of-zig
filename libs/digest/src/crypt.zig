@@ -164,6 +164,18 @@ test "XSH crypt uses SHA-256 and SHA-512 alternate digests for long passwords" {
     try testing.expect(verifyXsh(test_ctx, password, sha512_hash));
 }
 
+test "hashing and verifying free what they took when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            for ([_]Scheme{ .md5, .sha256, .sha512 }) |scheme| {
+                const hash = try hashXsh(.{ .io = testing.io, .gpa = gpa }, "password", scheme);
+                defer gpa.free(hash);
+                try testing.expect(try verifyXshHash(gpa, "password", hash));
+            }
+        }
+    }.run, .{});
+}
+
 test "verify refuses locked, empty and unknown hashes" {
     try testing.expect(!verify(test_ctx, "x", ""));
     try testing.expect(!verify(test_ctx, "x", "!$1$salt$x"));

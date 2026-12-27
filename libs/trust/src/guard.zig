@@ -71,11 +71,13 @@ pub const Options = struct {
 
 /// Copy XSH's SSL_CERT_FILE and SSL_CERT_DIR from a host `Environ`.
 pub fn fromEnviron(alloc: std.mem.Allocator, environ: std.process.Environ) Error!Environment {
+    const cert_file: ?[]const u8 = if (environ.getPosix("SSL_CERT_FILE")) |value|
+        try alloc.dupe(u8, value)
+    else
+        null;
+    errdefer if (cert_file) |file| alloc.free(file);
     return .{
-        .cert_file = if (environ.getPosix("SSL_CERT_FILE")) |value|
-            try alloc.dupe(u8, value)
-        else
-            null,
+        .cert_file = cert_file,
         .cert_dir = if (environ.getPosix("SSL_CERT_DIR")) |value|
             try alloc.dupe(u8, value)
         else
@@ -159,14 +161,18 @@ pub fn selectRootFiles(
     env: Environment,
 ) Error![]const []const u8 {
     var selected: std.ArrayList([]const u8) = .empty;
-    errdefer selected.deinit(alloc);
+    errdefer {
+        for (selected.items) |path| alloc.free(path);
+        selected.deinit(alloc);
+    }
+    try selected.ensureUnusedCapacity(alloc, 1);
 
     if (env.cert_file) |file| {
-        try selected.append(alloc, try alloc.dupe(u8, file));
+        selected.appendAssumeCapacity(try alloc.dupe(u8, file));
     } else {
         for (system_files) |path| {
             if (try existsNoFollow(io, path, error.RootUnreadable)) {
-                try selected.append(alloc, try alloc.dupe(u8, path));
+                selected.appendAssumeCapacity(try alloc.dupe(u8, path));
                 break;
             }
         }
@@ -179,17 +185,16 @@ pub fn selectRootFiles(
             var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch
                 return error.RootUnreadable;
             defer dir.close(io);
-            var paths: std.ArrayList([]const u8) = .empty;
-            defer paths.deinit(alloc);
+            const first = selected.items.len;
             var entries = dir.iterate();
             while (entries.next(io) catch return error.RootUnreadable) |entry| {
                 const info = dir.statFile(io, entry.name, .{}) catch
                     return error.RootUnreadable;
                 if (info.kind != .file) continue;
-                try paths.append(alloc, try std.Io.Dir.path.join(alloc, &.{ dir_path, entry.name }));
+                try selected.ensureUnusedCapacity(alloc, 1);
+                selected.appendAssumeCapacity(try std.Io.Dir.path.join(alloc, &.{ dir_path, entry.name }));
             }
-            std.mem.sort([]const u8, paths.items, {}, lessPath);
-            try selected.appendSlice(alloc, paths.items);
+            std.mem.sort([]const u8, selected.items[first..], {}, lessPath);
         }
     }
     return selected.toOwnedSlice(alloc);
@@ -376,7 +381,10 @@ pub const Guard = struct {
     pub fn roots(guard: *Guard, alloc: std.mem.Allocator) Error![][]const u8 {
         const snapshot = try guard.current();
         var accepted: std.ArrayList([]const u8) = .empty;
-        errdefer accepted.deinit(alloc);
+        errdefer {
+            for (accepted.items) |der| alloc.free(der);
+            accepted.deinit(alloc);
+        }
         for (snapshot.roots) |file| {
             const certificates = bundle.parse(alloc, file.bytes) catch |err| {
                 guard.failure = err;
@@ -385,12 +393,8 @@ pub const Guard = struct {
             defer bundle.deinit(alloc, certificates);
             for (certificates) |certificate| {
                 if (isBlocked(snapshot.blocked, &certificate.key)) continue;
-                const copy = blk: {
-                    const owned = try alloc.dupe(u8, certificate.der);
-                    errdefer alloc.free(owned);
-                    break :blk owned;
-                };
-                try accepted.append(alloc, copy);
+                try accepted.ensureUnusedCapacity(alloc, 1);
+                accepted.appendAssumeCapacity(try alloc.dupe(u8, certificate.der));
             }
         }
         if (accepted.items.len == 0) {

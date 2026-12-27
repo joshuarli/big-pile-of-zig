@@ -760,3 +760,17 @@ fn sameValue(a: Value, b: Value) bool {
         },
     };
 }
+
+test "a failed parse or write frees what it took" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: Allocator) !void {
+            const source = "{a: [1, 'x\\ty', {b: null}], 'c\\u0041': +.5, \\u0064: 0xff}";
+            const parsed = try parseFromSlice(Value, gpa, source, .{});
+            defer parsed.deinit();
+            const text = try Stringify.valueAlloc(gpa, parsed.value, .{});
+            gpa.free(text);
+            const typed = try parseFromSlice(struct { a: []const u8, b: []const u32 }, gpa, "{a: 'x\\ty', b: [1, 2]}", .{});
+            typed.deinit();
+        }
+    }.run, .{});
+}

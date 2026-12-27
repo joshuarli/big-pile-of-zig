@@ -229,3 +229,16 @@ const Tiny = struct {
         return n;
     }
 };
+
+test "reading frees names and links when memory runs out" {
+    const bytes = try fixture(testing.allocator, "tests/xsh-contract/cpio/newc-list/inputs/gnu-newc.cpio");
+    defer testing.allocator.free(bytes);
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator, archive: []const u8) !void {
+            var input = Io.Reader.fixed(archive);
+            var r = cpio.Reader.init(gpa, &input, &.{}, .{});
+            defer r.deinit();
+            while (try r.next()) |_| {}
+        }
+    }.run, .{bytes});
+}

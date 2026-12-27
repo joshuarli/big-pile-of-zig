@@ -593,6 +593,9 @@ pub fn encode(allocator: Allocator, value: Value, writer: *std.Io.Writer) Error!
 pub fn encodeAlloc(allocator: Allocator, value: Value) Error![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
-    try encode(allocator, value, &out.writer);
+    encode(allocator, value, &out.writer) catch |err| return switch (err) {
+        error.WriteFailed => error.OutOfMemory,
+        else => err,
+    };
     return out.toOwnedSlice();
 }

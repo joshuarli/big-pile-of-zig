@@ -237,12 +237,13 @@ pub const Target = struct {
         var attempt: usize = 0;
         while (attempt < max_get_attempts) : (attempt += 1) {
             const buf = allocator.alloc(u8, expected) catch return error.OutOfMemory;
-            const got = (try self.listInto(buf, false)) orelse {
-                allocator.free(buf);
-                continue;
-            };
-            if (got == expected) return buf;
-            defer allocator.free(buf);
+            var kept = false;
+            defer if (!kept) allocator.free(buf);
+            const got = (try self.listInto(buf, false)) orelse continue;
+            if (got == expected) {
+                kept = true;
+                return buf;
+            }
             return allocator.dupe(u8, buf[0..got]) catch error.OutOfMemory;
         }
         return error.Changed;

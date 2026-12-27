@@ -174,6 +174,7 @@ fn aceLess(_: void, left: Ace, right: Ace) bool {
 fn canonicalXattrs(allocator: std.mem.Allocator, xattrs: []const Xattr) ![]const Xattr {
     if (xattrs.len == 0) return &.{};
     const copy = try allocator.dupe(Xattr, xattrs);
+    errdefer allocator.free(copy);
     for (copy) |item| {
         if (isTransportName(item.name)) return error.ReservedTransportName;
         switch (item.class) {
@@ -192,6 +193,7 @@ fn canonicalXattrs(allocator: std.mem.Allocator, xattrs: []const Xattr) ![]const
 fn canonicalAces(allocator: std.mem.Allocator, aces: []const Ace) ![]const Ace {
     if (aces.len == 0) return &.{};
     const copy = try allocator.dupe(Ace, aces);
+    errdefer allocator.free(copy);
     for (copy) |ace| try validateAce(ace);
     std.mem.sort(Ace, copy, {}, aceLess);
     for (copy[1..], 0..) |item, index| {
@@ -204,6 +206,7 @@ fn canonicalAces(allocator: std.mem.Allocator, aces: []const Ace) ![]const Ace {
 fn canonicalHoles(allocator: std.mem.Allocator, holes: []const Hole) ![]const Hole {
     if (holes.len == 0) return &.{};
     const copy = try allocator.dupe(Hole, holes);
+    errdefer allocator.free(copy);
     for (copy) |hole| {
         if (hole.length == 0) return error.ZeroLengthHole;
         _ = std.math.add(u64, hole.offset, hole.length) catch return error.HoleOverflow;
@@ -230,7 +233,7 @@ fn canonicalHoles(allocator: std.mem.Allocator, holes: []const Hole) ![]const Ho
             count += 1;
         }
     }
-    return copy[0..count];
+    return allocator.realloc(copy, count);
 }
 
 test "canonicalization sorts and rejects duplicate or invalid metadata" {
