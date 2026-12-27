@@ -97,12 +97,12 @@ pub const EventList = struct {
 
     fn append(context: *anyopaque, event: Event) Error!void {
         const self: *EventList = @ptrCast(@alignCast(context));
-        const retained = switch (event) {
+        try self.items.ensureUnusedCapacity(self.gpa, 1);
+        self.items.appendAssumeCapacity(switch (event) {
             .string => |text| Event{ .string = try self.gpa.dupe(u8, text) },
             .key => |text| Event{ .key = try self.gpa.dupe(u8, text) },
             else => event,
-        };
-        try self.items.append(self.gpa, retained);
+        });
     }
 };
 

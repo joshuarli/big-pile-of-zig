@@ -479,3 +479,12 @@ fn repeat(comptime s: []const u8, comptime n: usize) [s.len * n]u8 {
     for (0..n) |i| @memcpy(out[i * s.len ..][0..s.len], s);
     return out;
 }
+
+test "a failed parse frees its arena" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: Allocator) !void {
+            var document = try parseFromSlice(gpa, "a = [1, \"x\"]\nb = { c = 1_0.5 }\n[[t.u]]\nd = 1979-05-27\n", .{});
+            document.deinit();
+        }
+    }.run, .{});
+}

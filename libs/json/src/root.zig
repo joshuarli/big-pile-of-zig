@@ -306,25 +306,18 @@ test "a malformed later JSON Lines record fails after earlier records arrive" {
     try std.testing.expectEqual(@as(?Record, null), try lines.next());
 }
 
+fn parseAndFree(gpa: std.mem.Allocator, source: []const u8) !void {
+    var diagnostics: Diagnostics = .{};
+    var events = try parseToEvents(gpa, source, .{}, &diagnostics);
+    events.deinit();
+}
+
 test "allocation failure during a parse leaves no allocation behind" {
-    var index: usize = 0;
-    while (index < 12) : (index += 1) {
-        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = index });
-        var diagnostics: Diagnostics = .{};
-        const result = parseToEvents(
-            failing.allocator(),
-            "{\"a\":[1,\"x\"],\"b\":2}",
-            .{},
-            &diagnostics,
-        );
-        if (result) |value| {
-            var events = value;
-            events.deinit();
-        } else |err| {
-            try std.testing.expectEqual(error.OutOfMemory, err);
-        }
-        try std.testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
-    }
+    // Enough keys and strings that the event list grows while it holds a copy
+    // it has not yet stored.
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, parseAndFree, .{
+        "{\"a\":[1,\"x\",\"y\",\"z\"],\"b\":2,\"c\":{\"d\":\"e\",\"f\":\"g\"},\"h\":[\"i\",\"j\",\"k\"]}",
+    });
 }
 
 test "a final JSON Lines record without a trailing newline is delivered" {

@@ -13,6 +13,10 @@ pub const Passwd = struct {
     gecos: []const u8,
     home: []const u8,
     shell: []const u8,
+
+    pub fn deinit(self: Passwd, alloc: std.mem.Allocator) void {
+        for ([_][]const u8{ self.name, self.password, self.gecos, self.home, self.shell }) |text| alloc.free(text);
+    }
 };
 
 pub const Error = error{ UnsupportedPlatform, InvalidName, InvalidId, NotFound, MalformedRecord, OutOfMemory };
@@ -40,24 +44,35 @@ pub fn parseLine(alloc: std.mem.Allocator, line: []const u8) Error!Passwd {
     const shell = fields.next() orelse return error.MalformedRecord;
     if (fields.next() != null) return error.MalformedRecord;
     try validateName(name);
-    return .{
-        .name = try alloc.dupe(u8, name),
-        .password = try alloc.dupe(u8, password),
+    var user: Passwd = .{
+        .name = "",
+        .password = "",
         .uid = std.fmt.parseInt(u64, uid_text, 10) catch return error.MalformedRecord,
         .gid = std.fmt.parseInt(u64, gid_text, 10) catch return error.MalformedRecord,
-        .gecos = try alloc.dupe(u8, gecos),
-        .home = try alloc.dupe(u8, home),
-        .shell = try alloc.dupe(u8, shell),
+        .gecos = "",
+        .home = "",
+        .shell = "",
     };
+    errdefer user.deinit(alloc);
+    user.name = try alloc.dupe(u8, name);
+    user.password = try alloc.dupe(u8, password);
+    user.gecos = try alloc.dupe(u8, gecos);
+    user.home = try alloc.dupe(u8, home);
+    user.shell = try alloc.dupe(u8, shell);
+    return user;
 }
 
 pub fn parsePasswd(alloc: std.mem.Allocator, text: []const u8) Error![]Passwd {
     var users: std.ArrayList(Passwd) = .empty;
-    errdefer users.deinit(alloc);
+    errdefer {
+        for (users.items) |user| user.deinit(alloc);
+        users.deinit(alloc);
+    }
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
         if (line.len == 0 or line[0] == '#') continue;
-        try users.append(alloc, try parseLine(alloc, line));
+        try users.ensureUnusedCapacity(alloc, 1);
+        users.appendAssumeCapacity(try parseLine(alloc, line));
     }
     return users.toOwnedSlice(alloc);
 }
@@ -79,6 +94,7 @@ pub fn nameForUid(users: []const Passwd, uid: u64) ?[]const u8 {
 
 pub fn readPasswd(alloc: std.mem.Allocator, io: std.Io, path: []const u8) Error![]Passwd {
     const text = std.Io.Dir.cwd().readFileAllocOptions(io, path, alloc, .limited(4 * 1024 * 1024), .@"1", 0) catch return error.UnsupportedPlatform;
+    defer alloc.free(text);
     return parsePasswd(alloc, text);
 }
 
@@ -90,7 +106,12 @@ pub fn currentUid() Error!u64 {
 pub fn current(alloc: std.mem.Allocator, io: std.Io) Error!Passwd {
     const uid = try currentUid();
     const users = try readPasswd(alloc, io, "/etc/passwd");
-    return byUid(users, uid) orelse error.NotFound;
+    defer alloc.free(users);
+    var found: ?Passwd = null;
+    for (users) |user| {
+        if (found == null and user.uid == uid) found = user else user.deinit(alloc);
+    }
+    return found orelse error.NotFound;
 }
 
 pub fn formatProbe(user: Passwd, writer: anytype) !void {

@@ -219,8 +219,10 @@ pub const GitIgnore = struct {
             if (err == error.StreamTooLong) return null;
             return err;
         };
-        errdefer allocator.free(content);
-        const sources = try allocator.alloc([]const u8, 1);
+        const sources = allocator.alloc([]const u8, 1) catch |err| {
+            allocator.free(content);
+            return err;
+        };
         sources[0] = content;
         const parsed = try parseOwnedMulti(allocator, sources);
         return parsed;
@@ -240,8 +242,10 @@ pub const GitIgnore = struct {
             if (err == error.FileNotFound or err == error.StreamTooLong) return null;
             return err;
         };
-        errdefer allocator.free(content);
-        const sources = try allocator.alloc([]const u8, 1);
+        const sources = allocator.alloc([]const u8, 1) catch |err| {
+            allocator.free(content);
+            return err;
+        };
         sources[0] = content;
         const parsed = try parseOwnedMulti(allocator, sources);
         return parsed;

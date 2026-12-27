@@ -160,6 +160,20 @@ test "replace create and keep policies honor the existing name" {
     try testing.expectEqualStrings("fresh", fresh);
 }
 
+test "a publication that cannot stage its file closes the parent directory" {
+    var holder = try testRoot(testing.allocator);
+    defer release(&holder);
+    const before = std.c.dup(0);
+    _ = std.c.close(before);
+    try testing.expectError(error.NameTooLong, publication.writeFile(testing.io, holder.root, name, payload, .{
+        .policy = .replace,
+        .temp_prefix = &@as([250]u8, @splat('x')),
+    }));
+    const after = std.c.dup(0);
+    _ = std.c.close(after);
+    try testing.expectEqual(before, after);
+}
+
 test {
     _ = zio;
     _ = shakedown;

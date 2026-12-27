@@ -276,6 +276,18 @@ test "decode what protoc wrote" {
     try testing.expectEqual(want.higher, got.higher);
 }
 
+fn decodeEveryWay(gpa: std.mem.Allocator) !void {
+    var borrowed = try pb.decodeFromSlice(All, gpa, golden, .{});
+    borrowed.deinit();
+    var reader: std.Io.Reader = .fixed(golden);
+    var copied = try pb.decode(All, gpa, &reader, .{});
+    copied.deinit();
+}
+
+test "decoding survives allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, decodeEveryWay, .{});
+}
+
 test "re-encode what protoc wrote" {
     var parsed = try pb.decodeFromSlice(All, testing.allocator, golden, .{});
     defer parsed.deinit();

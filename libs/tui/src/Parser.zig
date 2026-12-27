@@ -501,9 +501,11 @@ fn parseClipboard(self: *Parser, body: []const u8, alloc: std.mem.Allocator) !?E
         }
         const out = try alloc.alloc(clipboard.Item, items.len);
         errdefer alloc.free(out);
+        // Trimmed first, so handing the items over below can't fail.
+        for (items) |*item| try item.data.shrinkAndFreePrecise(alloc, item.data.items.len);
         for (items, out) |*item, *o| {
-            o.* = .{ .mime = item.mime, .data = try item.data.toOwnedSlice(alloc) };
-            item.mime = &.{};
+            o.* = .{ .mime = item.mime, .data = item.data.items };
+            item.* = .{ .mime = &.{} };
         }
         return .{ .clipboard = .{ .location = read.location, .items = out } };
     }
@@ -1889,6 +1891,24 @@ test "parse: osc 5522 read reply joins its chunks" {
     try testing.expectEqualStrings("Hello, world!", contents.get("text/plain").?);
     try testing.expectEqualStrings("<b>Bold text</b>", contents.get("text/html").?);
     try testing.expectEqual(null, contents.get("image/png"));
+}
+
+fn readClipboard(alloc: std.mem.Allocator) !void {
+    var parser: Parser = .{};
+    defer parser.deinit();
+    var events: [1]Event = undefined;
+    const count = try parseAll(&parser, "\x1b]5522;type=read:status=OK\x1b\\" ++
+        "\x1b]5522;type=read:status=DATA:mime=dGV4dC9wbGFpbg==;SGVsbG8s\x1b\\" ++
+        "\x1b]5522;type=read:status=DATA:mime=dGV4dC9odG1s;PGI+Qm9sZCB0ZXh0PC9iPg==\x1b\\" ++
+        "\x1b]5522;type=read:status=DONE\x1b\\", alloc, &events);
+    try testing.expectEqual(1, count);
+    events[0].clipboard.deinit(alloc);
+}
+
+test "parse: a clipboard read frees every item when memory runs out" {
+    // Without resizing in place, taking each item's bytes allocates.
+    var fixed: testing.FailingAllocator = .init(testing.allocator, .{ .resize_fail_index = 0 });
+    try testing.checkAllAllocationFailures(fixed.allocator(), readClipboard, .{});
 }
 
 test "parse: osc 5522 failed and malformed reads" {

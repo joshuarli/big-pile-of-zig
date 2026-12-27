@@ -74,16 +74,11 @@ test "owned decode releases every allocation when allocation fails" {
     defer datagram.deinit(testing.allocator);
     try appendMessage(testing.allocator, &datagram, 20, 1, 7, "payload");
 
-    for (0..3) |fail_index| {
-        var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = fail_index });
-        const result = netlink.decodeMessages(failing.allocator(), datagram.items, 8);
-        if (result) |messages| {
-            netlink.freeMessages(failing.allocator(), messages);
-        } else |err| {
-            try testing.expectEqual(error.OutOfMemory, err);
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(alloc: std.mem.Allocator, bytes: []const u8) !void {
+            netlink.freeMessages(alloc, try netlink.decodeMessages(alloc, bytes, 8));
         }
-        try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
-    }
+    }.run, .{datagram.items});
 }
 
 test "collection crosses datagrams and stops at NLMSG_DONE" {
