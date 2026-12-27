@@ -33,7 +33,7 @@ pub const packages = [_]Package{
     .{ .name = "dirs", .dependency = "dirs", .module = "dirs" },
     .{ .name = "digest", .dependency = "digest", .module = "digest", .fuzz = "fuzz" },
     .{ .name = "encoding", .dependency = "encoding", .module = "encoding", .fuzz = "fuzz-zig" },
-    .{ .name = "extract", .dependency = "extract", .module = "extract" },
+    .{ .name = "extract", .dependency = "extract", .module = "extract", .fuzz = "fuzz" },
     .{ .name = "fastmem", .dependency = "fastmem", .module = "fastmem", .bench = .linux, .fuzz = "fuzz" },
     .{ .name = "fuzz", .dependency = "fuzz", .tier = .tool, .fuzz = "fuzz" },
     .{

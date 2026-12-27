@@ -51,7 +51,7 @@ pub fn build(b: *std.Build) !void {
         .{ .name = "zio", .module = zio.module("zio") },
         .{ .name = "contract", .module = contract },
     };
-    for ([_][]const u8{ "tests/fault_test.zig", "tests/xsh_contract.zig", "tests/stream_test.zig" }) |file| {
+    for ([_][]const u8{ "tests/fault_test.zig", "tests/xsh_contract.zig", "tests/stream_test.zig", "tests/merge_test.zig" }) |file| {
         const t = b.addTest(.{
             .root_module = b.createModule(.{
                 .root_source_file = b.path(file),
@@ -65,4 +65,15 @@ pub fn build(b: *std.Build) !void {
         run.has_side_effects = true;
         test_step.dependOn(&run.step);
     }
+
+    const fuzz_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "extract", .module = mod },
+            .{ .name = "archive", .module = archive.module("archive") },
+        },
+    }) });
+    b.step("fuzz", "Run the fuzz targets over their seeds").dependOn(&b.addRunArtifact(fuzz_tests).step);
 }
