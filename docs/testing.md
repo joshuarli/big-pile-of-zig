@@ -102,3 +102,29 @@ the native CI runner.
 that lint passes after removing the fixtures. `offline-check` proves the
 committed checkout works with empty caches, an external `zig` sentinel, and a
 relocated path. It also checks rejection of a corrupted toolchain archive.
+
+## Allocation failure
+
+Every public function that allocates needs a test that fails each of its
+allocations in turn. `std.testing.checkAllAllocationFailures` does this and
+reports any memory that a failed call leaves behind:
+
+```zig
+fn decodeAndFree(gpa: std.mem.Allocator, text: []const u8) !void {
+    var document = try decode(gpa, text);
+    document.deinit();
+}
+
+test "a failed allocation leaves nothing behind" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, decodeAndFree, .{sample});
+}
+```
+
+- Pick a sample whose lists grow while they hold strings, and one that is refused
+  halfway. A small document can pass and still leave the leak in place.
+- Do not write a loop over a fixed number of allocations: it stops before the
+  later ones.
+- Reserve the slot before you copy what goes into it: `ensureUnusedCapacity`,
+  then `appendAssumeCapacity(try gpa.dupe(...))`.
+- A function that may survive a failed allocation needs its own loop, which runs
+  until no failure was induced, and a comment that says why.
