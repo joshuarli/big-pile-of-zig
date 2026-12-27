@@ -245,6 +245,9 @@ clean clone with one more commit that changes the target. The pair ran at `90c8e
 | Two complete native runs of ZXSH | Agree in all 18,939 tests: 17,747 match, 1,072 refused as unsupported, 87 differ, 4 pass where the reference does not, 29 not measurable on the machine |
 | Protected results still in the list, 16,786 | None lost: 16,759 match in both runs, and the other 27 need IPv6, `/proc/modules` or `mountpoint --show` and match on GitHub (`scripts/zxsh-unmeasured.sh`) |
 | Paired scripts | 6,041 of 6,042 match; the other one runs on Darwin only |
+| Sweep of 2,208 files | 2,087 as the reference, 114 refused as unsupported, 0 different, 7 not measurable |
+| Open gaps per file, counted twice | 1,307 of 1,338 test files check clean; 583 gaps in all, the same both times |
+| The gate's own controls | 597 of 597 |
 | Script endings | 7,177 scripts, 0 differ, 28 listed as known, 32 refused |
 | Buildlib at `27b1edea` | 579 of 579 cases and 10 of 10 commands, on GitHub (run 52062303412) |
 | Repomod at Stuff `3bc0b34c` | 1,396 of 1,396 |
