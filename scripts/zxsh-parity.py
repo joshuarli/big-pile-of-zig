@@ -1786,6 +1786,9 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
 
 TESTS = APP / 'compat' / 'inventory' / 'tests.tsv'
 NATIVE_TIMEOUT = 120.0
+# Files that need more on four cores, where the reference itself is near the limit. At XSH b2930301 the
+# gates' tests start several hundred commands: 80 seconds for the reference.
+NATIVE_FILE_TIMEOUTS = {TEST_GATES: 360.0}
 NATIVE_REFERENCE_TIMEOUT = 15 * 60.0
 
 
@@ -2551,7 +2554,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         base = native_file_dir(run_dir, path, path.replace('/', '__')) if scope.platform == LINUX else run_dir / path.replace('/', '__')
         files = tree.native_files(path)
         missing = missing_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
-        run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
+        run = observe_native_file(reference, path, files, base, tools, NATIVE_FILE_TIMEOUTS.get(path, NATIVE_TIMEOUT))
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         candidate_events = finished_cases(base / 'events.jsonl')

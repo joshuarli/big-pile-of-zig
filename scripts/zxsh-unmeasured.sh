@@ -39,13 +39,17 @@ set --
 for name in mountpoint nc ping ping6 ss tracepath traceroute uu-cksum-1 uu-head; do
     set -- "$@" --native-only "core/tests/test-$name.xsh"
 done
-status=0
+log=$root/unmeasured.log
+# Without a baseline for the candidate the gate always exits 1, so its counts decide.
 sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
     env "XSH_REPO=$oracle" "ZXSH_PARITY_FIXTURE_CONTAINER=$fixture" \
-    sh scripts/zxsh-parity-gate.sh --native .work/unmeasured/bin/zxsht "$@" >"$root/unmeasured.log" 2>&1 || status=$?
-cat "$root/unmeasured.log"
-if grep -q 'scored needs_environment' "$root/unmeasured.log"; then
+    sh scripts/zxsh-parity-gate.sh --native .work/unmeasured/bin/zxsht "$@" >"$log" 2>&1 || true
+cat "$log"
+grep -q ' 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious$' "$log" || {
+    echo "zxsh-unmeasured: a case differs from the reference" >&2
+    exit 1
+}
+grep -qx 'zxsh-parity: native cases needing environment: 0' "$log" || {
     echo "zxsh-unmeasured: this machine leaves cases unmeasured too" >&2
     exit 1
-fi
-exit "$status"
+}
