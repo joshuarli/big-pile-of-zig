@@ -3,5 +3,5 @@
 # key, as printed on https://ziglang.org/download/.
 version 0.18.0-dev.2026+93ba569b8
 key RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U
-sha256 x86_64-linux unknown
-sha256 aarch64-linux unknown
+sha256 x86_64-linux 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab
+sha256 aarch64-linux 68415489a70718a81cf1830f022ad12ac05403911a28c631be9adfdc04443417
