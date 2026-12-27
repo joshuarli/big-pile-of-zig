@@ -42,7 +42,7 @@ pub const edges = [_]Edge{
     .{ .name = "shakedown", .deps = &.{"zio"} },
     .{ .name = "sigv4", .deps = &.{"testingx"} },
     .{ .name = "sqlite", .deps = &.{"sqlite3"} },
-    .{ .name = "regex", .deps = &.{"testingx"} },
+    .{ .name = "regex", .deps = &.{"shakedown", "testingx"} },
     .{ .name = "ssh", .deps = &.{"testingx"} },
     .{ .name = "stdx", .deps = &.{"testingx"} },
     .{ .name = "sys", .deps = &.{"testingx"} },

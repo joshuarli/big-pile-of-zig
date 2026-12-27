@@ -62,7 +62,7 @@ pub const packages = [_]Package{
     .{ .name = "sqlite", .dependency = "sqlite", .module = "sqlite", .fuzz = "fuzz" },
     .{ .name = "shakedown", .dependency = "shakedown", .module = "shakedown" },
     .{ .name = "sigv4", .dependency = "sigv4", .module = "sigv4", .bench = .portable, .fuzz = "fuzz" },
-    .{ .name = "regex", .dependency = "regex", .module = "regex" },
+    .{ .name = "regex", .dependency = "regex", .module = "regex", .fuzz = "fuzz" },
     .{ .name = "ssh", .dependency = "ssh", .module = "ssh" },
     .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "sys", .dependency = "sys", .module = "sys" },

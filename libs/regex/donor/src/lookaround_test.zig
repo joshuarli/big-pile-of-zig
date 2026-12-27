@@ -379,7 +379,7 @@ test "a span search past where a lookbehind's lane died reads the byte before it
 
 test "fuzz: every search of a pattern with lookarounds is what ECMA-262's matcher finds, nested both ways" {
     reached = .{};
-    try shakedown.check(gpa, {}, anySearch, .{ .cases = 4000, .seed = 0x10a4 });
+    try shakedown.check(gpa, {}, anySearch, .{ .cases = 8000, .seed = 0x10a4 });
     if (fuzzing) return;
     errdefer std.debug.print("{any}\n", .{reached});
     try testing.expect(reached.patterns > 1000 and reached.matched > 500 and reached.groups > 100 and reached.inside > 200 and reached.scans_storing > 100 and reached.find_streaming > 300);
