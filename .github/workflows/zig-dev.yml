@@ -1,0 +1,55 @@
+name: Development Zig
+
+# Tests the tree with the development compiler that toolchain/dev/pin names, beside
+# the production compiler. Nothing here can change what ./zig runs by default.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/zig-dev.yml
+      - scripts/zig-dev.sh
+      - toolchain/dev/**
+      - tools/qualification/float/**
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  qualify:
+    name: zig-dev-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the signature checker
+        run: sudo apt-get update -q && sudo apt-get install -y -q minisign
+
+      - name: Fetch and verify the pinned development compiler
+        run: scripts/zig-dev.sh fetch
+
+      - name: Float parsing and formatting, stable against development
+        run: scripts/zig-dev.sh float
+
+      - name: Package tests with the development compiler
+        run: scripts/zig-dev.sh packages

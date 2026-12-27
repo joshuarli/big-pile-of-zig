@@ -164,6 +164,7 @@ if [ "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}" ]; then
         die "$candidate does not contain a Zig candidate installation"
     mkdir -p "$work_dir" || die "cannot create $work_dir"
     verify_payload "$candidate" || die "candidate payload does not match ZIG_CANDIDATE_PAYLOAD_SHA256"
+    version=${ZIG_CANDIDATE_VERSION-$version}
     launch "$candidate/bin/zig" "$candidate/lib/zig" "$@"
 fi
 

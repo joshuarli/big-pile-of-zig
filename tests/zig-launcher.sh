@@ -66,6 +66,7 @@ reject() {
     esac
 }
 
+reject "expected '0.18.0-dev.1+abc'" env ZIG_CANDIDATE_VERSION=0.18.0-dev.1+abc "$launcher" version
 reject 'must be an absolute path' env ZIG_CANDIDATE_PREFIX=relative "$launcher" version
 reject 'must be a lowercase SHA-256 digest' env ZIG_CANDIDATE_PAYLOAD_SHA256= "$launcher" version
 printf '%s\n' '// changed fixture std' >> "$prefix/lib/zig/std/std.zig"
