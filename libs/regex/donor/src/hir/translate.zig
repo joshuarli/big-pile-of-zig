@@ -101,7 +101,8 @@ const Work = union(enum) {
     pair: struct { cp: u21, span: Ast.Span },
     concat: u32,
     alternation: u32,
-    repetition: Ast.Repetition,
+    /// `first` is where the nodes of its atom start.
+    repetition: struct { of: Ast.Repetition, first: usize },
     group: struct { capture: ?Capture, saved: Flags },
     lookaround: struct { kind: @FieldType(Hir.Lookaround, "kind"), negated: bool, index: u32, saved: Flags },
 };
@@ -208,8 +209,10 @@ const Translator = struct {
                 results.shrinkRetainingCapacity(at);
                 try results.append(t.arena, try t.add(.{ .alternation = alternatives }));
             },
-            .repetition => |r| {
+            .repetition => |repeated| {
+                const r = repeated.of;
                 const sub = results.pop().?;
+                if (t.regex_lite and r.max == 0) t.dropGroups(repeated.first);
                 const greedy = r.greedy != t.flags.swap_greed;
                 try results.append(t.arena, if (r.min == 1 and r.max == 1)
                     sub
@@ -234,12 +237,32 @@ const Translator = struct {
         };
         aegis.assert.invariant(results.items.len == 1, "every node left one result");
         return .{
+            .captures = t.captureCount(),
             .nodes = try t.nodes.toOwnedSlice(t.arena),
             .children = try t.children.toOwnedSlice(t.arena),
             .root = results.items[0],
-            .captures = t.ast.captures,
             .lookarounds = t.lookarounds,
         };
+    }
+
+    /// Makes the groups among the nodes from `first` on plain ones: regex-lite
+    /// forgets the groups in `(a){0}`.
+    fn dropGroups(t: *Translator, first: usize) void {
+        for (t.nodes.items[first..]) |*node| switch (node.*) {
+            .capture => |group| node.* = .{ .repetition = .{ .min = 1, .max = 1, .greedy = true, .sub = group.sub } },
+            else => {},
+        };
+    }
+
+    /// The pattern's groups, or in regex-lite those up to the last one kept.
+    fn captureCount(t: *const Translator) u32 {
+        if (!t.regex_lite) return t.ast.captures;
+        var count: u32 = 0;
+        for (t.nodes.items) |node| switch (node) {
+            .capture => |group| count = @max(count, group.index),
+            else => {},
+        };
+        return count;
     }
 
     fn slice(t: *Translator, items: []const Hir.Index) Error!Hir.Slice {
@@ -315,7 +338,7 @@ const Translator = struct {
                 try results.append(t.arena, try t.emit(&value, n.span));
             },
             .repetition => |r| {
-                try work.append(t.arena, .{ .repetition = r });
+                try work.append(t.arena, .{ .repetition = .{ .of = r, .first = t.nodes.items.len } });
                 try work.append(t.arena, .{ .visit = r.sub });
             },
             .group => |g| {

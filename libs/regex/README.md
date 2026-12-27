@@ -125,7 +125,14 @@ it refuses. ZXSH uses it to decide which patterns are valid.
 - The engine bounds automaton size and repetition but, unlike regex-lite, also
   bounds cache and nesting explicitly. Patterns that regex-lite accepts near
   those bounds can be rejected here.
+- A count after `(?U)` is refused, as in `a(?U)*`; regex-lite repeats the `a`.
+- When a repeated group can match nothing, as in `(a|b*)*`, the group may end
+  on another turn than in regex-lite. The whole match is the same. regex-lite's
+  own two engines differ in this too.
 - POSIX leftmost-longest matching is a separate library and is not provided.
+
+`./zig build fuzz -Dmodule=regex` compares the engine with `Backtrack` and runs
+the donor's properties.
 
 The contract cases under `tests/xsh-contract/regex/` are recorded from XSH at
 baseline `88c37ad` and replayed by `./zig build test-unit -Dmodule=regex`.

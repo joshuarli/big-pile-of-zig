@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const donor = spectraModule(b, target, optimize);
+    const donor = spectraModule(b, target, optimize, "spectra.zig");
     const mod = b.addModule("regex", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -34,12 +34,31 @@ pub fn build(b: *std.Build) !void {
     const run_tests = b.addRunArtifact(tests);
     run_tests.setCwd(b.path("../.."));
     test_step.dependOn(&run_tests.step);
+
+    const shakedown = (b.dependencyLazy("shakedown", .{ .target = target, .optimize = optimize }) catch null) orelse return;
+    const fuzz_step = b.step("fuzz", "Run the fuzz targets over their seeds");
+    const fuzz_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("test/fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "regex", .module = mod }},
+    }) });
+    fuzz_step.dependOn(&b.addRunArtifact(fuzz_tests).step);
+    const donor_fuzz = spectraModule(b, target, optimize, "fuzz.zig");
+    donor_fuzz.addAnonymousImport("shakedown", .{
+        .root_source_file = b.path("test/property.zig"),
+        .imports = &.{.{ .name = "shakedown", .module = shakedown.module("shakedown") }},
+    });
+    const teddy_job = b.addOptions();
+    teddy_job.addOption(bool, "require_avx2", false);
+    donor_fuzz.addOptions("teddy_job", teddy_job);
+    fuzz_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = donor_fuzz })).step);
 }
 
 /// The donated engine and its three pinned Zig dependencies, wired with local
 /// paths only. The CPU-specific kernels are separate modules so their features
 /// do not leak into the engine's baseline module.
-fn spectraModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+fn spectraModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, root: []const u8) *std.Build.Module {
     const aegis = b.createModule(.{
         .root_source_file = b.path("deps/aegis/src/root.zig"),
         .target = target,
@@ -104,7 +123,7 @@ fn spectraModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         count += 1;
     }
     return b.createModule(.{
-        .root_source_file = b.path("donor/src/spectra.zig"),
+        .root_source_file = b.path(b.fmt("donor/src/{s}", .{root})),
         .target = target,
         .optimize = optimize,
         .imports = imports[0..count],
