@@ -133,6 +133,8 @@ pub fn init(
         .encoding_codec = options.encoding_codec,
         .accepted_encodings = options.accepted_encodings,
     };
+    // No caller could see the stream again, so give its slot back.
+    errdefer call.deinit();
     if (request.len != 0) {
         try call.out.appendSlice(allocator, request);
     }
@@ -722,6 +724,23 @@ test "a unary call frames one request and reads one message" {
     const reply = (try call.nextMessage()).?;
     try testing.expectEqualStrings("world", reply.bytes);
     try testing.expect((try call.nextMessage()) == null);
+}
+
+test "a call that cannot start gives its stream back" {
+    var pair: sim.Pair = try .init(testing.allocator, 1);
+    defer pair.deinit();
+    try pair.handshake();
+    const stream = try pair.client.open(.{
+        .method = .POST,
+        .scheme = .http,
+        .authority = "example.com",
+        .target = "/s/m",
+    }, false);
+    try testing.expectError(error.OutOfMemory, Call.init(testing.failing_allocator, stream, "request", .{}));
+    while (try pair.client.poll()) |_| {}
+
+    var call = try openCall(&pair, "/s/m", "request");
+    call.deinit();
 }
 
 test "pendingBytes counts framed request bytes until h2 accepts them" {
