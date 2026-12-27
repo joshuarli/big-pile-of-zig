@@ -132,7 +132,6 @@ jobs:
   # The native cases that a machine without IPv6, /proc/modules, `mountpoint --show` or VPCLMULQDQ leaves
   # unmeasured, with ZXSH against the outcomes of the reference.
   unmeasured:
-    needs: run
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -140,6 +139,8 @@ jobs:
         with:
           persist-credentials: false
           path: bpoz
+      - name: Make room for the reference
+        run: sudo install -d -o "$(id -u)" "$ROOT"
       - uses: actions/cache/restore@v6.1.0
         with:
           path: /srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh*
@@ -148,4 +149,6 @@ jobs:
       - name: Run the cases
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
-          bpoz/scripts/zxsh-unmeasured.sh "$ROOT"
+          # The cases run as another user, who may not enter the runner's home.
+          cp -a bpoz "$ROOT/bpoz"
+          "$ROOT/bpoz/scripts/zxsh-unmeasured.sh" "$ROOT"
