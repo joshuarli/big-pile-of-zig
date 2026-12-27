@@ -419,3 +419,61 @@ test "timestamp preservation keeps nanoseconds and dates past 2038" {
         try std.testing.expectEqual(nanoseconds, @as(i96, mtime.sec) * std.time.ns_per_s + mtime.nsec);
     }
 }
+
+/// A POSIX ACL with an owner, a named user, a group, a mask and everyone.
+const named_acl = "\x02\x00\x00\x00" ++
+    "\x01\x00\x06\x00\xff\xff\xff\xff" ++ "\x02\x00\x04\x00\x7b\x00\x00\x00" ++
+    "\x04\x00\x04\x00\xff\xff\xff\xff" ++ "\x10\x00\x04\x00\xff\xff\xff\xff" ++
+    "\x20\x00\x00\x00\xff\xff\xff\xff";
+
+test "portable ACLs and captures free only what they made when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            const aces = try acl.portableLinux(gpa, named_acl);
+            defer rootfs.metadata.freeAces(gpa, @constCast(aces));
+            try testing.expectEqualStrings("123", aces[1].name);
+        }
+    }.run, .{});
+
+    var dir = try fixture(testing.allocator);
+    defer dir.deinit(testing.allocator);
+    try dir.root.write(testing.io, "file", "bytes", 0o600);
+    var file = try dir.root.openFile("file");
+    defer file.close(testing.io);
+    if (builtin.os.tag == .linux) {
+        // A portable ACL is encoded before it is set, whatever the filesystem says to it.
+        const aces = try acl.portableLinux(testing.allocator, named_acl);
+        defer rootfs.metadata.freeAces(testing.allocator, @constCast(aces));
+        acl.restore(testing.allocator, file.handle, .{ .aces = aces }) catch |err| if (!unsupported(err)) return err;
+    }
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator, fd: std.posix.fd_t) !void {
+            preservation.deinit(gpa, try preservation.capture(gpa, testing.io, fd));
+        }
+    }.run, .{file.handle});
+}
+
+test "canonical metadata is one allocation a list, freed when a later field is refused" {
+    const metadata = rootfs.metadata;
+    const xattrs = [_]metadata.Xattr{.{ .name = "a", .value = "1" }};
+    const aces = [_]metadata.Ace{.{ .tag = .owner, .read = true }};
+    const touching = [_]metadata.Hole{ .{ .offset = 0, .length = 4 }, .{ .offset = 4, .length = 4 } };
+
+    const merged = try metadata.canonicalize(testing.allocator, .{ .holes = &touching }, .{});
+    defer testing.allocator.free(merged.holes);
+    try testing.expectEqual(@as(usize, 1), merged.holes.len);
+
+    const good: metadata.Metadata = .{ .xattrs = &xattrs, .aces = &aces, .holes = &touching };
+    var bad = good;
+    bad.times.mtime = .{ .nsec = 1_000_000_000 };
+    try testing.expectError(error.InvalidNsec, metadata.canonicalize(testing.allocator, bad, .{}));
+    bad = good;
+    bad.xattrs = &.{ xattrs[0], xattrs[0] };
+    try testing.expectError(error.DuplicateXattr, metadata.canonicalize(testing.allocator, bad, .{}));
+    bad = good;
+    bad.aces = &.{ aces[0], aces[0] };
+    try testing.expectError(error.DuplicateAce, metadata.canonicalize(testing.allocator, bad, .{}));
+    bad = good;
+    bad.holes = &.{.{ .offset = 0, .length = 0 }};
+    try testing.expectError(error.ZeroLengthHole, metadata.canonicalize(testing.allocator, bad, .{}));
+}

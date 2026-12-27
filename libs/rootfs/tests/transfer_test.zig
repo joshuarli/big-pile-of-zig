@@ -227,6 +227,114 @@ test "transferTree refuses unsupported objects and a destination inside the sour
     try testing.expect(!holder.root.exists(io, "source/copy"));
 }
 
+fn clearOutput(root: Root) void {
+    var dir: Io.Dir = .{ .handle = root.fd };
+    dir.deleteTree(testing.io, "out") catch {};
+    _ = transfer.discardJournals(testing.io, root, testing.allocator) catch {};
+}
+
+test "planning, transfer and publication free their paths when memory runs out" {
+    const io = testing.io;
+    var holder = try Holder.init(testing.allocator);
+    defer holder.deinit(testing.allocator);
+    for ([_][]const u8{ "source", "source/a", "source/b", "source/b/c", "into" }) |path| try holder.root.mkdir(io, path, false, 0o755);
+    try holder.root.write(io, "source/file", "bytes", 0o644);
+    try holder.root.write(io, "source/b/file", "more bytes", 0o644);
+    try holder.root.symLink(io, "file", "source/link");
+    const file = try holder.absolute(testing.allocator, "source/file");
+    defer testing.allocator.free(file);
+    const second = try holder.absolute(testing.allocator, "source/a/second");
+    defer testing.allocator.free(second);
+    try testing.expectEqual(@as(c_int, 0), std.c.link(file, second));
+
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator, root: Root) !void {
+            (try transfer.planExact(gpa, root, testing.io, "source", "out", .{})).deinit(gpa);
+            (try transfer.planInto(gpa, root, testing.io, .{ .directory = "into", .first = "source/a", .rest = &.{"source/b"} }, .{})).deinit(gpa);
+        }
+    }.run, .{holder.root});
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator, root: Root) !void {
+            defer clearOutput(root);
+            const cancel: transfer.Cancellation = .{};
+            var progress: transfer.Progress = .{};
+            try transfer.transferTree(.{
+                .root = root,
+                .io = testing.io,
+                .allocator = gpa,
+                .source = "source",
+                .destination = "out",
+                .options = transferOptions(),
+                .cancellation = &cancel,
+                .progress = &progress,
+            });
+        }
+    }.run, .{holder.root});
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator, root: Root) !void {
+            defer clearOutput(root);
+            const cancel: transfer.Cancellation = .{};
+            var progress: transfer.Progress = .{};
+            try transfer.publishTree(.{
+                .root = root,
+                .io = testing.io,
+                .allocator = gpa,
+                .source = "source/file",
+                .destination = "out",
+                .action = .transfer,
+                .options = transferOptions(),
+                .cancellation = &cancel,
+                .progress = &progress,
+            });
+            for ([_][]const u8{ "1", "2" }) |suffix| {
+                const name = try std.mem.concat(testing.allocator, u8, &.{ transfer.quarantine_prefix, suffix });
+                defer testing.allocator.free(name);
+                try root.mkdir(testing.io, name, false, 0o700);
+            }
+            _ = try transfer.recover(testing.io, root, gpa);
+            _ = try transfer.discardJournals(testing.io, root, gpa);
+        }
+    }.run, .{holder.root});
+}
+
+test "a refused tree frees the directories still to visit" {
+    const io = testing.io;
+    var holder = try Holder.init(testing.allocator);
+    defer holder.deinit(testing.allocator);
+    try holder.root.mkdir(io, "source", false, 0o755);
+    // Whichever directory is read first, the other is still waiting.
+    for ([_][]const u8{ "source/a", "source/b" }) |path| {
+        try holder.root.mkdir(io, path, false, 0o755);
+        const name = try std.fs.path.join(testing.allocator, &.{ path, "pipe" });
+        defer testing.allocator.free(name);
+        const fifo = try holder.absolute(testing.allocator, name);
+        defer testing.allocator.free(fifo);
+        try testing.expectEqual(@as(c_int, 0), mkfifo(fifo, 0o600));
+    }
+    const cancel: transfer.Cancellation = .{};
+    var progress: transfer.Progress = .{};
+    try testing.expectError(error.Unsupported, transfer.transferTree(.{
+        .root = holder.root,
+        .io = io,
+        .allocator = testing.allocator,
+        .source = "source",
+        .destination = "destination",
+        .options = transferOptions(),
+        .cancellation = &cancel,
+        .progress = &progress,
+    }));
+}
+
+test "a journal that cannot start gives the root's lock back" {
+    var holder = try Holder.init(testing.allocator);
+    defer holder.deinit(testing.allocator);
+    var other = try Root.open(holder.path);
+    defer other.close();
+    try testing.expectError(error.OutOfMemory, transfer.Journal.start(testing.io, holder.root, testing.failing_allocator));
+    var journal = try transfer.Journal.start(testing.io, other, testing.allocator);
+    journal.finish();
+}
+
 test "worker budget bounds explicit and implicit parallelism" {
     try testing.expectError(error.InvalidInput, transfer.workerCount(.{ .jobs = transfer.max_jobs + 1 }));
     try testing.expectError(error.InvalidInput, transfer.workerCount(.{ .jobs = 0 }));
@@ -416,10 +524,19 @@ test "cancellation before publication leaves the old destination and no staging 
     try testing.expectEqual(@as(usize, 0), try quarantineCount(allocator, io, holder.root));
 }
 
+/// The lowest free descriptor: it moves when a call leaks one below it.
+fn nextFd() !std.posix.fd_t {
+    const fd = std.c.dup(0);
+    if (fd < 0) return error.Unexpected;
+    _ = std.c.close(fd);
+    return fd;
+}
+
 const FaultSave = struct {
     root: Root,
     base: Io,
     allocator: std.mem.Allocator,
+    next_fd: std.posix.fd_t = undefined,
 
     fn cleanup(self: *FaultSave) void {
         self.root.unlink(self.base, "source") catch {};
@@ -432,6 +549,7 @@ const FaultSave = struct {
         self.cleanup();
         try self.root.write(self.base, "source", "new bytes", 0o600);
         try self.root.write(self.base, "destination", "old bytes", 0o600);
+        self.next_fd = try nextFd();
     }
 
     pub fn run(self: *FaultSave, io: Io) !void {
@@ -453,6 +571,7 @@ const FaultSave = struct {
     pub fn check(self: *FaultSave, io: Io, result: anyerror!void, injected: ?shakedown.Injected) !void {
         _ = io;
         _ = result catch {};
+        try testing.expectEqual(self.next_fd, try nextFd());
         const bytes = self.root.readAlloc(self.base, testing.allocator, "destination", 4096) catch |err| switch (err) {
             error.FileNotFound => return error.TornDestination,
             else => return err,
