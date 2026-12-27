@@ -2,7 +2,8 @@
 
 Measured December 26, 2026 on native Linux x86-64. This is a proposal: the pin in
 `apps/zxsh/compat/pins.json`, its inventory and its ratchet stay at `6aa5a740` until the owner approves
-the move in step 5 below. The Buildlib trial stays at ZXSH `d319a678`.
+the move in step 5 below. The Buildlib trial stays at ZXSH `d319a678`. Steps 1 to 4 are done: see
+[the qualification](#qualification-of-b2930301-step-4).
 
 ## Candidate
 
@@ -17,7 +18,7 @@ the move in step 5 below. The Buildlib trial stays at ZXSH `d319a678`.
 It is the newest pin and a descendant of the others, and Buildlib is the first consumer to complete. The
 test lists of `5490e600` and the candidate differ by 53 of 18,939 IDs, so the choice between them
 changes little. The candidate holds the fix for the HTTP/2 crash XSH-627 (`e6c39c6ba`), as do the other
-two pins. XSH `master` is 130 commits further and no project pins it.
+two pins. XSH `master` was 130 commits further, and no project pinned it when the candidate was frozen.
 
 ## How it was measured
 
@@ -232,6 +233,116 @@ Nothing before step 5 changes the canonical reference, the baseline or a product
 Freeze the candidate at step 2. If Buildlib has moved its pin by step 4, list the difference and let the
 owner choose between finishing and refreshing. XSH gained 1,980 commits in six days, so a target that
 follows each release would never be reached.
+
+## Qualification of `b2930301` (step 4)
+
+Measured December 26 and 27, 2026, on pull request #198, where `pins.json` still names `6aa5a740`. The runs used a
+clean clone with one more commit that changes the target. The pair ran at `90c8eaeda`.
+
+| Gate | Result |
+| --- | --- |
+| The new reference, built from source twice on GitHub | Same bytes; both runs agree in all 18,939 tests (18,584 passed, 1 failed, 354 skipped) |
+| Two complete native runs of ZXSH | Agree in all 18,939 tests: 17,747 match, 1,072 refused as unsupported, 87 differ, 4 pass where the reference does not, 29 not measurable on the machine |
+| Protected results still in the list, 16,786 | None lost: 16,759 match in both runs, and the other 27 need IPv6, `/proc/modules` or `mountpoint --show` and match on GitHub (`scripts/zxsh-unmeasured.sh`) |
+| Paired scripts | 6,041 of 6,042 match; the other one runs on Darwin only |
+| Script endings | 7,177 scripts, 0 differ, 28 listed as known, 32 refused |
+| Buildlib at `27b1edea` | 579 of 579 cases and 10 of 10 commands, on GitHub (run 52062303412) |
+| Repomod at Stuff `3bc0b34c` | 1,396 of 1,396 |
+
+The gate promoted the pair: `progress/linux-x86-64-musl/b2930301…/passing.txt` protects 17,774 results, 988 more than
+today. A third run, on another kernel, gave the same. After it, `main` was merged in, and the final revision
+`a0f00f1e0` (with `main` at `1887818e`) ran in full once more against that baseline: 17,747 match and none is lost. The
+rows below the pair are for `a0f00f1e0`.
+
+**Retired protected results: 11.** They are the 11 removed tests in the table under "Native inventory", each with its
+XSH commit. Nothing else is given up. The 60 outcomes that newer XSH gave up belong to the old text of tests: 2 are
+among the 11, and ZXSH matches the other 58 in their new text.
+
+**The 225 tests that had not been measured** all have an outcome in the test image: 210 pass and 15 are skipped,
+because the image's kernel settings refuse the namespaces that they need.
+
+**Changes to ZXSH that go beyond the new contract.** The pool threads have 1 MiB of stack, so
+that `ulimit -v` has the same effect in every run. Two crashes that no test showed are fixed: a limit that runs out in
+a signal hook, and a function where a process and a network call can both fail. The gate gives `dev/tests/test-gates.xsh`, which starts
+several hundred commands and takes the reference 80 seconds on four cores, six minutes instead of two.
+
+### Archive safety beside `main`
+
+`main` rewrote the same code in #199, #202 and #203 while this branch followed XSH's rule for links. The branch has all
+three merged in. `libs/extract` (#202) is byte for byte `main`'s. `apps/zxsh/src/archive_extract.zig` was joined by hand.
+
+| Guarantee | Kept | Shown by |
+| --- | --- | --- |
+| No link leads out of the destination, also over several archives (#199) | Yes | 6,000 random folders with up to five archives each, beside `main`'s ZXSH: none leads out |
+| An extraction that stops or is refused changes nothing (#199) | Yes | #199's tests unchanged, with a stop at every check and every allocation; the same random folders |
+| Following links takes little memory (#203) | Yes | #203's test unchanged (under 3 MiB); 100 links of 4,000 bytes take the process to 29 MiB, `main`'s to 28 and an empty script to 19 (debug builds); before #203 it was 11.5 GB |
+| `libs/extract` follows links and undoes a stopped merge (#202) | Yes | Its 23 tests, and 204,076 fuzz inputs with seed 0 |
+
+The archive tests pass as root and as an ordinary user. Five expectations in #199's tests changed, because the branch
+accepts two things that `main` refuses. In the random folders, no other kind of archive was accepted that `main` refuses.
+
+1. **A link with `..` after a name that is missing or no directory**, such as `t -> s/..` without an `s`. XSH `b2930301`
+   accepts it and Buildlib's own check counts on that. The target stays inside as written. An archive that later brings
+   an `s` that would lead `t` outside is refused, whatever the collision mode. `main` refuses `t` itself.
+2. **A file in the place of a link that a kept link goes through.** Nothing goes through a file. A link that takes the
+   file's place later is checked again.
+
+Neither rule sees a link that another program makes, nor one from an extraction with `links: .Verbatim`, which checks no
+links on purpose. After one of those, `t` from the first case can lead outside; with `main`'s rule it would not exist.
+
+Reading the join found one hole, in the branch and in XSH `b2930301`: a first archive with `t -> ../s/..` in a directory
+of mode 0311, and a second with `s -> .`. The check could not list the directory and passed over it. It now stops the
+extraction, unless the directory belongs to another user (`a0f00f1e0`). One flaw is `main`'s too: a refused archive that
+has a directory of such a mode leaves its hidden staging directory behind, and the error says so.
+
+### Open gaps
+
+Of the 18,939 tests, 1,163 do not match and 29 could not be measured on this machine (no IPv6, no `/proc/modules`,
+no `mountpoint --show`). None of the open ones is protected today.
+
+- **Refused, 1,072 tests.** ZXSH says that it does not support something, and runs nothing. The largest groups:
+  module contracts and functions that a loaded module returns or generalizes; types inferred over several calls, and
+  what follows from them in callbacks, streams and patterns; `par-map` with several workers whose items have effects;
+  the faked kernel answers that the tests of `iw`, `lslocks`, `sensors` and the netlink calls use; `procps` and
+  `hardware.xsh`; `xsht profile`, coverage and `trace --syscalls`; list and text patterns, `match` in some positions,
+  splices and argument spreads; HTTP/2 peers; `fs.watch`; `RelPath.ext`.
+- **Different, 87 tests.** ZXSH runs and does something else. About half are what `xsht` prints: lint findings,
+  coverage, traces and test selection. Eight look inside the Rust prepared cache, which ZXSH does not have, as
+  agreed. The ones that a script can meet: an optional Result does not take a wider item type; a condition still
+  narrows a variable that its loop overwrites; an appended `UInt` record is not checked; a regex search does not stop
+  at a deadline inside one call; a confined ZXSH does not start below a project config that it may not read; a script
+  reached through a symlink looks for its imports beside the link; a program that cannot start gives another message;
+  mocks of a test do not reach the workers of `par-map` (`tests/xsh/mock-workers.xsh`).
+
+### What the owner decides
+
+1. Whether `b2930301` becomes the reference. The switch is one line, `target` in `pins.json`; the inventory and
+   the baseline of `b2930301` are in place, and the files of `6aa5a740` stay.
+2. Whether to go on to a newer XSH afterwards. Buildlib's `main` has moved to XSH `1e120b4f`, 130 commits after
+   the candidate, and its `scripts/package_xsh.xsh` now calls `xsht module-graph`, which `b2930301` lacks. Others of
+   those commits that a program can see: compression of bytes in memory (`79f91403b`), waiting for descriptors and
+   commands in a cgroup (`af3fbbb78`), a planned confined child (`237c1a6a7`), a shared memory map (`2c30bba5c`), a
+   program's interface as JSON (`ea665448c`), and one that refuses more: a command confined without `tcp` may only
+   open Unix sockets (`525d08d5b`).
+
+**Stricter than XSH on purpose.** XSH judges an archive's links among themselves. ZXSH also refuses an archive
+whose links would lead a link from an earlier extraction out of the target.
+
+### After the approval
+
+1. Take `main` as it is then into #198. That is a new revision, so these run again: the build, one complete native run
+   against the new baseline, the paired scripts, Repomod and Buildlib's comparison. The pair of runs doesn't: the
+   baseline that it made decides.
+2. Change `target` in `pins.json` and merge #198 only if that run loses nothing protected and every check passes.
+3. Add `xsht module-graph` to ZXSH. Buildlib's `main` calls it since #187 (XSH `71ecc3273`, after the candidate), and it
+   is the one cause of all 11 cases that differ there: 571 of 582 cases and 10 of 10 commands match with ZXSH
+   `a0f00f1e0` and an empty list of known differences (Buildlib run 52062322670).
+4. In Buildlib, one pull request moves `bootstrap/zxsh.lock` to the merged ZXSH, passes the revision to the build
+   (`-Dzxsh-source-revision`, which `package_xsh.xsh` reads back), empties `scripts/zxsh-differences.txt` of its 16
+   entries, and takes `continue-on-error` off the comparison, so that a new difference fails the check. It is
+   ready on a branch but for the revision and the last step.
+
+Rust XSH stays the default everywhere. Nothing here changes a production pin.
 
 ## Raw results
 
