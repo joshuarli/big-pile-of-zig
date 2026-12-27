@@ -18,6 +18,8 @@ const Policy = policy_mod.Policy;
 const TarReader = archive.tar.Reader;
 const gzip = compress.gzip;
 const max_depth = 64;
+/// Linux resolves at most 40 symbolic links in one path and macOS 32.
+const max_followed_links = 40;
 
 pub const Error = error{
     UnsafeEntry,
@@ -241,9 +243,13 @@ pub fn extract(io: Io, gpa: Allocator, options: Options) Error!Report {
 /// published until the whole archive has been read and validated. A fresh
 /// destination is published by one rename, and a fault after that rename
 /// leaves the complete new tree. An existing directory is merged entry by
-/// entry, so a fault during a `.replace` merge can leave earlier entries
-/// published. `request.budget` must outlive the call and may be reused for a
-/// later extraction after its counters are reset by the caller.
+/// entry, and a merge that stops puts back what it changed. A fault while the
+/// replaced entries are removed after it leaves the new tree. Nothing else may
+/// change the destination during the call. What can't be put back then stays
+/// in a `.xsh-extract-*.old` directory in the destination.
+///
+/// `request.budget` must outlive the call and may be reused for a later
+/// extraction after its counters are reset by the caller.
 pub fn extractFrom(io: Io, gpa: Allocator, request: Request, source: *Io.Reader) Error!Report {
     request.budget.chargeWorkspace(fixed_workspace) catch |err| return mapError(request.budget, err, null);
     defer request.budget.releaseWorkspace(fixed_workspace);
@@ -356,6 +362,9 @@ fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !
         .budget = options.budget,
         .seen = std.StringHashMap(void).init(arena_alloc),
         .files = std.StringHashMap(void).init(arena_alloc),
+        .target = if (existing) target_root else null,
+        .stage_name = stage_name,
+        .scratch = charged.allocator(),
     };
 
     while (true) {
@@ -370,14 +379,24 @@ fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !
     if (options.budget.failure) |failure| return failure;
     try options.budget.checkpoint();
 
+    try state.stageLinks();
+    try state.finishDirectories();
     if (existing) {
-        try publishMerged(io, options, target_root, stage_root, arena_alloc);
+        const old_name = try std.fmt.allocPrint(arena_alloc, "{s}.old", .{stage_name});
+        var merge: Merge = .{ .io = io, .gpa = arena_alloc, .budget = options.budget, .collision = options.policy.collision, .stage = stage_root, .target = target_root, .old = old_name };
+        try merge.checkConflicts("", 0);
+        merge.directory("") catch |err| {
+            // What could not go back stays there.
+            if (merge.undo()) try removeTree(io, .{ .handle = target_root.fd }, old_name);
+            return err;
+        };
+        try removeTree(io, .{ .handle = target_root.fd }, old_name);
     } else {
         var destination_parent = try options.root.parent(io, options.destination, true);
         defer destination_parent.close(io);
         try destination_parent.dir.renamePreserve(scoped.name, destination_parent.dir, destination_parent.name, io);
+        published = true;
     }
-    published = true;
     return state.report;
 }
 
@@ -403,6 +422,19 @@ const State = struct {
     budget: *Budget,
     seen: std.StringHashMap(void),
     files: std.StringHashMap(void),
+    /// The symbolic links to stage, with their targets. They are created after
+    /// their check, so a killed extraction leaves none that leads out.
+    links: std.array_hash_map.String([]const u8) = .empty,
+    /// Whether the links are created, so that the stage has them.
+    links_staged: bool = false,
+    /// The modes that directories get when everything is staged: until then a
+    /// read-only one has to take its members.
+    modes: std.array_hash_map.String(u32) = .empty,
+    /// The destination, when it exists already.
+    target: ?Root,
+    stage_name: []const u8,
+    /// For what is freed again before the end, charged to the workspace.
+    scratch: Allocator,
     report: Report = .{},
 
     fn apply(self: *State, entry: archive.Entry, contents: *Io.Reader) !void {
@@ -448,6 +480,7 @@ const State = struct {
             @memcpy(buffer[used..][0..part.len], part);
             used += part.len;
             const prefix = buffer[0..used];
+            if (self.links.contains(prefix)) return error.UnsafeEntry;
             const info = self.root.statNoFollow(self.io, prefix) catch |err| switch (err) {
                 error.FileNotFound => {
                     try self.root.mkdir(self.io, prefix, false, 0o700);
@@ -459,46 +492,45 @@ const State = struct {
         }
     }
 
-    fn clear(self: *State, path: []const u8) !void {
+    /// Makes room for a file or a link. A directory never gives way to one.
+    fn prepareLeaf(self: *State, path: []const u8) !void {
+        try self.ensureParents(path);
+        const replacing = try self.mark(path);
+        if (replacing and self.links.swapRemove(path)) return;
         const info = self.root.statNoFollow(self.io, path) catch |err| switch (err) {
-            error.FileNotFound => return error.FileNotFound,
+            error.FileNotFound => return,
             else => return err,
         };
-        var scoped = try self.root.parent(self.io, path, true);
-        defer scoped.close(self.io);
-        if (info.kind == .directory) {
-            try removeTree(self.io, scoped.dir, scoped.name);
-        } else {
-            try scoped.dir.deleteFile(self.io, scoped.name);
-        }
+        if (info.kind == .directory or !replacing) return error.Collision;
+        try self.root.unlink(self.io, path);
         _ = self.files.remove(path);
     }
 
     fn directory(self: *State, path: []const u8, entry: archive.Entry) !void {
         try self.ensureParents(path);
-        if (self.root.statNoFollow(self.io, path)) |info| {
-            if (info.kind != .directory) {
-                if (self.policy.collision != .replace) return error.Collision;
-                try self.clear(path);
-            } else {
-                _ = try self.mark(path);
-                return;
-            }
-        } else |err| switch (err) {
-            error.FileNotFound => {},
-            else => return err,
-        }
-        _ = try self.mark(path);
-        var scoped = try self.root.parent(self.io, path, true);
-        defer scoped.close(self.io);
         const mode = policy_mod.permissionBits(self.policy, entry.mode orelse 0o755);
-        try scoped.dir.createDir(self.io, scoped.name, std.Io.File.Permissions.fromMode(@intCast(mode)));
+        if (self.links.contains(path)) {
+            if (self.policy.collision != .replace) return error.Collision;
+            _ = self.links.swapRemove(path);
+        }
+        const exists = if (self.root.statNoFollow(self.io, path)) |info| exists: {
+            if (info.kind == .directory) break :exists true;
+            if (self.policy.collision != .replace) return error.Collision;
+            try self.root.unlink(self.io, path);
+            _ = self.files.remove(path);
+            break :exists false;
+        } else |err| switch (err) {
+            error.FileNotFound => false,
+            else => return err,
+        };
+        _ = try self.mark(path);
+        if (!exists) try self.root.mkdir(self.io, path, false, 0o700);
+        try self.modes.put(self.gpa, path, mode);
     }
 
     fn file(self: *State, path: []const u8, entry: archive.Entry, contents: *Io.Reader) !void {
         try self.budget.declareEntrySize(entry.size);
-        try self.ensureParents(path);
-        if (try self.mark(path)) try self.clear(path);
+        try self.prepareLeaf(path);
         var scoped = try self.root.parent(self.io, path, true);
         defer scoped.close(self.io);
         var output = try scoped.dir.createFile(self.io, scoped.name, .{
@@ -539,12 +571,9 @@ const State = struct {
             },
             .verbatim => {},
         }
-        try self.ensureParents(path);
-        if (try self.mark(path)) try self.clear(path);
-        var scoped = try self.root.parent(self.io, path, true);
-        defer scoped.close(self.io);
-        try scoped.dir.symLink(self.io, entry.link, scoped.name, .{});
-        try self.files.put(path, {});
+        if (std.mem.indexOfScalar(u8, entry.link, 0) != null) return error.UnsafeEntry;
+        try self.prepareLeaf(path);
+        try self.links.put(self.gpa, path, try self.gpa.dupe(u8, entry.link));
     }
 
     fn hardlink(self: *State, path: []const u8, entry: archive.Entry) !void {
@@ -555,8 +584,7 @@ const State = struct {
         if (!self.files.contains(target)) return error.UnsafeEntry;
         const info = self.root.statNoFollow(self.io, target) catch return error.UnsafeEntry;
         if (info.kind != .file) return error.UnsafeEntry;
-        try self.ensureParents(path);
-        if (try self.mark(path)) try self.clear(path);
+        try self.prepareLeaf(path);
         var source = try self.root.parent(self.io, target, true);
         defer source.close(self.io);
         var destination = try self.root.parent(self.io, path, true);
@@ -564,11 +592,307 @@ const State = struct {
         try source.dir.hardLink(source.name, destination.dir, destination.name, self.io, .{});
         try self.files.put(path, {});
     }
+
+    /// Checks where the links lead, and then creates them.
+    fn stageLinks(self: *State) !void {
+        if (self.policy.links == .contained) try self.checkLinks();
+        for (self.links.keys(), self.links.values()) |path, target| {
+            try self.budget.checkpoint();
+            try self.root.symLink(self.io, target, path);
+        }
+        self.links_staged = true;
+        if (self.policy.links == .verbatim) return;
+        // On a file system that ignores letter case, a created link can answer
+        // to another name too.
+        try self.checkLinks();
+        if (self.policy.collision == .replace) if (self.target) |target| {
+            if (try self.replacesLink(target)) try self.checkKeptLinks(target);
+        };
+    }
+
+    fn checkLinks(self: *State) !void {
+        for (self.links.keys()) |path| {
+            try self.budget.checkpoint();
+            if (try self.follow(.published, path) != .inside) return error.UnsafeEntry;
+        }
+    }
+
+    /// Whether a link of the destination gives way to anything but the same
+    /// link.
+    fn replacesLink(self: *State, target: Root) !bool {
+        var pending: std.ArrayList([]const u8) = .empty;
+        try pending.append(self.gpa, "");
+        while (pending.pop()) |directory_path| {
+            for (try readChildren(self.io, self.root, directory_path, self.gpa)) |child| {
+                try self.budget.checkpoint();
+                const path = try joinPath(self.gpa, directory_path, child.name);
+                const existing = target.statNoFollow(self.io, path) catch |err| switch (err) {
+                    error.FileNotFound => continue,
+                    else => return err,
+                };
+                switch (existing.kind) {
+                    .sym_link => {
+                        if (child.kind != .sym_link) return true;
+                        const old = try self.linkTarget(self.gpa, target, path);
+                        if (!std.mem.eql(u8, old, try self.linkTarget(self.gpa, self.root, path))) return true;
+                    },
+                    .directory => if (child.kind == .directory) try pending.append(self.gpa, path),
+                    else => {},
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Refuses when a link that stays in the destination would lead further
+    /// out than it does now.
+    fn checkKeptLinks(self: *State, target: Root) !void {
+        var pending: std.ArrayList([]const u8) = .empty;
+        try pending.append(self.gpa, "");
+        while (pending.pop()) |directory_path| {
+            for (try readChildren(self.io, target, directory_path, self.gpa)) |child| {
+                try self.budget.checkpoint();
+                if (directory_path.len == 0 and std.mem.eql(u8, child.name, self.stage_name)) continue;
+                const path = try joinPath(self.gpa, directory_path, child.name);
+                switch (child.kind) {
+                    .directory => try pending.append(self.gpa, path),
+                    .sym_link => {
+                        const after = try self.follow(.published, path);
+                        if (after != .inside and @intFromEnum(after) > @intFromEnum(try self.follow(.current, path))) return error.UnsafeEntry;
+                    },
+                    else => {},
+                }
+            }
+        }
+    }
+
+    /// Where a link leads, from safe to unsafe.
+    const Lead = enum {
+        inside,
+        /// Its target has `..` after a name that is not a directory. A later
+        /// extraction could put a link there.
+        unknown,
+        outside,
+    };
+
+    /// The destination as it is, or as it will be after the extraction.
+    const Tree = enum { current, published };
+
+    fn follow(self: *State, tree: Tree, link: []const u8) !Lead {
+        // What one link needs is given back before the next one.
+        var arena: std.heap.ArenaAllocator = .init(self.scratch);
+        defer arena.deinit();
+        const scratch = arena.allocator();
+        var pending: std.ArrayList([]const u8) = .empty;
+        try pushParts(scratch, &pending, link);
+        var reached: std.ArrayList(u8) = .empty;
+        var followed: usize = 0;
+        while (pending.pop()) |part| {
+            if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
+            const parent = reached.items.len;
+            if (std.mem.eql(u8, part, "..")) {
+                if (parent == 0) return .outside;
+                reached.shrinkRetainingCapacity(std.mem.lastIndexOfScalar(u8, reached.items, '/') orelse 0);
+                continue;
+            }
+            try self.budget.checkpoint();
+            if (parent != 0) try reached.append(scratch, '/');
+            try reached.appendSlice(scratch, part);
+            switch (try self.node(scratch, tree, reached.items)) {
+                .directory => {},
+                // Nothing is below a name that is not a directory.
+                .other => {
+                    while (pending.pop()) |rest| if (std.mem.eql(u8, rest, "..")) return .unknown;
+                    return .inside;
+                },
+                .link => |target| {
+                    // Only a link that was in the destination can be absolute.
+                    if (target.len != 0 and target[0] == '/') return .outside;
+                    followed += 1;
+                    if (followed > max_followed_links) return .inside;
+                    reached.shrinkRetainingCapacity(parent);
+                    try pushParts(scratch, &pending, target);
+                },
+            }
+        }
+        return .inside;
+    }
+
+    /// Pushes a path's parts so that the first is popped first.
+    fn pushParts(gpa: Allocator, pending: *std.ArrayList([]const u8), path: []const u8) !void {
+        var parts = std.mem.splitBackwardsScalar(u8, path, '/');
+        while (parts.next()) |part| try pending.append(gpa, part);
+    }
+
+    const Node = union(enum) { directory, link: []const u8, other };
+
+    /// What path is in tree. A staged member comes before what the
+    /// destination has.
+    fn node(self: *State, gpa: Allocator, tree: Tree, path: []const u8) !Node {
+        if (tree == .published) {
+            if (!self.links_staged) if (self.links.get(path)) |target| return .{ .link = target };
+            if (try self.nodeIn(gpa, self.root, path)) |found| return found;
+        }
+        if (self.target) |target| if (try self.nodeIn(gpa, target, path)) |found| return found;
+        return .other;
+    }
+
+    fn nodeIn(self: *State, gpa: Allocator, root: Root, path: []const u8) !?Node {
+        const info = root.statNoFollow(self.io, path) catch |err| switch (err) {
+            // The destination can have a link where the stage has a directory.
+            error.FileNotFound, error.NotDir, error.SymLinkLoop, error.NameTooLong => return null,
+            // What macOS answers for a missing parent.
+            error.BadPathName => return null,
+            else => return err,
+        };
+        return switch (info.kind) {
+            .directory => .directory,
+            .sym_link => .{ .link = try self.linkTarget(gpa, root, path) },
+            else => .other,
+        };
+    }
+
+    fn linkTarget(self: *State, gpa: Allocator, root: Root, path: []const u8) ![]const u8 {
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        return gpa.dupe(u8, try root.readLink(self.io, path, &buffer));
+    }
+
+    /// Sets the modes of the new directories, a directory before its parent.
+    fn finishDirectories(self: *State) !void {
+        const Deeper = struct {
+            keys: []const []const u8,
+
+            pub fn lessThan(order: @This(), left: usize, right: usize) bool {
+                return std.mem.countScalar(u8, order.keys[left], '/') > std.mem.countScalar(u8, order.keys[right], '/');
+            }
+        };
+        self.modes.sort(Deeper{ .keys = self.modes.keys() });
+        for (self.modes.keys(), self.modes.values()) |path, mode| {
+            try self.budget.checkpoint();
+            var scoped = try self.root.parent(self.io, path, true);
+            defer scoped.close(self.io);
+            var dir = try scoped.dir.openDir(self.io, scoped.name, .{ .iterate = true, .follow_symlinks = false });
+            defer dir.close(self.io);
+            try dir.setPermissions(self.io, .fromMode(@intCast(mode)));
+        }
+    }
 };
+
+/// Moves the stage into a destination that exists. The links were checked for
+/// the whole result, and a part of it can hold one that leads outside, so the
+/// caller undoes a merge that stops.
+const Merge = struct {
+    io: Io,
+    gpa: Allocator,
+    budget: *Budget,
+    collision: policy_mod.Collision,
+    stage: Root,
+    target: Root,
+    /// The directory in the destination for what is replaced, each entry at
+    /// its own path.
+    old: []const u8,
+    has_old: bool = false,
+    done: std.ArrayList(Step) = .empty,
+
+    /// One change of the destination: what had the name path went to aside,
+    /// or without that a staged entry got the name.
+    const Step = struct { path: []const u8, aside: ?[]const u8 = null };
+
+    fn checkConflicts(self: *Merge, relative: []const u8, depth: usize) !void {
+        if (depth > max_depth) return error.UnsafeEntry;
+        for (try readChildren(self.io, self.stage, relative, self.gpa)) |child| {
+            try self.budget.checkpoint();
+            const path = try joinPath(self.gpa, relative, child.name);
+            const existing = self.target.statNoFollow(self.io, path) catch |err| switch (err) {
+                error.FileNotFound => continue,
+                else => return err,
+            };
+            if (child.kind == .directory and existing.kind == .directory) {
+                try self.checkConflicts(path, depth + 1);
+            } else if (self.collision == .refuse or existing.kind == .directory) return error.Collision;
+        }
+    }
+
+    fn directory(self: *Merge, relative: []const u8) !void {
+        for (try readChildren(self.io, self.stage, relative, self.gpa)) |child| {
+            try self.budget.checkpoint();
+            const path = try joinPath(self.gpa, relative, child.name);
+            if (self.target.statNoFollow(self.io, path)) |existing| {
+                if (child.kind == .directory and existing.kind == .directory) {
+                    try self.directory(path);
+                    continue;
+                }
+                if (self.collision == .refuse or existing.kind == .directory) return error.Collision;
+                const aside = try joinPath(self.gpa, self.old, path);
+                if (!self.has_old) try self.target.mkdir(self.io, self.old, false, 0o700);
+                self.has_old = true;
+                if (relative.len != 0) try self.target.mkdir(self.io, try joinPath(self.gpa, self.old, relative), true, 0o700);
+                try self.done.ensureUnusedCapacity(self.gpa, 1);
+                try self.target.rename(self.io, path, aside, false);
+                self.done.appendAssumeCapacity(.{ .path = path, .aside = aside });
+            } else |err| if (err != error.FileNotFound) return err;
+            try self.done.ensureUnusedCapacity(self.gpa, 1);
+            try move(self.io, self.stage, self.target, path);
+            self.done.appendAssumeCapacity(.{ .path = path });
+        }
+    }
+
+    /// Puts back what the merge changed, and says whether all of it went. It
+    /// allocates nothing, because the merge may have stopped for want of
+    /// memory.
+    fn undo(self: *Merge) bool {
+        var all = true;
+        while (self.done.pop()) |step| {
+            const result = if (step.aside) |aside|
+                self.target.rename(self.io, aside, step.path, false)
+            else
+                move(self.io, self.target, self.stage, step.path);
+            result catch {
+                all = false;
+            };
+        }
+        return all;
+    }
+
+    /// Moves path from one root to the same path in the other.
+    fn move(io: Io, from: Root, to: Root, path: []const u8) !void {
+        const source = try from.parent(io, path, true);
+        defer source.close(io);
+        const dest = try to.parent(io, path, true);
+        defer dest.close(io);
+        try source.dir.renamePreserve(source.name, dest.dir, dest.name, io);
+    }
+};
+
+fn joinPath(gpa: Allocator, base: []const u8, name: []const u8) ![]const u8 {
+    return if (base.len == 0) name else std.mem.concat(gpa, u8, &.{ base, "/", name });
+}
+
+const Child = struct { name: []const u8, kind: Io.File.Kind };
+
+/// The entries of a directory, which is not reached through a link.
+fn readChildren(io: Io, root: Root, path: []const u8, gpa: Allocator) ![]Child {
+    const scoped = try root.parent(io, if (path.len == 0) "." else path, true);
+    defer scoped.close(io);
+    var dir = try scoped.dir.openDir(io, scoped.name, .{ .iterate = true, .follow_symlinks = false });
+    defer dir.close(io);
+    var children: std.ArrayList(Child) = .empty;
+    var iterator = dir.iterate();
+    while (try iterator.next(io)) |entry| {
+        try children.append(gpa, .{ .name = try gpa.dupe(u8, entry.name), .kind = try childKind(io, dir, entry) });
+    }
+    return children.items;
+}
+
+/// What an entry of dir is. Some file systems don't tell with its name.
+fn childKind(io: Io, dir: Io.Dir, entry: Io.Dir.Entry) !Io.File.Kind {
+    if (entry.kind != .unknown) return entry.kind;
+    return (try dir.statFile(io, entry.name, .{ .follow_symlinks = false })).kind;
+}
 
 /// Removes a file or directory tree; a missing path is already removed.
 fn removeTree(io: Io, dir: Io.Dir, path: []const u8) !void {
-    var nested = dir.openDir(io, path, .{ .iterate = true }) catch |err| {
+    var nested = dir.openDir(io, path, .{ .iterate = true, .follow_symlinks = false }) catch |err| {
         if (err == error.FileNotFound) return;
         try dir.deleteFile(io, path);
         return;
@@ -576,94 +900,15 @@ fn removeTree(io: Io, dir: Io.Dir, path: []const u8) !void {
     defer nested.close(io);
     var iterator = nested.iterate();
     while (try iterator.next(io)) |entry| {
-        if (entry.kind == .directory) {
+        if (try childKind(io, nested, entry) == .directory) {
+            // The archive's mode can keep its owner out.
+            try nested.setFilePermissions(io, entry.name, .fromMode(0o700), .{});
             try removeTree(io, nested, entry.name);
         } else {
             try nested.deleteFile(io, entry.name);
         }
     }
     try dir.deleteDir(io, path);
-}
-
-fn readNames(io: Io, dir: Io.Dir, gpa: Allocator) ![][]u8 {
-    var names: std.ArrayList([]u8) = .empty;
-    errdefer names.deinit(gpa);
-    var iterator = dir.iterate();
-    while (try iterator.next(io)) |entry| {
-        try names.append(gpa, try gpa.dupe(u8, entry.name));
-    }
-    return names.toOwnedSlice(gpa);
-}
-
-fn publishMerged(io: Io, options: Request, destination: Root, stage: Root, gpa: Allocator) !void {
-    const dest_dir: Io.Dir = .{ .handle = destination.fd };
-    const stage_dir: Io.Dir = .{ .handle = stage.fd };
-    if (options.policy.collision == .refuse) try checkConflicts(io, dest_dir, stage_dir, gpa, 0);
-    try mergeDir(io, dest_dir, stage_dir, options.policy.collision, options.budget, gpa, 0);
-    try options.budget.checkpoint();
-}
-
-fn checkConflicts(io: Io, destination: Io.Dir, stage: Io.Dir, gpa: Allocator, depth: usize) !void {
-    if (depth > max_depth) return error.UnsafeEntry;
-    const names = try readNames(io, stage, gpa);
-    defer gpa.free(names);
-    for (names) |name| {
-        const staged = stage.statFile(io, name, .{}) catch continue;
-        const existing = destination.statFile(io, name, .{}) catch |err| switch (err) {
-            error.FileNotFound => continue,
-            else => return err,
-        };
-        if (staged.kind == .directory and existing.kind == .directory) {
-            var nested_stage = try stage.openDir(io, name, .{ .iterate = true });
-            defer nested_stage.close(io);
-            var nested_dest = try destination.openDir(io, name, .{ .iterate = true });
-            defer nested_dest.close(io);
-            try checkConflicts(io, nested_dest, nested_stage, gpa, depth + 1);
-        } else {
-            return error.Collision;
-        }
-    }
-}
-
-fn mergeDir(
-    io: Io,
-    destination: Io.Dir,
-    stage: Io.Dir,
-    collision: policy_mod.Collision,
-    budget: *Budget,
-    gpa: Allocator,
-    depth: usize,
-) !void {
-    if (depth > max_depth) return error.UnsafeEntry;
-    const names = try readNames(io, stage, gpa);
-    defer gpa.free(names);
-    for (names) |name| {
-        try budget.checkpoint();
-        const existing = destination.statFile(io, name, .{}) catch |err| switch (err) {
-            error.FileNotFound => {
-                try stage.renamePreserve(name, destination, name, io);
-                continue;
-            },
-            else => return err,
-        };
-        const staged = stage.statFile(io, name, .{}) catch continue;
-        if (staged.kind == .directory and existing.kind == .directory) {
-            var nested_stage = try stage.openDir(io, name, .{ .iterate = true });
-            defer nested_stage.close(io);
-            var nested_dest = try destination.openDir(io, name, .{ .iterate = true });
-            defer nested_dest.close(io);
-            try mergeDir(io, nested_dest, nested_stage, collision, budget, gpa, depth + 1);
-        } else if (collision == .replace) {
-            if (existing.kind == .directory) {
-                try destination.deleteDir(io, name);
-            } else {
-                try destination.deleteFile(io, name);
-            }
-            try stage.renamePreserve(name, destination, name, io);
-        } else {
-            return error.Collision;
-        }
-    }
 }
 
 test {

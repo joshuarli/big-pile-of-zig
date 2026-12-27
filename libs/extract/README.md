@@ -3,7 +3,7 @@
 Verified, budgeted, rooted archive extraction for Zig.
 
 `extract` and `extractFrom` read a TAR archive, optionally wrapped in a gzip
-member, into a private staging directory and publishes it only after the whole archive and
+member, into a private staging directory and publish it only after the whole archive and
 its outer decoder validate. It builds on `libs/archive` for the TAR reader,
 `libs/compress` for gzip, and `libs/rootfs` for confined filesystem operations
 and staging. It does not modify those packages.
@@ -46,11 +46,16 @@ fn unpack(io: std.Io, gpa: std.mem.Allocator, bytes: []const u8) !void {
   an unsafe member name fails the whole extraction; the destination keeps its
   previous state and no staging directory is left behind.
 - A fresh destination is published by one rename of the stage. An existing
-  directory is merged entry by entry after a refusal pre-check; with
-  `collision = .replace` each entry is replaced atomically. Publication is
-  atomic, not durable: this package does not fsync staged files or the parent
+  directory is merged entry by entry after a check of the whole archive for
+  collisions. With `collision = .replace` a file or link gives way to
+  anything, and a directory gives way to nothing but is merged with another.
+  What is replaced is set aside in a `.xsh-extract-*.old` directory in the
+  destination, so its name is missing for a moment. A merge that stops puts
+  everything back. Nothing else may change the destination during the call:
+  what can't be put back then stays in that directory. Publication is
+  not durable: this package does not fsync staged files or the parent
   directory, so a machine crash after a successful rename is outside its
-  contract. Paths are confined through `rootfs.Root`; symlinks in a parent are
+  contract, and so is a crash during a merge. Paths are confined through `rootfs.Root`; symlinks in a parent are
   refused by the confined lookup, and link members follow the selected link
   policy. Supported targets are the ones `rootfs` confines: macOS and Linux.
 - `budget.Limits` caps total decoded bytes, one entry's declared size, the
@@ -59,11 +64,14 @@ fn unpack(io: std.Io, gpa: std.mem.Allocator, bytes: []const u8) !void {
   scratch, `extract.fixed_workspace` (TAR block and copy buffers, the gzip
   decoder and window, the source buffer; about 200 KiB), taken before
   anything is staged, plus every live allocation of the TAR reader's
-  extension headers and sparse maps, which are released entry by entry.
+  extension headers and sparse maps, which are released entry by entry, and
+  what following one symbolic link takes, released before the next.
   Entry names kept for collision and hard-link checks are charged to the
   index budget instead. Each concurrent extraction has its own scratch, so
   N concurrent extractions use N times that workspace; the default 1 GiB
-  limit is far above what any accepted archive charges. `budget.Budget.cancellation` (the confined
+  limit is far above what any accepted archive charges. Symbolic links and
+  directory modes are kept in memory until the archive is read, with their
+  names charged to the index budget. `budget.Budget.cancellation` (the confined
   `rootfs.transfer.Cancellation` flag) is checked at entry boundaries, during
   bodies, before publication and during a merge; a cancelled extraction
   publishes nothing.
@@ -72,6 +80,18 @@ fn unpack(io: std.Io, gpa: std.mem.Allocator, bytes: []const u8) !void {
   `refuse` and `verbatim` policies available. Member filters and
   `strip_components` apply to names and hard-link targets. File modes drop
   set-user-ID, set-group-ID and sticky bits unless `modes = .exact`.
+- `contained` follows each link through the other links of the archive and of
+  an existing destination, and refuses the archive when one leads out of the
+  destination. It also refuses a target with `..` after a name that is not a
+  directory, because a later archive could put a link there. An archive that
+  replaces a link is refused when that makes a link that stays in the
+  destination lead out, also under `refuse`. Links are created only after
+  that check, and no member is written through one. `verbatim` checks
+  nothing.
+- A directory gets its mode after its members, so a read-only one can have
+  members. The merge needs write permission on a new directory that it
+  moves, so only root can merge a new read-only one into an existing
+  destination. Directories that exist keep their mode.
 - Hard links must name an earlier regular file of the same extraction.
   Character devices, block devices, FIFOs and other unsupported entry kinds
   are refused.
@@ -93,11 +113,11 @@ specifically `crates/xsh-archive/src/extract.rs`, `budget.rs` and
   `ownership = .apply`.
 - Special-file creation (`special = .create`) is not implemented; those
   entries are refused. XSH can create FIFOs and device nodes.
-- An existing destination is merged rather than journal-swapped. A fault
-  during a `.replace` merge can leave earlier entries published; XSH has the
-  same merge behavior and reports the count of published entries. The
-  fault-sweep acceptance proof therefore uses a fresh destination, where one
-  rename makes publication atomic.
+- Link checks and merges follow ZXSH's `apps/zxsh/src/archive_extract.zig`
+  rather than that baseline, which judged a link by its text alone and left a
+  stopped merge half done. Unlike ZXSH, this package doesn't exchange the old
+  and new entry in one step, doesn't recognize what another program changed
+  during the merge, and doesn't report where it kept an old entry.
 - The gzip outer decoder is verified by reading the member through the end
   of its trailer. Other outer codecs are not accepted by this entry point.
 
@@ -107,7 +127,12 @@ specifically `crates/xsh-archive/src/extract.rs`, `budget.rs` and
 fault-sweep tests, the reader-fed tests in `tests/stream_test.zig` (later
 bytes withheld until earlier entries are staged, a corrupt gzip trailer and
 a source failure after staging, cancellation from the source, workspace
-refusal and per-entry release of TAR extension headers), plus a replay of the cases under
+refusal and per-entry release of TAR extension headers), the link and merge
+tests in `tests/merge_test.zig` (a stop and a fault at every step), plus a replay of the cases under
 `tests/xsh-contract/extract`. Those cases were recorded with
 `scripts/xsh-oracle.sh` at the baseline above and name their origin in each
 `case.zon`.
+
+`./zig build fuzz -Dmodule=extract -Dfuzz-runs=100K` extracts two generated
+archives into one directory: each gets there whole or changes nothing, and no
+link leads out of the result.
