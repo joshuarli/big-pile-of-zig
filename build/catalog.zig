@@ -63,7 +63,7 @@ pub const packages = [_]Package{
     .{ .name = "shakedown", .dependency = "shakedown", .module = "shakedown" },
     .{ .name = "sigv4", .dependency = "sigv4", .module = "sigv4", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "regex", .dependency = "regex", .module = "regex", .fuzz = "fuzz" },
-    .{ .name = "ssh", .dependency = "ssh", .module = "ssh" },
+    .{ .name = "ssh", .dependency = "ssh", .module = "ssh", .fuzz = "fuzz" },
     .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "sys", .dependency = "sys", .module = "sys" },
     .{ .name = "testingx", .dependency = "testingx", .module = "testingx", .bench = .portable, .fuzz = "fuzz" },
