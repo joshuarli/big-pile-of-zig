@@ -176,14 +176,14 @@ Next: 336
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
+### BPOZ-17 · P3 · Seven packages owe lint rules
 
 - **Area:** Lint gate
-- **Where:** docs/lint.md; build.zig (the root rule list)
-- **Problem:** The root lint gate enables a reduced rule set. The imported sources have not been brought under the full curated rule set, so the gate cannot be tightened yet.
-- **Recommendation:** Work the rule backlog per package, then tighten the root rule list in one reviewed change with a before and after finding count.
+- **Where:** build/catalog.zig (`lint_debt`); docs/lint.md
+- **Problem:** Lint applies every rule to every package except the ones a package lists as debt. extract, posix-regex, process, regex, ssh, stdx and zxsh list some, mostly deprecated std names (Z011) and unordered operators (Z039).
+- **Recommendation:** Fix one package at a time and delete its `lint_debt`. `ziglint --fix --only Z039` does the parentheses.
 - **Fix with:** none
-- **Effort:** L
+- **Effort:** M
 
 ### BPOZ-18 · P3 · Documentation covers four of the 48 exported packages
 

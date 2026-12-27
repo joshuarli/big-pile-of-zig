@@ -15,20 +15,37 @@ every cataloged library, tool and app (`zzdoc` keeps its sources at its root). E
   Zig snippets used by docgen/ziglint tests,
 - upstream brand assets (deleted, see `docs/provenance.md`).
 
-## Rule baseline
+## Rules
 
-The imported upstream sources carry conventions that the house style flags
-(524 line-length findings, plus deprecation and test-idiom findings). The required
-gate uses a curated rule set that the maintained tree satisfies today:
+The gate runs every rule ziglint has: `ziglint --list-rules` names them and
+`ziglint --explain Z0xx` says why each exists. A rule that the gate cannot
+require is deleted, not kept as an option.
 
-`Z002 Z005 Z007 Z010 Z014 Z015 Z017 Z018 Z022 Z025 Z026 Z027 Z029 Z030 Z031 Z034`
+| Rules | What they catch |
+| --- | --- |
+| Z003 | source that does not parse; no ignore comment suppresses it |
+| Z007 Z013 Z037 | duplicate and unused imports, unused private declarations |
+| Z011 | any use of a declaration that the pinned std, or the tree, documents as deprecated |
+| Z039 | operators that Zig 0.18 no longer orders, such as `a orelse b == c` and `x << 1 \| y` |
+| Z025 Z026 | `catch \|err\| return err`, `catch {}`, and a deferred `flush() catch {}`, which cuts output short |
+| Z012 Z015 | public signatures that name a type the caller cannot |
+| Z005 Z009 Z010 Z014 Z016 Z018 Z027 Z030 Z031 Z034 | names, redundant types and casts, compound asserts, instance access to declarations, `deinit` that leaves a usable value, literal print arguments |
 
-These cover duplicate imports, malformed declarations and structural mistakes.
-The remaining rules stay available through `ziglint --only Z0xx` for incremental
-cleanup; disabling them in the gate is a documented migration exception, not a
-claim that the code follows every rule. Formatting is deliberately not a gate.
-Parse errors (Z003) and source-loading failures fail lint regardless of rule
-selection or suppression.
+A package that does not meet a rule yet lists it as `lint_debt` in
+`build/catalog.zig`, and lint skips that rule for that package alone. Today
+seven packages owe some: `extract`, `posix-regex`, `process`, `regex`, `ssh`,
+`stdx` and `zxsh`. Delete an entry with the last finding; a new package gets
+none. See what is left with, for example:
+
+```sh
+./zig build lint # builds the linter as well
+ziglint --only Z011 apps/zxsh/src
+```
+
+`ziglint --fix --only Z039` adds the parentheses that keep the meaning 0.17
+gives an expression. An exception on one line is
+`// ziglint-ignore: Z0xx -- reason`. Formatting is deliberately not a gate.
+Source-loading failures fail lint regardless of rule selection.
 
 ## Compiler discovery
 
@@ -45,5 +62,6 @@ that alias unresolved.
 ## Wiring proof
 
 `./zig build lint-proof` places duplicate-import fixtures under a library and
-the linter, then requires Z007 in both and Z003 in a standalone malformed file.
+the linter and a deprecated std name under the library, then requires Z007 and
+Z011 there and Z003 in a malformed file that tries to suppress it.
 It removes the fixtures and checks that root lint passes again.

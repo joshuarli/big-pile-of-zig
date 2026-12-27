@@ -4,15 +4,15 @@ title = "ziglint"
 
 Opinionated linting to keep your agent in check.
 
-A compiler does not care that a function is named `MyBadName`, that an import
-is unused, or that a materialized type hides a private one. An agent learns
+A compiler does not care that a function is named `_helper`, that an import
+is unused, or that a public signature hides a private type. An agent learns
 the same way, from the error it gets, and it cannot get one that does not
-exist. ziglint is the second reader: 37 rules over the AST, each with a test,
+exist. ziglint is the second reader: 21 rules over the AST, each with a test,
 and each with a note that says why the rule exists.
 
-- [Rules](#rules): what the 37 checks cover, and how to turn one off. The [rule reference](rules/) has the note for each.
+- [Rules](#rules): what the 21 checks cover, and how to turn one off. The [rule reference](rules/) has the note for each.
 - [Inline ignores](#inline-ignores): one comment silences one rule on one line, so a deliberate exception costs one line of prose.
-- [Reading a rule](#reading-a-rule): `ziglint --explain Z024` prints the note in the terminal, and `--list-rules` prints every code and title.
+- [Reading a rule](#reading-a-rule): `ziglint --explain Z026` prints the note in the terminal, and `--list-rules` prints every code and title.
 - [Fix it](#fix-it): `--fix` applies the mechanical edits and re-checks what is left.
 - [Limits](#limits): a fix for some rules and not others, no formatting, and nothing a parse cannot see.
 
@@ -62,7 +62,7 @@ nearest one above it, and lints the paths that file lists:
 
 ```console
 $ ziglint
-Z024: src/Linter.zig:31: line exceeds 120 bytes (252 bytes)
+Z013: src/Linter.zig:31: unused import 'mem'
 ```
 
 One line per finding on stderr, `CODE: path: line: what it saw`. The exit
@@ -81,10 +81,10 @@ re-rendered with Zig's formatter, so fixed files stay `zig fmt` clean:
 
 ```sh
 ziglint --fix
-ziglint --fix --only Z024 src
+ziglint --fix --only Z034 src
 ```
 
-The rules with a fix are Z007, Z013, Z018, Z024, Z025, Z029, and Z034. A rule
+The rules with a fix are Z007, Z013, Z018, Z025, Z034, and Z039. A rule
 without one keeps reporting.
 
 ## Configure it
@@ -95,15 +95,12 @@ without one keeps reporting.
 .{
     .paths = .{ "src", "build.zig" },
     .rules = .{
-        .Z024 = .{ .max_length = 100 },
-        .Z033 = .{ .enabled = true },
+        .Z011 = .{ .enabled = false },
     },
 }
 ```
 
-A rule with settings takes its own fields; `ziglint --explain RULE` prints the
-ones that rule has and the values your file overrides. A rule without a
-`config` line in the note takes only `.enabled`.
+Every rule is on by default and takes only `.enabled`.
 
 # Rules
 
@@ -112,12 +109,11 @@ from `build.zig` and a type resolver for the rules that need one. The [rule
 reference](rules/) has the note for each code, and the examples in a note are
 the examples the doc tests run.
 
-A rule that is on by default runs unless the config disables it; Z033 is off by
-default. `--only` runs nothing else, and `--ignore` drops one rule:
+A rule runs unless the config disables it. `--only` runs nothing else, and `--ignore` drops one rule:
 
 ```sh
 ziglint --only Z011 src
-ziglint --ignore Z024 --ignore Z033 src
+ziglint --ignore Z030 --ignore Z034 src
 ```
 
 # Inline ignores
@@ -125,12 +121,12 @@ ziglint --ignore Z024 --ignore Z033 src
 One comment silences one rule for one line or one declaration:
 
 ```zig
-fn MyBadName() void {} // ziglint-ignore: Z001
+fn _helper() void {} // ziglint-ignore: Z031
 ```
 
 ```zig
-// ziglint-ignore: Z001
-fn AnotherBadName() void {}
+// ziglint-ignore: Z031
+fn _other() void {}
 ```
 
 An ignore names one code. Two codes take two comments, and a comment that
@@ -140,9 +136,10 @@ A block silences a rule between a start and an end marker. The end is optional;
 an unterminated block runs to the end of the file:
 
 ```zig
-// ziglint-ignore-start: Z024
-const table = [_][]const u8{ "one", "two", "three", "four", "five" };
-// ziglint-ignore-end: Z024
+// ziglint-ignore-start: Z031
+const _one = 1;
+const _two = 2;
+// ziglint-ignore-end: Z031
 ```
 
 Both markers take a comma or space separated rule list, and `all` for every
@@ -152,11 +149,11 @@ rule. Blocks nest, and `--fix` skips ignored lines.
 
 ```console
 $ ziglint --list-rules
-Z001  Function names should be camelCase
-Z002  Avoid initialized variables that look like named discards
+Z003  Parse error
+Z005  Type function names should be PascalCase
 ...
-$ ziglint --explain Z024
-Z024: Line exceeds maximum length
+$ ziglint --explain Z026
+Z026: Empty catch block suppresses errors
 ...
 ```
 

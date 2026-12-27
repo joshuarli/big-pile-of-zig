@@ -12,11 +12,20 @@ on an older release still lints. The standard library that the deprecation
 checks read is the one that ships with the toolchain, and `--zig-lib-path`
 points it at another.
 
+### Removed
+
+- Z001, Z002, Z004, Z006, Z017, Z019, Z020, Z021, Z022, Z023, Z024, Z028,
+  Z029, Z032, Z033, Z035, and Z038. They ruled on taste, or on idioms the
+  standard library itself does not follow. Z018 covers what Z029 did, and
+  Z031 what Z002 did. A config that still names one is reported and ignored.
+- Rule settings other than `.enabled`.
+
 ### Added
 
-- Z038 reports `const x = T.method(...)` when the method returns `T`; write
-  `const x: T = .method(...)`. A method that returns another type, a call on a
-  value, and a fallible constructor are left alone.
+- Z039 reports operators whose order Zig 0.18 leaves undefined, and `--fix`
+  adds the parentheses that keep today's meaning.
+- Z011 reports any use of a deprecated declaration, not only calls.
+- Z026 reports `defer writer.flush() catch {}`, which cuts output short.
 - Z037 reports unreferenced container-scoped constants, variables, and functions.
   Public, exported, and test declarations are excluded.
 - `--name=value` works for every option, and short options cluster: `-vv`,
