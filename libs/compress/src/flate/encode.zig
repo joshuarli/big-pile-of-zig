@@ -2529,7 +2529,7 @@ test "levels: distinct search efforts produce distinct streams on mixed data" {
             source[at] = letter;
             at += 1;
         }
-        at += (std.fmt.bufPrint(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
+        at += (std.mem.print(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
         for (0..16) |_| {
             source[at] = 'X';
             at += 1;
@@ -2548,7 +2548,7 @@ test "levels: distinct search efforts produce distinct streams on mixed data" {
             source[at] = letter;
             at += 1;
         }
-        at += (std.fmt.bufPrint(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
+        at += (std.mem.print(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
         for (0..16) |_| {
             source[at] = 'X';
             at += 1;

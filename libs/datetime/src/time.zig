@@ -101,7 +101,7 @@ pub fn formatEpochMsUtc(alloc: std.mem.Allocator, epoch_ms: i64) Error![]u8 {
     defer alloc.free(minute);
     const second = try host.paddedDecimal(alloc, fields.second, 2, '0');
     defer alloc.free(second);
-    return std.fmt.allocPrint(alloc, "{s}-{s}-{s}T{s}:{s}:{s}Z", .{ year, month, day, hour, minute, second });
+    return alloc.print("{s}-{s}-{s}T{s}:{s}:{s}Z", .{ year, month, day, hour, minute, second });
 }
 
 /// Returns fixed-width duration text allocated with `alloc`; the caller frees it.
@@ -118,18 +118,18 @@ pub fn durationCompact(alloc: std.mem.Allocator, seconds: i64) Error![]u8 {
         defer alloc.free(days);
         const hours = try host.paddedDecimal(alloc, hour, 2, '0');
         defer alloc.free(hours);
-        return std.fmt.allocPrint(alloc, "{s}d{s}h", .{ days, hours });
+        return alloc.print("{s}d{s}h", .{ days, hours });
     }
     if (hour > 0) {
         const hours = try host.paddedDecimal(alloc, hour, 2, ' ');
         defer alloc.free(hours);
         const minutes = try host.paddedDecimal(alloc, minute, 2, '0');
         defer alloc.free(minutes);
-        return std.fmt.allocPrint(alloc, "  {s}h{s}m", .{ hours, minutes });
+        return alloc.print("  {s}h{s}m", .{ hours, minutes });
     }
     const minutes = try host.paddedDecimal(alloc, minute, 2, ' ');
     defer alloc.free(minutes);
     const seconds_text = try host.paddedDecimal(alloc, second, 2, '0');
     defer alloc.free(seconds_text);
-    return std.fmt.allocPrint(alloc, "   {s}:{s}", .{ minutes, seconds_text });
+    return alloc.print("   {s}:{s}", .{ minutes, seconds_text });
 }

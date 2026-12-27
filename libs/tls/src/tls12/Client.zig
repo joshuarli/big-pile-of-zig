@@ -444,7 +444,7 @@ pub const Client = struct {
     fn compactHandshake(self: *Client, consumed: usize) void {
         if (consumed == 0) return;
         const remaining = self.handshake_len - consumed;
-        std.mem.copyForwards(u8, self.handshake[0..remaining], self.handshake[consumed..self.handshake_len]);
+        @memmove(self.handshake[0..remaining], self.handshake[consumed..self.handshake_len]);
         self.handshake_len = remaining;
     }
 
@@ -498,7 +498,7 @@ pub const Client = struct {
         _ = try r.readSlice(try r.read(u8)); // session_id; no resumption
         const value = try r.read(u16);
         const selected = Suite.fromWire(value) orelse return error.IllegalParameter;
-        if (std.mem.indexOfScalar(Suite, &suite_mod.offered, selected) == null)
+        if (std.mem.findScalar(Suite, &suite_mod.offered, selected) == null)
             return error.IllegalParameter;
         if (try r.read(u8) != 0) return error.IllegalParameter;
 
@@ -527,7 +527,7 @@ pub const Client = struct {
                 ext_ec_point_formats => {
                     var formats: Reader = .init(data);
                     const list = try formats.readSlice(try formats.read(u8));
-                    if (std.mem.indexOfScalar(u8, list, 0) == null) return error.IllegalParameter;
+                    if (std.mem.findScalar(u8, list, 0) == null) return error.IllegalParameter;
                 },
                 ext_alpn => alpn = try selectAlpn(data, self.cfg.alpn_protocols),
                 ext_supported_groups, ext_server_name => {},

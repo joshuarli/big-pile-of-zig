@@ -111,7 +111,7 @@ pub fn counter(text: []const u8) Error!i64 {
 pub fn uptimeMillis(text: []const u8) Error!i64 {
     var words = std.mem.tokenizeAny(u8, text, " \t\r\n");
     const first = words.next() orelse return error.MalformedUptime;
-    const dot = std.mem.indexOfScalar(u8, first, '.');
+    const dot = std.mem.findScalar(u8, first, '.');
     const seconds_text = if (dot) |index| first[0..index] else first;
     const fraction = if (dot) |index| first[index + 1 ..] else "";
     for (fraction) |byte| if (byte < '0' or byte > '9') return error.MalformedUptime;
@@ -141,20 +141,20 @@ pub fn formatTty(buf: []u8, number: i64) ![]const u8 {
     const device: u32 = @truncate(@as(u64, @bitCast(number)));
     const major = (device >> 8) & 0xfff;
     const minor = (device & 0xff) | ((device >> 12) & 0xfff00);
-    if (major == 4 and minor < 64) return std.fmt.bufPrint(buf, "tty{d}", .{minor});
-    if (major == 4) return std.fmt.bufPrint(buf, "ttyS{d}", .{minor - 64});
-    if (major >= 136 and major <= 143) return std.fmt.bufPrint(buf, "pts/{d}", .{(major - 136) * 256 + minor});
+    if (major == 4 and minor < 64) return std.mem.print(buf, "tty{d}", .{minor});
+    if (major == 4) return std.mem.print(buf, "ttyS{d}", .{minor - 64});
+    if (major >= 136 and major <= 143) return std.mem.print(buf, "pts/{d}", .{(major - 136) * 256 + minor});
     if (major == 5 and minor == 0) return "tty";
     if (major == 5 and minor == 1) return "console";
     if (major == 5 and minor == 2) return "ptmx";
-    return std.fmt.bufPrint(buf, "{d}:{d}", .{ major, minor });
+    return std.mem.print(buf, "{d}:{d}", .{ major, minor });
 }
 
 /// `/proc/<pid>/stat`: the command is parenthesized and may contain spaces and
 /// parentheses, so the split starts after the last `) `.
 pub fn parseProcessStat(alloc: std.mem.Allocator, text: []const u8, pid: i64, page_size: i64, ticks: i64, boot_time_ms: i64) Error!Process {
-    const open = std.mem.indexOfScalar(u8, text, '(') orelse return error.MalformedProcessStat;
-    const close = std.mem.lastIndexOf(u8, text, ") ") orelse return error.MalformedProcessStat;
+    const open = std.mem.findScalar(u8, text, '(') orelse return error.MalformedProcessStat;
+    const close = std.mem.findLast(u8, text, ") ") orelse return error.MalformedProcessStat;
     if (close < open) return error.MalformedProcessStat;
     const command = text[open + 1 .. close];
     var fields = std.mem.tokenizeAny(u8, text[close + 2 ..], " \t\r\n");
@@ -263,11 +263,11 @@ pub const Options = struct {
 
 /// Read a fixture/live proc root and decode the counters XSH exposes.
 pub fn sample(alloc: std.mem.Allocator, io: std.Io, root: []const u8, options: Options) Error!Sample {
-    const stat_text = try readBounded(alloc, io, try std.fs.path.join(alloc, &.{ root, "stat" }));
-    const uptime_text = try readBounded(alloc, io, try std.fs.path.join(alloc, &.{ root, "uptime" }));
-    const vm_text = try readBounded(alloc, io, try std.fs.path.join(alloc, &.{ root, "vmstat" }));
-    const mem_text = try readBounded(alloc, io, try std.fs.path.join(alloc, &.{ root, "meminfo" }));
-    const disk_text = try readBounded(alloc, io, try std.fs.path.join(alloc, &.{ root, "diskstats" }));
+    const stat_text = try readBounded(alloc, io, try std.Io.Dir.path.join(alloc, &.{ root, "stat" }));
+    const uptime_text = try readBounded(alloc, io, try std.Io.Dir.path.join(alloc, &.{ root, "uptime" }));
+    const vm_text = try readBounded(alloc, io, try std.Io.Dir.path.join(alloc, &.{ root, "vmstat" }));
+    const mem_text = try readBounded(alloc, io, try std.Io.Dir.path.join(alloc, &.{ root, "meminfo" }));
+    const disk_text = try readBounded(alloc, io, try std.Io.Dir.path.join(alloc, &.{ root, "diskstats" }));
     var stat = try rows(stat_text, alloc);
     defer stat.deinit();
     var vm = try rows(vm_text, alloc);
@@ -290,10 +290,10 @@ pub fn sample(alloc: std.mem.Allocator, io: std.Io, root: []const u8, options: O
     while (iterator.next(io) catch return error.UnexpectedIo) |entry| {
         if (entry.kind != .directory) continue;
         const pid = std.fmt.parseInt(i64, entry.name, 10) catch continue;
-        const proc_path = try std.fs.path.join(alloc, &.{ root, entry.name, "stat" });
+        const proc_path = try std.Io.Dir.path.join(alloc, &.{ root, entry.name, "stat" });
         const proc_text = readBounded(alloc, io, proc_path) catch continue;
         var process = try parseProcessStat(alloc, proc_text, pid, options.page_size, options.ticks_per_second, boot_time_ms);
-        const cmd_path = try std.fs.path.join(alloc, &.{ root, entry.name, "cmdline" });
+        const cmd_path = try std.Io.Dir.path.join(alloc, &.{ root, entry.name, "cmdline" });
         if (readBounded(alloc, io, cmd_path)) |cmdline| {
             const argv = try parseCmdline(alloc, cmdline);
             alloc.free(process.argv);

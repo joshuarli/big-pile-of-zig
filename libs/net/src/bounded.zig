@@ -46,7 +46,7 @@ pub fn readLine(r: *Io.Reader, io: Io, out: []u8, stall: Io.Timeout) LineError![
             continue;
         }
         const room = out.len - at;
-        if (std.mem.indexOfScalar(u8, held, '\n')) |i| {
+        if (std.mem.findScalar(u8, held, '\n')) |i| {
             const take = i + 1;
             if (take > room) return error.LineTooLong;
             @memcpy(out[at..][0..take], held[0..take]);

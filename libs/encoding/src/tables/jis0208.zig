@@ -719,7 +719,7 @@ const cells = [8064]u16{
 pub fn decode(pointer: u32) u32 {
     if (pointer >> shift >= page_of.len) return 0;
     const page: u32 = page_of[pointer >> shift];
-    return cells[page << shift | (pointer & ((1 << shift) - 1))];
+    return cells[(page << shift) | (pointer & ((1 << shift) - 1))];
 }
 
 /// The block of each 64 code points, 0 for one with none.

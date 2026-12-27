@@ -38,7 +38,7 @@ pub const InternalCell = struct {
     /// The image id and virtual placement id, or 0 for none
     pub fn virtualKey(self: *const InternalCell) u64 {
         if (self.image_id == 0 or self.virtual_id == 0) return 0;
-        return @as(u64, self.image_id) << 32 | self.virtual_id;
+        return (@as(u64, self.image_id) << 32) | self.virtual_id;
     }
 
     pub fn eql(self: *const InternalCell, cell: *const Cell) bool {

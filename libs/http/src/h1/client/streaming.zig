@@ -1017,5 +1017,5 @@ test "a streamed request body is chunked and ends with the last chunk" {
     const wire = writer.buffered();
     try testing.expect(std.mem.find(u8, wire, "Transfer-Encoding: chunked") != null);
     try testing.expect(std.mem.find(u8, wire, "\r\n5\r\nhello\r\n") != null);
-    try testing.expect(std.mem.endsWith(u8, wire, "0\r\n\r\n"));
+    try testing.expectStringEndsWith(wire, "0\r\n\r\n");
 }

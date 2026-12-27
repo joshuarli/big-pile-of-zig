@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 
@@ -78,8 +79,9 @@ pub const PatternSegments = struct {
 };
 
 pub fn splitPatternByDoublestar(allocator: Allocator, pattern: []const u8, flags: ZlobFlags) !PatternSegments {
-    if (!flags.doublestar_recursive or mem.indexOf(u8, pattern, "**") == null) {
+    if (!flags.doublestar_recursive or mem.find(u8, pattern, "**") == null) {
         var segments = try allocator.alloc([]const u8, 1);
+        errdefer allocator.free(segments);
         segments[0] = pattern;
 
         var contexts = try allocator.alloc(PatternContext, 1);
@@ -416,7 +418,7 @@ fn tryBuildMultiSuffixMatcher(expanded_patterns: []const []const u8) MultiSuffix
         }
 
         const suffix = pattern[1..];
-        if (hasWildcardsBasic(suffix) or mem.indexOfScalar(u8, suffix, '/') != null) {
+        if (hasWildcardsBasic(suffix) or mem.findScalar(u8, suffix, '/') != null) {
             result.all_simple_suffixes = false;
             return result;
         }
@@ -469,7 +471,7 @@ fn tryBuildRecursiveSuffixMatcher(expanded_patterns: []const []const u8) Recursi
         }
 
         const suffix = suffix_pattern[1..];
-        if (hasWildcardsBasic(suffix) or mem.indexOfScalar(u8, suffix, '/') != null) {
+        if (hasWildcardsBasic(suffix) or mem.findScalar(u8, suffix, '/') != null) {
             result.all_recursive_suffix = false;
             return result;
         }
@@ -1128,8 +1130,8 @@ pub const CollectorKind = enum {
 /// Output list type for a given collect kind.
 pub fn ListOf(comptime kind: CollectorKind) type {
     return switch (kind) {
-        .slices => std.array_list.AlignedManaged([]const u8, null),
-        .indices => std.array_list.AlignedManaged(usize, null),
+        .slices => std.ArrayList([]const u8),
+        .indices => std.ArrayList(usize),
     };
 }
 
@@ -1140,16 +1142,17 @@ pub fn ListOf(comptime kind: CollectorKind) type {
 /// failed and the list fell back to an empty one.
 inline fn collectPush(
     comptime kind: CollectorKind,
+    allocator: Allocator,
     list: *ListOf(kind),
     idx: usize,
     path: []const u8,
 ) !void {
     switch (kind) {
         .slices => {
-            if (list.items.len < list.capacity) list.appendAssumeCapacity(path) else try list.append(path);
+            if (list.items.len < list.capacity) list.appendAssumeCapacity(path) else try list.append(allocator, path);
         },
         .indices => {
-            if (list.items.len < list.capacity) list.appendAssumeCapacity(idx) else try list.append(idx);
+            if (list.items.len < list.capacity) list.appendAssumeCapacity(idx) else try list.append(allocator, idx);
         },
     }
 }
@@ -1165,6 +1168,7 @@ inline fn runMultiSuffix(
     ms: *const suffix_match.UnifiedMultiSuffix,
     paths: []const []const u8,
     path_offset: usize,
+    allocator: Allocator,
     out: *ListOf(collector),
     base_index: usize,
 ) !void {
@@ -1173,7 +1177,7 @@ inline fn runMultiSuffix(
             if (path.len < path_offset) continue;
         }
         if (ms.matchAny(getBasenameNormalized(path))) {
-            try collectPush(collector, out, base_index + i, path);
+            try collectPush(collector, allocator, out, base_index + i, path);
         }
     }
 }
@@ -1188,6 +1192,7 @@ inline fn runBasenameGeneral(
     paths: []const []const u8,
     path_offset: usize,
     flags: ZlobFlags,
+    allocator: Allocator,
     out: *ListOf(collector),
     base_index: usize,
 ) !void {
@@ -1197,7 +1202,7 @@ inline fn runBasenameGeneral(
         }
         const relative_path = if (comptime at) path[path_offset..] else path;
         if (bm.matchPathAs(template, relative_path, flags)) {
-            try collectPush(collector, out, base_index + i, path);
+            try collectPush(collector, allocator, out, base_index + i, path);
         }
     }
 }
@@ -1233,10 +1238,11 @@ pub fn matchPathsCompiledImpl(
     paths: []const []const u8,
     path_offset: usize,
     flags: ZlobFlags,
+    allocator: Allocator,
     out: *ListOf(collector),
     base_index: usize,
 ) !void {
-    if (std.debug.runtime_safety) {
+    if (builtin.mode.runtimeSafety()) {
         std.debug.assert(compiled.flags.brace == flags.brace);
         std.debug.assert(compiled.flags.doublestar_recursive == flags.doublestar_recursive);
         std.debug.assert(compiled.flags.extglob == flags.extglob);
@@ -1253,13 +1259,13 @@ pub fn matchPathsCompiledImpl(
                 const relative_path = if (comptime at) path[path_offset..] else path;
 
                 if (mem.eql(u8, relative_path, normalized)) {
-                    try collectPush(collector, out, base_index + i, path);
+                    try collectPush(collector, allocator, out, base_index + i, path);
                 }
             }
         },
 
-        .multi_suffix => |*ms| try runMultiSuffix(collector, at, ms, paths, path_offset, out, base_index),
-        .recursive_multi_suffix => |*ms| try runMultiSuffix(collector, at, ms, paths, path_offset, out, base_index),
+        .multi_suffix => |*ms| try runMultiSuffix(collector, at, ms, paths, path_offset, allocator, out, base_index),
+        .recursive_multi_suffix => |*ms| try runMultiSuffix(collector, at, ms, paths, path_offset, allocator, out, base_index),
 
         // Basename arms work on the relative slice so a path equal to the
         // base (empty relative part) can never match through the base dir's
@@ -1273,7 +1279,7 @@ pub fn matchPathsCompiledImpl(
                 }
                 const relative_path = if (comptime at) path[path_offset..] else path;
                 if (endsWithComponent(relative_path, name)) {
-                    try collectPush(collector, out, base_index + i, path);
+                    try collectPush(collector, allocator, out, base_index + i, path);
                 }
             }
         },
@@ -1281,7 +1287,7 @@ pub fn matchPathsCompiledImpl(
         // Dispatch on the template once; each prong is its own loop with a
         // straight-line body (see `BasenameMatcher.matchPathAs`).
         .basename_general => |*bm| switch (bm.template) {
-            inline else => |t| try runBasenameGeneral(t, collector, at, bm, paths, path_offset, flags, out, base_index),
+            inline else => |t| try runBasenameGeneral(t, collector, at, bm, paths, path_offset, flags, allocator, out, base_index),
         },
 
         .basename_brace => |*bb| {
@@ -1291,7 +1297,7 @@ pub fn matchPathsCompiledImpl(
                 }
                 const relative_path = if (comptime at) path[path_offset..] else path;
                 if (bb.matchPath(relative_path, flags)) {
-                    try collectPush(collector, out, base_index + i, path);
+                    try collectPush(collector, allocator, out, base_index + i, path);
                 }
             }
         },
@@ -1305,7 +1311,7 @@ pub fn matchPathsCompiledImpl(
                 const relative_path = if (comptime at) path[path_offset..] else path;
                 for (bg.segments) |*ps| {
                     if (matchSinglePath(ps, relative_path, inner_flags)) {
-                        try collectPush(collector, out, base_index + i, path);
+                        try collectPush(collector, allocator, out, base_index + i, path);
                         break;
                     }
                 }
@@ -1319,6 +1325,7 @@ pub fn matchPathsCompiledImpl(
                 if (comptime at) path_offset else 0,
                 collector == .indices,
                 comptime at,
+                allocator,
                 out,
                 base_index,
             );
@@ -1330,7 +1337,7 @@ pub fn matchPathsCompiledImpl(
                     if (path.len < path_offset) continue;
                 }
                 if (m.match(path)) {
-                    try collectPush(collector, out, base_index + i, path);
+                    try collectPush(collector, allocator, out, base_index + i, path);
                 }
             }
         },
@@ -1342,7 +1349,7 @@ pub fn matchPathsCompiledImpl(
                 }
                 const relative_path = if (comptime at) path[path_offset..] else path;
                 if (matchSinglePath(ps, relative_path, flags)) {
-                    try collectPush(collector, out, base_index + i, path);
+                    try collectPush(collector, allocator, out, base_index + i, path);
                 }
             }
         },
@@ -1355,7 +1362,7 @@ pub fn matchPathsCompiledImpl(
                 if (!g.prefilter.matchSuffix(path)) continue;
                 const relative_path = if (comptime at) path[path_offset..] else path;
                 if (matchSinglePath(&g.segments, relative_path, flags)) {
-                    try collectPush(collector, out, base_index + i, path);
+                    try collectPush(collector, allocator, out, base_index + i, path);
                 }
             }
         },
@@ -1368,7 +1375,7 @@ pub fn matchPathsCompiledImpl(
                 if (!g.prefilter.match(path)) continue;
                 const relative_path = if (comptime at) path[path_offset..] else path;
                 if (matchSinglePath(&g.segments, relative_path, flags)) {
-                    try collectPush(collector, out, base_index + i, path);
+                    try collectPush(collector, allocator, out, base_index + i, path);
                 }
             }
         },
@@ -1388,6 +1395,7 @@ fn matchPathsImplWithCollector(
     if (paths.len == 0) {
         if (flags.nocheck) {
             var result_paths = try allocator.alloc([]const u8, 1);
+            errdefer allocator.free(result_paths);
             result_paths[0] = try allocator.dupe(u8, compiled.pattern_storage);
             return .{
                 .source = .{ .paths = .{ .items = result_paths, .owns_strings = true } },
@@ -1401,18 +1409,18 @@ fn matchPathsImplWithCollector(
         };
     }
 
-    var matches = std.array_list.AlignedManaged([]const u8, null).initCapacity(allocator, paths.len) catch
-        std.array_list.AlignedManaged([]const u8, null).init(allocator);
-    defer matches.deinit();
+    var matches = std.ArrayList([]const u8).initCapacity(allocator, paths.len) catch std.ArrayList([]const u8).empty;
+    defer matches.deinit(allocator);
 
     if (path_offset == 0) {
-        try matchPathsCompiledImpl(.slices, false, compiled, paths, 0, flags, &matches, 0);
+        try matchPathsCompiledImpl(.slices, false, compiled, paths, 0, flags, allocator, &matches, 0);
     } else {
-        try matchPathsCompiledImpl(.slices, true, compiled, paths, path_offset, flags, &matches, 0);
+        try matchPathsCompiledImpl(.slices, true, compiled, paths, path_offset, flags, allocator, &matches, 0);
     }
 
     if (matches.items.len == 0 and flags.nocheck) {
         var result_paths = try allocator.alloc([]const u8, 1);
+        errdefer allocator.free(result_paths);
         result_paths[0] = try allocator.dupe(u8, compiled.pattern_storage);
         return .{
             .source = .{ .paths = .{ .items = result_paths, .owns_strings = true } },
@@ -1428,7 +1436,7 @@ fn matchPathsImplWithCollector(
         };
     }
 
-    const result_paths = try matches.toOwnedSlice();
+    const result_paths = try matches.toOwnedSlice(allocator);
 
     if (!flags.nosort) sortPathSlices(result_paths);
 
@@ -1451,17 +1459,16 @@ fn matchPathIndicesCompiledImpl(
         return allocator.alloc(usize, 0);
     }
 
-    var indices = std.array_list.AlignedManaged(usize, null).initCapacity(allocator, paths.len) catch
-        std.array_list.AlignedManaged(usize, null).init(allocator);
-    defer indices.deinit();
+    var indices = std.ArrayList(usize).initCapacity(allocator, paths.len) catch std.ArrayList(usize).empty;
+    defer indices.deinit(allocator);
 
     if (path_offset == 0) {
-        try matchPathsCompiledImpl(.indices, false, compiled, paths, 0, flags, &indices, 0);
+        try matchPathsCompiledImpl(.indices, false, compiled, paths, 0, flags, allocator, &indices, 0);
     } else {
-        try matchPathsCompiledImpl(.indices, true, compiled, paths, path_offset, flags, &indices, 0);
+        try matchPathsCompiledImpl(.indices, true, compiled, paths, path_offset, flags, allocator, &indices, 0);
     }
 
-    return indices.toOwnedSlice();
+    return indices.toOwnedSlice(allocator);
 }
 
 // ============================================================================

@@ -2,9 +2,6 @@
 const std = @import("std");
 const testing = std.testing;
 const backend = @import("crypto");
-const backend_native = struct {
-    const sha2 = std.crypto.hash.sha2;
-};
 const hmac = @import("../hmac.zig");
 const Hkdf = @import("../hkdf.zig").Hkdf;
 

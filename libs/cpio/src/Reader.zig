@@ -114,7 +114,7 @@ pub fn next(r: *Reader) ReadError!?Entry {
     };
     r.offset += namesize;
     if (r.name[r.name.len - 1] != 0 or
-        std.mem.indexOfScalar(u8, r.name[0 .. r.name.len - 1], 0) != null) return error.InvalidHeader;
+        std.mem.findScalar(u8, r.name[0 .. r.name.len - 1], 0) != null) return error.InvalidHeader;
     const name = r.name[0 .. r.name.len - 1];
     try r.skipInput(@intCast(fmt.pad4(fmt.header_len + namesize)));
 

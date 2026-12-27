@@ -46,7 +46,7 @@ pub const enabled = builtin.cpu.arch == .x86_64 and
 pub const symbol_prefix = "fastmem_x86_" ++
     (if (@hasDecl(options, "instance")) options.instance else "none") ++ "_";
 
-const tail: std.builtin.CallModifier = if (builtin.zig_backend == .stage2_llvm)
+const tail: std.lang.CallModifier = if (builtin.zig_backend == .stage2_llvm)
     .always_tail
 else
     .auto;
@@ -163,7 +163,7 @@ comptime {
         // Hidden names make the resolvers and the generic level visible to
         // the recursion audit (src/export/check.py) and to the benchmark
         // codegen evidence. They never reach .dynsym.
-        const hidden: std.builtin.SymbolVisibility = .hidden;
+        const hidden: std.lang.SymbolVisibility = .hidden;
         const p = symbol_prefix;
         @export(&resolveCopy, .{ .name = p ++ "resolve_memcpy", .visibility = hidden });
         @export(&resolveMove, .{ .name = p ++ "resolve_memmove", .visibility = hidden });
@@ -405,5 +405,5 @@ fn xgetbv0() u64 {
           [edx] "={edx}" (edx),
         : [index] "{ecx}" (@as(u32, 0)),
     );
-    return @as(u64, edx) << 32 | eax;
+    return (@as(u64, edx) << 32) | eax;
 }

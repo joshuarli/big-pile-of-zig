@@ -279,8 +279,8 @@ pub const Mask = struct {
     /// If the key is all zeros (unmasked), the XOR is a no-op.
     pub fn apply(self: *Mask, payload: []u8) void {
         const vec_len = 16;
-        const Chunk = [vec_len]u8; // ziglint-ignore: Z006
-        const ChunkVec = @Vector(vec_len, u8); // ziglint-ignore: Z006
+        const Chunk = [vec_len]u8;
+        const ChunkVec = @Vector(vec_len, u8);
 
         // Rotate the key to the offset and tile it across the vector. The
         // array form, not `**`, because Zig 0.17 removed array multiplication.

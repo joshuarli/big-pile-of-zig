@@ -326,7 +326,7 @@ test "round trip with a random salt" {
     var w: Io.Writer = .fixed(&buf);
     try sha512_crypt.hash(test_ctx, "hunter2", .{ .rounds = 1000 }, &w);
     const h = w.buffered();
-    try testing.expect(std.mem.startsWith(u8, h, "$6$rounds=1000$"));
+    try testing.expectStringStartsWith(h, "$6$rounds=1000$");
     try testing.expectEqual(@as(usize, "$6$rounds=1000$".len + 16 + 1 + 86), h.len);
     try testing.expect(try sha512_crypt.verify(test_ctx, "hunter2", h));
     try testing.expect(!try sha512_crypt.verify(test_ctx, "hunter3", h));

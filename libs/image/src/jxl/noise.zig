@@ -77,8 +77,8 @@ const Rng = struct {
             s1 ^= s1 << 23;
             s1 ^= s0 ^ (s1 >> 18) ^ (s0 >> 5);
             r.s1[i] = s1;
-            out[2 * i] = @bitCast(@as(u32, @truncate(bits)) >> 9 | 0x3F800000);
-            out[2 * i + 1] = @bitCast(@as(u32, @truncate(bits >> 32)) >> 9 | 0x3F800000);
+            out[2 * i] = @bitCast((@as(u32, @truncate(bits)) >> 9) | 0x3F800000);
+            out[2 * i + 1] = @bitCast((@as(u32, @truncate(bits >> 32)) >> 9) | 0x3F800000);
         }
     }
 

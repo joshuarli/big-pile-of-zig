@@ -67,7 +67,6 @@ pub fn main(init: std.process.Init) !u8 {
     var file_reader: Io.File.Reader = .init(file, io, &read_buffer);
     var write_buffer: [64 * 1024]u8 = undefined;
     var stdout_writer: Io.File.Writer = .init(.stdout(), io, &write_buffer);
-    defer stdout_writer.interface.flush() catch {};
 
     if (std.mem.eql(u8, args[1], "encode") or std.mem.eql(u8, args[1], "encode-filters")) {
         const source = try file_reader.interface.allocRemaining(arena, .limited(max_len));
@@ -90,6 +89,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         };
         try stdout_writer.interface.writeAll(target[0..len]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -106,6 +106,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         };
         try stdout_writer.interface.writeAll(target[0..len]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -128,6 +129,7 @@ pub fn main(init: std.process.Init) !u8 {
             };
         };
         try stdout_writer.interface.writeAll(target[0..got.out_len]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 

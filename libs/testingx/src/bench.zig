@@ -728,7 +728,6 @@ pub const B = struct {
     pub fn finish(self: *B) !bool {
         const writer = self.resolveWriter();
         self.executing = true;
-        defer writer.flush() catch {};
 
         if (self.options.help) {
             try printUsage(writer);
@@ -780,6 +779,7 @@ pub const B = struct {
                 if (bench_b.failed) ok = false;
             }
         }
+        try writer.flush();
         return ok;
     }
 

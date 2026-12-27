@@ -160,7 +160,7 @@ pub const EveryFaultReport = struct {
 pub fn everyFault(gpa: Allocator, base: Io, ctx: anytype, options: EveryFaultOptions) EveryFaultError!EveryFaultReport {
     if (!options.shard.valid()) return error.CheckFailed;
     var report: EveryFaultReport = .{ .seed = options.random_seed, .gpa = gpa };
-    var sites: std.ArrayListUnmanaged(Injected) = .empty;
+    var sites: std.ArrayList(Injected) = .empty;
     defer sites.deinit(gpa);
     const clean_run = try Run.init(gpa, base, options, &report, .all, &.{});
     defer clean_run.deinit();

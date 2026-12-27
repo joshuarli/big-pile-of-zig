@@ -364,7 +364,7 @@ test "a trace formats one line per record" {
     defer out.deinit();
     try t.format(&out.writer);
     try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, out.written(), "\n"));
-    try std.testing.expect(std.mem.startsWith(u8, out.written(), "     0   0 "));
+    try std.testing.expectStringStartsWith(out.written(), "     0   0 ");
 }
 
 test "keep counts what it cannot store, hashes it, and says so" {

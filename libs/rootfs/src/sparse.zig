@@ -13,7 +13,7 @@ const seek_data: c_int = if (builtin.os.tag == .macos) 4 else 3;
 const copy_chunk = 64 * 1024;
 
 pub fn holesFromAllocated(allocator: std.mem.Allocator, size: u64, ranges: []const Range) ![]const metadata.Hole {
-    var holes: std.ArrayListUnmanaged(metadata.Hole) = .empty;
+    var holes: std.ArrayList(metadata.Hole) = .empty;
     errdefer holes.deinit(allocator);
     var cursor: u64 = 0;
     for (ranges) |range| {
@@ -37,7 +37,7 @@ pub fn capture(allocator: std.mem.Allocator, fd: std.posix.fd_t, size: u64) ![]c
     const position = std.c.lseek(fd, 0, std.c.SEEK.CUR);
     if (position < 0) return error.ExtentReadFailed;
     defer _ = std.c.lseek(fd, position, std.c.SEEK.SET);
-    var holes: std.ArrayListUnmanaged(metadata.Hole) = .empty;
+    var holes: std.ArrayList(metadata.Hole) = .empty;
     errdefer holes.deinit(allocator);
     var cursor: u64 = 0;
     while (cursor < size) {
@@ -112,7 +112,7 @@ test "allocated ranges complement holes over every eight-byte layout" {
     defer arena.deinit();
     const alloc = arena.allocator();
     for (0..256) |mask| {
-        var ranges: std.ArrayListUnmanaged(Range) = .empty;
+        var ranges: std.ArrayList(Range) = .empty;
         for (0..8) |byte| {
             if (mask & (@as(usize, 1) << @intCast(byte)) != 0)
                 try ranges.append(alloc, .{ .offset = @intCast(byte), .length = 1 });

@@ -113,14 +113,14 @@ fn validateLogical(name: []const u8) MetaError!void {
     if (name.len == 0) return error.EmptyName;
     if (name.len > 127) return error.InvalidLogicalName;
     for (name) |c| {
-        if (c < 0x20 or c == 0x7f or std.mem.indexOfScalar(u8, "/\\:*?\"<>|", c) != null)
+        if (c < 0x20 or c == 0x7f or std.mem.findScalar(u8, "/\\:*?\"<>|", c) != null)
             return error.InvalidLogicalName;
     }
     if (!std.unicode.utf8ValidateSlice(name)) return error.InvalidLogicalName;
 }
 
 fn validateRaw(name: []const u8) MetaError!void {
-    if (name.len == 0 or name.len > 255 or std.mem.indexOfScalar(u8, name, 0) != null)
+    if (name.len == 0 or name.len > 255 or std.mem.findScalar(u8, name, 0) != null)
         return error.InvalidRawName;
 }
 
@@ -128,7 +128,7 @@ fn validateAce(ace: Ace) MetaError!void {
     const named = ace.tag == .named_user or ace.tag == .named_group;
     if (named) {
         if (ace.name.len == 0 or !std.unicode.utf8ValidateSlice(ace.name)) return error.InvalidAceName;
-        if (std.mem.indexOfScalar(u8, ace.name, '/') != null or std.mem.indexOfScalar(u8, ace.name, 0) != null)
+        if (std.mem.findScalar(u8, ace.name, '/') != null or std.mem.findScalar(u8, ace.name, 0) != null)
             return error.InvalidAceName;
     } else if (ace.name.len != 0) return error.InvalidAceName;
 }
@@ -174,6 +174,7 @@ fn aceLess(_: void, left: Ace, right: Ace) bool {
 fn canonicalXattrs(allocator: std.mem.Allocator, xattrs: []const Xattr) ![]const Xattr {
     if (xattrs.len == 0) return &.{};
     const copy = try allocator.dupe(Xattr, xattrs);
+    errdefer allocator.free(copy);
     for (copy) |item| {
         if (isTransportName(item.name)) return error.ReservedTransportName;
         switch (item.class) {
@@ -192,6 +193,7 @@ fn canonicalXattrs(allocator: std.mem.Allocator, xattrs: []const Xattr) ![]const
 fn canonicalAces(allocator: std.mem.Allocator, aces: []const Ace) ![]const Ace {
     if (aces.len == 0) return &.{};
     const copy = try allocator.dupe(Ace, aces);
+    errdefer allocator.free(copy);
     for (copy) |ace| try validateAce(ace);
     std.mem.sort(Ace, copy, {}, aceLess);
     for (copy[1..], 0..) |item, index| {
@@ -204,6 +206,7 @@ fn canonicalAces(allocator: std.mem.Allocator, aces: []const Ace) ![]const Ace {
 fn canonicalHoles(allocator: std.mem.Allocator, holes: []const Hole) ![]const Hole {
     if (holes.len == 0) return &.{};
     const copy = try allocator.dupe(Hole, holes);
+    errdefer allocator.free(copy);
     for (copy) |hole| {
         if (hole.length == 0) return error.ZeroLengthHole;
         _ = std.math.add(u64, hole.offset, hole.length) catch return error.HoleOverflow;
@@ -230,7 +233,7 @@ fn canonicalHoles(allocator: std.mem.Allocator, holes: []const Hole) ![]const Ho
             count += 1;
         }
     }
-    return copy[0..count];
+    return allocator.realloc(copy, count);
 }
 
 test "canonicalization sorts and rejects duplicate or invalid metadata" {

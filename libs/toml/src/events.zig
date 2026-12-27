@@ -85,18 +85,12 @@ pub const EventList = struct {
 
     fn append(context: *anyopaque, event: Event) Error!void {
         const self: *EventList = @ptrCast(@alignCast(context));
-        const retained = switch (event) {
+        try self.items.ensureUnusedCapacity(self.gpa, 1);
+        self.items.appendAssumeCapacity(switch (event) {
             .string => |text| Event{ .string = try self.gpa.dupe(u8, text) },
             .key => |text| Event{ .key = try self.gpa.dupe(u8, text) },
             else => event,
-        };
-        self.items.append(self.gpa, retained) catch |err| {
-            switch (retained) {
-                .string, .key => |text| self.gpa.free(text),
-                else => {},
-            }
-            return err;
-        };
+        });
     }
 };
 
@@ -149,7 +143,7 @@ pub fn checkXshPolicy(source: []const u8, events: []const Event, diagnostics: *D
             diagnostics,
             .unsupported_value,
             source,
-            std.mem.indexOfScalar(u8, source, '-') orelse 0,
+            std.mem.findScalar(u8, source, '-') orelse 0,
             "calendar values are not representable",
             .{},
         ),
@@ -159,7 +153,7 @@ pub fn checkXshPolicy(source: []const u8, events: []const Event, diagnostics: *D
                 diagnostics,
                 .overflow,
                 source,
-                std.mem.indexOf(u8, source, needle) orelse 0,
+                std.mem.find(u8, source, needle) orelse 0,
                 "non-finite floats are not representable",
                 .{},
             );
@@ -369,23 +363,15 @@ test "event, depth and input budgets reject oversized documents" {
     return error.ExpectedLimit;
 }
 
+fn readAndFree(gpa: std.mem.Allocator, source: []const u8) !void {
+    var diagnostics: Diagnostics = .empty;
+    var events = try parseToEvents(gpa, source, .{}, &diagnostics);
+    events.deinit();
+}
+
 test "allocation failure during an event read leaves no allocation behind" {
-    var index: usize = 0;
-    while (index < 12) : (index += 1) {
-        var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = index });
-        var diagnostics: Diagnostics = .empty;
-        const result = parseToEvents(
-            failing.allocator(),
-            "a = [1, \"x\"]\nb = { c = true }\n",
-            .{},
-            &diagnostics,
-        );
-        if (result) |value| {
-            var events = value;
-            events.deinit();
-        } else |err| {
-            try testing.expectEqual(error.OutOfMemory, err);
-        }
-        try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
-    }
+    // Enough keys and strings that the event list grows while it holds a copy.
+    try std.testing.checkAllAllocationFailures(testing.allocator, readAndFree, .{
+        "a = [1, \"x\", \"y\", \"z\\n\"]\nb = { c = true, d.e = 1_000 }\n[[t]]\nf = \"g\"\n[[t]]\nh = 'i'\n",
+    });
 }

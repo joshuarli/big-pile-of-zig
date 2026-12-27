@@ -750,7 +750,7 @@ fn blockSequenceEntry(r: *Reader) Error!void {
     r.s.skip();
     const dash_end = r.s.mark;
     try r.skipToToken();
-    if (r.atBlockEnd() or r.s.mark.line != line and r.column() <= r.indent()) {
+    if (r.atBlockEnd() or (r.s.mark.line != line and r.column() <= r.indent())) {
         if (!r.atBlockEnd() and !r.atIndicator('-')) return error.Unsupported;
         return r.emitEmpty(dash_end);
     }
@@ -772,7 +772,7 @@ fn indentlessSequenceEntry(r: *Reader) Error!void {
     r.s.skip();
     const dash_end = r.s.mark;
     try r.skipToToken();
-    if (r.atBlockEnd() or r.s.mark.line != line and r.column() <= r.indent()) {
+    if (r.atBlockEnd() or (r.s.mark.line != line and r.column() <= r.indent())) {
         if (!r.atBlockEnd() and !r.atIndicator('-') and !try r.atKey()) return error.Unsupported;
         return r.emitEmpty(dash_end);
     }
@@ -1372,7 +1372,7 @@ fn flowNode(r: *Reader, key: bool) Error!void {
     const props = try r.scanProps();
     if (props) |p| {
         try r.skipFlowSpace();
-        if (r.atFlowNodeEnd() or key and try r.atFlowValue(false)) return r.emitEmptyWith(p);
+        if (r.atFlowNodeEnd() or (key and try r.atFlowValue(false))) return r.emitEmptyWith(p);
     }
     switch (r.s.ch(0)) {
         '*' => return if (props == null) r.flowAlias(start, key) else error.Unsupported,

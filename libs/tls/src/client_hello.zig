@@ -3863,9 +3863,9 @@ test "encode: extras are framed and parse back" {
         .extra_extensions = &extras,
     });
     // The extension block ends with the caller's bytes, framed and unmodified.
-    try testing.expect(mem.endsWith(u8, msg, &.{
+    try testing.expectStringEndsWith(msg, &.{
         0x00, 0x39, 0x00, 0x04, 0xde, 0xad, 0xbe, 0xef,
-    }));
+    });
     // And the document still parses as a ClientHello.
     _ = try parse(msg, .{});
 }

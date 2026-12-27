@@ -298,7 +298,7 @@ fn flgFor(level: zlib.encode.Level) u8 {
     // The minimal FCHECK: (31 - r) % 31, r = (CMF*256 + FLEVEL<<6) % 31.
     const r = (@as(u16, 0x78) * 256 + @as(u16, flevel) * 64) % 31;
     const fcheck: u8 = @intCast((31 - r) % 31);
-    return flevel << 6 | fcheck;
+    return (flevel << 6) | fcheck;
 }
 
 /// RFC 1950 §2.2 — the trailer: the Adler-32 of the uncompressed data

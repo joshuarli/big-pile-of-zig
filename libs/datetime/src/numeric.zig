@@ -65,7 +65,7 @@ pub fn parse(alloc: std.mem.Allocator, text: []const u8) NumericError!Parsed {
     var range_error: c_int = 0;
     const status = datetime_long_double(converted.ptr, 0, -1, 0, null, 0, &consumed, &range_error, key_buffer[0..].ptr);
     if (status < 0) return error.HostFailure;
-    const end = std.mem.indexOfScalar(u8, key_buffer[0..], 0) orelse return error.KeyTooLong;
+    const end = std.mem.findScalar(u8, key_buffer[0..], 0) orelse return error.KeyTooLong;
     return .{
         .consumed = consumed,
         .range_error = range_error != 0,
@@ -83,7 +83,7 @@ pub fn format(
     requested_precision: ?i64,
     alternate: bool,
 ) NumericError!Formatted {
-    if (std.mem.indexOfScalar(u8, "fFeEgGaA", conversion) == null or conversion == 0)
+    if (std.mem.findScalar(u8, "fFeEgGaA", conversion) == null or conversion == 0)
         return error.InvalidConversion;
     const precision_value: c_int = if (requested_precision) |value| blk: {
         if (value < 0) return error.InvalidPrecision;

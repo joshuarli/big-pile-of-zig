@@ -22,8 +22,8 @@ pub fn parseCpuMax(text: []const u8) Error!CpuMax {
 }
 
 pub fn formatCpuMax(alloc: std.mem.Allocator, value: CpuMax) ![]const u8 {
-    const quota = if (value.quota == std.math.maxInt(i64)) "max" else try std.fmt.allocPrint(alloc, "{d}", .{value.quota});
-    return std.fmt.allocPrint(alloc, "{s} {d}", .{ quota, value.period });
+    const quota = if (value.quota == std.math.maxInt(i64)) "max" else try alloc.print("{d}", .{value.quota});
+    return alloc.print("{s} {d}", .{ quota, value.period });
 }
 
 pub fn cpuPercent(quota: i64) i64 {
@@ -33,7 +33,7 @@ pub fn cpuPercent(quota: i64) i64 {
 }
 
 pub fn scopeName(alloc: std.mem.Allocator, prefix: []const u8, pid: i64) ![]const u8 {
-    return std.fmt.allocPrint(alloc, "{s}-{d}.scope", .{ prefix, pid });
+    return alloc.print("{s}-{d}.scope", .{ prefix, pid });
 }
 
 pub fn formatProbe(value: CpuMax, writer: anytype) !void {

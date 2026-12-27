@@ -663,7 +663,7 @@ const Arrays = struct {
     counts: ifd.Field,
     offsets_bytes: []const u8,
     counts_bytes: []const u8,
-    endian: std.builtin.Endian,
+    endian: std.lang.Endian,
 
     fn offset(a: *const Arrays, i: u64) u64 {
         if (i >= a.offsets.count) return 0;
@@ -1168,7 +1168,7 @@ const gray1_pixels: [256][8]u8 = blk: {
     @setEvalBranchQuota(4000);
     var t: [256][8]u8 = undefined;
     for (&t, 0..) |*px, b| {
-        for (px, 0..) |*v, k| v.* = if (b >> (7 - k) & 1 != 0) 255 else 0;
+        for (px, 0..) |*v, k| v.* = if ((b >> (7 - k)) & 1 != 0) 255 else 0;
     }
     break :blk t;
 };
@@ -1213,7 +1213,7 @@ const Out = struct {
         else if (model == .ycbcr and !planar)
             .units
         else if (!planar and p.sample == .uint and (p.bits == 8 or p.bits == 16) and
-            (model == .rgb or model == .gray and p.photometric.? == 1) and p.spp == o.e.used)
+            (model == .rgb or (model == .gray and p.photometric.? == 1)) and p.spp == o.e.used)
             .copy
         else if (!planar and model == .gray and p.bits == 1 and p.spp == 1 and p.sample == .uint)
             .gray1
@@ -1340,7 +1340,7 @@ const TestPage = struct {
 
 /// A TIFF file of `pages`, each page's IFD and data together, in order.
 /// `loop` makes the last IFD's next offset point at the first.
-fn testFile(gpa: std.mem.Allocator, endian: std.builtin.Endian, big: bool, pages: []const TestPage, loop: bool) ![]u8 {
+fn testFile(gpa: std.mem.Allocator, endian: std.lang.Endian, big: bool, pages: []const TestPage, loop: bool) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     try out.appendSlice(gpa, if (endian == .little) "II" else "MM");
@@ -1504,19 +1504,19 @@ fn testFile(gpa: std.mem.Allocator, endian: std.builtin.Endian, big: bool, pages
     return out.toOwnedSlice(gpa);
 }
 
-fn testInt(comptime T: type, gpa: std.mem.Allocator, out: *std.ArrayList(u8), endian: std.builtin.Endian, v: T) !void {
+fn testInt(comptime T: type, gpa: std.mem.Allocator, out: *std.ArrayList(u8), endian: std.lang.Endian, v: T) !void {
     var b: [@sizeOf(T)]u8 = undefined;
     std.mem.writeInt(T, &b, v, endian);
     try out.appendSlice(gpa, &b);
 }
 
-fn testPut(buf: []u8, at: usize, big: bool, endian: std.builtin.Endian, v: u64) void {
+fn testPut(buf: []u8, at: usize, big: bool, endian: std.lang.Endian, v: u64) void {
     if (big) {
         std.mem.writeInt(u64, buf[at..][0..8], v, endian);
     } else std.mem.writeInt(u32, buf[at..][0..4], @intCast(v), endian);
 }
 
-fn testWord(gpa: std.mem.Allocator, out: *std.ArrayList(u8), endian: std.builtin.Endian, big: bool, v: u64) !void {
+fn testWord(gpa: std.mem.Allocator, out: *std.ArrayList(u8), endian: std.lang.Endian, big: bool, v: u64) !void {
     if (big) try testInt(u64, gpa, out, endian, v) else try testInt(u32, gpa, out, endian, @intCast(v));
 }
 
@@ -1579,16 +1579,16 @@ test "strips and tiles, chunky and planar, each compression and predictor, both 
     const compressions = [_]u16{ 1, 5, 8, 32773 };
     for (0..256) |round| {
         const spp: u16 = if (round % 2 == 0) 3 else 1;
-        const bits: u16 = if (round / 2 % 2 == 0) 8 else 16;
+        const bits: u16 = if ((round / 2) % 2 == 0) 8 else 16;
         const width = 1 + random.uintLessThan(u32, 40);
         const height = 1 + random.uintLessThan(u32, 40);
         const pixels = try gpa.alloc(u16, width * height * spp);
         defer gpa.free(pixels);
-        for (pixels, 0..) |*v, i| v.* = if (random.boolean()) @intCast(i * 7 % 256) else random.int(u16);
+        for (pixels, 0..) |*v, i| v.* = if (random.boolean()) @intCast((i * 7) % 256) else random.int(u16);
         if (bits == 8) for (pixels) |*v| {
             v.* &= 0xff;
         };
-        const compression = compressions[round / 4 % compressions.len];
+        const compression = compressions[(round / 4) % compressions.len];
         const pg: TestPage = .{
             .width = width,
             .height = height,
@@ -1596,13 +1596,13 @@ test "strips and tiles, chunky and planar, each compression and predictor, both 
             .bits = bits,
             .compression = compression,
             // As in libtiff, only LZW and Deflate data has a predictor.
-            .predictor = if (round / 16 % 2 == 0 or compression == 1 or compression == 32773) 1 else 2,
-            .planar = spp == 3 and round / 32 % 2 == 1,
-            .rows = if (round / 64 % 2 == 0) 0 else 1 + random.uintLessThan(u32, height + 2),
+            .predictor = if ((round / 16) % 2 == 0 or compression == 1 or compression == 32773) 1 else 2,
+            .planar = spp == 3 and (round / 32) % 2 == 1,
+            .rows = if ((round / 64) % 2 == 0) 0 else 1 + random.uintLessThan(u32, height + 2),
             .ifd_first = random.boolean(),
             .pixels = pixels,
         };
-        const endian: std.builtin.Endian = if (round / 128 % 2 == 0) .little else .big;
+        const endian: std.lang.Endian = if ((round / 128) % 2 == 0) .little else .big;
         const file = try testFile(gpa, endian, random.boolean(), &.{pg}, false);
         defer gpa.free(file);
         errdefer std.debug.print("round {} page {} {}\n", .{ round, pg, endian });
@@ -1803,8 +1803,8 @@ test "JPEG strips keep the tables an earlier strip's stream defines, as libjpeg 
     const s1_at = s0_at + s0.len;
     const file = comptime "II*\x00\x08\x00\x00\x00" ++ "\x0a\x00" ++
         testEntry(256, 3, 1, 8) ++ testEntry(257, 3, 1, 16) ++ testEntry(258, 3, 1, 8) ++
-        testEntry(259, 3, 1, 7) ++ testEntry(262, 3, 1, 1) ++ testEntry(273, 3, 2, s0_at | s1_at << 16) ++
-        testEntry(277, 3, 1, 1) ++ testEntry(278, 3, 1, 8) ++ testEntry(279, 3, 2, s0.len | s1.len << 16) ++
+        testEntry(259, 3, 1, 7) ++ testEntry(262, 3, 1, 1) ++ testEntry(273, 3, 2, s0_at | (s1_at << 16)) ++
+        testEntry(277, 3, 1, 1) ++ testEntry(278, 3, 1, 8) ++ testEntry(279, 3, 2, s0.len | (s1.len << 16)) ++
         testEntry(347, 7, tables.len, tables_at) ++ "\x00\x00\x00\x00" ++ tables ++ s0 ++ s1;
     var r: Io.Reader = .fixed(file);
     var d = Decoder.init(&r, .{});
@@ -1844,7 +1844,7 @@ test "JPEG YCbCr sampling past libjpeg's 1 to 4 is an error" {
     const file = comptime "II*\x00\x08\x00\x00\x00" ++ "\x09\x00" ++
         testEntry(256, 3, 1, 16) ++ testEntry(257, 3, 1, 16) ++ testEntry(258, 3, 1, 8) ++
         testEntry(259, 3, 1, 7) ++ testEntry(262, 3, 1, 6) ++ testEntry(273, 4, 1, 0) ++
-        testEntry(277, 3, 1, 3) ++ testEntry(279, 4, 1, 0) ++ testEntry(530, 3, 2, 300 | 2 << 16) ++
+        testEntry(277, 3, 1, 3) ++ testEntry(279, 4, 1, 0) ++ testEntry(530, 3, 2, 300 | (2 << 16)) ++
         "\x00\x00\x00\x00";
     var r: Io.Reader = .fixed(file);
     var d = Decoder.init(&r, .{});

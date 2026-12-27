@@ -77,7 +77,6 @@ const TicketSendError = ServerHandshake.TicketSendError;
 
 const compatibility_ccs_len = frame.header_len + 1;
 const handshake_header_len = 4;
-const max_client_leaf_pub_key = 1024;
 const max_new_session_tickets = handshake.max_post_handshake_new_session_tickets;
 const max_post_handshake_messages = handshake.max_post_handshake_messages;
 const max_retry_psk_identities = 8;
@@ -131,16 +130,6 @@ fn sendChainScenario(
     const record = (try server.sendServerFlight(out)).?;
     server.completeWrite();
     return record;
-}
-
-fn sendPreparedScenario(
-    server: *ServerHandshake,
-    certs_der: []const []const u8,
-    signer: signature.Signer,
-    out: []u8,
-) FlightError![]const u8 {
-    try setScenarioCredentials(server, certs_der, signer);
-    return (try server.sendServerFlight(out)).?;
 }
 
 fn sendTestFlight(self: *ServerHandshake, out: []u8) ![]const u8 {
@@ -382,52 +371,52 @@ fn injectClientHelloForTest(client: *ClientHandshake, msg: []const u8) void {
 // the published tarball doesn't include the fixtures module.
 // Issue #66.
 fn testCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.server_cert_der;
 }
 fn serverEcdsaCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.server_ecdsa_cert_der;
 }
 fn serverEcdsaScalar() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.server_ecdsa_scalar;
 }
 fn ed25519CertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.ed25519_cert_der;
 }
 fn ed25519Pkcs8Der() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.native_ed25519_pkcs8_der;
 }
 fn serverRsaPssCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.rsa_pss_cert_der;
 }
 fn serverRsaPssSignedCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.rsa_pss_signed_cert_der;
 }
 fn serverRsaPssKeyPem() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return f.rsa_pss_key_pem;
 }
 fn clientEcdsaCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.client_ecdsa_cert_der;
 }
 fn clientEcdsaScalar() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.client_ecdsa_scalar;
 }
@@ -615,7 +604,7 @@ fn rewriteSignatureSchemeListForTest(ext_data: []u8, schemes: []const SignatureS
     assert(schemes.len != 0);
     var i: usize = 2;
     while (i < ext_data.len) : (i += 2) {
-        const scheme = schemes[(i - 2) / 2 % schemes.len];
+        const scheme = schemes[((i - 2) / 2) % schemes.len];
         memx.writeInt(u16, ext_data[i..][0..2], @backingInt(scheme));
     }
 }
@@ -731,7 +720,7 @@ fn acceptWithSignatureSchemesForTest(
     ) orelse unreachable);
     var i: usize = 2;
     while (i < sig_algs.len) : (i += 2) {
-        const scheme = schemes[(i - 2) / 2 % schemes.len];
+        const scheme = schemes[((i - 2) / 2) % schemes.len];
         memx.writeInt(u16, sig_algs[i..][0..2], @backingInt(scheme));
     }
     var record: [1024]u8 = undefined;
@@ -6124,11 +6113,7 @@ test "handleRecord: client KeyUpdate(update_not_requested) ratchets rx only" {
         rx_ktls_0.key[0..rx_ktls_0.key_len],
         rx_ktls_1.key[0..rx_ktls_1.key_len],
     ));
-    try testing.expect(mem.eql(
-        u8,
-        tx_ktls_0.key[0..tx_ktls_0.key_len],
-        tx_ktls_1.key[0..tx_ktls_1.key_len],
-    ));
+    try testing.expectEqualStrings(tx_ktls_1.key[0..tx_ktls_1.key_len], tx_ktls_0.key[0..tx_ktls_0.key_len]);
     try testing.expectEqualSlices(u8, &(@as([8]u8, @splat(0))), &rx_ktls_1.rec_seq);
 
     var client_tx_1 = try server.rx.clone();

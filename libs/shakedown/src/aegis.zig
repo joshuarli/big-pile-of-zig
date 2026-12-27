@@ -164,6 +164,7 @@ pub fn BlockingGuarded(comptime T: type) type {
             }
             pub fn deinit(guard: *Guard, io: Io) void {
                 guard.owner.mutex.unlock(io);
+                guard.* = undefined;
             }
         };
     };

@@ -17,9 +17,6 @@ const print = std.debug.print;
 
 const snappy = @import("compress").snappy;
 
-/// Cap on the stream or input the harness will read into memory.
-const max_len = 1 << 30;
-
 pub fn main(init: std.process.Init) !u8 {
     const io = init.io;
     const arena = init.arena.allocator();
@@ -42,13 +39,13 @@ pub fn main(init: std.process.Init) !u8 {
 
     var write_buffer: [64 * 1024]u8 = undefined;
     var stdout_writer: Io.File.Writer = .init(.stdout(), io, &write_buffer);
-    defer stdout_writer.interface.flush() catch {};
 
     if (std.mem.eql(u8, args[1], "encode")) {
         _ = snappy.Writer.streamAll(&file_reader.interface, &stdout_writer.interface) catch |err| {
             print("snappy-oracle: {s}\n", .{@errorName(err)});
             return 1;
         };
+        try stdout_writer.interface.flush();
         return 0;
     }
     if (std.mem.eql(u8, args[1], "decode")) {
@@ -56,6 +53,7 @@ pub fn main(init: std.process.Init) !u8 {
             print("snappy-oracle: {s}\n", .{@errorName(err)});
             return 1;
         };
+        try stdout_writer.interface.flush();
         return 0;
     }
     print("snappy-oracle: unknown command '{s}'\n", .{args[1]});

@@ -167,7 +167,7 @@ const Builder = struct {
             }
             const entry = try keys.getOrPut(b.allocator, key.string);
             if (entry.found_existing) {
-                const message = try std.fmt.allocPrint(b.allocator, "duplicate key `{s}`", .{key.string});
+                const message = try b.allocator.print("duplicate key `{s}`", .{key.string});
                 return fail(b.diag, .duplicate_key, error.DuplicateKey, message, pair.key.start);
             }
             try pairs.append(b.allocator, .{ .key = key.string, .value = try b.build(pair.value, depth + 1, diag) });
@@ -334,7 +334,7 @@ pub const Stream = struct {
             if (cut) |end| {
                 text = try scratch.dupe(u8, s.buffer.items[0..end]);
                 const left = s.buffer.items.len - end;
-                std.mem.copyForwards(u8, s.buffer.items[0..left], s.buffer.items[end..]);
+                @memmove(s.buffer.items[0..left], s.buffer.items[end..]);
                 s.buffer.shrinkRetainingCapacity(left);
             } else {
                 if (s.buffer.items.len == 0) return null;
@@ -386,6 +386,7 @@ fn invalidUtf8(text: []const u8) ?usize {
     while (offset < text.len) {
         const length = std.unicode.utf8ByteSequenceLength(text[offset]) catch return offset;
         if (length > text.len - offset) return offset;
+        // ziglint-ignore: Z011 -- std has no replacement
         _ = std.unicode.utf8Decode(text[offset..][0..length]) catch return offset;
         offset += length;
     }
@@ -410,9 +411,9 @@ fn lastBreak(bytes: []const u8) usize {
 
 fn hasControl(text: []const u8) bool {
     for (text) |c| if ((c < 0x20 and c != '\n' and c != '\t') or c == 0x7f) return true;
-    return std.mem.indexOf(u8, text, "\xc2\x85") != null or
-        std.mem.indexOf(u8, text, "\xe2\x80\xa8") != null or
-        std.mem.indexOf(u8, text, "\xe2\x80\xa9") != null;
+    return std.mem.find(u8, text, "\xc2\x85") != null or
+        std.mem.find(u8, text, "\xe2\x80\xa8") != null or
+        std.mem.find(u8, text, "\xe2\x80\xa9") != null;
 }
 
 fn quoteNeeded(text: []const u8) bool {
@@ -420,11 +421,11 @@ fn quoteNeeded(text: []const u8) bool {
     if (std.mem.eql(u8, text, "---") or std.mem.eql(u8, text, "...")) return true;
     if (hasControl(text)) return true;
     if (schema.yaml11Typed(text)) return true;
-    if (std.mem.indexOfAny(u8, text, "\n\r\t") != null) return true;
-    if (std.mem.indexOfScalar(u8, ",[]{}&*!|>%@`\"'#", text[0]) != null) return true;
+    if (std.mem.findAny(u8, text, "\n\r\t") != null) return true;
+    if (std.mem.findScalar(u8, ",[]{}&*!|>%@`\"'#", text[0]) != null) return true;
     if (text[0] == ' ' or text[text.len - 1] == ' ') return true;
     if ((text[0] == '-' or text[0] == '?' or text[0] == ':') and (text.len == 1 or text[1] == ' ')) return true;
-    if (std.mem.indexOf(u8, text, " #") != null) return true;
+    if (std.mem.find(u8, text, " #") != null) return true;
     for (text, 0..) |c, i| {
         if (c == ':' and (i + 1 == text.len or text[i + 1] == ' ')) return true;
     }
@@ -433,7 +434,7 @@ fn quoteNeeded(text: []const u8) bool {
 
 fn writeString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     if (!quoteNeeded(text)) return w.writeAll(text);
-    if (!hasControl(text) and std.mem.indexOfAny(u8, text, "\n\r\t") == null) {
+    if (!hasControl(text) and std.mem.findAny(u8, text, "\n\r\t") == null) {
         try w.writeByte('\'');
         for (text) |c| {
             try w.writeByte(c);
@@ -505,17 +506,17 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
             if (std.math.isNan(f)) return w.writeAll(".nan");
             if (std.math.isInf(f)) return w.writeAll(if (f > 0) ".inf" else "-.inf");
             var scientific: [64]u8 = undefined;
-            const sci = std.fmt.bufPrint(&scientific, "{e}", .{f}) catch unreachable;
-            const e = std.mem.indexOfScalar(u8, sci, 'e').?;
+            const sci = std.mem.print(&scientific, "{e}", .{f}) catch unreachable;
+            const e = std.mem.findScalar(u8, sci, 'e').?;
             const exponent = std.fmt.parseInt(i16, sci[e + 1 ..], 10) catch unreachable;
             if (exponent < -5 or exponent > 15) {
                 const mantissa = sci[0..e];
-                try w.print("{s}{s}e{s}{d}", .{ mantissa, if (std.mem.indexOfScalar(u8, mantissa, '.') == null) ".0" else "", if (exponent >= 0) "+" else "", exponent });
+                try w.print("{s}{s}e{s}{d}", .{ mantissa, if (std.mem.findScalar(u8, mantissa, '.') == null) ".0" else "", if (exponent >= 0) "+" else "", exponent });
             } else {
                 var fixed: [64]u8 = undefined;
-                const decimal = std.fmt.bufPrint(&fixed, "{d}", .{f}) catch unreachable;
+                const decimal = std.mem.print(&fixed, "{d}", .{f}) catch unreachable;
                 try w.writeAll(decimal);
-                if (std.mem.indexOfScalar(u8, decimal, '.') == null) try w.writeAll(".0");
+                if (std.mem.findScalar(u8, decimal, '.') == null) try w.writeAll(".0");
             }
         },
         .bytes => |bytes| {
@@ -526,7 +527,7 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
             try w.writeAll(std.base64.standard.Encoder.encode(buf, bytes));
         },
         .string => |s| {
-            if (std.mem.indexOfScalar(u8, s, '\n') != null and !hasControl(s)) {
+            if (std.mem.findScalar(u8, s, '\n') != null and !hasControl(s)) {
                 var end = s.len;
                 while (end > 0 and s[end - 1] == '\n') : (end -= 1) {}
                 const trailing = s.len - end;
@@ -592,6 +593,9 @@ pub fn encode(allocator: Allocator, value: Value, writer: *std.Io.Writer) Error!
 pub fn encodeAlloc(allocator: Allocator, value: Value) Error![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
-    try encode(allocator, value, &out.writer);
+    encode(allocator, value, &out.writer) catch |err| return switch (err) {
+        error.WriteFailed => error.OutOfMemory,
+        else => err,
+    };
     return out.toOwnedSlice();
 }

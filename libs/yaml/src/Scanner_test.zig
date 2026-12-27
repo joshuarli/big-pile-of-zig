@@ -400,7 +400,7 @@ test "tabs: none before a token that opens a block collection (suite Y79Y, 6BCT)
         const got = try dump(testing.allocator, input);
         defer testing.allocator.free(got);
         errdefer std.debug.print("input: {s}\ngot:\n{s}\n", .{ input, got });
-        try testing.expect(std.mem.endsWith(u8, got, "a tab character cannot indent a block collection\n"));
+        try testing.expectStringEndsWith(got, "a tab character cannot indent a block collection\n");
     }
     // A tab before a scalar is separation, and so is one after a key.
     try expectTokens("-\t-1\n- foo:\t bar\n- - baz\n  -\tbaz\n",
@@ -478,7 +478,7 @@ test "an implicit key is one line and at most 1024 characters" {
     // 1024 is allowed.
     const got_ok = try dump(gpa, long[1..]);
     defer gpa.free(got_ok);
-    try testing.expect(std.mem.startsWith(u8, got_ok, "+STR\n+MAP\n?\n"));
+    try testing.expectStringStartsWith(got_ok, "+STR\n+MAP\n?\n");
 
     // Two lines are a plain scalar, and no key.
     try expectTokens("a\nb: c\n",
@@ -864,7 +864,7 @@ test "block scalar errors (suite 2G84, 5LLU, S98Z, W9L4, Y79Y/000)" {
         const got = try dump(testing.allocator, case[0]);
         defer testing.allocator.free(got);
         errdefer std.debug.print("input: {s}\ngot:\n{s}\n", .{ case[0], got });
-        try testing.expect(std.mem.endsWith(u8, got, "ERROR " ++ case[1] ++ "\n"));
+        try testing.expectStringEndsWith(got, "ERROR " ++ case[1] ++ "\n");
     }
 }
 
@@ -911,7 +911,7 @@ test "directive errors (suite H7TQ, MUS6/00)" {
         const got = try dump(testing.allocator, case[0]);
         defer testing.allocator.free(got);
         errdefer std.debug.print("input: {s}\ngot:\n{s}\n", .{ case[0], got });
-        try testing.expect(std.mem.endsWith(u8, got, "ERROR " ++ case[1] ++ "\n"));
+        try testing.expectStringEndsWith(got, "ERROR " ++ case[1] ++ "\n");
     }
 }
 
@@ -973,7 +973,7 @@ test "tag errors (suite U99R, LHL4)" {
         const got = try dump(testing.allocator, case[0]);
         defer testing.allocator.free(got);
         errdefer std.debug.print("input: {s}\ngot:\n{s}\n", .{ case[0], got });
-        try testing.expect(std.mem.endsWith(u8, got, "ERROR " ++ case[1] ++ "\n"));
+        try testing.expectStringEndsWith(got, "ERROR " ++ case[1] ++ "\n");
     }
 }
 

@@ -145,6 +145,7 @@ fn chunkedMatchImpl(
             chunk_paths,
             path_offset,
             flags,
+            allocator,
             out,
             chunk_start,
         );
@@ -207,10 +208,8 @@ pub export fn zlob_match_paths(
         return zlob_flags.ZLOB_NOSPACE;
     defer compiled.deinit();
 
-    var matches = std.array_list.AlignedManaged([]const u8, null)
-        .initCapacity(allocator, @min(path_count, STR_CHUNK)) catch
-        std.array_list.AlignedManaged([]const u8, null).init(allocator);
-    defer matches.deinit();
+    var matches = std.ArrayList([]const u8).initCapacity(allocator, @min(path_count, STR_CHUNK)) catch std.ArrayList([]const u8).empty;
+    defer matches.deinit(allocator);
 
     chunkedMatchFromCStr(.slices, &compiled, paths, path_count, 0, zflags, &matches) catch
         return zlob_flags.ZLOB_NOSPACE;
@@ -291,10 +290,8 @@ pub export fn zlob_match_paths_at(
         return zlob_flags.ZLOB_NOSPACE;
     defer compiled.deinit();
 
-    var matches = std.array_list.AlignedManaged([]const u8, null)
-        .initCapacity(allocator, @min(path_count, STR_CHUNK)) catch
-        std.array_list.AlignedManaged([]const u8, null).init(allocator);
-    defer matches.deinit();
+    var matches = std.ArrayList([]const u8).initCapacity(allocator, @min(path_count, STR_CHUNK)) catch std.ArrayList([]const u8).empty;
+    defer matches.deinit(allocator);
 
     chunkedMatchFromCStr(.slices, &compiled, paths, path_count, path_offset, zflags, &matches) catch
         return zlob_flags.ZLOB_NOSPACE;
@@ -501,17 +498,15 @@ fn matchIndicesFromCStrPaths(
 
     const path_offset = if (base_path) |bp| compiled_pattern.computePathOffset(bp) else 0;
 
-    var indices = std.array_list.AlignedManaged(usize, null)
-        .initCapacity(allocator, @min(path_count, STR_CHUNK)) catch
-        std.array_list.AlignedManaged(usize, null).init(allocator);
+    var indices = std.ArrayList(usize).initCapacity(allocator, @min(path_count, STR_CHUNK)) catch std.ArrayList(usize).empty;
 
     chunkedMatchFromCStr(.indices, &compiled, paths, path_count, path_offset, zflags, &indices) catch {
-        indices.deinit();
+        indices.deinit(allocator);
         return zlob_flags.ZLOB_NOSPACE;
     };
 
-    const owned = indices.toOwnedSlice() catch {
-        indices.deinit();
+    const owned = indices.toOwnedSlice(allocator) catch {
+        indices.deinit(allocator);
         return zlob_flags.ZLOB_NOSPACE;
     };
     return writeIndicesResult(out, owned);

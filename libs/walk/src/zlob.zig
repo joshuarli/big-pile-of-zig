@@ -138,7 +138,7 @@ pub const zlob_t = extern struct {
                 .closedir = @ptrCast(self.zlo_closedir),
             };
         }
-        return walker.AltFs.real_fs;
+        return .real_fs;
     }
 };
 
@@ -401,7 +401,7 @@ inline fn dooffsSlots(flags: ZlobFlags, pzlob: *const zlob_t) usize {
     return if (flags.dooffs) pzlob.zlo_offs else 0;
 }
 
-const PatternInfo = struct {
+pub const PatternInfo = struct {
     literal_prefix: []const u8, // e.g., "src/foo" from "src/foo/*.txt"
     wildcard_start_pos: usize, // Where wildcards begin in pattern
     has_recursive: bool, // Contains **
@@ -493,7 +493,7 @@ pub fn analyzePattern(pattern: []const u8, flags: ZlobFlags) PatternInfo {
     }
 
     if (info.wildcard_suffix.len > 0) {
-        const sep_pos = mem.lastIndexOf(u8, info.wildcard_suffix, "/");
+        const sep_pos = mem.findLast(u8, info.wildcard_suffix, "/");
         if (sep_pos) |pos| {
             const dir_part = info.wildcard_suffix[0..pos];
             info.has_dir_wildcards = pattern_context_internal.hasWildcards(dir_part, flags);
@@ -524,18 +524,6 @@ pub fn analyzePattern(pattern: []const u8, flags: ZlobFlags) PatternInfo {
     }
 
     return info;
-}
-
-inline fn matchWithAlternatives(name: []const u8, alternatives: []const []const u8) bool {
-    for (alternatives) |alt| {
-        const ctx = PatternContext.init(alt);
-        if (ctx.single_suffix_matcher) |batched| {
-            if (batched.matchSuffix(name)) return true;
-        } else if (fnmatch_impl.fnmatchWithContext(&ctx, name, .{})) {
-            return true;
-        }
-    }
-    return false;
 }
 
 inline fn matchWithAlternativesExtglob(name: []const u8, alternatives: []const []const u8, enable_extglob: bool) bool {
@@ -833,9 +821,9 @@ fn globSingle(allocator: std.mem.Allocator, pattern: []const u8, brace_parsed: ?
 /// starts with '.' (POSIX: `.*` matches `..`). Conservative: any ".." text or
 /// any component starting with '.' after the first wildcard/brace counts.
 fn patternMayEscapeStartDir(pattern: []const u8) bool {
-    const first_magic = std.mem.indexOfAny(u8, pattern, "*?[{") orelse return false;
+    const first_magic = std.mem.findAny(u8, pattern, "*?[{") orelse return false;
     const tail = pattern[first_magic..];
-    if (std.mem.indexOf(u8, tail, "..") != null) return true;
+    if (std.mem.find(u8, tail, "..") != null) return true;
     var i: usize = 0;
     while (i < tail.len) : (i += 1) {
         if (tail[i] == '.' and (i == 0 or tail[i - 1] == '/' or tail[i - 1] == '{' or tail[i - 1] == ','))
@@ -947,7 +935,7 @@ fn globSingleInner(allocator: std.mem.Allocator, pattern: []const u8, brace_pars
     // Only use recursive glob handling if ZLOB_DOUBLESTAR_RECURSIVE is set
     // Without it, ** is treated as * (glibc-compatible behavior)
     if (flags.doublestar_recursive) {
-        if (mem.indexOf(u8, effective_pattern, "**")) |double_star_pos| {
+        if (mem.find(u8, effective_pattern, "**")) |double_star_pos| {
             var dirname_buf: [4096:0]u8 = undefined;
             var dirname: []const u8 = ".";
             var pattern_from_doublestar: []const u8 = effective_pattern;
@@ -1060,7 +1048,7 @@ const expandTilde = utils.expandTilde;
 /// Absoluteness is POSIX: the path starts with `/`.
 pub fn globAt(allocator: std.mem.Allocator, io: Io, base_path: []const u8, pattern: [*:0]const u8, flags: c_int, errfunc: zlob_errfunc_t, pzlob: *zlob_t) !?void {
     // Validate that base_path is absolute
-    if (base_path.len == 0 or !std.fs.path.isAbsolute(base_path)) {
+    if (base_path.len == 0 or !std.Io.Dir.path.isAbsolute(base_path)) {
         return error.Aborted;
     }
 
@@ -1100,29 +1088,17 @@ fn globInternalSlice(allocator: std.mem.Allocator, pattern: []const u8, flags: c
 
     // Handle tilde expansion (requires allocation for the expanded pattern)
     var expanded_pattern: ?[:0]const u8 = null;
-    defer if (expanded_pattern) |exp| {
-        allocator.free(exp[0 .. exp.len + 1]);
-    };
+    defer if (expanded_pattern) |exp| allocator.free(exp);
 
     if (gf.tilde and pattern.len > 0 and pattern[0] == '~') {
         // Need null-terminated pattern for expandTilde
-        const pattern_z = try allocator.allocSentinel(u8, pattern.len, 0);
-        @memcpy(pattern_z, pattern);
+        const pattern_z = try allocator.dupeSentinel(u8, pattern, 0);
+        defer allocator.free(pattern_z);
 
-        const result = try expandTilde(allocator, pattern_z, gf);
-        if (result == null) {
-            allocator.free(pattern_z[0 .. pattern.len + 1]);
-            return null;
-        }
-
-        if (result.?.ptr == pattern_z.ptr) {
-            // No expansion happened, free the temp allocation
-            allocator.free(pattern_z[0 .. pattern.len + 1]);
-        } else {
-            // Expansion happened, free the temp and keep expanded
-            allocator.free(pattern_z[0 .. pattern.len + 1]);
+        const result = try expandTilde(allocator, pattern_z, gf) orelse return null;
+        if (result.ptr != pattern_z.ptr) {
             expanded_pattern = result;
-            pattern_slice = expanded_pattern.?;
+            pattern_slice = result;
         }
     }
 
@@ -1237,19 +1213,15 @@ fn globBraceExpand(allocator: std.mem.Allocator, pattern: []const u8, flags: Zlo
         temp_pzlob.zlo_pathc = 0;
         temp_pzlob.zlo_pathv = null;
         temp_pzlob.zlo_offs = 0;
+        defer globfreeInternal(allocator, &temp_pzlob);
 
         // NOCHECK applies to the whole braced pattern (below), not to each
         // alternative: an alternative that matches nothing adds nothing.
         _ = try globSingle(allocator, exp_slice, null, flags.without(.{ .append = true, .nocheck = true }), errfunc, &temp_pzlob, gitignore_filter, io, base_dir, fs_provider);
 
-        // Copy each path's bytes into the shared buffer, then release the
-        // sub-glob's result set.
-        if (temp_pzlob.zlo_pathc > 0) {
-            for (0..temp_pzlob.zlo_pathc) |i| {
-                const path_ptr: [*]const u8 = @ptrCast(temp_pzlob.zlo_pathv[i]);
-                try all_results.appendPath(path_ptr[0..temp_pzlob.zlo_pathlen[i]]);
-            }
-            globfreeInternal(allocator, &temp_pzlob);
+        for (0..temp_pzlob.zlo_pathc) |i| {
+            const path_ptr: [*]const u8 = @ptrCast(temp_pzlob.zlo_pathv[i]);
+            try all_results.appendPath(path_ptr[0..temp_pzlob.zlo_pathlen[i]]);
         }
     }
 
@@ -1324,7 +1296,7 @@ fn globRecursive(allocator: std.mem.Allocator, pattern: []const u8, dirname: []c
     const info = analyzePattern(pattern, flags);
 
     // Split pattern at **
-    const double_star_pos = mem.indexOf(u8, pattern, "**") orelse return globInSingleDirWithFnmatch(allocator, pattern, dirname, flags, errfunc, pzlob, directories_only, gitignore_filter, brace_parsed, io, base_dir, fs_provider);
+    const double_star_pos = mem.find(u8, pattern, "**") orelse return globInSingleDirWithFnmatch(allocator, pattern, dirname, flags, errfunc, pzlob, directories_only, gitignore_filter, brace_parsed, io, base_dir, fs_provider);
 
     var after_double_star = pattern[double_star_pos + 2 ..];
 
@@ -1442,7 +1414,7 @@ fn globRecursive(allocator: std.mem.Allocator, pattern: []const u8, dirname: []c
         }
 
         // Parse dir components from after_double_star
-        const last_slash_in_ads = mem.lastIndexOf(u8, after_double_star, "/");
+        const last_slash_in_ads = mem.findLast(u8, after_double_star, "/");
         if (last_slash_in_ads) |last_slash| {
             file_pattern = after_double_star[last_slash + 1 ..];
             const dir_path = after_double_star[0..last_slash];
@@ -2027,7 +1999,7 @@ fn globRecursiveWalk(
         // Check if the path contains the dir_components in order
         if (has_dir_components) {
             // Find the parent directory path
-            const last_slash = mem.lastIndexOf(u8, entry.path, "/") orelse continue;
+            const last_slash = mem.findLast(u8, entry.path, "/") orelse continue;
             const parent_path = entry.path[0..last_slash];
 
             // Check if dir_components match at the end of parent_path
@@ -2239,7 +2211,7 @@ const ParallelGlobSink = struct {
         if (is_dir != self.info.directories_only) return .cont;
 
         if (rec_pattern.dir_components.len > 0) {
-            const last_slash = mem.lastIndexOf(u8, rel_path, "/") orelse return .cont;
+            const last_slash = mem.findLast(u8, rel_path, "/") orelse return .cont;
             const parent_path = rel_path[0..last_slash];
             if (!matchDirComponents(parent_path, rec_pattern.dir_components, rec_pattern.dir_component_alternatives, self.dir_contexts, self.enable_extglob)) {
                 return .cont;

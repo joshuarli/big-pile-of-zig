@@ -150,7 +150,7 @@ pub const Walker = struct {
             .root = root,
             .options = options,
             .stack = .empty,
-            .root_name = try alloc.dupe(u8, std.fs.path.basename(root_name)),
+            .root_name = try alloc.dupe(u8, std.Io.Dir.path.basename(root_name)),
         };
         errdefer self.deinit(alloc, io);
         self.extra = if (options.sources.extra_ignore) |text| try GitIgnore.parse(backing, text) else null;
@@ -245,10 +245,10 @@ pub const Walker = struct {
         }
         var failure: ?Io.Dir.Iterator.Error = null;
         while (true) {
-            const item = open.iter.next(io) catch |err| {
+            const item = (open.iter.next(io) catch |err| {
                 failure = err;
                 break;
-            } orelse break;
+            }) orelse break;
             if (self.skipped(item.name)) continue;
             const name = try backing.dupe(u8, item.name);
             items.append(backing, .{ .name = name, .kind = self.kindOf(open.dir, io, item) }) catch |err| {
@@ -309,7 +309,7 @@ pub const Walker = struct {
         const path = if (rel.len == 0)
             try backing.dupe(u8, file)
         else
-            try std.fs.path.join(backing, &.{ rel, file });
+            try std.Io.Dir.path.join(backing, &.{ rel, file });
         defer backing.free(path);
         const text = try self.root.readAlloc(io, backing, path, 1024 * 1024);
         defer backing.free(text);
@@ -356,7 +356,7 @@ pub const Walker = struct {
 
     fn matchesExt(self: *const Walker, name: []const u8) bool {
         if (self.options.exts.len == 0) return true;
-        const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return self.options.include_no_ext;
+        const dot = std.mem.findScalarLast(u8, name, '.') orelse return self.options.include_no_ext;
         if (dot == 0) return self.options.include_no_ext;
         const ext = name[dot + 1 ..];
         for (self.options.exts) |wanted| {
@@ -382,6 +382,7 @@ pub const Walker = struct {
         if (!self.started) {
             self.started = true;
             self.push(backing, io, self.start) catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
                 try self.fail(.open, if (self.start.len == 0) "." else self.start, err);
                 return error.DescendFailed;
             };
@@ -389,10 +390,10 @@ pub const Walker = struct {
         while (self.stack.items.len != 0) {
             if (self.unopened) return error.DescendFailed;
             const frame = &self.stack.items[self.stack.items.len - 1];
-            const item = self.pull(frame, io) catch |err| {
+            const item = (self.pull(frame, io) catch |err| {
                 try self.fail(.read, frame.rel, err);
                 return error.EntryFailed;
-            } orelse {
+            }) orelse {
                 var done = self.stack.pop().?;
                 done.deinit(backing, io);
                 continue;
@@ -400,7 +401,7 @@ pub const Walker = struct {
             const rel = if (frame.rel.len == 0)
                 try backing.dupe(u8, item.name)
             else
-                try std.fs.path.join(backing, &.{ frame.rel, item.name });
+                try std.Io.Dir.path.join(backing, &.{ frame.rel, item.name });
             var returned = false;
             defer if (!returned) backing.free(rel);
             const name = rel[rel.len - item.name.len ..];
@@ -508,7 +509,7 @@ pub fn glob(
     pattern: []const u8,
     recursive: bool,
 ) GlobError![][]const u8 {
-    if (std.mem.indexOfScalar(u8, pattern, 0) != null) return error.NulInPattern;
+    if (std.mem.findScalar(u8, pattern, 0) != null) return error.NulInPattern;
     if (pattern.len != 0 and pattern[0] == '/') return error.AbsolutePattern;
     var components: std.ArrayList([]const u8) = .empty;
     defer components.deinit(alloc);
@@ -543,7 +544,10 @@ fn readDirNames(alloc: Allocator, io: Io, root: rootfs.Root, rel: []const u8) Gl
     const dir = openDir(root, rel) catch return error.ReadFailed;
     defer dir.close(io);
     var names: std.ArrayList([]const u8) = .empty;
-    errdefer names.deinit(alloc);
+    errdefer {
+        for (names.items) |name| alloc.free(name);
+        names.deinit(alloc);
+    }
     var iter = dir.iterate();
     while (true) {
         const entry = iter.next(io) catch return error.ReadFailed;
@@ -553,7 +557,8 @@ fn readDirNames(alloc: Allocator, io: Io, root: rootfs.Root, rel: []const u8) Gl
             error.FileNotFound => continue,
             else => return error.ReadFailed,
         };
-        try names.append(alloc, try alloc.dupe(u8, item.name));
+        try names.ensureUnusedCapacity(alloc, 1);
+        names.appendAssumeCapacity(try alloc.dupe(u8, item.name));
     }
     std.mem.sort([]const u8, names.items, {}, lessName);
     return names.toOwnedSlice(alloc);
@@ -561,7 +566,7 @@ fn readDirNames(alloc: Allocator, io: Io, root: rootfs.Root, rel: []const u8) Gl
 
 fn joinComponent(alloc: Allocator, prefix: []const u8, name: []const u8) ![]u8 {
     if (prefix.len == 0) return alloc.dupe(u8, name);
-    return std.fs.path.join(alloc, &.{ prefix, name });
+    return std.Io.Dir.path.join(alloc, &.{ prefix, name });
 }
 
 fn expand(
@@ -574,7 +579,8 @@ fn expand(
     matches: *std.ArrayList([]const u8),
 ) GlobError!void {
     if (index == components.len) {
-        try matches.append(alloc, try alloc.dupe(u8, if (output.len == 0) "." else output));
+        try matches.ensureUnusedCapacity(alloc, 1);
+        matches.appendAssumeCapacity(try alloc.dupe(u8, if (output.len == 0) "." else output));
         return;
     }
     const component = components[index];
@@ -607,9 +613,10 @@ fn expand(
         for (names) |name| {
             if (!include_hidden and name.len != 0 and name[0] == '.') continue;
             if (!componentMatchesInner(component, name)) continue;
+            try matches.ensureUnusedCapacity(alloc, 1);
             const next = try joinComponent(alloc, output, name);
             if (index + 1 == components.len) {
-                try matches.append(alloc, next);
+                matches.appendAssumeCapacity(next);
             } else {
                 defer alloc.free(next);
                 const stat = root.statNoFollow(io, next) catch |err| switch (err) {
@@ -622,6 +629,7 @@ fn expand(
         }
         return;
     }
+    try matches.ensureUnusedCapacity(alloc, 1);
     const next = try joinComponent(alloc, output, component);
     if (index + 1 == components.len) {
         _ = root.stat(io, next) catch |err| {
@@ -631,7 +639,7 @@ fn expand(
                 else => error.ReadFailed,
             };
         };
-        try matches.append(alloc, next);
+        matches.appendAssumeCapacity(next);
         return;
     }
     defer alloc.free(next);

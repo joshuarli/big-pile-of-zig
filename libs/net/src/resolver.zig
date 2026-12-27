@@ -38,8 +38,8 @@ pub const ReverseError = error{ OutOfMemory, LookupFailed, Unsupported };
 /// leading zeros, or an IPv6 address without a zone.
 pub fn parseIp(text: []const u8) ?Io.net.IpAddress {
     if (parseIp4(text)) |bytes| return .{ .ip4 = .{ .bytes = bytes, .port = 0 } };
-    if (std.mem.indexOfScalar(u8, text, '%') != null) return null;
-    if (std.mem.indexOfScalar(u8, text, ':') == null) return null;
+    if (std.mem.findScalar(u8, text, '%') != null) return null;
+    if (std.mem.findScalar(u8, text, ':') == null) return null;
     const address = Io.net.Ip6Address.parse(text, 0) catch return null;
     return .{ .ip6 = .{ .bytes = address.bytes, .port = 0 } };
 }
@@ -306,7 +306,7 @@ pub fn parseNameservers(allocator: std.mem.Allocator, text: []const u8) error{Ou
     errdefer servers.deinit(allocator);
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |raw| {
-        const line = raw[0 .. std.mem.indexOfScalar(u8, raw, '#') orelse raw.len];
+        const line = raw[0 .. std.mem.findScalar(u8, raw, '#') orelse raw.len];
         var words = std.mem.tokenizeAny(u8, line, " \t\r\x0b\x0c");
         const keyword = words.next() orelse continue;
         if (!std.mem.eql(u8, keyword, "nameserver")) continue;
@@ -324,7 +324,7 @@ pub fn parseServer(allocator: std.mem.Allocator, text: []const u8, diagnostic: *
     dns.validateName(text) catch return error.InvalidName;
     if (socketAddress(text)) |address| return address;
     if (parseIp(text)) |address| return withPort(address, 53);
-    const colon = std.mem.lastIndexOfScalar(u8, text, ':');
+    const colon = std.mem.findScalarLast(u8, text, ':');
     const port: u16, const host = if (colon) |at| blk: {
         const value = std.fmt.parseInt(u16, text[at + 1 ..], 10) catch break :blk .{ 53, text };
         break :blk .{ value, text[0..at] };
@@ -336,7 +336,7 @@ pub fn parseServer(allocator: std.mem.Allocator, text: []const u8, diagnostic: *
 }
 
 fn socketAddress(text: []const u8) ?Io.net.IpAddress {
-    const colon = std.mem.lastIndexOfScalar(u8, text, ':') orelse return null;
+    const colon = std.mem.findScalarLast(u8, text, ':') orelse return null;
     const port = parsePort(text[colon + 1 ..]) orelse return null;
     const host = text[0..colon];
     if (host.len >= 2 and host[0] == '[' and host[host.len - 1] == ']') {

@@ -91,3 +91,18 @@ test "musl projects the pinned locale months without falling back to C" {
     try testing.expectEqualStrings("11月", japanese.abbreviated_months[10]);
     try testing.expectError(error.Unavailable, datetime.locale.timeInfo(alloc, "no_SUCH.locale"));
 }
+
+test "numbers and locales free what they took when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            var parsed = try datetime.numeric.parse(gpa, "1.5");
+            parsed.deinit(gpa);
+            var formatted = try datetime.numeric.format(gpa, "1.5", 'f', 2, false);
+            formatted.deinit(gpa);
+            var numbers = try datetime.locale.numericInfo(gpa, "C");
+            numbers.deinit(gpa);
+            var months = try datetime.locale.timeInfo(gpa, "C");
+            months.deinit(gpa);
+        }
+    }.run, .{});
+}

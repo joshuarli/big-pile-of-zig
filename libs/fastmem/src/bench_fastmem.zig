@@ -1276,7 +1276,7 @@ fn fieldNames(comptime T: type) []const [:0]const u8 {
 /// (`docs/slop/bench-design.md`, `bench/fastmem_bench/jsonl.py`). Zig 0.17
 /// renamed the `std.builtin.Optimize` tags to lowercase, so `@tagName` no
 /// longer produces it.
-fn optimizeName(mode: std.builtin.Optimize) []const u8 {
+fn optimizeName(mode: std.lang.Optimize) []const u8 {
     return switch (mode) {
         .debug => "Debug",
         .safe => "ReleaseSafe",

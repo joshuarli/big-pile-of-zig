@@ -457,7 +457,7 @@ pub const Decoder = struct {
                 // after another escape it is an error; the slow path has
                 // it.)
                 if (src.len - i < 3 or src[i] != 0x1B or d.iso.output) break;
-                const state: IsoState = switch (@as(u16, src[i + 1]) << 8 | src[i + 2]) {
+                const state: IsoState = switch ((@as(u16, src[i + 1]) << 8) | src[i + 2]) {
                     0x2842 => .ascii,
                     0x284A => .roman,
                     0x2849 => .katakana,

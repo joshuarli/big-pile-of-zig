@@ -3,8 +3,8 @@
 //! A fix pass is: lint, collect the edits, splice them into the source, and
 //! re-parse. Nothing is written unless the spliced source parses, so a bad
 //! fix can break a build at worst in the fixer's own tests, never in a repo.
-//! Passes repeat until no rule offers an edit, because wrapping one line
-//! often leaves a shorter line that still exceeds the limit.
+//! Passes repeat until no rule offers an edit, because one edit can expose
+//! another: a deleted duplicate can leave its twin unused.
 
 const std = @import("std");
 const Io = std.Io;
@@ -230,8 +230,12 @@ const TaggedFix = struct {
 };
 
 fn taggedLessThan(_: void, lhs: TaggedFix, rhs: TaggedFix) bool {
-    if (lhs.fix.start != rhs.fix.start) return lhs.fix.start < rhs.fix.start;
-    return lhs.fix.end < rhs.fix.end;
+    return fixLessThan({}, lhs.fix, rhs.fix);
+}
+
+fn fixLessThan(_: void, lhs: Linter.Fix, rhs: Linter.Fix) bool {
+    if (lhs.start != rhs.start) return lhs.start < rhs.start;
+    return lhs.end < rhs.end;
 }
 
 fn groupFixCount(groups: []const Group) usize {
@@ -247,6 +251,8 @@ fn applyGroups(allocator: Allocator, source: [:0]const u8, groups: []const Group
     var all: std.ArrayList(Linter.Fix) = .empty;
     defer all.deinit(allocator);
     for (groups) |group| try all.appendSlice(allocator, group);
+    // One diagnostic's edits can stand inside another's: `((a / b) % c) * d`.
+    std.mem.sort(Linter.Fix, all.items, {}, fixLessThan);
 
     const combined = try applyFixes(allocator, source, all.items);
     if (try parses(allocator, combined)) return combined;
@@ -329,245 +335,38 @@ fn fixWith(config: Config, source: [:0]const u8) !?[:0]u8 {
     return fixSource(testing.allocator, source, filter, &stats);
 }
 
-test "fixSource: wraps a long call at its commas" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
+test "fixSource: only offers edits a rule wants, on a source it can parse and rewrite" {
+    const redundant = "const x: u8 = @as(u8, 1);\n";
+    const unchanged = [_]struct { Config, [:0]const u8 }{
+        .{ .{}, "const x: u8 = 1;\n" },
+        .{ .{}, "const x: u8 = @as(u8, 1\n" },
+        .{ .{ .rules = .{ .Z018 = .{ .enabled = false } } }, redundant },
+        .{ .{}, "// ziglint-ignore: Z018\n" ++ redundant },
+        .{ .{}, "// ziglint-ignore-start: Z018\n" ++ redundant ++ "// ziglint-ignore-end: Z018\n" },
+        // The renderer would rewrite every line ending, a bigger change than the fix.
+        .{ .{}, "const x: u8 = @as(u8, 1);\r\n" },
+    };
+    for (unchanged) |case| try testing.expectEqual(null, try fixWith(case[0], case[1]));
+}
+
+test "fixSource: rewrites outside an ignored block, once, to zig fmt output" {
     const source =
-        \\const x = some_function(parameter_one, parameter_two, parameter_three);
+        \\// ziglint-ignore-start: Z018
+        \\const kept: u8 = @as(u8, 1);
+        \\// ziglint-ignore-end: Z018
+        \\const   x: u8 = @as(u8, 1);
         \\
     ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
+    const fixed = (try fixWith(.{}, source)).?;
     defer testing.allocator.free(fixed);
-
     try testing.expectEqualStrings(
-        \\const x = some_function(
-        \\    parameter_one,
-        \\    parameter_two,
-        \\    parameter_three,
-        \\);
+        \\// ziglint-ignore-start: Z018
+        \\const kept: u8 = @as(u8, 1);
+        \\// ziglint-ignore-end: Z018
+        \\const x: u8 = 1;
         \\
     , fixed);
-    try testing.expect(stats.fixes_applied > 0);
-}
-
-test "fixSource: leaves a short line alone" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    try testing.expectEqual(null, try fixWith(config, "const x = 1;\n"));
-}
-
-test "fixSource: leaves a long line with no commas alone" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 20 } } };
-    const source = "const a_name_that_is_long = undeclared_value;\n";
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: does not wrap when only the comment is long" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source = "const x = f(a, b); // a long trailing comment that overflows\n";
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: does not touch multiline string content" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 20 } } };
-    const source =
-        \\const s =
-        \\    \\one, two, three, four
-        \\;
-        \\
-    ;
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: does nothing for a source that does not parse" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 20 } } };
-    const source = "const x = f(a, b, c\n";
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: respects a disabled rule" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .enabled = false, .max_length = 20 } } };
-    const source = "const x = some_function(parameter_one, parameter_two);\n";
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: respects a ziglint-ignore comment" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source = "// ziglint-ignore: Z024\nconst x = some_function(parameter_one, parameter_two);\n";
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: leaves a CRLF file alone" {
-    // The renderer would rewrite every line ending, which is a bigger change
-    // than the wrap itself.
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source = "const x = some_function(parameter_one, parameter_two);\r\n";
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: is idempotent" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source =
-        \\const x = some_function(parameter_one, parameter_two, parameter_three);
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const once = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(once);
-
-    var second_stats: Stats = .{};
-    const twice = try fixSource(testing.allocator, once, filter, &second_stats);
-    defer if (twice) |t| testing.allocator.free(t);
-    try testing.expectEqual(null, twice);
-}
-
-test "fixSource: output is zig fmt clean" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source =
-        \\const x = some_function(parameter_one, parameter_two, parameter_three);
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(fixed);
-
-    var tree = try parseTree(testing.allocator, fixed) orelse return error.TestUnexpectedResult;
-    defer tree.deinit(testing.allocator);
-    const rendered = try tree.renderAlloc(testing.allocator);
-    defer testing.allocator.free(rendered);
-    try testing.expectEqualStrings(fixed, rendered);
-}
-
-test "fixSource: keeps nesting readable when the group is already open" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 30 } } };
-    const source =
-        \\const x = f(
-        \\    first_argument, second_argument,
-        \\);
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(fixed);
-
-    try testing.expectEqualStrings(
-        \\const x = f(
-        \\    first_argument,
-        \\    second_argument,
-        \\);
-        \\
-    , fixed);
-}
-
-test "fixSource: breaks the right list when a sibling group follows" {
-    // `callconv(.c)` opens at the same depth after the parameter list closes.
-    // The parameter list must win, or the fix breaks the wrong brackets.
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 30 } } };
-    const source =
-        \\pub extern fn f(a: u32, b: bool) callconv(.c) void;
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(fixed);
-
-    try testing.expectEqualStrings(
-        \\pub extern fn f(
-        \\    a: u32,
-        \\    b: bool,
-        \\) callconv(.c) void;
-        \\
-    , fixed);
-}
-
-test "fixSource: explodes a nested literal over several passes" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 30 } } };
-    const source =
-        \\fn f() void {
-        \\    try setup(&env, .{ .cursor = false, .sudo = true, .title = false }, true);
-        \\}
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(fixed);
-
-    try testing.expectEqualStrings(
-        \\fn f() void {
-        \\    try setup(
-        \\        &env,
-        \\        .{
-        \\            .cursor = false,
-        \\            .sudo = true,
-        \\            .title = false,
-        \\        },
-        \\        true,
-        \\    );
-        \\}
-        \\
-    , fixed);
-    try testing.expectEqual(2, stats.passes);
-}
-
-test "fixSource: a trailing separator does not hide the list it closes" {
-    // The comma after `}` is the shallowest comma on the line, but breaking
-    // there would do nothing. The literal's own commas are the real target.
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 30 } } };
-    const source =
-        \\fn f() void {
-        \\    g(
-        \\        .{ .alpha = 1, .beta = 2, .gamma = 3 },
-        \\    );
-        \\}
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(fixed);
-
-    try testing.expectEqualStrings(
-        \\fn f() void {
-        \\    g(
-        \\        .{
-        \\            .alpha = 1,
-        \\            .beta = 2,
-        \\            .gamma = 3,
-        \\        },
-        \\    );
-        \\}
-        \\
-    , fixed);
-}
-
-test "fixSource: a switch prong line is left alone" {
-    // `3, 4 =>` is one prong. Breaking after `3,` makes two, which does not
-    // parse, so the case list must never be a break candidate.
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source =
-        \\fn g(k: u32) void {
-        \\    switch (k) {
-        \\        3, 4 => try testing.expectEqual(oracle.remove(k), map.fetchRemove(gpa, k)),
-        \\        else => {},
-        \\    }
-        \\}
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(fixed);
-
-    // The prong body still wraps; the case list stays on one line.
-    try testing.expect(std.mem.find(u8, fixed, "3, 4 =>") != null);
-    try testing.expect(std.mem.find(u8, fixed, "fetchRemove") != null);
-    var tree = try parseTree(testing.allocator, fixed) orelse return error.TestUnexpectedResult;
-    tree.deinit(testing.allocator);
+    try testing.expectEqual(null, try fixWith(.{}, fixed));
 }
 
 test "applyGroups: drops only the edit that does not parse" {
@@ -580,35 +379,6 @@ test "applyGroups: drops only the edit that does not parse" {
     defer arena_state.deinit();
     const applied = (try applyGroups(arena_state.allocator(), source, &groups)).?;
     try testing.expectEqualStrings("const a = 1;\n\nconst b = 2;\n", applied);
-}
-
-test "fixSource: an ignored block is not rewritten" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source =
-        \\// ziglint-ignore-start: Z024
-        \\const x = some_function(parameter_one, parameter_two);
-        \\// ziglint-ignore-end: Z024
-        \\
-    ;
-    try testing.expectEqual(null, try fixWith(config, source));
-}
-
-test "fixSource: fixes outside an ignored block still apply" {
-    const config: Config = .{ .rules = .{ .Z024 = .{ .max_length = 40 } } };
-    const source =
-        \\// ziglint-ignore-start: Z024
-        \\const kept = some_function(parameter_one, parameter_two);
-        \\// ziglint-ignore-end: Z024
-        \\const wrapped = other_function(parameter_one, parameter_two);
-        \\
-    ;
-    var stats: Stats = .{};
-    const filter: Filter = .{ .config = &config };
-    const fixed = (try fixSource(testing.allocator, source, filter, &stats)).?;
-    defer testing.allocator.free(fixed);
-
-    try testing.expect(std.mem.find(u8, fixed, "const kept = some_function(parameter_one, parameter_two);") != null);
-    try testing.expect(std.mem.find(u8, fixed, "other_function(\n") != null);
 }
 
 test "fixSource: deletes an unused import" {
@@ -751,7 +521,7 @@ test "fixSource: catch returning the payload becomes try" {
 }
 
 test "fixSource: catch in return position is left for the user" {
-    // `return try work()` is exactly what Z017 asks to hoist, so the Z025 fix
+    // `return work()` may be enough here, so the Z025 fix
     // would trade one diagnostic for another.
     const config: Config = .{};
     const source =
@@ -769,7 +539,7 @@ test "fixSource: catch in return position is left for the user" {
 test "fixSource: catch on a binary expression is left alone" {
     // `try foo() + bar()` means `(try foo()) + bar()`, which is not the same
     // program as `(foo() + bar()) catch ...`.
-    const config: Config = .{};
+    const config: Config = .{ .rules = .{ .Z039 = .{ .enabled = false } } };
     const source =
         \\fn foo() !u32 {
         \\    return 1;
@@ -855,4 +625,10 @@ test "fixSource: escaped braces are not rewritten to writeAll" {
         \\
     ;
     try testing.expectEqual(null, try fixWith(config, source));
+}
+
+test "fixSource: parenthesizes nested operators in one pass" {
+    const fixed = (try fixWith(.{}, "pub const x = a / 3 % 200 * 7 | b << 8;\n")).?;
+    defer testing.allocator.free(fixed);
+    try testing.expectEqualStrings("pub const x = (((a / 3) % 200) * 7) | (b << 8);\n", fixed);
 }

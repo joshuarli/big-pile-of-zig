@@ -144,7 +144,7 @@ pub const Palette = struct {
     /// Adds a color, returning false if the palette already holds `cap`
     /// others.
     fn add(t: *Palette, rgba: u32, cap: u16) bool {
-        const key = @as(u64, rgba) | 1 << 32;
+        const key = @as(u64, rgba) | (1 << 32);
         var s = slot(key);
         while (t.keys[s] != 0) : (s +%= 1) if (t.keys[s] == key) return true;
         if (t.len == cap) return false;
@@ -156,7 +156,7 @@ pub const Palette = struct {
     }
 
     fn has(t: *const Palette, rgba: u32) bool {
-        const key = @as(u64, rgba) | 1 << 32;
+        const key = @as(u64, rgba) | (1 << 32);
         var s = slot(key);
         while (t.keys[s] != 0) : (s +%= 1) if (t.keys[s] == key) return true;
         return false;
@@ -164,7 +164,7 @@ pub const Palette = struct {
 
     /// The index of a color the palette holds.
     pub fn find(t: *const Palette, rgba: u32) u8 {
-        const key = @as(u64, rgba) | 1 << 32;
+        const key = @as(u64, rgba) | (1 << 32);
         var s = slot(key);
         while (t.keys[s] != key) s +%= 1;
         return t.slots[s];
@@ -611,7 +611,7 @@ test "the plan is the fewest bits per pixel" {
     var wide: [6 * 300]u8 = undefined;
     for (0..300) |i| {
         const v: u16 = @intCast(257 * (i % 256));
-        const g: u16 = @intCast(257 * (i / 2 % 256));
+        const g: u16 = @intCast(257 * ((i / 2) % 256));
         std.mem.writeInt(u16, wide[i * 6 ..][0..2], v, native);
         std.mem.writeInt(u16, wide[i * 6 + 2 ..][0..2], g, native);
         std.mem.writeInt(u16, wide[i * 6 + 4 ..][0..2], 0, native);

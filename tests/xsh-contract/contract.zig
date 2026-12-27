@@ -76,7 +76,7 @@ fn decodeHex(alloc: std.mem.Allocator, hex: []const u8) ![]u8 {
 }
 
 fn casePath(alloc: std.mem.Allocator, root: []const u8, lib: []const u8, name: []const u8) ![]u8 {
-    return std.fs.path.join(alloc, &.{ root, cases_dir, lib, name });
+    return std.Io.Dir.path.join(alloc, &.{ root, cases_dir, lib, name });
 }
 
 /// Load one case. `root` is the repository root; pass "." when the test runs
@@ -90,8 +90,8 @@ pub fn load(
     name: []const u8,
 ) !Case {
     const base = try casePath(alloc, root, lib, name);
-    const spec_path = try std.fs.path.join(alloc, &.{ base, "case.zon" });
-    const expected_path = try std.fs.path.join(alloc, &.{ base, "expected.zon" });
+    const spec_path = try std.Io.Dir.path.join(alloc, &.{ base, "case.zon" });
+    const expected_path = try std.Io.Dir.path.join(alloc, &.{ base, "expected.zon" });
     const spec = try readZon(CaseSpec, alloc, io, spec_path);
     const expected = try readZon(Expected, alloc, io, expected_path);
 
@@ -138,7 +138,7 @@ fn lessThan(_: void, a: Case, b: Case) bool {
 /// Load every `<lib>/<case>` directory under the repository's cases root,
 /// sorted by library then case name.
 pub fn loadAll(alloc: std.mem.Allocator, io: std.Io, root: []const u8) ![]Case {
-    const cases_path = try std.fs.path.join(alloc, &.{ root, cases_dir });
+    const cases_path = try std.Io.Dir.path.join(alloc, &.{ root, cases_dir });
     var cases_dir_handle = try std.Io.Dir.cwd().openDir(io, cases_path, .{ .iterate = true });
     defer cases_dir_handle.close(io);
 
@@ -171,7 +171,7 @@ pub fn readInput(
     file: []const u8,
 ) ![]u8 {
     const base = try casePath(alloc, root, lib, name);
-    const path = try std.fs.path.join(alloc, &.{ base, "inputs", file });
+    const path = try std.Io.Dir.path.join(alloc, &.{ base, "inputs", file });
     return std.Io.Dir.cwd().readFileAllocOptions(
         io,
         path,

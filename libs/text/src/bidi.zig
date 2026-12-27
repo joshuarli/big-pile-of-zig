@@ -1033,3 +1033,14 @@ fn representative(name: []const u8) ?u21 {
     }
     return null;
 }
+
+fn resolveOnce(allocator: std.mem.Allocator, input: []const u21) !void {
+    const resolved = try resolve(allocator, input, .auto);
+    resolved.deinit(allocator);
+}
+
+test "resolving survives allocation failure" {
+    // Isolates, a bracket pair and a direction change reach every buffer.
+    const input = [_]u21{ 'a', ' ', 0x2067, 0x05d0, '(', 'b', ')', '1', 0x2069, ' ', 0x05d1 };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, resolveOnce, .{&input});
+}

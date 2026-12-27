@@ -74,8 +74,8 @@ pub inline fn encodeChars(dst: []u8, src: []const u8, table: *const [64]u8, padd
     var i: usize = 0;
     var o: usize = 0;
     while (i + 3 <= src.len) : (i += 3) {
-        const w = @as(u32, src[i]) << 16 | @as(u32, src[i + 1]) << 8 | src[i + 2];
-        dst[o..][0..4].* = .{ table[w >> 18], table[w >> 12 & 63], table[w >> 6 & 63], table[w & 63] };
+        const w = (@as(u32, src[i]) << 16) | (@as(u32, src[i + 1]) << 8) | src[i + 2];
+        dst[o..][0..4].* = .{ table[w >> 18], table[(w >> 12) & 63], table[(w >> 6) & 63], table[w & 63] };
         o += 4;
     }
     const rest = src[i..];
@@ -83,14 +83,14 @@ pub inline fn encodeChars(dst: []u8, src: []const u8, table: *const [64]u8, padd
         0 => return o,
         1 => {
             dst[o] = table[rest[0] >> 2];
-            dst[o + 1] = table[rest[0] << 4 & 63];
+            dst[o + 1] = table[(rest[0] << 4) & 63];
             if (!padding) return o + 2;
             dst[o + 2 ..][0..2].* = "==".*;
         },
         2 => {
             dst[o] = table[rest[0] >> 2];
-            dst[o + 1] = table[(rest[0] << 4 | rest[1] >> 4) & 63];
-            dst[o + 2] = table[rest[1] << 2 & 63];
+            dst[o + 1] = table[((rest[0] << 4) | (rest[1] >> 4)) & 63];
+            dst[o + 2] = table[(rest[1] << 2) & 63];
             if (!padding) return o + 3;
             dst[o + 3] = '=';
         },
@@ -137,8 +137,8 @@ fn makeQuadTables(alphabet: Alphabet) [4][256]u32 {
         }
         // Little-endian: the first byte is the low one.
         t[0][c] = v << 2;
-        t[1][c] = v >> 4 | (v & 0xf) << 12;
-        t[2][c] = v >> 2 << 8 | (v & 0x3) << 22;
+        t[1][c] = (v >> 4) | ((v & 0xf) << 12);
+        t[2][c] = ((v >> 2) << 8) | ((v & 0x3) << 22);
         t[3][c] = v << 16;
     }
     return t;
@@ -211,7 +211,7 @@ pub fn decodeFrom(dst: []u8, src: []const u8, t: Trim, start: usize, out: usize,
             if (v == space) continue;
             if (v == invalid) return .fail(.invalid_base64_character, i - 1);
             if (n == 0) chunk_start = i - 1;
-            chunk = chunk << 6 | v;
+            chunk = (chunk << 6) | v;
             n += 1;
             if (n == 4) {
                 if (dst.len - o < 3) return .fail(.output_buffer_too_small, chunk_start);

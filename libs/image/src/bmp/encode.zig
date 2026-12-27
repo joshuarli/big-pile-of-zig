@@ -218,7 +218,7 @@ const Table = struct {
     }
 
     fn pack(c: [3]u8) u32 {
-        return @as(u32, c[0]) | @as(u32, c[1]) << 8 | @as(u32, c[2]) << 16 | 1 << 24;
+        return @as(u32, c[0]) | (@as(u32, c[1]) << 8) | (@as(u32, c[2]) << 16) | (1 << 24);
     }
 
     fn add(t: *Table, key: u32) Error!void {

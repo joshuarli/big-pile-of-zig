@@ -64,7 +64,7 @@ pub fn maxCompressedLength(input_len: usize) usize {
 
 /// Hash the low six bytes of `word` into a position-table index.
 inline fn hash6(word: u64) usize {
-    return @intCast((word << 16) *% prime6bytes >> 48);
+    return @intCast(((word << 16) *% prime6bytes) >> 48);
 }
 
 inline fn load64(source: []const u8, position: usize) u64 {
@@ -254,7 +254,7 @@ fn emitSequence(
         extensionSize(match_code);
     if (sequence_len > target.len) return error.BufferTooSmall;
 
-    target[0] = @as(u8, @intCast(@min(literals.len, 15))) << 4 |
+    target[0] = (@as(u8, @intCast(@min(literals.len, 15))) << 4) |
         @as(u8, @intCast(@min(match_code, 15)));
     var written: usize = 1;
     if (literals.len >= 15) written += writeExtendedLength(target[written..], literals.len);

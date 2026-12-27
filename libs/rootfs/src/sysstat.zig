@@ -98,7 +98,7 @@ pub fn fromFd(fd: posix.fd_t) !Raw {
 
 /// Observes one name in an open directory without following a final symlink.
 pub fn fromName(dirfd: posix.fd_t, name: []const u8) !Raw {
-    if (std.mem.indexOfScalar(u8, name, 0) != null) return error.BadPathName;
+    if (std.mem.findScalar(u8, name, 0) != null) return error.BadPathName;
     const name_z = posix.toPosixPath(name) catch return error.NameTooLong;
     if (builtin.os.tag == .linux) {
         var st: std.os.linux.Statx = undefined;

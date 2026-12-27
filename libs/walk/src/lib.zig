@@ -76,6 +76,7 @@ pub fn match(allocator: std.mem.Allocator, io: std.Io, pattern: []const u8, flag
     } else {
         if (zflags.nocheck) {
             var paths = try allocator.alloc([]const u8, 1);
+            errdefer allocator.free(paths);
             paths[0] = try allocator.dupe(u8, pattern);
             return .{
                 .source = .{ .paths = .{ .items = paths, .owns_strings = true } },
@@ -236,6 +237,7 @@ pub fn matchAt(allocator: std.mem.Allocator, io: std.Io, base_path: []const u8, 
     } else {
         if (zflags.nocheck) {
             var paths = try allocator.alloc([]const u8, 1);
+            errdefer allocator.free(paths);
             paths[0] = try allocator.dupe(u8, pattern);
             return .{
                 .source = .{ .paths = .{ .items = paths, .owns_strings = true } },
@@ -265,7 +267,7 @@ fn flagsToZlobFlags(flags_param: anytype) ZlobFlags {
         // anonymous-to-named struct coercion which is brittle across Zig
         // versions, especially for empty literals.
         var gf = ZlobFlags{};
-        inline for (comptime std.meta.fieldNames(T)) |name| {
+        inline for (@typeInfo(T).@"struct".field_names) |name| {
             @field(gf, name) = @field(flags_param, name);
         }
         return gf;

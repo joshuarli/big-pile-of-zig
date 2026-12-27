@@ -225,13 +225,13 @@ fn dumpImports(io: std.Io, arena: *std.heap.ArenaAllocator, zig_exe: []const u8)
     var stdout_buf: [4096]u8 = undefined;
     var stdout_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buf);
     const stdout = &stdout_writer.interface;
-    defer stdout.flush() catch {};
 
     // One object of module names to root paths, whichever version found
     // them, so a caller does not care which path produced it. A generated
     // root is marked, and a module only a running step produces is listed
     // with the step that writes it.
     try build_configuration.writeJson(stdout, project);
+    try stdout.flush();
 }
 
 const ZigEnv = struct {

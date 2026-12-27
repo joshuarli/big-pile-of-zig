@@ -209,7 +209,7 @@ fn ReaderBuilder(comptime Reader: type) type {
 }
 
 /// Builder for raw slice inputs
-const SliceBuilder = struct {
+pub const SliceBuilder = struct {
     /// Gets a parser which will return slices to raw fields that are parsed
     /// This allows the parser to be faster by doing less memory allocations
     /// However, it does require for you, the developer, to decode the

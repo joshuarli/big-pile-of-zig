@@ -26,7 +26,7 @@ fn text(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u8 {
     if (first) |bytes| return bytes;
     return std.Io.Dir.cwd().readFileAllocOptions(
         io,
-        try std.fmt.allocPrint(alloc, "../../{s}", .{relative}),
+        try alloc.print("../../{s}", .{relative}),
         alloc,
         limit,
         .@"1",
@@ -35,9 +35,9 @@ fn text(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u8 {
 }
 
 fn recorded(alloc: std.mem.Allocator, io: std.Io, name: []const u8) !struct { plain: []u8, observation: Recorded } {
-    const base = try std.fmt.allocPrint(alloc, "tests/xsh-contract/compress/concat/xz-cases/{s}", .{name});
-    const plain = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/inputs/plain.bin", .{base}));
-    const source = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/expected.zon", .{base}));
+    const base = try alloc.print("tests/xsh-contract/compress/concat/xz-cases/{s}", .{name});
+    const plain = try text(alloc, io, try alloc.print("{s}/inputs/plain.bin", .{base}));
+    const source = try text(alloc, io, try alloc.print("{s}/expected.zon", .{base}));
     const terminated = try alloc.dupeSentinel(u8, source, 0);
     var diagnostics: std.zon.parse.Diagnostics = .{ .errors = &.{} };
     const observation = try std.zon.parse.fromSlice(Recorded, .{
@@ -109,7 +109,7 @@ test "XSH's xz levels 0-9 round trip through this port" {
     var out: std.ArrayList(u8) = .empty;
     for (0..10) |level| {
         const hex = try roundTrip(alloc, case.plain, .xz, @intCast(level));
-        try out.appendSlice(alloc, try std.fmt.allocPrint(alloc, "xz {d} {s}\n", .{ level, hex }));
+        try out.appendSlice(alloc, try alloc.print("xz {d} {s}\n", .{ level, hex }));
     }
     const observed = try alloc.alloc(u8, case.observation.stdout_hex.len / 2);
     _ = try std.fmt.hexToBytes(observed, case.observation.stdout_hex);
@@ -125,7 +125,7 @@ test "XSH's lzma levels 0-9 round trip through this port" {
     var out: std.ArrayList(u8) = .empty;
     for (0..10) |level| {
         const hex = try roundTrip(alloc, case.plain, .lzma, @intCast(level));
-        try out.appendSlice(alloc, try std.fmt.allocPrint(alloc, "lzma {d} {s}\n", .{ level, hex }));
+        try out.appendSlice(alloc, try alloc.print("lzma {d} {s}\n", .{ level, hex }));
     }
     const observed = try alloc.alloc(u8, case.observation.stdout_hex.len / 2);
     _ = try std.fmt.hexToBytes(observed, case.observation.stdout_hex);
@@ -140,7 +140,7 @@ test "XSH's xz and lzma candidate detection round trips through this port" {
     const case = try recorded(alloc, testing.io, "xz-auto");
     const xzhash = try roundTrip(alloc, case.plain, .xz, 6);
     const lzma_hash = try roundTrip(alloc, case.plain, .lzma, 6);
-    const lines = try std.fmt.allocPrint(alloc,
+    const lines = try alloc.print(
         "candidate plain.xz {s}\ncandidate plain.lzma {s}\nauto {s}\n",
         .{ xzhash, lzma_hash, xzhash },
     );

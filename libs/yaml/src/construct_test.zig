@@ -174,12 +174,12 @@ test "an integer wider than 128 bits, from integer text and from a float" {
     // was: the largest below 2^256, -2^255, and past each edge.
     var buf: [64]u8 = undefined;
     const below = std.math.ldexp(@as(f64, (1 << 53) - 1), 203);
-    try testing.expectEqual(@as(u256, (1 << 53) - 1) << 203, try yaml.parseFromSliceLeaky(u256, gpa, try std.fmt.bufPrint(&buf, "{e}", .{below}), .{}));
-    try testing.expectEqual(std.math.minInt(i256), try yaml.parseFromSliceLeaky(i256, gpa, try std.fmt.bufPrint(&buf, "{e}", .{-std.math.ldexp(@as(f64, 1), 255)}), .{}));
+    try testing.expectEqual(@as(u256, (1 << 53) - 1) << 203, try yaml.parseFromSliceLeaky(u256, gpa, try std.mem.print(&buf, "{e}", .{below}), .{}));
+    try testing.expectEqual(std.math.minInt(i256), try yaml.parseFromSliceLeaky(i256, gpa, try std.mem.print(&buf, "{e}", .{-std.math.ldexp(@as(f64, 1), 255)}), .{}));
     try testing.expectEqual(-3, try yaml.parseFromSliceLeaky(i256, gpa, "-3.0", .{}));
     try testing.expectEqual(0, try yaml.parseFromSliceLeaky(u256, gpa, "-0.0", .{}));
-    try expectFailure(u256, try std.fmt.bufPrint(&buf, "{e}", .{std.math.ldexp(@as(f64, 1), 256)}), .{}, error.Overflow, 1, 1);
-    try expectFailure(i256, try std.fmt.bufPrint(&buf, "{e}", .{std.math.ldexp(@as(f64, 1), 255)}), .{}, error.Overflow, 1, 1);
+    try expectFailure(u256, try std.mem.print(&buf, "{e}", .{std.math.ldexp(@as(f64, 1), 256)}), .{}, error.Overflow, 1, 1);
+    try expectFailure(i256, try std.mem.print(&buf, "{e}", .{std.math.ldexp(@as(f64, 1), 255)}), .{}, error.Overflow, 1, 1);
     try expectFailure(u256, "1.5", .{}, error.UnexpectedType, 1, 1);
 }
 
@@ -423,7 +423,7 @@ test "diagnostics: a detail too long for its buffer is cut where a character beg
         try text.appendSlice(testing.allocator, ": 1\n");
         var diagnostic: yaml.Diagnostic = .{};
         try testing.expectError(error.UnknownField, yaml.parseFromSlice(S, testing.allocator, text.items, .{ .diagnostic = &diagnostic }));
-        try testing.expect(std.mem.endsWith(u8, diagnostic.detail(), "..."));
+        try testing.expectStringEndsWith(diagnostic.detail(), "...");
         try testing.expect(std.unicode.utf8ValidateSlice(diagnostic.detail()));
     }
 }
@@ -599,4 +599,34 @@ test "parseDocumentsInPieces: no cut after a `...` with a document after it on i
     // piece read.
     try expectReadAlike(threaded.io(), "... c\n{d: e}: f\n", .{}, 1);
     try expectReadAlike(threaded.io(), "--- a\n... c\n--- b\n", .{}, 1);
+}
+
+test "merges, UTF-16 and streams free what they took when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            const merging = "a: &a {k0: 0, k1: 1, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7, k8: 8}\n" ++
+                "b: &b {<<: *a, l0: 0, l1: 1, l2: 2, l3: 3, l4: 4, l5: 5, l6: 6, l7: 7, l8: 8}\nc: {<<: [*a, *b], k0: 9}\n";
+            const merged = try yaml.parseFromSlice(yaml.Value, gpa, merging, .{ .merge_keys = true });
+            merged.deinit();
+            const documents = try yaml.parseDocuments([]const u8, gpa, "\xff\xfea\x00\n\x00-\x00-\x00-\x00 \x00b\x00\n\x00", .{});
+            documents.deinit();
+            const pieces = try @import("construct.zig").parseDocumentsInPieces(yaml.Value, std.Io.Threaded.global_single_threaded.io(), gpa, "--- [a, b]\n--- {c: d}\n--- e\n", .{}, 1);
+            pieces.deinit();
+        }
+    }.run, .{});
+}
+
+test "XSH's streams and encoder free what they took when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            var reader: std.Io.Reader = .fixed("a: &x [b, !!binary aGk=]\n---\n<<: {c: 1}\nd: *y\n---\ne\n");
+            var stream: yaml.xsh.Stream = .init(gpa, &reader, .{});
+            defer stream.deinit();
+            while (try stream.next()) |item| {
+                const value = item.value orelse continue;
+                const text = try yaml.xsh.encodeAlloc(gpa, value);
+                gpa.free(text);
+            }
+        }
+    }.run, .{});
 }

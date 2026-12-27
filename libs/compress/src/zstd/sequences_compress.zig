@@ -475,7 +475,7 @@ fn selectMode(
     }
     if (default_allowed) {
         if (state.repeat_valid.contains(alphabet) and sequence_count < 1000) return .repeat;
-        const dynamic_min = (@as(u32, 1) << spec.accuracy_log_default) * 9 >> 3;
+        const dynamic_min = ((@as(u32, 1) << spec.accuracy_log_default) * 9) >> 3;
         if (sequence_count < dynamic_min or
             stats.most_frequent < (sequence_count >> (spec.accuracy_log_default - 1)))
         {

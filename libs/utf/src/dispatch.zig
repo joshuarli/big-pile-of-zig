@@ -54,7 +54,7 @@ const linked = if (role == .main) above(simd.isa) else &[_]Tier{};
 /// are void, a word, a struct of up to two word fields, like `Result`, or
 /// one of three, like `ConvertResult` (`Ret`).
 pub inline fn call(
-    comptime src: std.builtin.SourceLocation,
+    comptime src: std.lang.SourceLocation,
     comptime f: anytype,
     args: std.meta.ArgsTuple(@TypeOf(f)),
 ) Return(f) {
@@ -99,7 +99,7 @@ pub inline fn call(
 /// export, which starts as `resolve`. Its first call finds the tier and
 /// stores the pointer, as an ELF IFUNC would at load time; a racing first
 /// call stores the same pointer.
-fn Slot(comptime src: std.builtin.SourceLocation, comptime f: anytype) type {
+fn Slot(comptime src: std.lang.SourceLocation, comptime f: anytype) type {
     return struct {
         var entry: *const EntryFn(Return(f)) = &resolve;
         /// The tier `entry` was resolved for, in pinned test builds.
@@ -285,7 +285,7 @@ inline fn fromWord(comptime T: type, w: usize) T {
     inline for (0..count) |i| {
         const name = comptime compat.fieldName(s, i);
         const field_t = comptime compat.FieldType(s, i);
-        @field(x, name) = scalarFromWord(field_t, w >> at & ((1 << @bitSizeOf(field_t)) - 1));
+        @field(x, name) = scalarFromWord(field_t, (w >> at) & ((1 << @bitSizeOf(field_t)) - 1));
         at += @bitSizeOf(field_t);
     }
     return x;
@@ -377,7 +377,7 @@ inline fn toResultAs(comptime t: bool, r: anytype) RetAs(@TypeOf(r), t) {
                     break :blk high;
                 }
                 std.debug.assert(second >> (@bitSizeOf(usize) - 8) == 0);
-                break :blk @as(W, tag | second << 8) | high;
+                break :blk @as(W, tag | (second << 8)) | high;
             }
             var w: W = 0;
             inline for (0..count) |k| {
@@ -420,7 +420,7 @@ inline fn fromWordsAs(comptime R: type, comptime t: bool, w: RetAs(R, t)) R {
 /// A struct that crosses in two words with three fields: an enum of a byte,
 /// then two words that are equal where the enum is its first value, on a
 /// 64-bit target (`tight`).
-fn checkTight(comptime s: std.builtin.Type.Struct) void {
+fn checkTight(comptime s: std.lang.Type.Struct) void {
     const ok = @bitSizeOf(usize) == 64 and
         @typeInfo(compat.FieldType(s, 0)) == .@"enum" and @bitSizeOf(compat.FieldType(s, 0)) <= 8 and
         compat.FieldType(s, 1) == usize and compat.FieldType(s, 2) == usize;
@@ -430,7 +430,7 @@ fn checkTight(comptime s: std.builtin.Type.Struct) void {
 /// The export for `src`'s function in `isa`'s object, such as
 /// `utf_1a2b3c4d_avx2_validate_utf8`. The prefix is unique to this build of
 /// the package, so two builds of it can link into one program.
-fn symbol(comptime src: std.builtin.SourceLocation, comptime isa: Isa) [:0]const u8 {
+fn symbol(comptime src: std.lang.SourceLocation, comptime isa: Isa) [:0]const u8 {
     comptime {
         var file: []const u8 = src.file;
         if (std.mem.endsWith(u8, file, ".zig")) file = file[0 .. file.len - 4];
@@ -456,14 +456,13 @@ fn forwardPanic(msg: []const u8, ret_addr: ?usize) noreturn {
 }
 
 fn panicEntry(ptr: [*]const u8, len: usize, ret_addr: usize) callconv(.c) noreturn {
-    // ziglint-ignore: Z011 -- 0.16 has no std.lang
-    std.builtin.panic.call(ptr[0..len], ret_addr);
+    std.lang.panic.call(ptr[0..len], ret_addr);
 }
 
 comptime {
     switch (role) {
         .off => {},
-        .main => if (std.debug.runtime_safety) {
+        .main => if (builtin.mode.runtimeSafety()) {
             @export(&panicEntry, .{ .name = options.prefix ++ "_panic", .visibility = .hidden });
         },
         // Every public function, so each `call` in them exports.
@@ -554,25 +553,25 @@ fn detectX86() std.Target.Cpu.Feature.Set {
     const max = cpuid(0, 0)[0];
     const l1 = cpuid(1, 0);
     for (leaf1_ecx) |b| {
-        if (l1[2] >> b[1] & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
+        if ((l1[2] >> b[1]) & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
     }
     if (max >= 7) {
         const l7 = cpuid(7, 0);
         for (leaf7_ebx) |b| {
-            if (l7[1] >> b[1] & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
+            if ((l7[1] >> b[1]) & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
         }
         for (leaf7_ecx) |b| {
-            if (l7[2] >> b[1] & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
+            if ((l7[2] >> b[1]) & 1 != 0) set.addFeature(compat.enumToInt(b[0]));
         }
     }
     if (cpuid(0x80000000, 0)[0] >= 0x80000001) {
         const e1 = cpuid(0x80000001, 0);
         if (e1[2] & 1 != 0) set.addFeature(compat.enumToInt(x86.Feature.sahf));
-        if (e1[2] >> 5 & 1 != 0) set.addFeature(compat.enumToInt(x86.Feature.lzcnt));
+        if ((e1[2] >> 5) & 1 != 0) set.addFeature(compat.enumToInt(x86.Feature.lzcnt));
     }
     // XCR0: SSE and AVX state (bits 1, 2); AVX-512 opmask and upper ZMM
     // state (bits 5, 6, 7). Readable only when the OS set OSXSAVE.
-    const xcr0: u32 = if (l1[2] >> 27 & 1 != 0) xgetbv() else 0;
+    const xcr0: u32 = if ((l1[2] >> 27) & 1 != 0) xgetbv() else 0;
     if (xcr0 & 0x6 != 0x6) {
         for ([_]x86.Feature{ .avx, .avx2, .fma, .f16c }) |f| set.removeFeature(compat.enumToInt(f));
     }

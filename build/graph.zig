@@ -16,7 +16,7 @@ pub fn main(init: std.process.Init) !void {
             if (!std.mem.eql(u8, only, pkg.name)) continue;
         }
         var buf: [8192]u8 = undefined;
-        const line = try std.fmt.bufPrint(&buf, "{s}\t{s}\t{s}\t{s}\n", .{
+        const line = try std.mem.print(&buf, "{s}\t{s}\t{s}\t{s}\n", .{
             pkg.name,
             @tagName(pkg.tier),
             pkg.module orelse "-",

@@ -320,7 +320,7 @@ const Encoder = struct {
         try w.writeInt(u16, @intCast(e.src.width), .big);
         try w.writeByte(l.ncomp);
         for (0..l.ncomp) |c| {
-            try w.writeAll(&.{ @intCast(c + 1), l.h[c] << 4 | l.v[c], table(c) });
+            try w.writeAll(&.{ @intCast(c + 1), (l.h[c] << 4) | l.v[c], table(c) });
         }
     }
 
@@ -515,7 +515,7 @@ const Encoder = struct {
                 const s = specs[class][t];
                 const n = s.count();
                 try marker(w, 0xc4, 17 + n);
-                try w.writeByte(@intCast(class << 4 | t));
+                try w.writeByte(@intCast((class << 4) | t));
                 try w.writeAll(&s.counts);
                 try w.writeAll(s.values[0..n]);
             }
@@ -527,9 +527,9 @@ const Encoder = struct {
             const t: u8 = table(c);
             const td = if (scan.ss == 0 and scan.ah == 0) t else 0;
             const ta = if (scan.se != 0) t else 0;
-            try w.writeAll(&.{ c + 1, td << 4 | ta });
+            try w.writeAll(&.{ c + 1, (td << 4) | ta });
         }
-        try w.writeAll(&.{ scan.ss, scan.se, @as(u8, scan.ah) << 4 | scan.al });
+        try w.writeAll(&.{ scan.ss, scan.se, (@as(u8, scan.ah) << 4) | scan.al });
     }
 
     /// Codes every block of `scan` from the stored coefficients.
@@ -608,7 +608,7 @@ const to_zigzag: [8][256]u64 = blk: {
         for (0..256) |v| {
             var m: u64 = 0;
             for (0..8) |bit| {
-                if (v >> bit & 1 == 1) m |= @as(u64, 1) << pos[8 * i + bit];
+                if ((v >> bit) & 1 == 1) m |= @as(u64, 1) << pos[8 * i + bit];
             }
             t[i][v] = m;
         }
@@ -696,7 +696,7 @@ fn Coder(comptime gather: bool) type {
             if (gather) {
                 tab[sym] += 1;
             } else {
-                o.put(@as(u32, tab.code[sym]) << @intCast(n) | low(v, n), tab.size[sym] + @as(u32, n));
+                o.put((@as(u32, tab.code[sym]) << @intCast(n)) | low(v, n), tab.size[sym] + @as(u32, n));
             }
         }
 
@@ -801,7 +801,7 @@ fn Coder(comptime gather: bool) type {
                 while (r > 15) : (r -= 16) put(&o, ac, 0xf0, 0, 0);
                 const c = b[natural[k]];
                 const m = magnitude(c);
-                put(&o, ac, @intCast(r << 4 | m), c, m);
+                put(&o, ac, @intCast((r << 4) | m), c, m);
             }
             if (last != 63) put(&o, ac, 0, 0, 0);
         }
@@ -843,7 +843,7 @@ fn Coder(comptime gather: bool) type {
                 while (r > 15) : (r -= 16) s.symbol(o, 1, t, 0xf0);
                 const a: i32 = abs[natural[k]];
                 const m = magnitude(a);
-                s.code(o, 1, t, @intCast(r << 4 | m), if (b[natural[k]] < 0) -a else a, m);
+                s.code(o, 1, t, @intCast((r << 4) | m), if (b[natural[k]] < 0) -a else a, m);
             }
             if (last != scan.se) {
                 s.eobrun += 1;
@@ -887,7 +887,7 @@ fn Coder(comptime gather: bool) type {
                     continue;
                 }
                 s.endRun(o, t);
-                s.symbol(o, 1, t, @intCast(r << 4 | 1));
+                s.symbol(o, 1, t, @intCast((r << 4) | 1));
                 bit(o, @intFromBool(b[natural[k]] > 0));
                 s.held(o, br_start, br);
                 br_start = 0;
@@ -1005,7 +1005,7 @@ inline fn halves(w: @Vector(8, u32)) @Vector(8, u32) {
 fn spread(comptime channels: *const [2]u8) @Vector(32, i32) {
     var m: [32]i32 = undefined;
     for (&m, 0..) |*v, o| {
-        const lane = o % 16 / 2;
+        const lane = (o % 16) / 2;
         const low = if (builtin.cpu.arch.endian() == .little) 0 else 1;
         v.* = if (o % 2 != low) -1 else @intCast(o / 16 * 16 + 3 * (lane / 2) + channels[lane % 2]);
     }
@@ -1080,8 +1080,8 @@ test "downsampling alternates its rounding" {
     var a: [48]u8 = undefined;
     var b: [48]u8 = undefined;
     for (&a, &b, 0..) |*x, *y, i| {
-        x.* = @intCast(i * 7 % 256);
-        y.* = @intCast(i * 13 % 256);
+        x.* = @intCast((i * 7) % 256);
+        y.* = @intCast((i * 13) % 256);
     }
     var out: [24]u8 = undefined;
     downsample(&out, &a, &b);

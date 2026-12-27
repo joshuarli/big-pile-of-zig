@@ -25,8 +25,8 @@ pub fn isKind(name: []const u8) bool {
 }
 
 pub fn parseLink(text: []const u8) Error!struct { kind: []const u8, ns: u64 } {
-    const open = std.mem.indexOfScalar(u8, text, '[') orelse return error.MalformedLink;
-    const close = std.mem.lastIndexOfScalar(u8, text, ']') orelse return error.MalformedLink;
+    const open = std.mem.findScalar(u8, text, '[') orelse return error.MalformedLink;
+    const close = std.mem.findScalarLast(u8, text, ']') orelse return error.MalformedLink;
     if (close <= open) return error.MalformedLink;
     const kind = std.mem.trimEnd(u8, text[0..open], ":");
     const remainder = text[open + 1 .. close];
@@ -48,7 +48,10 @@ pub fn stepFailure(raw: i32) ?struct { step: i32, errno: i32 } {
 pub fn list(alloc: std.mem.Allocator, io: std.Io, proc_root: []const u8, only_pid: ?i64) Error![]Entry {
     if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
     var entries: std.ArrayList(Entry) = .empty;
-    errdefer entries.deinit(alloc);
+    errdefer {
+        for (entries.items) |entry| alloc.free(entry.kind);
+        entries.deinit(alloc);
+    }
     var dir = std.Io.Dir.cwd().openDir(io, proc_root, .{ .iterate = true }) catch return error.MalformedStat;
     defer dir.close(io);
     var iterator = dir.iterate();
@@ -56,19 +59,20 @@ pub fn list(alloc: std.mem.Allocator, io: std.Io, proc_root: []const u8, only_pi
         if (item.kind != .directory) continue;
         const pid = std.fmt.parseInt(i64, item.name, 10) catch continue;
         if (only_pid) |wanted| if (pid != wanted) continue;
-        const ns_dir = std.fs.path.join(alloc, &.{ proc_root, item.name, "ns" }) catch return error.MalformedStat;
+        const ns_dir = try std.Io.Dir.path.join(alloc, &.{ proc_root, item.name, "ns" });
         defer alloc.free(ns_dir);
         var ns_handle = std.Io.Dir.cwd().openDir(io, ns_dir, .{ .iterate = true }) catch continue;
         defer ns_handle.close(io);
         var ns_iterator = ns_handle.iterate();
         while (ns_iterator.next(io) catch return error.MalformedStat) |ns_item| {
             if (!isKind(ns_item.name)) continue;
-            const link_path = std.fs.path.join(alloc, &.{ ns_dir, ns_item.name }) catch return error.MalformedStat;
+            const link_path = try std.Io.Dir.path.join(alloc, &.{ ns_dir, ns_item.name });
             defer alloc.free(link_path);
             var target_buffer: [256]u8 = undefined;
             const length = std.Io.Dir.cwd().readLink(io, link_path, &target_buffer) catch continue;
             const parsed = parseLink(target_buffer[0..length]) catch continue;
-            try entries.append(alloc, .{ .ns = parsed.ns, .kind = alloc.dupe(u8, parsed.kind) catch return error.MalformedStat, .pid = pid, .nprocs = 1 });
+            try entries.ensureUnusedCapacity(alloc, 1);
+            entries.appendAssumeCapacity(.{ .ns = parsed.ns, .kind = try alloc.dupe(u8, parsed.kind), .pid = pid, .nprocs = 1 });
         }
     }
     std.mem.sort(Entry, entries.items, {}, struct {

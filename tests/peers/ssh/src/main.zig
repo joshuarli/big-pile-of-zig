@@ -378,7 +378,7 @@ fn serveMalformed(init: std.process.Init, argv: []const [:0]const u8) !void {
         if (got == 0) return error.FixtureClientClosed;
         received += got;
         if (identification_end == null) {
-            identification_end = if (std.mem.indexOf(u8, identification[0..received], "\r\n")) |index| index + 2 else null;
+            identification_end = if (std.mem.find(u8, identification[0..received], "\r\n")) |index| index + 2 else null;
         }
         const end = identification_end orelse continue;
         if (received >= end + 4) {

@@ -8,7 +8,7 @@ const assert = std.debug.assert;
 const build_options = @import("build_options");
 
 pub const native_selected = build_options.crypto == .native;
-// ziglint-ignore: Z028 — native must not resolve the libcrypto module import.
+// Native must not resolve the libcrypto module import.
 const c_openssl = if (native_selected) struct {} else @import("c_openssl.zig");
 
 pub const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
@@ -17,16 +17,16 @@ pub const AeadAlgorithm = @import("types.zig").AeadAlgorithm;
 pub const CurveId = @import("types.zig").CurveId;
 pub const SignatureAlgorithm = @import("types.zig").SignatureAlgorithm;
 const backend_native = @import("backend/native.zig");
-// ziglint-ignore: Z028 — native must not import any libcrypto backend.
+// Native must not import any libcrypto backend.
 const backend_aws_lc = if (native_selected) struct {} else @import("backend/aws_lc.zig");
-// ziglint-ignore: Z028 — native must not import any libcrypto backend.
+// Native must not import any libcrypto backend.
 const backend_boringssl = if (native_selected) struct {} else @import("backend/boringssl.zig");
-// ziglint-ignore: Z028 — native must not import any libcrypto backend.
+// Native must not import any libcrypto backend.
 const backend_openssl = if (native_selected) struct {} else @import("backend/openssl.zig");
 
 /// Libcrypto uses runtime dispatch (#138). The default native backend uses
 /// std's compile-time-selected SHA-256 and SHA-384 implementation.
-// ziglint-ignore: Z028 — the non-native arm owns the libcrypto SHA import.
+// The non-native arm owns the libcrypto SHA import.
 pub const sha2 = if (native_selected) backend_native.sha2 else @import("sha2.zig");
 
 pub const Backend = enum {

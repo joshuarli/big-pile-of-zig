@@ -44,7 +44,7 @@ pub fn validateLogical(name: []const u8) ?Rejection {
     if (name.len > max_logical_len) return .too_long;
     for (name) |c| {
         if (c < 0x20 or c == 0x7f) return .control_char;
-        if (std.mem.indexOfScalar(u8, forbidden_chars, c) != null) return .forbidden_char;
+        if (std.mem.findScalar(u8, forbidden_chars, c) != null) return .forbidden_char;
     }
     if (!std.unicode.utf8ValidateSlice(name)) return .not_utf8;
     const last = name[name.len - 1];
@@ -83,10 +83,10 @@ pub fn rejectionMessage(reason: Rejection) [:0]const u8 {
 pub fn toNative(os: Os, name: []const u8, opts: NameOptions, buf: []u8) NameError![:0]u8 {
     if (opts.raw) {
         if (name.len == 0 or name.len > maxNativeLen(os)) return error.InvalidName;
-        if (std.mem.indexOfScalar(u8, name, 0) != null) return error.InvalidName;
+        if (std.mem.findScalar(u8, name, 0) != null) return error.InvalidName;
         if (os == .windows) {
             for (name) |c| {
-                if (std.mem.indexOfScalar(u8, windows_injection_chars, c) != null) return error.InvalidName;
+                if (std.mem.findScalar(u8, windows_injection_chars, c) != null) return error.InvalidName;
             }
             if (!std.unicode.utf8ValidateSlice(name)) return error.InvalidName;
         }
@@ -148,7 +148,7 @@ test "valid logical names map to native names and back" {
             const native = try toNative(os, name, .{}, &buf);
             switch (os) {
                 .linux => {
-                    try std.testing.expect(std.mem.startsWith(u8, native, linux_user_prefix));
+                    try std.testing.expectStringStartsWith(native, linux_user_prefix);
                     try std.testing.expectEqualStrings(name, native[linux_user_prefix.len..]);
                 },
                 .macos, .windows => try std.testing.expectEqualStrings(name, native),

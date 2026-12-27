@@ -194,8 +194,8 @@ fn pixelsAs(d: *Decoder, dst: PixelBuffer, s: *Stream, direct: ?Out) Error!void 
 /// values into bits 48 to 63.
 inline fn hash(px: u32) u6 {
     const x: u64 = px;
-    const spread = (x & 0x00ff_00ff) | (x & 0xff00_ff00) << 24;
-    return @truncate((spread *% (3 << 48 | 7 << 32 | 5 << 16 | 11)) >> 48);
+    const spread = (x & 0x00ff_00ff) | ((x & 0xff00_ff00) << 24);
+    return @truncate((spread *% ((3 << 48) | (7 << 32) | (5 << 16) | 11)) >> 48);
 }
 
 inline fn put(out: []u8, i: usize, px: u32, comptime o: Out) void {
@@ -250,10 +250,10 @@ const ops: [256]Op = blk: {
         } else if (b == 0xff) {
             e.* = .{ .keep = 0, .delta = 0, .luma = 0, .len = 5 };
         } else if (b >> 6 == 1) {
-            const dr: u32 = ((b >> 4) & 3) -% 2 & 0xff;
-            const dg: u32 = ((b >> 2) & 3) -% 2 & 0xff;
-            const db: u32 = (b & 3) -% 2 & 0xff;
-            e.delta = dr | dg << 8 | db << 16;
+            const dr: u32 = (((b >> 4) & 3) -% 2) & 0xff;
+            const dg: u32 = (((b >> 2) & 3) -% 2) & 0xff;
+            const db: u32 = ((b & 3) -% 2) & 0xff;
+            e.delta = dr | (dg << 8) | (db << 16);
         } else if (b >> 6 == 2) {
             const dg: u32 = ((b & 0x3f) -% 32) & 0xff;
             e.* = .{ .keep = 0xffff_ffff, .delta = dg * 0x01_0101, .luma = 0xffff_ffff, .len = 2 };
@@ -264,7 +264,7 @@ const ops: [256]Op = blk: {
 /// LUMA's second byte: red minus green in byte 0, blue minus green in 2.
 const luma_rb: [256]u32 = blk: {
     var t: [256]u32 = undefined;
-    for (&t, 0..) |*e, c| e.* = (((c >> 4) -% 8) & 0xff) | (((c & 15) -% 8) & 0xff) << 16;
+    for (&t, 0..) |*e, c| e.* = (((c >> 4) -% 8) & 0xff) | ((((c & 15) -% 8) & 0xff) << 16);
     break :blk t;
 };
 

@@ -643,15 +643,12 @@ fn signEd25519KeyPair(
 // Fixture imports stay in functions so the published tarball never needs the
 // fixtures module (#66).
 fn fixtureMldsaLeafKeyPem() []const u8 {
-    // ziglint-ignore: Z028
     return @import("fixtures").mldsa65_leaf_key_pem;
 }
 fn fixtureMldsaLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").mldsa65_leaf_mldsa_der;
 }
 fn fixtureMldsa87RootDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").mldsa87_root_der;
 }
 
@@ -1036,7 +1033,7 @@ test "PrivateKey.fromPemAuto: P-521 is rejected at load by the capability gate" 
 }
 
 fn Ed25519TestFixtures() type {
-    // ziglint-ignore: Z028 — fixtures stay lazy for published library consumers.
+    // Fixtures stay lazy for published library consumers.
     return @import("fixtures");
 }
 

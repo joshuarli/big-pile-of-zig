@@ -237,6 +237,7 @@ fn trimBlank(bytes: []const u8) []const u8 {
 
 fn unescape(alloc: std.mem.Allocator, bytes: []const u8) ![]u8 {
     const out = try alloc.alloc(u8, bytes.len);
+    errdefer alloc.free(out);
     var count: usize = 0;
     var i: usize = 0;
     while (i < bytes.len) : (i += 1) {
@@ -244,7 +245,7 @@ fn unescape(alloc: std.mem.Allocator, bytes: []const u8) ![]u8 {
         out[count] = bytes[i];
         count += 1;
     }
-    return out[0..count];
+    return alloc.realloc(out, count);
 }
 
 fn parseUserDir(
@@ -258,7 +259,7 @@ fn parseUserDir(
 
     var lines = std.mem.splitScalar(u8, data, '\n');
     while (lines.next()) |line| {
-        const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+        const equals = std.mem.findScalar(u8, line, '=') orelse continue;
         const key = trimBlank(line[0..equals]);
         if (!std.mem.startsWith(u8, key, "XDG_") or !std.mem.endsWith(u8, key, "_DIR")) continue;
         if (!std.mem.eql(u8, key, key_wanted)) continue;
@@ -359,7 +360,7 @@ test "templates are absent on macOS and read from user-dirs.dirs on Linux" {
     defer tmp.cleanup();
     try tmp.dir.createDirPath(std.testing.io, "config");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "config/user-dirs.dirs", .data = "XDG_TEMPLATES_DIR=\"$HOME/Templates From File\"\n" });
-    const cwd_path = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path, "config" });
+    const cwd_path = try std.Io.Dir.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path, "config" });
     defer alloc.free(cwd_path);
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(std.testing.io, cwd_path, alloc);
     defer alloc.free(abs);
@@ -367,6 +368,44 @@ test "templates are absent on macOS and read from user-dirs.dirs on Linux" {
     const from_file = (try userPath(alloc, std.testing.io, &environ, .templates, .{})).?;
     defer alloc.free(from_file);
     try std.testing.expectEqualStrings("/probe/home/Templates From File", from_file);
+}
+
+test "an escaped user directory can be freed, and lookups free what they took when memory runs out" {
+    if (builtin.os.tag.isDarwin()) return;
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{
+        .sub_path = "user-dirs.dirs",
+        .data = "XDG_TEMPLATES_DIR=\"$HOME/first\"\nXDG_TEMPLATES_DIR=\"/a\\ b\"\nXDG_MUSIC_DIR=\"/a\"\nXDG_MUSIC_DIR=\"$HOME/c\\ d\"\n",
+    });
+    const relative = try std.Io.Dir.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer alloc.free(relative);
+    const config = try std.Io.Dir.cwd().realPathFileAlloc(std.testing.io, relative, alloc);
+    defer alloc.free(config);
+    var environ = std.process.Environ.Map.init(alloc);
+    defer environ.deinit();
+    try environ.put("HOME", "/probe/home");
+    try environ.put("XDG_CONFIG_HOME", config);
+
+    const templates = (try userPath(alloc, std.testing.io, &environ, .templates, .{})).?;
+    defer alloc.free(templates);
+    try std.testing.expectEqualStrings("/a b", templates);
+    try std.testing.checkAllAllocationFailures(alloc, struct {
+        fn run(gpa: std.mem.Allocator, map: *const std.process.Environ.Map) !void {
+            const music = (try userPath(gpa, std.testing.io, map, .audio, .{})).?;
+            defer gpa.free(music);
+            try std.testing.expectEqualStrings("/probe/home/c d", music);
+            const state = (try projectPath(gpa, std.testing.io, map, "", "", "An App", .config, .{})).?;
+            gpa.free(state);
+        }
+    }.run, .{&environ});
+    try std.testing.checkAllAllocationFailures(alloc, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            const path = (try parseUserDir(gpa, "XDG_A_DIR=\"/x\\ y\"\nXDG_A_DIR=\"$HOME/z\\ \"\n", "XDG_A_DIR", "/home")).?;
+            gpa.free(path);
+        }
+    }.run, .{});
 }
 
 test "unset and empty HOME use the caller's fallback" {

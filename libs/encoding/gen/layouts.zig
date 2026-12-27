@@ -31,16 +31,16 @@ const MultiByte = @import("sources.zig").MultiByte;
 const impls = .{
     // The decode table an array indexed by pointer; the encode table the
     // code points sorted with their pointers, searched by bisection.
-    .flat = @import("layouts/flat.zig"), // ziglint-ignore: Z028
+    .flat = @import("layouts/flat.zig"),
 
     // Wave 1, Japanese: decode in pages, encode by rank.
-    .japanese_paged = @import("layouts/japanese_paged.zig"), // ziglint-ignore: Z028
+    .japanese_paged = @import("layouts/japanese_paged.zig"),
 
     // Wave 1, Chinese: decode flat with a plane-2 bit, encode by rank.
-    .chinese_rank = @import("layouts/chinese_rank.zig"), // ziglint-ignore: Z028
+    .chinese_rank = @import("layouts/chinese_rank.zig"),
 
     // Wave 2: chinese_rank with runs in the encode table.
-    .flat_runs = @import("layouts/flat_runs.zig"), // ziglint-ignore: Z028
+    .flat_runs = @import("layouts/flat_runs.zig"),
 };
 
 pub const Layout = std.meta.FieldEnum(@TypeOf(impls));

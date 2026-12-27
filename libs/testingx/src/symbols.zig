@@ -43,50 +43,50 @@ pub fn lookup(
     const bytes = try readFile(allocator, io, path);
     defer allocator.free(bytes);
 
-    if (bytes.len < @sizeOf(elf.Elf64_Ehdr)) return Error.InvalidFile;
+    if (bytes.len < @sizeOf(elf.Elf64.Ehdr)) return Error.InvalidFile;
     if (!std.mem.eql(u8, bytes[0..elf.MAGIC.len], elf.MAGIC)) return Error.NotElf;
-    if (bytes[elf.EI_CLASS] != elf.ELFCLASS64) return Error.UnsupportedElfClass;
+    if (bytes[elf.EI.CLASS] != @backingInt(elf.CLASS.@"64")) return Error.UnsupportedElfClass;
 
-    const header: *align(1) const elf.Elf64_Ehdr = @ptrCast(bytes.ptr);
-    if (header.e_shentsize != @sizeOf(elf.Elf64_Shdr)) return Error.NoSymtab;
-    if (header.e_shoff == 0 or header.e_shnum == 0) return Error.NoSymtab;
+    const header: *align(1) const elf.Elf64.Ehdr = @ptrCast(bytes.ptr);
+    if (header.shentsize != @sizeOf(elf.Elf64.Shdr)) return Error.NoSymtab;
+    if (header.shoff == 0 or header.shnum == 0) return Error.NoSymtab;
 
-    const shdrs = try sliceOf(elf.Elf64_Shdr, bytes, header.e_shoff, header.e_shnum);
+    const shdrs = try sliceOf(elf.Elf64.Shdr, bytes, header.shoff, header.shnum);
 
-    var symtab: ?elf.Elf64_Shdr = null;
+    var symtab: ?elf.Elf64.Shdr = null;
     for (shdrs) |shdr| {
-        if (shdr.sh_type == elf.SHT_SYMTAB) {
+        if (shdr.type == .SYMTAB) {
             symtab = shdr;
             break;
         }
     }
     const tab = symtab orelse return Error.NoSymtab;
-    if (tab.sh_link >= shdrs.len) return Error.NoSymtab;
+    if (tab.link >= shdrs.len) return Error.NoSymtab;
 
-    const strtab = shdrs[tab.sh_link];
-    if (tab.sh_entsize != @sizeOf(elf.Elf64_Sym)) return Error.NoSymtab;
-    if (tab.sh_entsize == 0) return Error.NoSymtab;
+    const strtab = shdrs[tab.link];
+    if (tab.entsize != @sizeOf(elf.Elf64.Sym)) return Error.NoSymtab;
+    if (tab.entsize == 0) return Error.NoSymtab;
 
-    const symbols = try sliceOf(elf.Elf64_Sym, bytes, tab.sh_offset, tab.sh_size / tab.sh_entsize);
-    const strings = try byteRange(bytes, strtab.sh_offset, strtab.sh_size);
+    const symbols = try sliceOf(elf.Elf64.Sym, bytes, tab.offset, tab.size / tab.entsize);
+    const strings = try byteRange(bytes, strtab.offset, strtab.size);
 
-    var best: ?elf.Elf64_Sym = null;
+    var best: ?elf.Elf64.Sym = null;
     for (symbols) |symbol| {
-        if (symbol.st_shndx == elf.SHN_UNDEF) continue;
-        if (symbol.st_value > vaddr) continue;
-        if (vaddr >= symbol.st_value + symbol.st_size) continue;
-        if (symbol.st_name >= strings.len) continue;
+        if (symbol.shndx == elf.SHN_UNDEF) continue;
+        if (symbol.value > vaddr) continue;
+        if (vaddr >= symbol.value + symbol.size) continue;
+        if (symbol.name >= strings.len) continue;
         // A zero-size or data symbol tells us nothing about a function.
-        if (symbol.st_type() != elf.STT_FUNC) continue;
+        if (symbol.info.type != .FUNC) continue;
 
-        if (best == null or symbol.st_value > best.?.st_value) best = symbol;
+        if (best == null or symbol.value > best.?.value) best = symbol;
     }
 
     const symbol = best orelse return Error.SymbolNotFound;
     return .{
-        .name = try allocator.dupe(u8, std.mem.sliceTo(strings[symbol.st_name..], 0)),
-        .address = symbol.st_value,
-        .size = symbol.st_size,
+        .name = try allocator.dupe(u8, std.mem.sliceTo(strings[symbol.name..], 0)),
+        .address = symbol.value,
+        .size = symbol.size,
     };
 }
 
@@ -127,7 +127,7 @@ test "lookup finds this test binary's own symbol" {
 
         const symbol = try lookup(testing.allocator, testing.io, path, address - slide);
         defer testing.allocator.free(symbol.name);
-        try testing.expect(std.mem.endsWith(u8, symbol.name, "lookup"));
+        try testing.expectStringEndsWith(symbol.name, "lookup");
         try testing.expect(symbol.size > 0);
     } else return error.SkipZigTest;
 }

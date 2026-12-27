@@ -103,9 +103,9 @@ fn renderXshHash(gpa: std.mem.Allocator, password: []const u8, scheme: Scheme, s
         .des => unreachable,
     };
     return if (rounds == 5000)
-        std.fmt.allocPrint(gpa, "{s}{s}${s}", .{ scheme.prefix(), salt, buffer[0..size] })
+        gpa.print("{s}{s}${s}", .{ scheme.prefix(), salt, buffer[0..size] })
     else
-        std.fmt.allocPrint(gpa, "{s}rounds={d}${s}${s}", .{ scheme.prefix(), rounds, salt, buffer[0..size] });
+        gpa.print("{s}rounds={d}${s}${s}", .{ scheme.prefix(), rounds, salt, buffer[0..size] });
 }
 
 fn putChecksum(buffer: []u8, checksum: anytype) usize {
@@ -162,6 +162,18 @@ test "XSH crypt uses SHA-256 and SHA-512 alternate digests for long passwords" {
     try testing.expect(verifyXsh(test_ctx, password, sha256_hash));
     try testing.expect(!verifyXsh(test_ctx, password, truncated_sha256_hash));
     try testing.expect(verifyXsh(test_ctx, password, sha512_hash));
+}
+
+test "hashing and verifying free what they took when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            for ([_]Scheme{ .md5, .sha256, .sha512 }) |scheme| {
+                const hash = try hashXsh(.{ .io = testing.io, .gpa = gpa }, "password", scheme);
+                defer gpa.free(hash);
+                try testing.expect(try verifyXshHash(gpa, "password", hash));
+            }
+        }
+    }.run, .{});
 }
 
 test "verify refuses locked, empty and unknown hashes" {

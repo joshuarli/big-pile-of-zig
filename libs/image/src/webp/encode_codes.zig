@@ -202,7 +202,7 @@ pub fn buildLengths(counts: []const u32, limit: u5, lens: []u8, s: *Scratch) usi
     var n: usize = 0;
     for (counts, 0..) |c, i| {
         if (c == 0) continue;
-        s.sorted[n] = @as(u64, c) << 16 | i;
+        s.sorted[n] = (@as(u64, c) << 16) | i;
         n += 1;
     }
     if (n == 0) return 0;

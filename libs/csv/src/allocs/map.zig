@@ -69,8 +69,8 @@ fn cloneRow(self: column.Row, alloc: std.mem.Allocator) !column.Row {
     try new._fields.resize(alloc, self._fields.items.len);
     try new._bytes.resize(alloc, self._bytes.items.len);
 
-    std.mem.copyForwards(column.RowField, new._fields.items, self._fields.items);
-    std.mem.copyForwards(u8, new._bytes.items, self._bytes.items);
+    @memcpy(new._fields.items, self._fields.items);
+    @memcpy(new._bytes.items, self._bytes.items);
 
     return new;
 }
@@ -134,12 +134,10 @@ pub fn Parser(comptime Reader: type) type {
             defer row.deinit();
 
             if (self._lineParser.err) |err| {
-                defer row.deinit();
                 self.err = err;
                 return null;
             }
 
-            // row deinit handled by nextImpl
             return nextImpl(self, row) catch |e| {
                 self.err = e;
                 return null;
@@ -148,12 +146,13 @@ pub fn Parser(comptime Reader: type) type {
 
         fn nextImpl(self: *@This(), row: column.Row) Error!?Row {
             var res = Row{
-                ._header_row = try cloneRow(self._header, self._alloc),
+                ._header_row = null,
                 ._map = std.StringHashMap(Field).init(self._alloc),
                 ._orig_row = try cloneRow(row, self._alloc),
             };
             // Clean up our memory
             errdefer res.deinit();
+            res._header_row = try cloneRow(self._header, self._alloc);
 
             try res._map.ensureTotalCapacity(@truncate(self._header.len()));
 

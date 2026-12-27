@@ -571,5 +571,5 @@ const cells = [6400]u16{
 pub fn decode(pointer: u32) u32 {
     if (pointer >> shift >= page_of.len) return 0;
     const page: u32 = page_of[pointer >> shift];
-    return cells[page << shift | (pointer & ((1 << shift) - 1))];
+    return cells[(page << shift) | (pointer & ((1 << shift) - 1))];
 }

@@ -39,6 +39,7 @@ const Counts = struct {
     parse32: usize = 0,
     round_trip: usize = 0,
     not_shortest: usize = 0,
+    decimals2: usize = 0,
     fixed17: usize = 0,
     fixed40: usize = 0,
     values: usize = 0,
@@ -58,12 +59,12 @@ fn checkValue(out: *std.Io.Writer, value: f64, counts: *Counts) !void {
     counts.values += 1;
     var buffer: [1200]u8 = undefined;
     var other: [1200]u8 = undefined;
-    const text = try std.fmt.bufPrintSentinel(&buffer, "{e}", .{value}, 0);
+    const text = try std.mem.printSentinel(&buffer, "{e}", .{value}, 0);
     try out.print("{x:0>16} {s} {d}\n", .{ @as(u64, @bitCast(value)), text, value });
     try checkText(text, counts);
     if (!sameF64(try std.fmt.parseFloat(f64, text), value)) counts.round_trip += 1;
 
-    const mantissa = text[0..std.mem.indexOfScalar(u8, text, 'e').?];
+    const mantissa = text[0..std.mem.findScalar(u8, text, 'e').?];
     var digits: c_int = 0;
     for (mantissa) |byte| digits += @intFromBool(std.ascii.isDigit(byte));
     if (digits > 1) {
@@ -71,15 +72,20 @@ fn checkValue(out: *std.Io.Writer, value: f64, counts: *Counts) !void {
         other[@intCast(len)] = 0;
         if (strtod(@ptrCast(&other), null) == value) counts.not_shortest += 1;
     }
+    if (@abs(value) < 1e15 and @abs(value) >= 0.01) {
+        const ours = try std.mem.print(&buffer, "{d:.2}", .{value});
+        const len: usize = @intCast(snprintf(&other, other.len, "%.2f", value));
+        if (!std.mem.eql(u8, ours, other[0..len])) counts.decimals2 += 1;
+    }
     // C pads the exponent, so only the digits are compared.
     inline for (.{ .{ "{e:.16}", 16, "fixed17" }, .{ "{e:.39}", 39, "fixed40" } }) |case| {
-        const ours = try std.fmt.bufPrint(&buffer, case[0], .{value});
+        const ours = try std.mem.print(&buffer, case[0], .{value});
         const len: usize = @intCast(snprintf(&other, other.len, "%.*e", @as(c_int, case[1]), value));
         const theirs = other[0..len];
         const same = std.mem.eql(
             u8,
-            ours[0..std.mem.indexOfScalar(u8, ours, 'e').?],
-            theirs[0..std.mem.indexOfScalar(u8, theirs, 'e').?],
+            ours[0..std.mem.findScalar(u8, ours, 'e').?],
+            theirs[0..std.mem.findScalar(u8, theirs, 'e').?],
         );
         if (!same) @field(counts, case[2]) += 1;
     }
@@ -89,10 +95,13 @@ fn wide(comptime T: type, out: *std.Io.Writer, random: std.Random) !usize {
     var wrong: usize = 0;
     const Bits = @Int(.unsigned, @bitSizeOf(T));
     for (0..2_000) |_| {
-        const value: T = @bitCast(random.int(Bits));
+        var bits = random.int(Bits);
+        // f80 stores the leading bit, and a value without it is not a number.
+        if (T == f80) bits |= 1 << 63;
+        const value: T = @bitCast(bits);
         if (!std.math.isNormal(value)) continue;
         var buffer: [128]u8 = undefined;
-        const text = try std.fmt.bufPrint(&buffer, "{e}", .{value});
+        const text = try std.mem.print(&buffer, "{e}", .{value});
         try out.print("{s} {s}\n", .{ @typeName(T), text });
         if (try std.fmt.parseFloat(T, text) != value) wrong += 1;
     }
@@ -113,7 +122,7 @@ fn check(out: *std.Io.Writer) !void {
     var exponent: i32 = -323;
     while (exponent <= 308) : (exponent += 1) {
         var text: [16]u8 = undefined;
-        const value = strtod(try std.fmt.bufPrintSentinel(&text, "1e{d}", .{exponent}, 0), null);
+        const value = strtod(try std.mem.printSentinel(&text, "1e{d}", .{exponent}, 0), null);
         for ([_]f64{ value, std.math.nextAfter(f64, value, 0), std.math.nextAfter(f64, value, 1e308) }) |near|
             try checkValue(out, near, &counts);
     }
@@ -135,7 +144,7 @@ fn check(out: *std.Io.Writer) !void {
     for (0..random_values) |i| {
         var text: [900]u8 = undefined;
         if (i % 2 == 0) {
-            const made = try std.fmt.bufPrintSentinel(&text, "{d}.{d}e{d}", .{
+            const made = try std.mem.printSentinel(&text, "{d}.{d}e{d}", .{
                 random.int(u32), random.int(u64), random.intRangeAtMost(i32, -340, 320),
             }, 0);
             try checkText(made, &counts);
@@ -145,7 +154,7 @@ fn check(out: *std.Io.Writer) !void {
             const high = std.math.nextAfter(f64, low, std.math.inf(f64));
             // f128 holds the midpoint exactly, and 40 digits put the text on one side of it.
             const middle = (@as(f128, low) + @as(f128, high)) / 2;
-            const made = try std.fmt.bufPrintSentinel(&text, "{e}", .{middle}, 0);
+            const made = try std.mem.printSentinel(&text, "{e}", .{middle}, 0);
             try checkText(made, &counts);
         }
     }
@@ -170,7 +179,7 @@ fn bench(io: std.Io, gpa: std.mem.Allocator) !void {
     for (0..25) |_| {
         var buffer: [64]u8 = undefined;
         const start = std.Io.Clock.awake.now(io);
-        for (values) |value| sink +%= (try std.fmt.bufPrint(&buffer, "{e}", .{value})).len;
+        for (values) |value| sink +%= (try std.mem.print(&buffer, "{e}", .{value})).len;
         const middle = std.Io.Clock.awake.now(io);
         for (texts) |text| sink +%= @bitCast(try std.fmt.parseFloat(f64, text));
         const end = std.Io.Clock.awake.now(io);

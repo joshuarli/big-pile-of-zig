@@ -67,6 +67,7 @@ pub fn scalarAt(bytes: []const u8, index: usize) Scalar {
     const first = bytes[index];
     const len = std.unicode.utf8ByteSequenceLength(first) catch return .{ .cp = first, .len = 1 };
     if (index + len > bytes.len) return .{ .cp = first, .len = 1 };
+    // ziglint-ignore: Z011 -- std has no replacement
     const cp = std.unicode.utf8Decode(bytes[index .. index + len]) catch return .{ .cp = first, .len = 1 };
     return .{ .cp = cp, .len = len };
 }
@@ -163,7 +164,7 @@ pub fn wrap(
 
     var line_start: usize = 0;
     while (line_start < text.len) {
-        const newline = std.mem.indexOfScalarPos(u8, text, line_start, '\n');
+        const newline = std.mem.findScalarPos(u8, text, line_start, '\n');
         const line_end = newline orelse text.len;
         var line = text[line_start..line_end];
         if (line.len > 0 and line[line.len - 1] == '\r') line = line[0 .. line.len - 1];
@@ -262,7 +263,7 @@ pub fn fields(
         if (start < text.len) try result.append(allocator, text[start..]);
     } else {
         var start: usize = 0;
-        while (std.mem.indexOfPos(u8, text, start, delimiter)) |at| {
+        while (std.mem.findPos(u8, text, start, delimiter)) |at| {
             if (at > start) try result.append(allocator, text[start..at]);
             start = at + delimiter.len;
         }

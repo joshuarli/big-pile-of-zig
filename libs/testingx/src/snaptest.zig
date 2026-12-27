@@ -64,12 +64,12 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
-const SourceLocation = std.builtin.SourceLocation;
+const SourceLocation = std.lang.SourceLocation;
 
 const MiB = 1024 * 1024;
 
 fn cut(haystack: []const u8, needle: []const u8) ?struct { []const u8, []const u8 } {
-    const at = std.mem.indexOf(u8, haystack, needle) orelse return null;
+    const at = std.mem.find(u8, haystack, needle) orelse return null;
     return .{ haystack[0..at], haystack[at + needle.len ..] };
 }
 
@@ -91,7 +91,7 @@ pub const Snap = struct {
     text: []const u8,
     update_this: bool = false,
 
-    const SnapFn = fn (location: SourceLocation, text: []const u8) Snap;
+    pub const SnapFn = fn (location: SourceLocation, text: []const u8) Snap;
 
     /// Takes the path to the root source file of the current module and creates a snap function.
     ///
@@ -141,7 +141,7 @@ pub const Snap = struct {
 
     // Compare the snapshot with a formatted string.
     pub fn diff_fmt(snapshot: *const Snap, comptime fmt: []const u8, fmt_args: anytype) !void {
-        const got = try std.fmt.allocPrint(std.testing.allocator, fmt, fmt_args);
+        const got = try std.testing.allocator.print(fmt, fmt_args);
         defer std.testing.allocator.free(got);
 
         try snapshot.diff(got);
@@ -201,7 +201,7 @@ pub const Snap = struct {
         defer arena_instance.deinit();
 
         const arena = arena_instance.allocator();
-        const file_path_relative = try std.fs.path.join(
+        const file_path_relative = try std.Io.Dir.path.join(
             arena,
             // The file location is relative to the module root path.
             &.{ snapshot.module_path, snapshot.location.file },
@@ -233,7 +233,7 @@ pub const Snap = struct {
         }
         try file_text_updated.appendSlice(arena, snapshot_suffix);
 
-        const temp_path = try std.fmt.allocPrint(arena, "{s}.snap-tmp", .{file_path_relative});
+        const temp_path = try arena.print("{s}.snap-tmp", .{file_path_relative});
         errdefer std.Io.Dir.cwd().deleteFile(std.testing.io, temp_path) catch {};
 
         var temp_file: ?std.Io.File = try std.Io.Dir.cwd().createFile(std.testing.io, temp_path, .{});
@@ -271,7 +271,7 @@ fn equal_excluding_ignored(got: []const u8, snapshot: []const u8) bool {
         const ignored, got_rest = cut(got_rest, common_middle) orelse return false;
         // If <snap:ignore> matched an empty string, or several lines, report it as an error.
         if (ignored.len == 0) return false;
-        if (std.mem.indexOfScalar(u8, ignored, '\n') != null) return false;
+        if (std.mem.findScalar(u8, ignored, '\n') != null) return false;
     } else @panic("more than 10 ignores");
 
     return std.mem.eql(u8, got_rest, snapshot_rest);
@@ -320,7 +320,7 @@ fn snap_range(text: []const u8, src_line: u32) SnapRangeError!Range {
     var lines = std.mem.splitScalar(u8, text, '\n');
     const snap_start = while (lines.next()) |line| : (line_number += 1) {
         if (line_number == src_line) {
-            if (std.mem.indexOf(u8, line, "@src()") == null) return error.MissingSrcCall;
+            if (std.mem.find(u8, line, "@src()") == null) return error.MissingSrcCall;
         }
         if (line_number == src_line + 1) {
             if (!is_multiline_string(line)) return error.MissingSnapshot;

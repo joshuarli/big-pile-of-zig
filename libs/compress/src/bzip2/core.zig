@@ -672,7 +672,7 @@ pub const Decompressor = struct {
 			.all_zero = all_zero,
 			.starts_with_partial_header = std.mem.eql(u8, head[0..prefix], STREAM_MAGIC[0..prefix]),
 		};
-		return Error.TrailingData;
+		return error.TrailingData;
 	}
 
 	fn readBlock(self: *Decompressor, comptime ReaderType: type, bits: *BitReader(ReaderType)) Error!void {
@@ -907,7 +907,7 @@ pub const Decompressor = struct {
 
 					const out_byte = mtf[idx];
 					// MTF update - shift elements right, move value to front
-					std.mem.copyBackwards(u8, mtf[1..@as(usize, idx) + 1], mtf[0..idx]);
+					@memmove(mtf[1..@as(usize, idx) + 1], mtf[0..idx]);
 					mtf[0] = out_byte;
 
 					if (self.block_size >= self.block_cap) {
@@ -924,7 +924,7 @@ pub const Decompressor = struct {
 
 				const out_byte = mtf[idx];
 				// MTF update - shift elements right, move value to front
-				std.mem.copyBackwards(u8, mtf[1..@as(usize, idx) + 1], mtf[0..idx]);
+				@memmove(mtf[1..@as(usize, idx) + 1], mtf[0..idx]);
 				mtf[0] = out_byte;
 
 				if (self.block_size >= self.block_cap) {
@@ -1053,7 +1053,7 @@ fn derandomize(data: []u8) void {
 /// Initial RLE encoding: compress runs of 4+ identical bytes.
 /// Format: XXXX + count, where count (0-255) is additional copies beyond 4.
 pub fn initialRleEncode(allocator: Allocator, input: []const u8) ![]u8 {
-	var output: std.ArrayListUnmanaged(u8) = .empty;
+	var output: std.ArrayList(u8) = .empty;
 	errdefer output.deinit(allocator);
 
 	var i: usize = 0;
@@ -1142,48 +1142,6 @@ pub fn bwtEncode(allocator: Allocator, input: []const u8) !BwtResult {
 	}
 
 	return .{ .data = output, .primary_index = primary_index };
-}
-
-/// Move-To-Front encoding.
-/// Each input byte is replaced by its position in a list that's updated after each byte.
-pub fn mtfEncode(allocator: Allocator, input: []const u8, alphabet: []const u8) ![]u8 {
-	var output = try allocator.alloc(u8, input.len);
-	errdefer allocator.free(output);
-
-	// Initialize MTF list with alphabet
-	var mtf: [256]u8 = undefined;
-	for (alphabet, 0..) |c, i| {
-		mtf[i] = c;
-	}
-	const alpha_len = alphabet.len;
-
-	for (input, 0..) |byte, out_idx| {
-		// Find position of byte in MTF list
-		var pos: usize = 0;
-		while (pos < alpha_len and mtf[pos] != byte) {
-			pos += 1;
-		}
-
-		if (pos >= alpha_len) {
-			// Byte not in alphabet - this shouldn't happen with valid input
-			allocator.free(output);
-			return Error.CorruptData;
-		}
-
-		output[out_idx] = @intCast(pos);
-
-		// Move to front
-		if (pos > 0) {
-			const char = mtf[pos];
-			var j = pos;
-			while (j > 0) : (j -= 1) {
-				mtf[j] = mtf[j - 1];
-			}
-			mtf[0] = char;
-		}
-	}
-
-	return output;
 }
 
 /// Result of encoding a zero run with RUNA/RUNB
@@ -1704,7 +1662,7 @@ fn prepareBlock(allocator: Allocator, input: []const u8) !BlockPrepared {
 		}
 	}
 
-	var symbols: std.ArrayListUnmanaged(u16) = .empty;
+	var symbols: std.ArrayList(u16) = .empty;
 	errdefer symbols.deinit(allocator);
 
 	var idx: usize = 0;
@@ -1853,7 +1811,7 @@ fn RleBlockReader(comptime ReaderType: type) type {
 		const Self = @This();
 
 		reader: ReaderType,
-		carry: std.ArrayListUnmanaged(u8) = .empty,
+		carry: std.ArrayList(u8) = .empty,
 		carry_pos: usize = 0,
 		eof: bool = false,
 
@@ -1863,6 +1821,7 @@ fn RleBlockReader(comptime ReaderType: type) type {
 
 		fn deinit(self: *Self, allocator: Allocator) void {
 			self.carry.deinit(allocator);
+			self.* = undefined;
 		}
 
 		fn fillCarry(self: *Self, allocator: Allocator) !bool {
@@ -1884,7 +1843,7 @@ fn RleBlockReader(comptime ReaderType: type) type {
 		}
 
 		fn nextBlock(self: *Self, allocator: Allocator, max_rle_size: usize) !?[]u8 {
-			var block: std.ArrayListUnmanaged(u8) = .empty;
+			var block: std.ArrayList(u8) = .empty;
 			errdefer block.deinit(allocator);
 
 			var encoded_complete: usize = 0;
@@ -1948,12 +1907,15 @@ pub fn compress(allocator: Allocator, input: []const u8) Error![]u8 {
 }
 
 pub fn compressWithOptions(allocator: Allocator, input: []const u8, options: CompressOptions) Error![]u8 {
-	var output: std.ArrayListUnmanaged(u8) = .empty;
+	var output: std.ArrayList(u8) = .empty;
 	errdefer output.deinit(allocator);
 	var aw: std.Io.Writer.Allocating = .fromArrayList(allocator, &output);
 	errdefer aw.deinit();
 	var reader: std.Io.Reader = .fixed(input);
-	try compressStreamWithOptions(allocator, &reader, &aw.writer, options);
+	compressStreamWithOptions(allocator, &reader, &aw.writer, options) catch |err| return switch (err) {
+		error.WriteFailed => error.OutOfMemory,
+		else => |other| other,
+	};
 	output = aw.toArrayList();
 	return output.toOwnedSlice(allocator);
 }
@@ -2011,12 +1973,15 @@ pub fn decompress(allocator: Allocator, input: []const u8) Error![]u8 {
 
 pub fn decompressWithOptions(allocator: Allocator, input: []const u8, options: DecompressOptions) Error![]u8 {
 	_ = options;
-	var output: std.ArrayListUnmanaged(u8) = .empty;
+	var output: std.ArrayList(u8) = .empty;
 	errdefer output.deinit(allocator);
 	var aw: std.Io.Writer.Allocating = .fromArrayList(allocator, &output);
 	errdefer aw.deinit();
 	var reader: std.Io.Reader = .fixed(input);
-	try decompressStream(allocator, &reader, &aw.writer, .{});
+	decompressStream(allocator, &reader, &aw.writer, .{}) catch |err| return switch (err) {
+		error.WriteFailed => error.OutOfMemory,
+		else => |other| other,
+	};
 	output = aw.toArrayList();
 	return output.toOwnedSlice(allocator);
 }

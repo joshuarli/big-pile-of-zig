@@ -320,7 +320,7 @@ pub fn read(b: *Bits, mem: *Mem) Error!Jbrd {
         if (t > 3) return error.BadJbrd;
         const size = try b.bits(16) + 1;
         if (size < 3) return error.BadJbrd;
-        var app: App = .{ .type = @enumFromInt(t), .size = size };
+        var app: App = .{ .type = @fromBackingInt(@intCast(t)), .size = size };
         // The contents of the known types are built here, at write time.
         if (app.type != .unknown) app.data = try mem.alloc(u8, size);
         switch (app.type) {
@@ -394,7 +394,7 @@ pub fn read(b: *Bits, mem: *Mem) Error!Jbrd {
         const is_ac = try b.boolean();
         const id = try b.bits(2);
         var h: Huffman = .{
-            .slot = @intCast(@as(u32, @intFromBool(is_ac)) << 4 | id),
+            .slot = @intCast((@as(u32, @intFromBool(is_ac)) << 4) | id),
             .is_last = try b.boolean(),
             .counts = undefined,
             .values = &.{},
@@ -579,7 +579,7 @@ pub fn decompressExact(compressed: []const u8, out: []u8, buffer: *BrotliBuffer)
 /// A marker's length field (its second and third bytes) counts the bytes
 /// after its type byte.
 fn lengthMatches(m: []const u8) bool {
-    return @as(usize, m[1]) << 8 | m[2] == m.len - 1;
+    return (@as(usize, m[1]) << 8) | m[2] == m.len - 1;
 }
 
 // The JPEG (ISO/IEC 10918-1) the box describes.
@@ -711,7 +711,7 @@ pub fn write(w: *Io.Writer, j: *Jbrd, img: *const Image, scratch: []u8) WriteErr
             try writeU16(w, @intCast(img.width));
             try w.writeByte(n);
             for (j.components[0..n], 0..) |c, ci| {
-                try w.writeAll(&.{ c.id, @as(u8, img.h[ci]) << 4 | img.v[ci], j.quant[c.quant].index });
+                try w.writeAll(&.{ c.id, (@as(u8, img.h[ci]) << 4) | img.v[ci], j.quant[c.quant].index });
             }
         },
         0xc4 => {
@@ -757,9 +757,9 @@ pub fn write(w: *Io.Writer, j: *Jbrd, img: *const Image, scratch: []u8) WriteErr
             try writeU16(w, 6 + 2 * @as(u16, n));
             try w.writeByte(n);
             for (s.components[0..n]) |c| {
-                try w.writeAll(&.{ j.components[c.index].id, @as(u8, c.dc) << 4 | c.ac });
+                try w.writeAll(&.{ j.components[c.index].id, (@as(u8, c.dc) << 4) | c.ac });
             }
-            try w.writeAll(&.{ s.ss, s.se, @as(u8, s.ah) << 4 | s.al });
+            try w.writeAll(&.{ s.ss, s.se, (@as(u8, s.ah) << 4) | s.al });
             try st.scan(s);
             scan += 1;
         },
@@ -775,7 +775,7 @@ pub fn write(w: *Io.Writer, j: *Jbrd, img: *const Image, scratch: []u8) WriteErr
             try writeU16(w, @intCast(len));
             while (quant <= k) : (quant += 1) {
                 const q = j.quant[quant];
-                try w.writeByte(@as(u8, q.precision) << 4 | q.index);
+                try w.writeByte((@as(u8, q.precision) << 4) | q.index);
                 for (zigzag) |z| {
                     const x = q_values[quant][z];
                     if (q.precision == 0) {
@@ -909,7 +909,7 @@ const BitOut = struct {
     /// Appends the low `len` bits of `bits`, `len` at most 32.
     inline fn put(o: *BitOut, bits: u32, len: u6) Io.Writer.Error!void {
         const mask = (@as(u64, 1) << len) - 1;
-        o.acc = o.acc << len | (bits & mask);
+        o.acc = (o.acc << len) | (bits & mask);
         o.n += len;
         if (o.n >= 32) {
             o.n -= 32;
@@ -985,7 +985,7 @@ const State = struct {
         const len = code.len[s];
         if (len == 0) return error.BadJbrd;
         const extra = bits & ((@as(u32, 1) << n) - 1);
-        try st.out.put(@as(u32, code.code[s]) << n | extra, @as(u6, len) + n);
+        try st.out.put((@as(u32, code.code[s]) << n) | extra, @as(u6, len) + n);
     }
 
     /// Pads the entropy-coded segment to a byte with the box's padding
@@ -997,10 +997,10 @@ const State = struct {
             var bit: u32 = 1;
             if (st.j.padding) |p| {
                 if (st.pad_at >= st.j.padding_bits) return error.BadJbrd;
-                bit = p[st.pad_at / 8] >> @intCast(st.pad_at % 8) & 1;
+                bit = (p[st.pad_at / 8] >> @intCast(st.pad_at % 8)) & 1;
                 st.pad_at += 1;
             }
-            bits = bits << 1 | bit;
+            bits = (bits << 1) | bit;
         }
         try st.out.put(bits, k);
         try st.out.flushBytes();
@@ -1109,7 +1109,7 @@ const State = struct {
                             if (lo <= se) try st.acFirst(blk, lo, se, al, &st.ac[c.ac].?, zeros, ss != 0);
                         },
                         .refine => {
-                            if (ss == 0) try st.out.put(@intCast(@as(i32, blk[0]) >> al & 1), 1);
+                            if (ss == 0) try st.out.put(@intCast((@as(i32, blk[0]) >> al) & 1), 1);
                             if (ss == 0) lo = 1;
                             if (lo <= se) try st.acRefine(blk, lo, se, al, &st.ac[c.ac].?, ss != 0);
                         },
@@ -1167,7 +1167,7 @@ const State = struct {
             // any its code has a symbol for; the symbol's low nibble
             // bounds it.
             if (s > 15) return error.BadJbrd;
-            try st.symbolBits(ac, @intCast(r << 4 | s), @bitCast(if (z < 0) z - 1 else z), s);
+            try st.symbolBits(ac, @intCast((r << 4) | s), @bitCast(if (z < 0) z - 1 else z), s);
             last = k;
         }
         try st.endBlock(ac, 63 - last, zeros, false);
@@ -1216,7 +1216,7 @@ const State = struct {
             const t: i32 = tt[k];
             const m = magnitude(t);
             if (m > 15) return error.BadJbrd;
-            try st.symbolBits(ac, @intCast(r << 4 | m), @bitCast(if (zz[k] < 0) -t - 1 else t), m);
+            try st.symbolBits(ac, @intCast((r << 4) | m), @bitCast(if (zz[k] < 0) -t - 1 else t), m);
             last = k;
         }
         try st.endBlock(ac, hi - last, zeros, run);
@@ -1261,12 +1261,12 @@ const State = struct {
                 br = 0;
             }
             if (t > 1) {
-                bits = bits << 1 | (t & 1);
+                bits = (bits << 1) | (t & 1);
                 br += 1;
                 continue;
             }
             try st.flushEobrun();
-            try st.symbolBits(ac, @intCast(r << 4 | 1), @intFromBool(zz[k] >= 0), 1);
+            try st.symbolBits(ac, @intCast((r << 4) | 1), @intFromBool(zz[k] >= 0), 1);
             try st.putBits(bits, br);
             br = 0;
             r = 0;
@@ -1295,7 +1295,7 @@ const State = struct {
         while (left > 0) {
             const free: u4 = @intCast(8 - at % 8);
             const take: u4 = @intCast(@min(free, left));
-            const part: u8 = @truncate(bits >> @intCast(left - take) & ((@as(u64, 1) << take) - 1));
+            const part: u8 = @truncate((bits >> @intCast(left - take)) & ((@as(u64, 1) << take) - 1));
             const b = &st.scratch[at / 8];
             // A byte's first bit clears it; later ones go below.
             const placed = part << @intCast(free - take);
@@ -1463,7 +1463,7 @@ const BitWriter = struct {
 
     fn put(w: *BitWriter, n: u6, x: u32) void {
         for (0..n) |i| {
-            const bit: u8 = @intCast(x >> @intCast(i) & 1);
+            const bit: u8 = @intCast((x >> @intCast(i)) & 1);
             w.buf[w.pos / 8] |= bit << @intCast(w.pos % 8);
             w.pos += 1;
         }

@@ -136,7 +136,7 @@ const llvm = builtin.zig_backend == .stage2_llvm;
 /// value, as the signature has it, and is already the C convention on every
 /// other x86-64 OS, where nothing changes. Elsewhere, the C convention
 /// passes vectors by value on every OS.
-pub const llvm_cc: std.builtin.CallingConvention = if (builtin.cpu.arch == .x86_64) .{ .x86_64_sysv = .{} } else .c;
+pub const llvm_cc: std.lang.CallingConvention = if (builtin.cpu.arch == .x86_64) .{ .x86_64_sysv = .{} } else .c;
 
 extern fn @"llvm.x86.ssse3.pshuf.b.128"(@Vector(16, u8), @Vector(16, u8)) callconv(llvm_cc) @Vector(16, u8);
 extern fn @"llvm.x86.avx2.pshuf.b"(@Vector(32, u8), @Vector(32, u8)) callconv(llvm_cc) @Vector(32, u8);
@@ -333,13 +333,13 @@ inline fn tail16(s: []const u8) @Vector(16, u8) {
     if (r >= 8) {
         const lo = std.mem.readInt(u64, s[0..8], .little);
         const hi = std.mem.readInt(u64, s[r - 8 ..][0..8], .little);
-        x = lo | @as(u128, hi) << @intCast(8 * (r - 8));
+        x = lo | (@as(u128, hi) << @intCast(8 * (r - 8)));
     } else if (r >= 4) {
         const lo = std.mem.readInt(u32, s[0..4], .little);
         const hi = std.mem.readInt(u32, s[r - 4 ..][0..4], .little);
-        x = lo | @as(u64, hi) << @intCast(8 * (r - 4));
+        x = lo | (@as(u64, hi) << @intCast(8 * (r - 4)));
     } else if (r > 0) {
-        x = @as(u32, s[0]) | @as(u32, s[r / 2]) << @intCast(8 * (r / 2)) | @as(u32, s[r - 1]) << @intCast(8 * (r - 1));
+        x = @as(u32, s[0]) | (@as(u32, s[r / 2]) << @intCast(8 * (r / 2))) | (@as(u32, s[r - 1]) << @intCast(8 * (r - 1)));
     }
     return @bitCast(std.mem.nativeToLittle(u128, x));
 }
@@ -567,7 +567,8 @@ inline fn storeBytes(d: []u8, v: anytype) void {
 /// bytes, so one AVX2 `vpshufb` packs two groups of `data` at once.
 pub inline fn shuffleLanes(data: anytype, idx: @TypeOf(data)) @TypeOf(data) {
     const n = @typeInfo(@TypeOf(data)).vector.len;
-    comptime std.debug.assert(@typeInfo(@TypeOf(data)).vector.child == u8 and n % 16 == 0);
+    comptime std.debug.assert(@typeInfo(@TypeOf(data)).vector.child == u8);
+    comptime std.debug.assert(n % 16 == 0);
     const d: [n]u8 = data;
     const in: [n]u8 = idx;
     var out: [n]u8 = undefined;
@@ -598,7 +599,8 @@ pub inline fn shuffleLanes(data: anytype, idx: @TypeOf(data)) @TypeOf(data) {
 /// The lanes of `v` that `keep` selects, in order, then zeros
 /// (`vpcompressb/w/d`). Byte and 16-bit lanes need VBMI2.
 pub inline fn compress(v: anytype, keep: @Int(.unsigned, @typeInfo(@TypeOf(v)).vector.len)) @TypeOf(v) {
-    comptime std.debug.assert(isa == .avx512 and llvm);
+    comptime std.debug.assert(isa == .avx512);
+    comptime std.debug.assert(llvm);
     const m: @Vector(@typeInfo(@TypeOf(v)).vector.len, compat.MaskLane) = @bitCast(keep);
     return switch (@TypeOf(v)) {
         @Vector(64, u8) => @"llvm.x86.avx512.mask.compress.v64i8"(v, @splat(0), m),
@@ -610,7 +612,8 @@ pub inline fn compress(v: anytype, keep: @Int(.unsigned, @typeInfo(@TypeOf(v)).v
 
 /// `table[idx[i] % 64]` (`vpermb`).
 pub inline fn permute(table: @Vector(64, u8), idx: @Vector(64, u8)) @Vector(64, u8) {
-    comptime std.debug.assert(has_vbmi and llvm);
+    comptime std.debug.assert(has_vbmi);
+    comptime std.debug.assert(llvm);
     return @"llvm.x86.avx512.permvar.qi.512"(table, idx);
 }
 
@@ -619,7 +622,8 @@ pub inline fn permute(table: @Vector(64, u8), idx: @Vector(64, u8)) @Vector(64, 
 /// LLVM picks `vpermt2b/d` instead when the table is the register to
 /// overwrite.
 pub inline fn permute2(lo: anytype, idx: @TypeOf(lo), hi: @TypeOf(lo)) @TypeOf(lo) {
-    comptime std.debug.assert(isa == .avx512 and llvm);
+    comptime std.debug.assert(isa == .avx512);
+    comptime std.debug.assert(llvm);
     return switch (@TypeOf(lo)) {
         @Vector(64, u8) => blk: {
             comptime std.debug.assert(has_vbmi);
@@ -633,19 +637,22 @@ pub inline fn permute2(lo: anytype, idx: @TypeOf(lo), hi: @TypeOf(lo)) @TypeOf(l
 /// Byte i of each 64-bit lane of `data`, from bit `ctrl[i] % 64` up,
 /// wrapping (`vpmultishiftqb`, VBMI).
 pub inline fn multishift(ctrl: @Vector(64, u8), data: @Vector(64, u8)) @Vector(64, u8) {
-    comptime std.debug.assert(has_vbmi and llvm);
+    comptime std.debug.assert(has_vbmi);
+    comptime std.debug.assert(llvm);
     return @"llvm.x86.avx512.pmultishift.qb.512"(ctrl, data);
 }
 
 /// The bits of `x` where `mask` has a one, packed into the low bits (`pext`).
 pub inline fn pext(x: u64, mask: u64) u64 {
-    comptime std.debug.assert(has_bmi2 and llvm);
+    comptime std.debug.assert(has_bmi2);
+    comptime std.debug.assert(llvm);
     return @"llvm.x86.bmi.pext.64"(x, mask);
 }
 
 /// The low bits of `x` spread to where `mask` has a one (`pdep`).
 pub inline fn pdep(x: u64, mask: u64) u64 {
-    comptime std.debug.assert(has_bmi2 and llvm);
+    comptime std.debug.assert(has_bmi2);
+    comptime std.debug.assert(llvm);
     return @"llvm.x86.bmi.pdep.64"(x, mask);
 }
 
@@ -819,7 +826,7 @@ test "bitmask sets no bits above the last lane of a short vector" {
     inline for (.{ 2, 4 }) |n| {
         for (0..1 << n) |k| {
             var lanes: [n]u64 = undefined;
-            for (&lanes, 0..) |*x, i| x.* = if (k >> @intCast(i) & 1 != 0) 7 else 2;
+            for (&lanes, 0..) |*x, i| x.* = if ((k >> @intCast(i)) & 1 != 0) 7 else 2;
             var v: @Vector(n, u64) = lanes;
             std.mem.doNotOptimizeAway(&v);
             const five: @Vector(n, u64) = @splat(5);

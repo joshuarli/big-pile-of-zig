@@ -33,21 +33,21 @@ const Encoding = codec.Encoding;
 /// Every family, one line each. The imports stay inline, against
 /// ziglint's Z028, so that a family is one line.
 pub const families = .{
-    .utf_8 = @import("utf8.zig"), // ziglint-ignore: Z028
-    .utf_16 = @import("utf16.zig"), // ziglint-ignore: Z028
-    .single_byte = @import("single_byte.zig"), // ziglint-ignore: Z028
-    .replacement = @import("replacement.zig"), // ziglint-ignore: Z028
-    .x_user_defined = @import("x_user_defined.zig"), // ziglint-ignore: Z028
+    .utf_8 = @import("utf8.zig"),
+    .utf_16 = @import("utf16.zig"),
+    .single_byte = @import("single_byte.zig"),
+    .replacement = @import("replacement.zig"),
+    .x_user_defined = @import("x_user_defined.zig"),
 
     // Wave 1, Japanese: Shift_JIS, EUC-JP, ISO-2022-JP.
-    .japanese = @import("japanese.zig"), // ziglint-ignore: Z028
+    .japanese = @import("japanese.zig"),
 
     // Wave 1, Chinese: GBK and gb18030, Big5.
-    .gb18030 = @import("gb18030.zig"), // ziglint-ignore: Z028
-    .big5 = @import("big5.zig"), // ziglint-ignore: Z028
+    .gb18030 = @import("gb18030.zig"),
+    .big5 = @import("big5.zig"),
 
     // Wave 1, Korean: EUC-KR.
-    .euc_kr = @import("euc_kr.zig"), // ziglint-ignore: Z028
+    .euc_kr = @import("euc_kr.zig"),
 };
 
 const family_fields = meta_compat.structFields(@TypeOf(families));

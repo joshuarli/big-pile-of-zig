@@ -18,6 +18,9 @@ pub const Package = struct {
     no_options: bool = false,
     /// Directory of the first-party sources, relative to the package root.
     src: []const u8 = "src",
+    /// The ziglint rules this package does not meet yet. Lint applies every
+    /// rule to every package but these, so the lists only shrink.
+    lint_debt: []const []const u8 = &.{},
 };
 
 pub const packages = [_]Package{
@@ -33,7 +36,7 @@ pub const packages = [_]Package{
     .{ .name = "dirs", .dependency = "dirs", .module = "dirs" },
     .{ .name = "digest", .dependency = "digest", .module = "digest", .fuzz = "fuzz" },
     .{ .name = "encoding", .dependency = "encoding", .module = "encoding", .fuzz = "fuzz-zig" },
-    .{ .name = "extract", .dependency = "extract", .module = "extract", .fuzz = "fuzz" },
+    .{ .name = "extract", .dependency = "extract", .module = "extract", .fuzz = "fuzz", .lint_debt = &.{"Z011"} },
     .{ .name = "fastmem", .dependency = "fastmem", .module = "fastmem", .bench = .linux, .fuzz = "fuzz" },
     .{ .name = "fuzz", .dependency = "fuzz", .tier = .tool, .fuzz = "fuzz" },
     .{
@@ -54,17 +57,17 @@ pub const packages = [_]Package{
     .{ .name = "net", .dependency = "net", .module = "net" },
     .{ .name = "patch", .dependency = "patch", .module = "patch", .fuzz = "fuzz" },
     .{ .name = "pg", .dependency = "pg", .module = "pg", .bench = .portable, .fuzz = "fuzz" },
-    .{ .name = "posix-regex", .dependency = "posix_regex", .module = "posix-regex", .fuzz = "fuzz" },
-    .{ .name = "process", .dependency = "process", .module = "process", .bench = .portable },
+    .{ .name = "posix-regex", .dependency = "posix_regex", .module = "posix-regex", .fuzz = "fuzz", .lint_debt = &.{"Z011"} },
+    .{ .name = "process", .dependency = "process", .module = "process", .bench = .portable, .lint_debt = &.{ "Z011", "Z039" } },
     .{ .name = "protobuf", .dependency = "protobuf", .module = "protobuf", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "quic", .dependency = "quic", .module = "quic-io", .crypto_option = true, .fuzz = "fuzz" },
     .{ .name = "rootfs", .dependency = "rootfs", .module = "rootfs", .bench = .portable },
     .{ .name = "sqlite", .dependency = "sqlite", .module = "sqlite", .fuzz = "fuzz" },
     .{ .name = "shakedown", .dependency = "shakedown", .module = "shakedown" },
     .{ .name = "sigv4", .dependency = "sigv4", .module = "sigv4", .bench = .portable, .fuzz = "fuzz" },
-    .{ .name = "regex", .dependency = "regex", .module = "regex", .fuzz = "fuzz" },
-    .{ .name = "ssh", .dependency = "ssh", .module = "ssh", .fuzz = "fuzz" },
-    .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .fuzz = "fuzz" },
+    .{ .name = "regex", .dependency = "regex", .module = "regex", .fuzz = "fuzz", .lint_debt = &.{"Z011"} },
+    .{ .name = "ssh", .dependency = "ssh", .module = "ssh", .fuzz = "fuzz", .lint_debt = &.{ "Z010", "Z011", "Z012", "Z030", "Z036", "Z037" } },
+    .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .fuzz = "fuzz", .lint_debt = &.{ "Z011", "Z030", "Z036", "Z039" } },
     .{ .name = "sys", .dependency = "sys", .module = "sys" },
     .{ .name = "testingx", .dependency = "testingx", .module = "testingx", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "text", .dependency = "text", .module = "text", .bench = .portable },
@@ -81,7 +84,7 @@ pub const packages = [_]Package{
     .{ .name = "ziglint", .dependency = "ziglint", .tier = .tool },
     .{ .name = "zigdoc", .dependency = "zigdoc", .tier = .tool },
     .{ .name = "zzdoc", .dependency = "zzdoc", .tier = .tool, .src = "." },
-    .{ .name = "zxsh", .dependency = "zxsh", .tier = .app },
+    .{ .name = "zxsh", .dependency = "zxsh", .tier = .app, .lint_debt = &.{ "Z009", "Z011", "Z012", "Z013", "Z016", "Z026", "Z030", "Z036", "Z037", "Z039" } },
     .{ .name = "docgen", .dependency = "docgen", .module = "docgen", .tier = .tool },
     .{ .name = "zio", .dependency = "zio", .module = "zio", .tier = .support_vendor },
     .{ .name = "sqlite3", .dependency = "sqlite3", .tier = .support_vendor, .has_test = false },

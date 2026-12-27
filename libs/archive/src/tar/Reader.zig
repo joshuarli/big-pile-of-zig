@@ -612,25 +612,6 @@ fn mapLine(r: *Reader, line: *[24]u8, used: *u64, at: u64, data_size: u64) NextE
     return std.fmt.parseUnsigned(u64, line[0..n], 10) catch r.fail(at, .sparse_map, error.Invalid);
 }
 
-/// Runs in order, apart, inside the file, and within the data the archive
-/// stores.
-fn checkSparse(r: *Reader, at: u64, logical: u64) NextError!void {
-    const c = &r.reader;
-    c.data_left -= r.map_used;
-    c.padding = padding(c.data_left + r.map_used);
-    r.map_used = 0;
-    var end: u64 = 0;
-    var stored: u64 = 0;
-    for (r.sparse.items) |s| {
-        if (s.offset < end) return r.fail(at, .sparse_map, error.Invalid);
-        end = std.math.add(u64, s.offset, s.len) catch return r.fail(at, .sparse_map, error.Invalid);
-        if (end > logical) return r.fail(at, .sparse_map, error.Invalid);
-        stored += s.len;
-    }
-    // Bytes past the last run are passed over, as libarchive passes them.
-    if (stored > c.data_left) return r.fail(at, .sparse_map, error.Invalid);
-}
-
 //=========================================================================
 // Contents
 

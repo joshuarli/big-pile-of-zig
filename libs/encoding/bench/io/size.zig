@@ -8,7 +8,7 @@
 const std = @import("std");
 const variant = @import("options").variant;
 
-// ziglint-ignore: Z028 -- `none` imports no encoding module
+// `none` imports no encoding module
 const enc = if (variant == .none) struct {} else @import("encoding");
 
 var in_buf: [1 << 16]u8 = undefined;

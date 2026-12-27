@@ -547,7 +547,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
     // multiples, so record starts stay 8-aligned); items point at the
     // NUL-terminated names inside those records, so nothing is copied.
     sorted_items: std.ArrayList(SortedItem),
-    sorted_dirents: std.ArrayListAligned(u8, .@"8"),
+    sorted_dirents: std.array_list.Aligned(u8, .@"8"),
     levels: std.ArrayList(SortedLevel),
 
     pub const supports_sorted = true;
@@ -660,8 +660,9 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         const buffer = try allocator.alignedAlloc(u8, .@"8", buffer_size);
         errdefer allocator.free(buffer);
 
-        const dir_stack = std.ArrayList(DirEntry).initCapacity(allocator, 16) catch
+        var dir_stack = std.ArrayList(DirEntry).initCapacity(allocator, 16) catch
             std.ArrayList(DirEntry).empty;
+        errdefer dir_stack.deinit(allocator);
 
         var path_z: [4096:0]u8 = undefined;
         if (start_path.len >= 4096) return error.NameTooLong;
@@ -677,8 +678,10 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             try handleOpenError(start_path, err, config);
             return err;
         };
+        errdefer _ = linux.close(start_fd);
 
         var visited: std.AutoHashMapUnmanaged(InodeKey, void) = .empty;
+        errdefer visited.deinit(allocator);
         var root_key: InodeKey = .{ .dev = 0, .ino = 0 };
         if (config.follow_symlinks) {
             try visited.ensureTotalCapacity(allocator, 256);
@@ -715,7 +718,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             .current_entry = undefined,
             .finished = false,
             .sorted_items = std.ArrayList(SortedItem).empty,
-            .sorted_dirents = std.ArrayListAligned(u8, .@"8").empty,
+            .sorted_dirents = std.array_list.Aligned(u8, .@"8").empty,
             .levels = std.ArrayList(SortedLevel).empty,
         };
     }
@@ -1499,12 +1502,14 @@ const StdFsWalker = struct {
         errdefer dir.close(io);
 
         var dir_stack = std.ArrayList(StackEntry).empty;
+        errdefer dir_stack.deinit(allocator);
         // Only pre-allocate stack if we're doing recursion
         if (config.max_depth > 0) {
             try dir_stack.ensureTotalCapacity(allocator, 64);
         }
 
         var visited: std.AutoHashMapUnmanaged(InodeKey, void) = .empty;
+        errdefer visited.deinit(allocator);
         if (config.follow_symlinks) {
             try visited.ensureTotalCapacity(allocator, 256);
             if (statFd(dir.handle)) |key| {
@@ -2249,7 +2254,7 @@ pub const DirIterator = struct {
                     // filtering, and its names stay valid until the next
                     // next() call, matching readdir's contract.
                     if (g.next()) |entry| {
-                        return IterEntry{ .name = entry.name, .kind = entry.kind };
+                        return .{ .name = entry.name, .kind = entry.kind };
                     }
                 }
                 return null;
@@ -2275,7 +2280,7 @@ pub const DirIterator = struct {
                         else => .unknown,
                     };
 
-                    return IterEntry{ .name = name, .kind = kind };
+                    return .{ .name = name, .kind = kind };
                 }
 
                 return null;
@@ -2285,7 +2290,7 @@ pub const DirIterator = struct {
                     // Unified filtering for ".", "..", and hidden files
                     if (shouldSkipEntry(entry.name, self.hidden)) continue;
 
-                    return IterEntry{
+                    return .{
                         .name = entry.name,
                         .kind = entry.kind,
                     };
@@ -2306,7 +2311,7 @@ pub const DirIterator = struct {
                         else => .unknown,
                     };
 
-                    return IterEntry{ .name = name, .kind = kind };
+                    return .{ .name = name, .kind = kind };
                 }
 
                 return null;

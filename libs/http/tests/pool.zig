@@ -41,6 +41,8 @@ const Fake = struct {
     b_dials: usize = 0,
     /// Which dial number (1-based) serves a failed read instead of a response.
     stale_at: usize = 0,
+    /// Offer h2 on a socket whose peer has gone: every write fails.
+    dead_h2: bool = false,
     /// The most recent connection, for tests that inspect what it was armed with.
     last: ?*State = null,
 
@@ -96,6 +98,16 @@ const Fake = struct {
                 .buffer = state.response[0..text.len],
                 .seek = 0,
                 .end = text.len,
+            };
+        }
+        if (self.dead_h2) {
+            state.writer = .failing;
+            return .{
+                .reader = &state.reader,
+                .writer = &state.writer,
+                .protocol = .h2,
+                .ptr = state,
+                .vtable = &dead_h2_vtable,
             };
         }
         return .{
@@ -932,27 +944,54 @@ test "a stopped progress hook resets its own h2 stream and leaves the connection
     try testing.expectEqual(@as(usize, 1), pool.stats().shared_muxes);
 }
 
+fn ignoreDeadline(_: *anyopaque, _: time.OptionalTimestamp) void {}
+
+fn readDeadline(ptr: *anyopaque) transport.ReadDeadline {
+    return .{ .context = ptr, .set = ignoreDeadline, .cause = connectionReadCause };
+}
+
+const dead_h2_vtable = vtable: {
+    var vtable = connection_vtable;
+    vtable.read_deadline = readDeadline;
+    break :vtable vtable;
+};
+
+test "an h2 connection that dies before the preface is closed once" {
+    var fake: Fake = .{ .allocator = testing.allocator, .dead_h2 = true };
+    var pool: Pool = undefined;
+    try pool.init(.{ .allocator = testing.allocator, .io = testing.io, .tls = fake.handle() });
+    defer pool.deinit();
+    try testing.expectError(error.WriteFailed, pool.fetch("https://a.test/", .{ .method = .GET }));
+    try testing.expectEqual(@as(usize, 1), fake.dials);
+    try testing.expectEqual(@as(usize, 0), pool.stats().active);
+}
+
 test "allocation failures during lease setup release each allocation once" {
-    var index: usize = 0;
-    while (index < 12) : (index += 1) {
-        var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = index });
-        const allocator = failing.allocator();
-        var fake: Fake = .{ .allocator = allocator };
-        var pool: Pool = undefined;
-        pool.init(.{
-            .allocator = allocator,
-            .io = testing.io,
-            .tls = fake.handle(),
-        }) catch continue;
-        defer pool.deinit();
-        var response = pool.fetch("http://a.test/", .{ .method = .GET }) catch continue;
-        const body = response.body.reader.allocRemaining(allocator, .limited(1024)) catch {
-            response.body.close();
-            continue;
-        };
-        allocator.free(body);
-        response.body.close();
+    for ([_]bool{ false, true }) |dead_h2| {
+        var index: usize = 0;
+        while (try leaseWithFailure(index, dead_h2)) index += 1;
+        try testing.expect(index > 0);
     }
+}
+
+/// Whether allocation `index` of a request was reached, and failed. The pool
+/// lives without some of them, so a failure need not surface.
+fn leaseWithFailure(index: usize, dead_h2: bool) !bool {
+    var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = index });
+    const allocator = failing.allocator();
+    var fake: Fake = .{ .allocator = allocator, .dead_h2 = dead_h2 };
+    var pool: Pool = undefined;
+    pool.init(.{
+        .allocator = allocator,
+        .io = testing.io,
+        .tls = fake.handle(),
+    }) catch return failing.has_induced_failure;
+    defer pool.deinit();
+    var response = pool.fetch("https://a.test/", .{ .method = .GET }) catch return failing.has_induced_failure;
+    defer response.body.close();
+    const body = response.body.reader.allocRemaining(allocator, .limited(1024)) catch return failing.has_induced_failure;
+    allocator.free(body);
+    return failing.has_induced_failure;
 }
 
 fn expectH2(pool: *Pool, url: []const u8, want: []const u8, address: Io.net.IpAddress) !void {

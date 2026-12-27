@@ -98,7 +98,7 @@ tree; the helper refuses anything else. On the linux/amd64 lane, Rosetta kills e
 the emulated record exists but no lane executes. x86_64 coverage comes from
 the native CI runner.
 
-`lint-proof` checks duplicate imports and malformed source and then checks
-that lint passes after removing the fixtures. `offline-check` proves the
+`lint-proof` checks duplicate imports, a deprecated std name and malformed
+source and then checks that lint passes after removing the fixtures. `offline-check` proves the
 committed checkout works with empty caches, an external `zig` sentinel, and a
 relocated path. It also checks rejection of a corrupted toolchain archive.

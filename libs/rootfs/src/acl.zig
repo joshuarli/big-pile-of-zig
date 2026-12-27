@@ -78,8 +78,9 @@ pub fn portableLinux(allocator: std.mem.Allocator, bytes: []const u8) ![]const m
     try validateLinux(bytes);
     if (bytes.len == 0) return &.{};
     const aces = try allocator.alloc(metadata.Ace, (bytes.len - 4) / 8);
+    var filled: usize = 0;
     errdefer {
-        for (aces) |ace| if (ace.name.len != 0) allocator.free(ace.name);
+        for (aces[0..filled]) |ace| if (ace.name.len != 0) allocator.free(ace.name);
         allocator.free(aces);
     }
     for (aces, 0..) |*ace, i| {
@@ -100,10 +101,11 @@ pub fn portableLinux(allocator: std.mem.Allocator, bytes: []const u8) ![]const m
             .write = perm & 2 != 0,
             .execute = perm & 1 != 0,
             .name = if (tag == .named_user or tag == .named_group)
-                try std.fmt.allocPrint(allocator, "{d}", .{std.mem.readInt(u32, entry[4..8], .little)})
+                try allocator.print("{d}", .{std.mem.readInt(u32, entry[4..8], .little)})
             else
                 "",
         };
+        filled += 1;
     }
     return aces;
 }
@@ -175,6 +177,7 @@ pub fn capture(allocator: std.mem.Allocator, fd: std.posix.fd_t) !metadata.Metad
         defer if (default.len != 0) allocator.free(@constCast(default));
         if (access.len == 0 and default.len == 0) return .{};
         const aces = try portableLinux(allocator, access);
+        errdefer if (aces.len != 0) metadata.freeAces(allocator, @constCast(aces));
         const bytes = try encodeLinux(allocator, .{ .access = access, .default = default });
         return .{ .aces = aces, .native_acl = .{ .origin = .linux, .bytes = bytes } };
     }
@@ -203,10 +206,14 @@ pub fn capture(allocator: std.mem.Allocator, fd: std.posix.fd_t) !metadata.Metad
 pub fn restore(allocator: std.mem.Allocator, fd: std.posix.fd_t, desired: metadata.Metadata) !void {
     if (builtin.os.tag == .linux) {
         const target = xattr.Target.fromFd(fd);
-        const acl: LinuxAcl = if (desired.native_acl) |native| blk: {
-            if (native.origin == .linux) break :blk try decodeLinux(native.bytes);
-            break :blk .{ .access = try encodePortableLinux(allocator, desired.aces), .default = &.{} };
-        } else .{ .access = try encodePortableLinux(allocator, desired.aces), .default = &.{} };
+        var portable: []const u8 = &.{};
+        defer allocator.free(portable);
+        const acl: LinuxAcl = if (desired.native_acl != null and desired.native_acl.?.origin == .linux)
+            try decodeLinux(desired.native_acl.?.bytes)
+        else blk: {
+            portable = try encodePortableLinux(allocator, desired.aces);
+            break :blk .{ .access = portable, .default = &.{} };
+        };
         try setAttribute(target, "system.posix_acl_access", acl.access);
         try setAttribute(target, "system.posix_acl_default", acl.default);
         return;
@@ -233,7 +240,7 @@ pub fn restore(allocator: std.mem.Allocator, fd: std.posix.fd_t, desired: metada
 }
 
 fn validateDarwinText(bytes: []const u8) !void {
-    if (bytes.len == 0 or bytes.len > 65536 or std.mem.indexOfScalar(u8, bytes, 0) != null)
+    if (bytes.len == 0 or bytes.len > 65536 or std.mem.findScalar(u8, bytes, 0) != null)
         return error.InvalidAcl;
 }
 

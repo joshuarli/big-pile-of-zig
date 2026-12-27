@@ -34,6 +34,7 @@ bad_fixture=$(mktemp -d tests/lint-proof.XXXXXX)
 for dir in "$lib_fixture" "$tool_fixture"; do
     printf 'const a = @import("std");\nconst b = @import("std");\n' > "$dir/duplicate.zig"
 done
+printf 'pub const find = @import("std").mem.indexOf;\n' > "$lib_fixture/deprecated.zig"
 printf 'const malformed = ; // ziglint-ignore: Z003\n' > "$bad_fixture/malformed.zig"
 
 log="$work/lint.log"
@@ -52,6 +53,7 @@ expect_finding() {
 
 expect_finding "src/${lib_fixture##*/}/duplicate.zig" Z007
 expect_finding "src/${tool_fixture##*/}/duplicate.zig" Z007
+expect_finding "src/${lib_fixture##*/}/deprecated.zig" Z011
 expect_finding "$bad_fixture/malformed.zig" Z003
 cleanup
 trap - EXIT INT TERM

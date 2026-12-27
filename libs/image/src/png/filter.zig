@@ -165,7 +165,7 @@ test "unfilter matches the definitions" {
             p.* = if (random.boolean()) random.int(u8) else 255 - random.uintLessThan(u8, 3);
             r.* = random.int(u8);
         }
-        const filter: u8 = @intCast(i / 6 % 5);
+        const filter: u8 = @intCast((i / 6) % 5);
         @memcpy(want[0..len], row[0..len]);
         reference(filter, want[0..len], &prev, bpp);
         // From another buffer, then in place.
@@ -248,8 +248,8 @@ fn rows2(
             const x0: Half = if (first) std.mem.readInt(Int, s0[i * bpp ..][0..bpp], .little) else 0;
             const b0: Half = if (first) std.mem.readInt(Int, p[i * bpp ..][0..bpp], .little) else 0;
             const x1: Half = if (second) std.mem.readInt(Int, s1[(i - 2) * bpp ..][0..bpp], .little) else 0;
-            const x: B = @bitCast(@as(Both, x0) | @as(Both, x1) << (lanes * 8));
-            const b: V = @as(B, @bitCast(@as(Both, b0) | @as(Both, s.held) << (lanes * 8)));
+            const x: B = @bitCast(@as(Both, x0) | (@as(Both, x1) << (lanes * 8)));
+            const b: V = @as(B, @bitCast(@as(Both, b0) | (@as(Both, s.held) << (lanes * 8))));
             const a = s.a;
             const pred = switch (filter) {
                 3 => (a + b) >> @splat(1),
@@ -293,7 +293,7 @@ test "unfilter2 unfilters two rows" {
     var want1: [200]u8 = undefined;
     for (0..6000) |i| {
         const bpp = ([_]usize{ 1, 2, 3, 4, 6, 8 })[i % 6];
-        const filter: u8 = if (i / 6 % 2 == 0) 3 else 4;
+        const filter: u8 = if ((i / 6) % 2 == 0) 3 else 4;
         const len = random.uintAtMost(usize, r0.len / bpp) * bpp;
         for (prev[0..len], r0[0..len], r1[0..len]) |*p, *x, *y| {
             p.* = if (random.boolean()) random.int(u8) else 255 - random.uintLessThan(u8, 3);
