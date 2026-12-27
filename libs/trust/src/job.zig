@@ -248,13 +248,8 @@ pub const Job = struct {
         };
         const job: Job = .{ .handle = .{ .state = state } };
         if (options.executor) |executor| {
-            const handed = job.handle.retain();
-            executor.submit(executor, .{ .handle = handed }) catch |err| {
-                const handed_handle: Handle = .{ .state = handed.state };
-                handed_handle.release();
-                job.deinit();
-                return err;
-            };
+            // A refusal leaves both handles here, so the errdefers above free the job.
+            try executor.submit(executor, .{ .handle = job.handle.retain() });
         } else {
             job.run();
         }
