@@ -9,12 +9,8 @@ const print = std.debug.print;
 const rule_docs = @import("rule_docs.zig");
 
 pub const Rule = enum(u16) {
-    Z001 = 1,
-    Z002 = 2,
     Z003 = 3,
-    Z004 = 4,
     Z005 = 5,
-    Z006 = 6,
     Z007 = 7,
     Z009 = 9,
     Z010 = 10,
@@ -24,60 +20,18 @@ pub const Rule = enum(u16) {
     Z014 = 14,
     Z015 = 15,
     Z016 = 16,
-    Z017 = 17,
     Z018 = 18,
-    Z019 = 19,
-    Z020 = 20,
-    Z021 = 21,
-    Z022 = 22,
-    Z023 = 23,
-    Z024 = 24,
     Z025 = 25,
     Z026 = 26,
     Z027 = 27,
-    Z028 = 28,
-    Z029 = 29,
     Z030 = 30,
     Z031 = 31,
-    Z032 = 32,
-    Z033 = 33,
     Z034 = 34,
-    Z035 = 35,
     Z036 = 36,
     Z037 = 37,
-    Z038 = 38,
 
-    /// Returns the config struct type for this rule.
-    /// All config types have `enabled: bool` (default varies per rule).
-    /// Some rules have additional fields (e.g., Z024 has max_length).
-    fn ConfigType(comptime self: Rule) type {
-        const DefaultConfig = RuleConfig(struct {}, true);
-        const DisabledConfig = RuleConfig(struct {}, false);
-        return switch (self) {
-            .Z024 => RuleConfig(struct { max_length: u32 = 120 }, true),
-            .Z033 => DisabledConfig, // Redundant type name words - disabled by default
-            else => DefaultConfig,
-        };
-    }
-
-    pub const Config = blk: {
-        const info = @typeInfo(Rule).@"enum";
-        var config_names: [info.field_names.len][:0]const u8 = undefined;
-        var config_types: [info.field_names.len]type = undefined;
-        var config_attrs: [info.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
-
-        for (info.field_names, info.field_values, 0..) |name, value, i| {
-            const rule: Rule = @fromBackingInt(value);
-            const ConfigT = rule.ConfigType();
-            const default_value: ConfigT = .{};
-            config_names[i] = name;
-            config_types[i] = ConfigT;
-            config_attrs[i] = .{
-                .default_value_ptr = @ptrCast(&default_value),
-            };
-        }
-        break :blk @Struct(.auto, null, &config_names, &config_types, &config_attrs);
-    };
+    /// The `.rules` table of a config file: `.Z031 = .{ .enabled = false }`.
+    pub const Config = std.enums.EnumFieldStruct(Rule, struct { enabled: bool = true }, .{});
 
     pub fn code(self: Rule) []const u8 {
         return @tagName(self);
@@ -88,17 +42,6 @@ pub const Rule = enum(u16) {
         return switch (self) {
             inline else => |rule| rule_docs.get(@tagName(rule)),
         };
-    }
-
-    /// Whether the rule is enabled when the config file says nothing.
-    pub fn defaultEnabled(self: Rule) bool {
-        const info = @typeInfo(Rule).@"enum";
-        inline for (info.field_names, info.field_values) |name, value| {
-            if (value == @backingInt(self)) {
-                return @field(Rule.Config{}, name).enabled;
-            }
-        }
-        return true;
     }
 
     // ANSI escape codes
@@ -118,22 +61,11 @@ pub const Rule = enum(u16) {
         const r = if (use_color) reset else "";
 
         switch (self) {
-            .Z001 => try writer.print("function {s}'{s}'{s} should be camelCase", .{ y, context, r }),
-            .Z002 => try writer.print("initialized variable {s}'{s}'{s} uses a named discard; rename it if used or write {s}`_ = expression;`{s} to discard the value", .{ y, context, r, d, r }),
             .Z003 => {
                 try writer.writeAll("parse error");
                 if (context.len > 0) try writer.print(": {s}", .{context});
             },
-            .Z004 => {
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const name = context[0..sep];
-                const type_name = if (sep < context.len) context[sep + 1 ..] else "the explicit type";
-                try writer.print("prefer type annotation {s}'{s}'{s} with an anonymous initializer for {s}'{s}'{s}; preserve the declaration kind, modifiers, and fields", .{
-                    m, type_name, r, y, name, r,
-                });
-            },
             .Z005 => try writer.print("type function {s}'{s}'{s} should be PascalCase", .{ y, context, r }),
-            .Z006 => try writer.print("variable {s}'{s}'{s} should be snake_case", .{ y, context, r }),
             .Z007 => try writer.print("duplicate import {s}'{s}'{s}", .{ y, context, r }),
             .Z009 => try writer.print("file {s}'{s}'{s} has top-level fields and should be PascalCase", .{ y, context, r }),
             // syntax highlight: .{...} over Type{...}
@@ -163,57 +95,12 @@ pub const Rule = enum(u16) {
                     d, r, b, r, d, r, y, r, d, r, b, r, d, r, y, r, d, r,
                 });
             },
-            // return/try/const=purple, expr/value=yellow, punctuation=dim
-            .Z017 => {
-                try writer.print("avoid {s}try{s} in {s}return{s}; hoist it to preserve payload coercion: {s}`{s}{s}const{s} {s}value{s} = {s}try{s} {s}{s}{s}; {s}return{s} {s}value{s};{s}`{s}", .{
-                    p, r, p, r, d, r, p, r, y, r, p, r, y, context, d, p, r, y, r, d, r,
-                });
-            },
             // redundant @as when type is already known from context
             // context is type name
             .Z018 => {
                 try writer.print("redundant {s}@as{s}{s}({s}{s}{s}{s}, ...){s}: type {s}{s}{s} already known from context", .{
                     b, r, d, r, m, context, d, r, m, context, r,
                 });
-            },
-            // @This() in named struct - use the type name
-            .Z019 => {
-                try writer.print("{s}@This(){s} used in named struct; use {s}'{s}'{s} instead", .{ b, r, y, context, r });
-            },
-            .Z020 => {
-                if (context.len > 0) {
-                    try writer.print("inline {s}@This(){s} in named struct; use {s}'{s}'{s} instead", .{ b, r, y, context, r });
-                } else {
-                    try writer.print("inline {s}@This(){s}; assign it to {s}`const Self = @This();`{s}", .{ b, r, d, r });
-                }
-            },
-            // file-struct @This() alias should match filename
-            // context is "alias\x00expected" format
-            .Z021 => {
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const alias = context[0..sep];
-                const expected = if (sep < context.len) context[sep + 1 ..] else context;
-                try writer.print("{s}@This(){s} alias {s}'{s}'{s} should match filename {s}'{s}'{s} or be {s}'Self'{s}", .{ b, r, y, alias, r, y, expected, r, y, r });
-            },
-            // @This() alias in anonymous/local struct should be Self
-            .Z022 => {
-                try writer.print("{s}@This(){s} alias {s}'{s}'{s} should be {s}'Self'{s}", .{ b, r, y, context, r, y, r });
-            },
-            // argument order: type params, Allocator, Io, then other args
-            // context is "current_kind\x00expected_before" format
-            .Z023 => {
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const current = context[0..sep];
-                const before = if (sep < context.len) context[sep + 1 ..] else "";
-                try writer.print("{s}'{s}'{s} parameter should come before {s}'{s}'{s}", .{ y, current, r, y, before, r });
-            },
-            // line length exceeds limit
-            // context is "actual_len\x00max_len" format
-            .Z024 => {
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const actual = context[0..sep];
-                const max = if (sep < context.len) context[sep + 1 ..] else "120";
-                try writer.print("line exceeds {s}{s}{s} bytes ({s}{s}{s} bytes)", .{ y, max, r, y, actual, r });
             },
             // redundant catch: `catch |err| return err` -> use `try`
             // catch=purple, try=purple, expr=yellow, punctuation=dim
@@ -239,14 +126,6 @@ pub const Rule = enum(u16) {
                     y, field, r, m, type_name, r,
                 });
             },
-            .Z028 => {
-                try writer.print("inline {s}@import{s}; assign to a top-level {s}const{s}", .{ b, r, p, r });
-            },
-            .Z029 => {
-                try writer.print("redundant {s}@as{s}{s}({s}{s}{s}{s}, ...){s}: type {s}{s}{s} already known from context", .{
-                    b, r, d, r, m, context, d, r, m, context, r,
-                });
-            },
             .Z030 => {
                 const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
                 const param_name = context[0..sep];
@@ -259,46 +138,12 @@ pub const Rule = enum(u16) {
             .Z031 => {
                 try writer.print("identifier {s}'{s}'{s} has underscore prefix; avoid {s}_like_this{s} naming", .{ y, context, r, y, r });
             },
-            .Z032 => {
-                // context is "name\x00suggestion"
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const name = context[0..sep];
-                const suggestion = if (sep < context.len) context[sep + 1 ..] else "";
-                if (suggestion.len > 0) {
-                    try writer.print("acronym in {s}'{s}'{s} should use standard casing: {s}'{s}'{s}", .{ y, name, r, y, suggestion, r });
-                } else {
-                    try writer.print("acronym in {s}'{s}'{s} should use standard casing", .{ y, name, r });
-                }
-            },
-            .Z033 => {
-                // context is "name\x00word"
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const name = context[0..sep];
-                const word = if (sep < context.len) context[sep + 1 ..] else "";
-                try writer.print("type name {s}'{s}'{s} contains redundant word {s}'{s}'{s}", .{ y, name, r, y, word, r });
-            },
             // A literal with no placeholders needs no fmt/args pair.
             .Z034 => {
                 try writer.print("{s}print{s}{s}() has no format placeholders and empty args; use {s}writeAll{s}{s}() instead", .{ b, r, d, b, r, d });
             },
-            // context is "alias\x00qualified_path" format
-            .Z035 => {
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const alias = context[0..sep];
-                const path = if (sep < context.len) context[sep + 1 ..] else "";
-                try writer.print("use alias {s}'{s}'{s} instead of {s}'{s}'{s}", .{ y, alias, r, y, path, r });
-            },
             .Z036 => try writeTestingExpectMessage(writer, context, b, y, m, d, r),
             .Z037 => try writer.print("unused container declaration {s}'{s}'{s}", .{ y, context, r }),
-            // context is "name\x00type" format
-            .Z038 => {
-                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const name = context[0..sep];
-                const type_name = if (sep < context.len) context[sep + 1 ..] else "the receiver type";
-                try writer.print("prefer type annotation {s}'{s}'{s} with an anonymous method call for {s}'{s}'{s}", .{
-                    m, type_name, r, y, name, r,
-                });
-            },
         }
     }
 };
@@ -490,65 +335,8 @@ fn writeHighlightedStructInit(writer: *Io.Writer, code: []const u8, type_color: 
     }
 }
 
-/// Generates a config struct with `enabled: bool` plus any extra fields.
-fn RuleConfig(comptime Extra: type, comptime enabled_by_default: bool) type {
-    const extra = @typeInfo(Extra).@"struct";
-
-    var config_names: [1 + extra.field_names.len][:0]const u8 = undefined;
-    var config_types: [1 + extra.field_names.len]type = undefined;
-    var config_attrs: [1 + extra.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
-
-    const default_enabled: bool = enabled_by_default;
-    config_names[0] = "enabled";
-    config_types[0] = bool;
-    config_attrs[0] = .{
-        .default_value_ptr = @ptrCast(&default_enabled),
-    };
-
-    for (
-        extra.field_names,
-        extra.field_types,
-        extra.field_attrs,
-        0..,
-    ) |name, FieldType, attrs, i| {
-        config_names[1 + i] = name;
-        config_types[1 + i] = FieldType;
-        config_attrs[1 + i] = .{
-            .@"comptime" = attrs.@"comptime",
-            .@"align" = attrs.@"align",
-            .default_value_ptr = attrs.default_value_ptr,
-        };
-    }
-
-    return @Struct(.auto, null, &config_names, &config_types, &config_attrs);
-}
-
 test "rule codes" {
-    try testing.expectEqualStrings("Z001", Rule.Z001.code());
-}
-
-test "Z017 recommends a coercion-preserving rewrite" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z017.writeMessage(&output.writer, "allocThing()", false);
-
-    try testing.expectEqualStrings(
-        "avoid try in return; hoist it to preserve payload coercion: `const value = try allocThing(); return value;`",
-        output.written(),
-    );
-}
-
-test "Z002 recommends valid fixes for named discards" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z002.writeMessage(&output.writer, "_result", false);
-
-    try testing.expectEqualStrings(
-        "initialized variable '_result' uses a named discard; rename it if used or write `_ = expression;` to discard the value",
-        output.written(),
-    );
+    try testing.expectEqualStrings("Z003", Rule.Z003.code());
 }
 
 test "Z003 includes the parser error" {
@@ -558,48 +346,6 @@ test "Z003 includes the parser error" {
     try Rule.Z003.writeMessage(&output.writer, "expected expression", false);
 
     try testing.expectEqualStrings("parse error: expected expression", output.written());
-}
-
-test "Z004 recommends preserving the declaration" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z004.writeMessage(&output.writer, "point\x00Point", false);
-
-    try testing.expectEqualStrings(
-        "prefer type annotation 'Point' with an anonymous initializer for 'point'; preserve the declaration kind, modifiers, and fields",
-        output.written(),
-    );
-}
-
-test "Z020 recommends the enclosing named struct" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z020.writeMessage(&output.writer, "Widget", false);
-
-    try testing.expectEqualStrings("inline @This() in named struct; use 'Widget' instead", output.written());
-}
-
-test "Z020 recommends Self for an anonymous struct" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z020.writeMessage(&output.writer, "", false);
-
-    try testing.expectEqualStrings("inline @This(); assign it to `const Self = @This();`", output.written());
-}
-
-test "Z021 includes both accepted aliases" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z021.writeMessage(&output.writer, "Wrong\x00Config", false);
-
-    try testing.expectEqualStrings(
-        "@This() alias 'Wrong' should match filename 'Config' or be 'Self'",
-        output.written(),
-    );
 }
 
 test "Z030 uses the receiver name" {
@@ -614,15 +360,6 @@ test "Z030 uses the receiver name" {
     );
 }
 
-test "Z035 names the alias and the qualified path" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z035.writeMessage(&output.writer, "testing\x00std.testing", false);
-
-    try testing.expectEqualStrings("use alias 'testing' instead of 'std.testing'", output.written());
-}
-
 test "every rule documents itself" {
     const info = @typeInfo(Rule).@"enum";
     inline for (info.field_names, info.field_values) |name, value| {
@@ -631,9 +368,6 @@ test "every rule documents itself" {
 
         try testing.expectEqualStrings(name, meta.rule orelse "");
         try testing.expect(meta.title.len > 0);
-
-        const enabled = meta.enabled orelse return error.MissingEnabledInFrontmatter;
-        try testing.expectEqual(rule.defaultEnabled(), enabled);
     }
 }
 
@@ -645,18 +379,6 @@ test "Z034 recommends writeAll for literal prints" {
 
     try testing.expectEqualStrings(
         "print() has no format placeholders and empty args; use writeAll() instead",
-        output.written(),
-    );
-}
-
-test "Z038 recommends the explicit type" {
-    var output: Io.Writer.Allocating = .init(testing.allocator);
-    defer output.deinit();
-
-    try Rule.Z038.writeMessage(&output.writer, "foo\x00Foo", false);
-
-    try testing.expectEqualStrings(
-        "prefer type annotation 'Foo' with an anonymous method call for 'foo'",
         output.written(),
     );
 }

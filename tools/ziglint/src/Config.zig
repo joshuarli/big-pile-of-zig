@@ -19,30 +19,17 @@ paths: []const []const u8 = &.{},
 // ast-grep-ignore: public-struct-field-default -- an empty config is the default one
 rules: Rule.Config = .{},
 
-/// Returns the effective line length limit for Z024.
-pub fn getLineLength(self: *const Config) u32 {
-    return self.rules.Z024.max_length;
-}
-
 /// Check if a rule is enabled (considering config).
 pub fn isRuleEnabled(self: *const Config, rule: Rule) bool {
-    const info = @typeInfo(Rule).@"enum";
-    inline for (info.field_names, info.field_values) |name, value| {
-        if (value == @backingInt(rule)) {
-            return @field(self.rules, name).enabled;
-        }
-    }
-    return true;
+    return switch (rule) {
+        inline else => |known| @field(self.rules, @tagName(known)).enabled,
+    };
 }
 
 /// Set whether a rule is enabled.
 pub fn setRuleEnabled(self: *Config, rule: Rule, enabled: bool) void {
-    const info = @typeInfo(Rule).@"enum";
-    inline for (info.field_names, info.field_values) |name, value| {
-        if (value == @backingInt(rule)) {
-            @field(self.rules, name).enabled = enabled;
-            return;
-        }
+    switch (rule) {
+        inline else => |known| @field(self.rules, @tagName(known)).enabled = enabled,
     }
 }
 
@@ -154,56 +141,20 @@ fn parseConfigSource(allocator: Allocator, source: [:0]const u8) !Config {
 }
 
 // Tests
-test "default config" {
-    const config: Config = .{};
-    try testing.expectEqual(120, config.getLineLength());
-    try testing.expect(config.isRuleEnabled(.Z001));
-    try testing.expect(config.isRuleEnabled(.Z024));
-}
-
-test "parse simple config" {
+test "rules are on until a config turns them off" {
     const source =
         \\.{
         \\    .rules = .{
-        \\        .Z024 = .{ .max_length = 100 },
+        \\        .Z031 = .{ .enabled = false },
         \\    },
         \\}
     ;
-    const config = try parseConfigSource(testing.allocator, source);
-    try testing.expectEqual(100, config.getLineLength());
-}
+    var config = try parseConfigSource(testing.allocator, source);
+    try testing.expect(!config.isRuleEnabled(.Z031));
+    try testing.expect(config.isRuleEnabled(.Z005));
 
-test "parse rules config" {
-    const source =
-        \\.{
-        \\    .rules = .{
-        \\        .Z001 = .{ .enabled = false },
-        \\        .Z024 = .{ .max_length = 80 },
-        \\    },
-        \\}
-    ;
-    const config = try parseConfigSource(testing.allocator, source);
-    try testing.expect(!config.isRuleEnabled(.Z001));
-    try testing.expect(config.isRuleEnabled(.Z024));
-    try testing.expectEqual(80, config.getLineLength());
-}
-
-test "runtime rule check" {
-    const config: Config = .{};
-    const rule: Rule = .Z001;
-    try testing.expect(config.isRuleEnabled(rule));
-}
-
-test "set rule enabled" {
-    var config: Config = .{};
-
-    try testing.expect(!config.isRuleEnabled(.Z033));
-    config.setRuleEnabled(.Z033, true);
-    try testing.expect(config.isRuleEnabled(.Z033));
-
-    try testing.expect(config.isRuleEnabled(.Z001));
-    config.setRuleEnabled(.Z001, false);
-    try testing.expect(!config.isRuleEnabled(.Z001));
+    config.setRuleEnabled(.Z031, true);
+    try testing.expect(config.isRuleEnabled(.Z031));
 }
 
 test "parse paths config" {

@@ -3,7 +3,7 @@
 //! Parses the embedded rule documentation and validates that code examples
 //! produce the expected linter diagnostics. Similar to Go's example tests.
 //!
-//! Code blocks with `// expect: Z001` comments should trigger that rule.
+//! Code blocks with `// expect: Z005` comments should trigger that rule.
 //! Code blocks without expect comments should produce no diagnostics.
 
 const std = @import("std");
@@ -70,7 +70,7 @@ fn parseMarkdown(allocator: Allocator, content: []const u8) !ParsedDoc {
                 if (std.mem.find(u8, code_line, "// expect:")) |expect_pos| {
                     var expect_str = code_line[expect_pos + 10 ..];
                     expect_str = std.mem.trim(u8, expect_str, " ");
-                    // Handle multiple expectations: `// expect: Z001, Z002`
+                    // Handle multiple expectations: `// expect: Z005, Z007`
                     var expects = std.mem.splitSequence(u8, expect_str, ",");
                     while (expects.next()) |e| {
                         const trimmed = std.mem.trim(u8, e, " ");

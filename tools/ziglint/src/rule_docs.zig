@@ -15,10 +15,9 @@ const print = std.debug.print;
 pub const Frontmatter = struct {
     rule: ?[]const u8,
     title: []const u8,
-    enabled: ?bool,
 };
 
-/// Returns the embedded documentation for a rule code, e.g. `Z024`.
+/// Returns the embedded documentation for a rule code, e.g. `Z031`.
 pub fn get(comptime code: []const u8) []const u8 {
     return @embedFile("docs/rules/" ++ code ++ ".md");
 }
@@ -35,7 +34,7 @@ fn frontmatterBlock(raw: []const u8) ?[]const u8 {
 }
 
 pub fn parseFrontmatter(raw: []const u8) Frontmatter {
-    var meta: Frontmatter = .{ .rule = null, .title = "", .enabled = null };
+    var meta: Frontmatter = .{ .rule = null, .title = "" };
     const block = frontmatterBlock(raw) orelse return meta;
 
     var lines = std.mem.splitScalar(u8, block, '\n');
@@ -44,10 +43,6 @@ pub fn parseFrontmatter(raw: []const u8) Frontmatter {
             meta.rule = std.mem.trim(u8, line[6..], " ");
         } else if (std.mem.startsWith(u8, line, "title: ")) {
             meta.title = std.mem.trim(u8, line[7..], " ");
-        } else if (std.mem.eql(u8, line, "enabled: true")) {
-            meta.enabled = true;
-        } else if (std.mem.eql(u8, line, "enabled: false")) {
-            meta.enabled = false;
         }
     }
 
@@ -83,19 +78,17 @@ pub fn writeBody(writer: *Io.Writer, raw: []const u8) !void {
     }
 }
 
-test "parseFrontmatter reads rule, title, enabled" {
+test "parseFrontmatter reads rule and title" {
     const meta = parseFrontmatter(
         \\---
-        \\rule: Z024
-        \\title: Line exceeds maximum length
-        \\enabled: false
+        \\rule: Z031
+        \\title: Avoid underscores
         \\---
         \\
-        \\# Z024
+        \\# Z031
     );
-    try testing.expectEqualStrings("Z024", meta.rule.?);
-    try testing.expectEqualStrings("Line exceeds maximum length", meta.title);
-    try testing.expectEqual(false, meta.enabled.?);
+    try testing.expectEqualStrings("Z031", meta.rule.?);
+    try testing.expectEqualStrings("Avoid underscores", meta.title);
 }
 
 test "writeBody drops frontmatter, heading, and expect annotations" {
@@ -104,23 +97,22 @@ test "writeBody drops frontmatter, heading, and expect annotations" {
 
     try writeBody(&writer,
         \\---
-        \\rule: Z024
-        \\title: Line exceeds maximum length
-        \\enabled: true
+        \\rule: Z031
+        \\title: Avoid underscores
         \\---
         \\
-        \\# Z024: Line exceeds maximum length
+        \\# Z031: Avoid underscores
         \\
-        \\Detects long lines.
+        \\Detects prefixes.
         \\
         \\```zig
-        \\// expect: Z024
+        \\// expect: Z031
         \\const x = 1;
         \\```
     );
 
     try testing.expectEqualStrings(
-        \\Detects long lines.
+        \\Detects prefixes.
         \\
         \\```zig
         \\const x = 1;
