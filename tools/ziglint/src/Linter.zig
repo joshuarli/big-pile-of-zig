@@ -254,7 +254,37 @@ fn checkNode(self: *Linter, node: Ast.Node.Index) void {
         .fn_decl => self.checkFnDecl(node),
         .simple_var_decl, .aligned_var_decl, .local_var_decl, .global_var_decl => self.checkVarDecl(node),
         .@"return" => self.checkReturn(node),
+        .@"orelse",
+        .bool_or,
+        .bool_and,
+        .equal_equal,
+        .bang_equal,
+        .less_than,
+        .greater_than,
+        .less_or_equal,
+        .greater_or_equal,
+        .bit_and,
+        .bit_xor,
+        .bit_or,
+        .shl,
+        .shl_sat,
+        .shr,
+        .add,
+        .sub,
+        .add_wrap,
+        .sub_wrap,
+        .add_sat,
+        .sub_sat,
+        .array_cat,
+        .mul,
+        .div,
+        .mul_wrap,
+        .mul_sat,
+        .mod,
+        .merge_error_sets,
+        => self.checkAmbiguousOperators(node),
         .@"catch" => {
+            self.checkAmbiguousOperators(node);
             self.checkCatchReturn(node);
             self.checkEmptyCatch(node);
         },
@@ -1601,6 +1631,81 @@ fn checkEmptyCatch(self: *Linter, node: Ast.Node.Index) void {
     self.report(loc, .Z026, "");
 }
 
+/// The operators as the partial precedence of Zig 0.18 groups them.
+const OperatorGroup = enum {
+    @"or",
+    @"and",
+    compare,
+    @"orelse",
+    @"catch",
+    bit_or,
+    bit_xor,
+    bit_and,
+    shift,
+    additive,
+    multiplicative,
+    remainder,
+
+    fn of(tag: Ast.Node.Tag) ?OperatorGroup {
+        return switch (tag) {
+            .bool_or => .@"or",
+            .bool_and => .@"and",
+            .equal_equal, .bang_equal, .less_than, .greater_than, .less_or_equal, .greater_or_equal => .compare,
+            .@"orelse" => .@"orelse",
+            .@"catch" => .@"catch",
+            .bit_or => .bit_or,
+            .bit_xor => .bit_xor,
+            .bit_and => .bit_and,
+            .shl, .shl_sat, .shr => .shift,
+            .add, .sub, .add_wrap, .sub_wrap, .add_sat, .sub_sat, .array_cat => .additive,
+            .mul, .div, .mul_wrap, .mul_sat, .merge_error_sets => .multiplicative,
+            .mod => .remainder,
+            else => null,
+        };
+    }
+
+    /// Whether `inner` may be an operand of `outer` without parentheses.
+    fn binds(outer: OperatorGroup, inner: OperatorGroup) bool {
+        if (outer == inner) return switch (outer) {
+            .compare, .shift, .remainder => false,
+            else => true,
+        };
+        return switch (outer) {
+            .@"or", .@"and" => switch (inner) {
+                .@"or", .@"and", .@"orelse", .@"catch" => false,
+                else => true,
+            },
+            .compare => switch (inner) {
+                .bit_or, .bit_xor, .bit_and, .shift, .additive, .multiplicative, .remainder => true,
+                else => false,
+            },
+            .additive => inner == .multiplicative or inner == .remainder,
+            else => false,
+        };
+    }
+};
+
+/// Z039: an operand whose operator has no defined order against this one.
+fn checkAmbiguousOperators(self: *Linter, node: Ast.Node.Index) void {
+    const outer = OperatorGroup.of(self.tree.nodeTag(node)).?;
+    const lhs, const rhs = self.tree.nodeData(node).node_and_node;
+    for ([_]Ast.Node.Index{ lhs, rhs }) |operand| {
+        const inner = OperatorGroup.of(self.tree.nodeTag(operand)) orelse continue;
+        if (outer.binds(inner)) continue;
+        const operator = self.tree.nodeMainToken(operand);
+        const context = self.allocator.print("{s}\x00{s}", .{
+            self.tree.tokenSlice(operator), self.tree.tokenSlice(self.tree.nodeMainToken(node)),
+        }) catch return;
+        self.trackContext(context);
+        const start: u32 = @intCast(self.tree.tokenStart(self.tree.firstToken(operand)));
+        const end: u32 = @intCast(self.nodeEndToken(operand));
+        self.reportWithFixes(self.tree.tokenLocation(0, operator), .Z039, context, self.ownFixes(&.{
+            .{ .start = start, .end = start, .replacement = "(" },
+            .{ .start = end, .end = end, .replacement = ")" },
+        }));
+    }
+}
+
 fn checkInstanceDeclAccess(self: *Linter, node: Ast.Node.Index) void {
     const resolver = self.type_resolver orelse return;
     const mod_path = self.module_path orelse return;
@@ -2540,14 +2645,10 @@ fn getNodeSourceFromTree(tree: *const Ast, node: Ast.Node.Index) []const u8 {
     return tree.source[start..end];
 }
 
+/// One line of an expression, cut to a length a diagnostic can carry.
 fn truncateExpr(expr: []const u8) []const u8 {
-    const max_len = 32;
-    if (expr.len <= max_len) return expr;
-    // Find a good break point (after opening brace if present)
-    if (std.mem.find(u8, expr[0..@min(max_len, expr.len)], "{")) |brace| {
-        return expr[0 .. brace + 1];
-    }
-    return expr[0..max_len];
+    const line = expr[0 .. std.mem.findScalar(u8, expr, '\n') orelse expr.len];
+    return line[0..@min(line.len, 40)];
 }
 
 fn isPascalCase(name: []const u8) bool {
@@ -5452,4 +5553,45 @@ test "Z037: equal names in different containers are separate declarations" {
         \\    _ = B;
         \\}
     );
+}
+
+test "Z039: operators without a defined order" {
+    // The first ten are what the 0.18 language reference, its release note
+    // and the parser's own test cases name.
+    const ambiguous = [_][:0]const u8{
+        "const x = a orelse b == c;",
+        "const x = a orelse b() catch c;",
+        "const x = 1 % 2 % 3;",
+        "const x = 1 % 2 / 3;",
+        "const x = 1 << 2 << 3;",
+        "const x = a & b | c;",
+        "const x = a << b | c;",
+        "const x = 1 + 2 * 3 & 4;",
+        "const x = 1 or 2 catch 3;",
+        "const x = 1 and 2 == 3 or 4;",
+        "const x = a << b + c;",
+        "const x = a orelse b + c;",
+        "const x = a * b % c;",
+        "const x = try a orelse b != c;",
+    };
+    for (ambiguous) |source| try expectFindings(.{ .Z039 = 1 }, source);
+
+    const defined = [_][:0]const u8{
+        "const x = a + b * c - d / e;",
+        "const x = 1 + 2 % 3;",
+        "const x = a % b == c;",
+        "const x = a & b == c and d << e != f;",
+        "const x = a & b & c;",
+        "const x = a or b or c == d;",
+        "const x = a orelse b orelse c;",
+        "const x = a catch b catch c;",
+        "const x = (a orelse b) == c;",
+        "const x = a orelse (b == c);",
+        "const x = a orelse if (b == c) d else e;",
+        "const x = -a * !b + try c;",
+        "const x = f(a == b) orelse c[d + e];",
+        "const x = A || B || C;",
+        "const x = a ++ b ++ c;",
+    };
+    for (defined) |source| try expectFindings(.{ .Z039 = 0 }, source);
 }

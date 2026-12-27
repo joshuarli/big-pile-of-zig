@@ -29,6 +29,7 @@ pub const Rule = enum(u16) {
     Z034 = 34,
     Z036 = 36,
     Z037 = 37,
+    Z039 = 39,
 
     /// The `.rules` table of a config file: `.Z031 = .{ .enabled = false }`.
     pub const Config = std.enums.EnumFieldStruct(Rule, struct { enabled: bool = true }, .{});
@@ -68,17 +69,11 @@ pub const Rule = enum(u16) {
             .Z005 => try writer.print("type function {s}'{s}'{s} should be PascalCase", .{ y, context, r }),
             .Z007 => try writer.print("duplicate import {s}'{s}'{s}", .{ y, context, r }),
             .Z009 => try writer.print("file {s}'{s}'{s} has top-level fields and should be PascalCase", .{ y, context, r }),
-            // syntax highlight: .{...} over Type{...}
             // context is "preferred\x00original" format
             .Z010 => {
                 const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
-                const preferred = context[0..sep];
                 const original = if (sep < context.len) context[sep + 1 ..] else context;
-                try writer.print("prefer {s}`{s}", .{ d, r });
-                try writeHighlightedStructInit(writer, preferred, m, d, r);
-                try writer.print("{s}`{s} over {s}`{s}", .{ d, r, d, r });
-                try writeHighlightedStructInit(writer, original, m, d, r);
-                try writer.print("{s}`{s}", .{ d, r });
+                try writer.print("prefer {s}`{s}`{s} over {s}`{s}`{s}", .{ y, context[0..sep], r, m, original, r });
             },
             .Z011 => try writer.print("{s}", .{context}),
             .Z012 => try writer.print("public function exposes private type {s}'{s}'{s}", .{ y, context, r }),
@@ -144,6 +139,14 @@ pub const Rule = enum(u16) {
             },
             .Z036 => try writeTestingExpectMessage(writer, context, b, y, m, d, r),
             .Z037 => try writer.print("unused container declaration {s}'{s}'{s}", .{ y, context, r }),
+            // context is "inner\x00outer" operator
+            .Z039 => {
+                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
+                const outer = if (sep < context.len) context[sep + 1 ..] else "";
+                try writer.print("{s}{s}{s} and {s}{s}{s} have no defined order; put the {s}{s}{s} expression in parentheses", .{
+                    p, context[0..sep], r, p, outer, r, p, context[0..sep], r,
+                });
+            },
         }
     }
 };
@@ -272,67 +275,6 @@ fn writeTestingExpectMessage(
         try writer.print("{s}{s}{s}{s}, {s}", .{ m, orig_type, r, d, r });
     }
     try writer.print("{s}...)){s}", .{ d, r });
-}
-
-fn writeHighlightedStructInit(writer: *Io.Writer, code: []const u8, type_color: []const u8, dim: []const u8, reset: []const u8) !void {
-    const yellow = "\x1b[33m";
-    // Handle truncated case: "Type{" -> "Type{...}"
-    const is_truncated = std.mem.endsWith(u8, code, "{");
-
-    var i: usize = 0;
-    var after_dot = false;
-    var after_eq = false;
-    var in_braces = false;
-
-    while (i < code.len) {
-        const c = code[i];
-        if (c == '{') {
-            try writer.print("{s}{c}{s}", .{ dim, c, reset });
-            in_braces = true;
-            i += 1;
-        } else if (c == '}') {
-            try writer.print("{s}{c}{s}", .{ dim, c, reset });
-            i += 1;
-        } else if (c == '.') {
-            try writer.print("{s}{c}{s}", .{ dim, c, reset });
-            after_dot = true;
-            after_eq = false;
-            i += 1;
-        } else if (c == '=') {
-            try writer.print("{s}{c}{s}", .{ dim, c, reset });
-            after_eq = true;
-            after_dot = false;
-            i += 1;
-        } else if (c == ',') {
-            try writer.print("{s}{c}{s}", .{ dim, c, reset });
-            after_eq = false;
-            after_dot = false;
-            i += 1;
-        } else if (c == ' ') {
-            try writer.writeByte(' ');
-            i += 1;
-        } else {
-            // Find end of identifier/value
-            const start = i;
-            while (i < code.len and code[i] != '{' and code[i] != '}' and code[i] != '.' and code[i] != ',' and code[i] != '=' and code[i] != ' ') : (i += 1) {}
-            const token = code[start..i];
-            if (!in_braces) {
-                // Type name before { - magenta
-                try writer.print("{s}{s}{s}", .{ type_color, token, reset });
-            } else if (after_dot) {
-                // Field name after . - yellow
-                try writer.print("{s}{s}{s}", .{ yellow, token, reset });
-            } else {
-                // Value after = - no color
-                try writer.writeAll(token);
-            }
-            after_dot = false;
-        }
-    }
-
-    if (is_truncated) {
-        try writer.print("{s}...}}{s}", .{ dim, reset });
-    }
 }
 
 test "rule codes" {

@@ -82,7 +82,7 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
 
-    const zig_lib_path = config.zig_lib_path orelse detectZigLibPath(allocator, io, stderr) catch null;
+    const zig_lib_path = (config.zig_lib_path orelse detectZigLibPath(allocator, io, stderr)) catch null;
 
     const total_timer = timerStart(io, config.verbose);
 
@@ -333,10 +333,10 @@ fn lintDirectory(allocator: Allocator, io: Io, path: []const u8, zig_lib_path: ?
     while (true) {
         // A failed `next` used to end the walk silently, which reports success
         // for the files it never reached.
-        const entry = walker.next(io) catch |err| {
+        const entry = (walker.next(io) catch |err| {
             try writer.print("error: cannot walk directory '{s}': {}\n", .{ path, err });
             return 1;
-        } orelse break;
+        }) orelse break;
         if (shouldSkip(entry.path, gitignore)) continue;
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;

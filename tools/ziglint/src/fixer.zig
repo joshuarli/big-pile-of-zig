@@ -533,7 +533,7 @@ test "fixSource: catch in return position is left for the user" {
 test "fixSource: catch on a binary expression is left alone" {
     // `try foo() + bar()` means `(try foo()) + bar()`, which is not the same
     // program as `(foo() + bar()) catch ...`.
-    const config: Config = .{};
+    const config: Config = .{ .rules = .{ .Z039 = .{ .enabled = false } } };
     const source =
         \\fn foo() !u32 {
         \\    return 1;
