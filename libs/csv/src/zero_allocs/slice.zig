@@ -1,14 +1,5 @@
 const common = @import("../common.zig");
 
-fn repeatLiteral(comptime text: []const u8, comptime times: usize) [text.len * times]u8 {
-    @setEvalBranchQuota(20_000);
-    comptime var out: [text.len * times]u8 = undefined;
-    comptime var index: usize = 0;
-    inline while (index < times) : (index += 1) {
-        @memcpy(out[index * text.len ..][0..text.len], text);
-    }
-    return out;
-}
 const CsvReadError = common.CsvReadError;
 const ParseBoolError = common.ParseBoolError;
 const CsvOpts = common.CsvOpts;
@@ -785,7 +776,7 @@ test "crlf, at 63" {
     while (parser.next()) |_| {
         buff.end = 0;
         cnt += 1;
-        try testing.expectEqual(null, std.mem.indexOf(u8, buff.buffered(), "\n"));
+        try testing.expectEqual(null, std.mem.find(u8, buff.buffered(), "\n"));
     }
 
     try testing.expectEqual(fieldCount, cnt);

@@ -521,7 +521,6 @@ const Core = handshake_core.Client;
 const Suite = suite_state.Suite;
 const CoreError = handshake_core.Error;
 const Level = level.Level;
-const max_leaf_pub_key = 1024;
 const SelectedAlpnBuffer = buffer.Array(u8, 255);
 const HandshakeBuffer = buffer.Slice(u8);
 
@@ -3629,11 +3628,7 @@ test "handleRecord: server KeyUpdate(update_not_requested) surfaces key_update r
         rx_ktls_0.key[0..rx_ktls_0.key_len],
         rx_ktls_1.key[0..rx_ktls_1.key_len],
     ));
-    try testing.expect(mem.eql(
-        u8,
-        tx_ktls_0.key[0..tx_ktls_0.key_len],
-        tx_ktls_1.key[0..tx_ktls_1.key_len],
-    ));
+    try testing.expectEqualStrings(tx_ktls_1.key[0..tx_ktls_1.key_len], tx_ktls_0.key[0..tx_ktls_0.key_len]);
     try testing.expectEqualSlices(u8, &(@as([8]u8, @splat(0))), &rx_ktls_1.rec_seq);
 }
 

@@ -17,9 +17,6 @@ const print = std.debug.print;
 
 const snappy = @import("compress").snappy;
 
-/// Cap on the stream or input the harness will read into memory.
-const max_len = 1 << 30;
-
 pub fn main(init: std.process.Init) !u8 {
     const io = init.io;
     const arena = init.arena.allocator();

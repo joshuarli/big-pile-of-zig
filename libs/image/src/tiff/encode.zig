@@ -338,7 +338,7 @@ const Palette = struct {
 
     /// The slot holding `c`, or the empty slot it would go in.
     fn slot(p: *const Palette, c: [3]u8) usize {
-        const key = @as(u32, c[0]) | @as(u32, c[1]) << 8 | @as(u32, c[2]) << 16;
+        const key = @as(u32, c[0]) | (@as(u32, c[1]) << 8) | (@as(u32, c[2]) << 16);
         var s: usize = (key *% 0x9e3779b1) >> 22;
         while (true) : (s = (s + 1) % p.slots.len) {
             const v = p.slots[s];
@@ -378,7 +378,7 @@ fn writePage(out: *Out, src: PixelBuffer, options: EncodeOptions, work: []u8, mo
     add(&entries, &n, .shortOrLong(257, src.height));
     const bits: u32 = p.bits;
     add(&entries, &n, if (p.spp <= 2)
-        .{ .tag = 258, .kind = Kind.short, .count = p.spp, .value = if (p.spp == 2) bits << 16 | bits else bits }
+        .{ .tag = 258, .kind = Kind.short, .count = p.spp, .value = if (p.spp == 2) (bits << 16) | bits else bits }
     else
         .{ .tag = 258, .kind = Kind.short, .count = p.spp, .outside = 2 * @as(u32, p.spp) });
     add(&entries, &n, .short(259, switch (options.compression) {
@@ -471,7 +471,7 @@ fn writePage(out: *Out, src: PixelBuffer, options: EncodeOptions, work: []u8, mo
     } else if (counts_len == 4) {
         // Two SHORT counts, in the entry.
         const first: u32 = @intCast(stripLen(&p, options, m, 0));
-        entries[counts_at].value = first | @as(u32, @intCast(stripLen(&p, options, m, 1))) << 16;
+        entries[counts_at].value = first | (@as(u32, @intCast(stripLen(&p, options, m, 1))) << 16);
     }
     const next: u64 = if (more) std.mem.alignForward(u64, end, 2) else 0;
     if (next > max_offset) return error.ImageTooLarge;
@@ -921,17 +921,17 @@ test "deflate strips start in place, whatever the work memory held" {
     var tile: [4 * 16]u8 = undefined;
     random.bytes(&tile);
     for (px, 0..) |*b, i| {
-        const x = i / 4 % width;
+        const x = (i / 4) % width;
         const y = i / 4 / width;
         const noise = random.uintLessThan(u8, 4) * @intFromBool(random.uintLessThan(u8, 8) == 0);
-        b.* = tile[(x + 3 * y) % 16 * 4 + i % 4] +% noise;
+        b.* = tile[((x + 3 * y) % 16) * 4 + i % 4] +% noise;
     }
     const src = try PixelBuffer.init(px, .rgba8, width, height);
     // Another image, larger and at its own effort, to leave the work
     // memory as a real encode does.
     const other_px = try gpa.alloc(u8, 3 * 200 * 150);
     defer gpa.free(other_px);
-    for (other_px, 0..) |*b, i| b.* = @truncate(i / 3 % 200 * 7 + i / 600 * 3 + random.uintLessThan(u8, 3));
+    for (other_px, 0..) |*b, i| b.* = @truncate(((i / 3) % 200) * 7 + i / 600 * 3 + random.uintLessThan(u8, 3));
     const other = try PixelBuffer.init(other_px, .rgb8, 200, 150);
 
     const len = @max(
@@ -968,7 +968,7 @@ test "deflate strips start in place, whatever the work memory held" {
                 // clean.
                 else => {
                     var sink: Io.Writer.Discarding = .init(&.{});
-                    try encode(&sink.writer, top, .{ .compression = .deflate, .effort = @enumFromInt(dirt - 3) }, work);
+                    try encode(&sink.writer, top, .{ .compression = .deflate, .effort = @fromBackingInt(@intCast(dirt - 3)) }, work);
                 },
             }
             w = .fixed(got);

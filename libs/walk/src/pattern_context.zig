@@ -259,7 +259,7 @@ fn findClosingBracket(pattern: []const u8, bracket_start: usize) ?usize {
 /// Detect the pattern template for fast-path matching.
 /// Accepts pre-computed has_wildcards to avoid redundant SIMD scan.
 fn detectPatternTemplate(pattern: []const u8, has_wildcards: bool) struct { template: PatternTemplate, prefix: []const u8, suffix: []const u8, bracket_bitmap: ?BracketBitmap } {
-    const has_escapes = mem.indexOfScalar(u8, pattern, '\\') != null;
+    const has_escapes = mem.findScalar(u8, pattern, '\\') != null;
 
     // Check for literal (no wildcards)
     if (!has_wildcards) {
@@ -463,7 +463,7 @@ pub fn indexOfCharSIMD(s: []const u8, needle: u8) ?usize {
         }
         return null;
     }
-    return mem.indexOfScalar(u8, s, needle);
+    return mem.findScalar(u8, s, needle);
 }
 
 /// True when `ch` is a path separator: only `/`.
@@ -580,15 +580,15 @@ test "lastIndexOfCharSIMD / lastIndexOfAnyTwoSIMD agree with std for every lengt
             s[pos] = '/';
             // a second, earlier needle must not win
             if (pos > 3) s[pos / 2] = '/';
-            try std.testing.expectEqual(mem.lastIndexOfScalar(u8, s, '/'), lastIndexOfCharSIMD(s, '/'));
-            try std.testing.expectEqual(mem.lastIndexOfScalar(u8, s, '/'), lastIndexOfAnyTwoSIMD(s, '/', '\\'));
+            try std.testing.expectEqual(mem.findScalarLast(u8, s, '/'), lastIndexOfCharSIMD(s, '/'));
+            try std.testing.expectEqual(mem.findScalarLast(u8, s, '/'), lastIndexOfAnyTwoSIMD(s, '/', '\\'));
             s[pos] = '\\';
-            try std.testing.expectEqual(mem.lastIndexOfAny(u8, s, "/\\"), lastIndexOfAnyTwoSIMD(s, '/', '\\'));
+            try std.testing.expectEqual(mem.findLastAny(u8, s, "/\\"), lastIndexOfAnyTwoSIMD(s, '/', '\\'));
             // 0x80-class bytes around the needle exercise the SWAR carry path
             if (pos + 1 < len) s[pos + 1] = 0xff;
             if (pos > 0) s[pos - 1] = 0x80;
-            try std.testing.expectEqual(mem.lastIndexOfAny(u8, s, "/\\"), lastIndexOfAnyTwoSIMD(s, '/', '\\'));
-            try std.testing.expectEqual(mem.lastIndexOfScalar(u8, s, '/'), lastIndexOfCharSIMD(s, '/'));
+            try std.testing.expectEqual(mem.findLastAny(u8, s, "/\\"), lastIndexOfAnyTwoSIMD(s, '/', '\\'));
+            try std.testing.expectEqual(mem.findScalarLast(u8, s, '/'), lastIndexOfCharSIMD(s, '/'));
         }
     }
 }

@@ -174,7 +174,7 @@ pub const Rows = struct {
         while (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) self.index += 1;
         const raw = self.text[start..self.index];
         if (std.mem.eql(u8, raw, "\\N")) return null;
-        if (std.mem.indexOfScalar(u8, raw, '\\') == null) return raw;
+        if (std.mem.findScalar(u8, raw, '\\') == null) return raw;
         var out: std.ArrayList(u8) = .empty;
         var at: usize = 0;
         while (at < raw.len) : (at += 1) {
@@ -278,10 +278,10 @@ fn ownRow(alloc: std.mem.Allocator, borrowed: []const Field) Error!Record {
 
 fn needsQuoting(field: []const u8, options: Options) bool {
     const delim = options.effectiveDelimiter().?;
-    if (std.mem.indexOfScalar(u8, field, delim) != null) return true;
-    if (std.mem.indexOfScalar(u8, field, '"') != null) return true;
-    if (std.mem.indexOfScalar(u8, field, '\r') != null) return true;
-    if (std.mem.indexOfScalar(u8, field, '\n') != null) return true;
+    if (std.mem.findScalar(u8, field, delim) != null) return true;
+    if (std.mem.findScalar(u8, field, '"') != null) return true;
+    if (std.mem.findScalar(u8, field, '\r') != null) return true;
+    if (std.mem.findScalar(u8, field, '\n') != null) return true;
     return options.escape_formulas and isFormula(field);
 }
 

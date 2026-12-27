@@ -186,7 +186,7 @@ pub fn selectRootFiles(
                 const info = dir.statFile(io, entry.name, .{}) catch
                     return error.RootUnreadable;
                 if (info.kind != .file) continue;
-                try paths.append(alloc, try std.fs.path.join(alloc, &.{ dir_path, entry.name }));
+                try paths.append(alloc, try std.Io.Dir.path.join(alloc, &.{ dir_path, entry.name }));
             }
             std.mem.sort([]const u8, paths.items, {}, lessPath);
             try selected.appendSlice(alloc, paths.items);

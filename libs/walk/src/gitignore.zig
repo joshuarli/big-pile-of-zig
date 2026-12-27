@@ -231,7 +231,7 @@ pub const GitIgnore = struct {
     pub fn loadFromDir(allocator: Allocator, io: std.Io, dir_path: []const u8) !?Self {
         var path_buf: [4096]u8 = undefined;
         const gitignore_path = if (dir_path.len > 0 and !mem.eql(u8, dir_path, "."))
-            std.fmt.bufPrint(&path_buf, "{s}/.gitignore", .{dir_path}) catch return null
+            std.mem.print(&path_buf, "{s}/.gitignore", .{dir_path}) catch return null
         else
             ".gitignore";
 
@@ -293,7 +293,7 @@ pub const GitIgnore = struct {
         var prev_was_doublestar = false;
         var wrote_any = false;
         while (true) {
-            const seg_end = mem.indexOfScalarPos(u8, buf, read, '/') orelse buf.len;
+            const seg_end = mem.findScalarPos(u8, buf, read, '/') orelse buf.len;
             const segment = buf[read..seg_end];
             const is_doublestar = segment.len >= 2 and mem.allEqual(u8, segment, '*');
             if (!(is_doublestar and prev_was_doublestar)) {
@@ -306,7 +306,7 @@ pub const GitIgnore = struct {
                     buf[write] = '/';
                     write += 1;
                 }
-                mem.copyForwards(u8, buf[write..][0..segment.len], segment);
+                @memmove(buf[write..][0..segment.len], segment);
                 write += segment.len;
                 prev_was_doublestar = is_doublestar;
                 wrote_any = true;
@@ -329,7 +329,7 @@ pub const GitIgnore = struct {
         // An escaped byte is a literal one (`*\.log` matches `a.log`), but the
         // suffix is compared raw, so a backslash here would be matched
         // literally. Just ignore it and fallback to fnmatch
-        if (mem.indexOfScalar(u8, rest, '\\') != null) return null;
+        if (mem.findScalar(u8, rest, '\\') != null) return null;
         return rest;
     }
 
@@ -361,22 +361,20 @@ pub const GitIgnore = struct {
             for (sources) |src| allocator.free(src);
             allocator.free(sources);
         }
-        const PatternList = std.array_list.AlignedManaged(Pattern, null);
-
-        var patterns_list = PatternList.init(allocator);
-        defer patterns_list.deinit();
-        var wildcard_list = PatternList.init(allocator);
-        defer wildcard_list.deinit();
+        var patterns_list: std.ArrayList(Pattern) = .empty;
+        defer patterns_list.deinit(allocator);
+        var wildcard_list: std.ArrayList(Pattern) = .empty;
+        defer wildcard_list.deinit(allocator);
         var literal_dirs = StringHashMap.init(allocator);
         errdefer literal_dirs.deinit();
         var literal_files = StringHashMap.init(allocator);
         errdefer literal_files.deinit();
         var anchored_literal_paths = StringHashMap.init(allocator);
         errdefer anchored_literal_paths.deinit();
-        var anchored_literal_dir_list = PatternList.init(allocator);
-        defer anchored_literal_dir_list.deinit();
-        var suffix_list = PatternList.init(allocator);
-        defer suffix_list.deinit();
+        var anchored_literal_dir_list: std.ArrayList(Pattern) = .empty;
+        defer anchored_literal_dir_list.deinit(allocator);
+        var suffix_list: std.ArrayList(Pattern) = .empty;
+        defer suffix_list.deinit(allocator);
 
         var has_negations = false;
         var first_negation_index: u16 = std.math.maxInt(u16);
@@ -393,7 +391,7 @@ pub const GitIgnore = struct {
                     raw_line;
                 const pattern = parseLineWithSyntax(line, index, syntax) orelse continue;
 
-                try patterns_list.append(pattern);
+                try patterns_list.append(allocator, pattern);
 
                 if (pattern.negated) {
                     has_negations = true;
@@ -407,7 +405,7 @@ pub const GitIgnore = struct {
                         .index = index,
                     };
                     if (pattern.dir_only) {
-                        try anchored_literal_dir_list.append(pattern);
+                        try anchored_literal_dir_list.append(allocator, pattern);
                     } else {
                         try anchored_literal_paths.put(pattern.text, match);
                     }
@@ -423,22 +421,22 @@ pub const GitIgnore = struct {
                         try literal_files.put(pattern.text, match);
                     }
                 } else if (pattern.suffix != null) {
-                    try suffix_list.append(pattern);
+                    try suffix_list.append(allocator, pattern);
                 } else {
-                    try wildcard_list.append(pattern);
+                    try wildcard_list.append(allocator, pattern);
                 }
 
                 index += 1;
             }
         }
 
-        const patterns = try patterns_list.toOwnedSlice();
+        const patterns = try patterns_list.toOwnedSlice(allocator);
         errdefer allocator.free(patterns);
-        const wildcard_patterns = try wildcard_list.toOwnedSlice();
+        const wildcard_patterns = try wildcard_list.toOwnedSlice(allocator);
         errdefer allocator.free(wildcard_patterns);
-        const anchored_literal_dirs = try anchored_literal_dir_list.toOwnedSlice();
+        const anchored_literal_dirs = try anchored_literal_dir_list.toOwnedSlice(allocator);
         errdefer allocator.free(anchored_literal_dirs);
-        const suffix_patterns = try suffix_list.toOwnedSlice();
+        const suffix_patterns = try suffix_list.toOwnedSlice(allocator);
         errdefer allocator.free(suffix_patterns);
 
         std.sort.block(Pattern, suffix_patterns, {}, struct {
@@ -563,7 +561,7 @@ pub const GitIgnore = struct {
     /// differently than a byte scan would), which keeps the gate a pure
     /// necessary condition.
     fn extractRequiredSub(text: []const u8, from: usize) []const u8 {
-        if (mem.indexOfScalar(u8, text, '\\') != null) return &.{};
+        if (mem.findScalar(u8, text, '\\') != null) return &.{};
         var best: []const u8 = &.{};
         var i: usize = from;
         var run_start: ?usize = null;
@@ -613,7 +611,7 @@ pub const GitIgnore = struct {
     /// Null when the pattern's last byte is not so constrained.
     fn trailingBracketClass(text: []const u8) ?LastByteFilter {
         if (text.len < 3 or text[text.len - 1] != ']') return null;
-        if (mem.indexOfScalar(u8, text, '\\') != null) return null;
+        if (mem.findScalar(u8, text, '\\') != null) return null;
         // Walk brackets left to right the way fnmatch does, so `*[a[bc]` is
         // seen as one set {a,[,b,c} and not as a trailing `[bc]`.
         var open: usize = 0;
@@ -638,11 +636,6 @@ pub const GitIgnore = struct {
             f.addByte(c);
         }
         return f;
-    }
-
-    /// Parse a single line - returns pattern with text as slice into line
-    fn parseLine(line: []const u8, index: u16) ?Pattern {
-        return parseLineWithSyntax(line, index, .git);
     }
 
     fn parseLineWithSyntax(line: []const u8, index: u16, document_syntax: Syntax) ?Pattern {
@@ -694,7 +687,7 @@ pub const GitIgnore = struct {
         // other field is derived from `text`. This keeps absurdly repetitive
         // patterns inside the segment budget and saves matchSegmentsSimple a
         // recursion per redundant doublestar.
-        if (mem.indexOf(u8, text, "**") != null) {
+        if (mem.find(u8, text, "**") != null) {
             text = collapseDoubleStarRuns(text);
         }
 
@@ -703,7 +696,7 @@ pub const GitIgnore = struct {
         // unanchored (often literal or suffix) pattern that skips the
         // per-entry path split and segment matcher entirely.
         if (text.len > 3 and text[0] == '*' and text[1] == '*' and text[2] == '/' and
-            mem.indexOfScalar(u8, text[3..], '/') == null)
+            mem.findScalar(u8, text[3..], '/') == null)
         {
             text = text[3..];
         }
@@ -722,9 +715,9 @@ pub const GitIgnore = struct {
         }
 
         const is_literal = !hasWildcards(text) or
-            (syntax == .ignore_compat and mem.indexOfAny(u8, text, "*?]") == null);
+            (syntax == .ignore_compat and mem.findAny(u8, text, "*?]") == null);
         // Literal patterns are compared byte-for-byte (hash lookups, memcmp),
-        if (is_literal and mem.indexOfScalar(u8, text, '\\') != null) {
+        if (is_literal and mem.findScalar(u8, text, '\\') != null) {
             text = unescapeLiteralInPlace(text);
             if (text.len == 0) return null;
         }
@@ -767,7 +760,7 @@ pub const GitIgnore = struct {
             .negated = negated,
             .dir_only = dir_only,
             .anchored = anchored,
-            .has_double_star = mem.indexOf(u8, text, "**") != null,
+            .has_double_star = mem.find(u8, text, "**") != null,
             .is_literal = is_literal,
             .has_slash = has_slash,
             .required_last_char = extractRequiredLastChar(text),
@@ -785,6 +778,7 @@ pub const GitIgnore = struct {
         while (end > 0) {
             var start = end - 1;
             while ((line[start] & 0xc0) == 0x80) start -= 1;
+            // ziglint-ignore: Z011 -- std has no replacement
             const ch = std.unicode.utf8Decode(line[start..end]) catch unreachable;
             switch (ch) {
                 0x09...0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000...0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000 => end = start,
@@ -1194,7 +1188,7 @@ pub const GitIgnore = struct {
     };
 
     pub inline fn basenameOf(path: []const u8) []const u8 {
-        return if (mem.lastIndexOfScalar(u8, path, '/')) |slash| path[slash + 1 ..] else path;
+        return if (mem.findScalarLast(u8, path, '/')) |slash| path[slash + 1 ..] else path;
     }
 
     /// Ignore documents that may affect a path, ordered innermost first.
@@ -1215,7 +1209,7 @@ pub const GitIgnore = struct {
         /// Resolve ignored ancestors before evaluating the path itself.
         pub fn verdictWithAncestors(self: Stack, path: []const u8, basename: []const u8, is_dir: bool) ?bool {
             var offset: usize = 0;
-            while (mem.indexOfScalarPos(u8, path, offset, '/')) |slash| {
+            while (mem.findScalarPos(u8, path, offset, '/')) |slash| {
                 const ancestor = path[0..slash];
                 if (self.verdict(ancestor, basenameOf(ancestor), true) == true) return true;
                 offset = slash + 1;

@@ -86,12 +86,12 @@ pub const Target = struct {
     fn leafPath(self: Target, buf: []u8) Error![:0]const u8 {
         if (self.parent_fd == null) return error.InvalidPath;
         if (builtin.os.tag == .linux) {
-            const written = std.fmt.bufPrint(buf, "/proc/self/fd/{d}/{s}", .{ self.fd, self.leaf }) catch return error.InvalidPath;
+            const written = std.mem.print(buf, "/proc/self/fd/{d}/{s}", .{ self.fd, self.leaf }) catch return error.InvalidPath;
             buf[written.len] = 0;
             return buf[0..written.len :0];
         }
         if (std.c.fcntl(self.fd, darwin.F_GETPATH, buf.ptr) != 0) return error.InvalidPath;
-        const len = std.mem.indexOfScalar(u8, buf, 0) orelse return error.InvalidPath;
+        const len = std.mem.findScalar(u8, buf, 0) orelse return error.InvalidPath;
         if (len + self.leaf.len + 2 > buf.len) return error.InvalidPath;
         buf[len] = '/';
         @memcpy(buf[len + 1 ..][0..self.leaf.len], self.leaf);
@@ -358,7 +358,7 @@ pub const NameList = struct {
         pos: usize,
         pub fn next(self: *Iterator) ?[]const u8 {
             if (self.pos >= self.bytes.len) return null;
-            const end = std.mem.indexOfScalarPos(u8, self.bytes, self.pos, 0) orelse self.bytes.len;
+            const end = std.mem.findScalarPos(u8, self.bytes, self.pos, 0) orelse self.bytes.len;
             const found = self.bytes[self.pos..end];
             self.pos = end + 1;
             return found;
@@ -373,7 +373,7 @@ fn bytesLess(_: void, a: []const u8, b: []const u8) bool {
 /// The kernel returns names in arbitrary order; sorting makes listings stable.
 pub fn packLogical(allocator: std.mem.Allocator, raw: []const u8, opts: Options) Error!NameList {
     const os: names.Os = if (builtin.os.tag == .linux) .linux else .macos;
-    var items: std.ArrayListUnmanaged([]const u8) = .empty;
+    var items: std.ArrayList([]const u8) = .empty;
     defer items.deinit(allocator);
     var it = std.mem.splitScalar(u8, raw, 0);
     while (it.next()) |native| {
@@ -382,7 +382,7 @@ pub fn packLogical(allocator: std.mem.Allocator, raw: []const u8, opts: Options)
         items.append(allocator, @constCast(logical)) catch return error.OutOfMemory;
     }
     std.mem.sort([]const u8, items.items, {}, bytesLess);
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     for (items.items) |logical| {
         out.appendSlice(allocator, logical) catch return error.OutOfMemory;
@@ -487,7 +487,7 @@ pub fn freeXattrs(allocator: std.mem.Allocator, values: []metadata.Xattr) void {
 pub fn capture(allocator: std.mem.Allocator, target: Target, opts: Options) Error![]metadata.Xattr {
     var listed = try list(allocator, target, opts);
     defer listed.deinit(allocator);
-    var result: std.ArrayListUnmanaged(metadata.Xattr) = .empty;
+    var result: std.ArrayList(metadata.Xattr) = .empty;
     errdefer {
         for (result.items) |item| {
             allocator.free(item.name);

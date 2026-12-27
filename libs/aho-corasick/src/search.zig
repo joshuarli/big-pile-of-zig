@@ -5,7 +5,6 @@ const Match = @import("Match.zig");
 
 pub fn Searcher(comptime T: type) type {
     return struct {
-        const Self = @This();
         const State = T.StateType;
 
         pub const Transition = struct {

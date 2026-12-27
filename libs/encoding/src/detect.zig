@@ -430,7 +430,7 @@ pub fn DetectorWith(comptime tables: type) type {
         /// its group.
         const Hinted = struct {
             tags: [2]?[]const u8 = @splat(null),
-            groups: std.StaticBitSet(groups.len + tables.cjk.len) = .empty,
+            groups: std.bit_set.Static(groups.len + tables.cjk.len) = .empty,
 
             fn of(hints: Hints) Hinted {
                 var h: Hinted = .{};

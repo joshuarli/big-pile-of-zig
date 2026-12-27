@@ -31,17 +31,18 @@ pub const Failure = struct {
 };
 
 fn fail(alloc: Allocator, failure: ?*Failure, err: Error, comptime format: []const u8, args: anytype) Error {
-    if (failure) |out| out.message = try std.fmt.allocPrint(alloc, format, args);
+    if (failure) |out| out.message = try alloc.print(format, args);
     return err;
 }
 
 fn quotedName(alloc: Allocator, text: []const u8) Allocator.Error![]const u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.append(alloc, '"');
     const view = std.unicode.Utf8View.init(text) catch return alloc.dupe(u8, text);
     var points = view.iterator();
     while (points.nextCodepointSlice()) |slice| {
+        // ziglint-ignore: Z011 -- std has no replacement
         const point = std.unicode.utf8Decode(slice) catch unreachable;
         switch (point) {
             '\\' => try out.appendSlice(alloc, "\\\\"),
@@ -52,7 +53,7 @@ fn quotedName(alloc: Allocator, text: []const u8) Allocator.Error![]const u8 {
             0 => try out.appendSlice(alloc, "\\0"),
             0x01...0x08, 0x0b, 0x0c, 0x0e...0x1f, 0x7f...0x9f, 0xad, 0x200b...0x200f, 0x2028...0x202e, 0x2060...0x2064, 0xfeff => {
                 var buffer: [16]u8 = undefined;
-                try out.appendSlice(alloc, std.fmt.bufPrint(&buffer, "\\u{{{x}}}", .{point}) catch unreachable);
+                try out.appendSlice(alloc, std.mem.print(&buffer, "\\u{{{x}}}", .{point}) catch unreachable);
             },
             else => try out.appendSlice(alloc, slice),
         }
@@ -71,7 +72,7 @@ pub const Value = union(enum) {
     table: void,
 };
 
-pub const FieldMap = std.StringArrayHashMapUnmanaged(Value);
+pub const FieldMap = std.array_hash_map.String(Value);
 
 pub const Section = struct {
     fields: FieldMap = .empty,
@@ -79,7 +80,7 @@ pub const Section = struct {
 
 pub const Document = struct {
     globals: FieldMap = .empty,
-    sections: std.StringArrayHashMapUnmanaged(Section) = .empty,
+    sections: std.array_hash_map.String(Section) = .empty,
 
     /// Frees the index maps. Names and text are borrowed from the caller's
     /// allocator and must outlive the document.
@@ -137,7 +138,7 @@ pub const Document = struct {
 const Pending = struct {
     section: ?[]const u8,
     name: []const u8,
-    value: std.ArrayListUnmanaged(u8) = .empty,
+    value: std.ArrayList(u8) = .empty,
     indent: usize,
     blanks: usize = 0,
     continued: bool = false,
@@ -188,7 +189,7 @@ fn parseValue(alloc: Allocator, raw: []const u8) ![]const u8 {
             if (rest.len == 0 or rest[0] == ';' or rest[0] == '#') {
                 const inner = raw[leading + 1 .. index];
                 if (!escapes) return alloc.dupe(u8, inner);
-                var unescaped: std.ArrayListUnmanaged(u8) = .empty;
+                var unescaped: std.ArrayList(u8) = .empty;
                 errdefer unescaped.deinit(alloc);
                 var byte_index: usize = 0;
                 while (byte_index < inner.len) {
@@ -277,7 +278,7 @@ pub fn decode(alloc: Allocator, text: []const u8, options: DecodeOptions) Error!
 
         if (content[0] == '[') {
             const close = sectionClose(content) orelse {
-                if (std.mem.indexOfScalar(u8, content, ']') != null) return fail(alloc, options.failure, error.Syntax, "unexpected text after the section header", .{});
+                if (std.mem.findScalar(u8, content, ']') != null) return fail(alloc, options.failure, error.Syntax, "unexpected text after the section header", .{});
                 return fail(alloc, options.failure, error.Syntax, "missing `]` of the section header", .{});
             };
             const name = try alloc.dupe(u8, content[1..close]);
@@ -288,7 +289,7 @@ pub fn decode(alloc: Allocator, text: []const u8, options: DecodeOptions) Error!
             continue;
         }
 
-        const delimiter = std.mem.indexOfAny(u8, content, "=:") orelse return fail(alloc, options.failure, error.Syntax, "expected `=` or `:` after the key", .{});
+        const delimiter = std.mem.findAny(u8, content, "=:") orelse return fail(alloc, options.failure, error.Syntax, "expected `=` or `:` after the key", .{});
         const key = std.mem.trimEnd(u8, content[0..delimiter], " \t");
         if (key.len == 0) return fail(alloc, options.failure, error.Syntax, "missing key before the delimiter", .{});
         pending = .{
@@ -354,11 +355,11 @@ fn writableKey(key: []const u8) bool {
     if (!std.mem.eql(u8, std.mem.trim(u8, key, " \t"), key)) return false;
     if (key[0] == '[' or key[0] == ';' or key[0] == '#') return false;
     if (std.mem.startsWith(u8, key, "\xef\xbb\xbf")) return false;
-    return std.mem.indexOfAny(u8, key, "=:\n\r") == null;
+    return std.mem.findAny(u8, key, "=:\n\r") == null;
 }
 
 fn writableSection(name: []const u8) bool {
-    if (std.mem.indexOfAny(u8, name, "\n\r") != null) return false;
+    if (std.mem.findAny(u8, name, "\n\r") != null) return false;
     for (name, 0..) |byte, index| {
         if (byte != ']') continue;
         const rest = std.mem.trimStart(u8, name[index + 1 ..], " \t");
@@ -375,7 +376,7 @@ fn needsQuotes(value: []const u8) bool {
 }
 
 fn quoted(alloc: Allocator, value: []const u8) ![]const u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.append(alloc, '"');
     for (value) |byte| {
@@ -392,11 +393,11 @@ fn plainLine(line: []const u8) bool {
 }
 
 fn continuation(alloc: Allocator, value: []const u8) Error![]const u8 {
-    if (std.mem.indexOfScalar(u8, value, '\r') != null) return error.UnsupportedValue;
+    if (std.mem.findScalar(u8, value, '\r') != null) return error.UnsupportedValue;
     var lines = std.mem.splitScalar(u8, value, '\n');
     const first = lines.next().?;
     if (first.len == 0 or !plainLine(first)) return error.UnsupportedValue;
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, first);
     var last = first;
@@ -425,7 +426,7 @@ fn writeEntry(alloc: Allocator, out: *std.Io.Writer, key: []const u8, value: Val
     if (!writableKey(key)) return fail(alloc, failure, error.UnsupportedValue, "key {s} cannot be written", .{try quotedName(alloc, key)});
     try out.print("{s} =", .{key});
     var rendered: []const u8 = undefined;
-    if (std.mem.indexOfAny(u8, text, "\n\r") != null) {
+    if (std.mem.findAny(u8, text, "\n\r") != null) {
         rendered = continuation(alloc, text) catch |err| switch (err) {
             error.UnsupportedValue => return fail(alloc, failure, err, "value {s} cannot be written as continuation lines", .{try quotedName(alloc, text)}),
             else => return err,
@@ -452,15 +453,15 @@ fn lessSection(_: void, a: NamedSection, b: NamedSection) bool {
 }
 
 fn sortedFields(alloc: Allocator, map: FieldMap) ![]NamedField {
-    var items: std.ArrayListUnmanaged(NamedField) = .empty;
+    var items: std.ArrayList(NamedField) = .empty;
     errdefer items.deinit(alloc);
     for (map.keys(), map.values()) |name, value| try items.append(alloc, .{ .name = name, .value = value });
     std.mem.sort(NamedField, items.items, {}, lessField);
     return items.toOwnedSlice(alloc);
 }
 
-fn sortedSections(alloc: Allocator, map: std.StringArrayHashMapUnmanaged(Section)) ![]NamedSection {
-    var items: std.ArrayListUnmanaged(NamedSection) = .empty;
+fn sortedSections(alloc: Allocator, map: std.array_hash_map.String(Section)) ![]NamedSection {
+    var items: std.ArrayList(NamedSection) = .empty;
     errdefer items.deinit(alloc);
     for (map.keys(), map.values()) |name, *section| try items.append(alloc, .{ .name = name, .section = section });
     std.mem.sort(NamedSection, items.items, {}, lessSection);

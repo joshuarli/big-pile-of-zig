@@ -124,8 +124,7 @@ pub fn resolve(arena: std.mem.Allocator) ![]const u8 {
 
     const entry = readLockEntry(arena);
     if (entry) |lock| {
-        const cached = try std.fmt.allocPrint(
-            arena,
+        const cached = try arena.print(
             "{s}/{s}/python3.15",
             .{ cache_rel_prefix, lock.asset.sha256 },
         );

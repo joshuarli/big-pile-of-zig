@@ -721,10 +721,6 @@ fn inverseWht(in: *const [16]i16, out: *[16][16]i16) void {
     }
 }
 
-fn mulhi(x: i16, k: i16) i16 {
-    return @intCast((@as(i32, x) * k) >> 16);
-}
-
 fn clamp255(v: i32) u8 {
     return @intCast(std.math.clamp(v, 0, 255));
 }

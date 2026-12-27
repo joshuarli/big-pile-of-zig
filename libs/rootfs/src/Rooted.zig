@@ -51,7 +51,7 @@ fn borrowRoot(root: Root, name: []const u8) !Scoped {
 pub fn parent(root: Root, io: Io, path: []const u8, strict: bool) !Scoped {
     _ = io;
     const name = try confine.leaf(path);
-    const end = std.mem.lastIndexOfScalar(u8, path, '/') orelse return borrowRoot(root, name);
+    const end = std.mem.findScalarLast(u8, path, '/') orelse return borrowRoot(root, name);
     if (end == 0) return borrowRoot(root, name);
     const fd = try confine.open(root.fd, path[0..end], .dir, 0, strict);
     return .{ .dir = .{ .handle = fd }, .name = name };
@@ -163,7 +163,7 @@ fn ensureDir(root: Root, io: Io, path: []const u8) !void {
     var start: usize = 0;
     while (start < path.len) {
         const rest = path[start..];
-        const slash = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
+        const slash = std.mem.findScalar(u8, rest, '/') orelse rest.len;
         start += slash;
         if (start >= path.len) break;
         const prefix = path[0..start];

@@ -258,7 +258,7 @@ fn parseUserDir(
 
     var lines = std.mem.splitScalar(u8, data, '\n');
     while (lines.next()) |line| {
-        const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+        const equals = std.mem.findScalar(u8, line, '=') orelse continue;
         const key = trimBlank(line[0..equals]);
         if (!std.mem.startsWith(u8, key, "XDG_") or !std.mem.endsWith(u8, key, "_DIR")) continue;
         if (!std.mem.eql(u8, key, key_wanted)) continue;
@@ -359,7 +359,7 @@ test "templates are absent on macOS and read from user-dirs.dirs on Linux" {
     defer tmp.cleanup();
     try tmp.dir.createDirPath(std.testing.io, "config");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "config/user-dirs.dirs", .data = "XDG_TEMPLATES_DIR=\"$HOME/Templates From File\"\n" });
-    const cwd_path = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path, "config" });
+    const cwd_path = try std.Io.Dir.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path, "config" });
     defer alloc.free(cwd_path);
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(std.testing.io, cwd_path, alloc);
     defer alloc.free(abs);

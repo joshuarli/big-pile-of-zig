@@ -100,7 +100,7 @@ pub fn portableLinux(allocator: std.mem.Allocator, bytes: []const u8) ![]const m
             .write = perm & 2 != 0,
             .execute = perm & 1 != 0,
             .name = if (tag == .named_user or tag == .named_group)
-                try std.fmt.allocPrint(allocator, "{d}", .{std.mem.readInt(u32, entry[4..8], .little)})
+                try allocator.print("{d}", .{std.mem.readInt(u32, entry[4..8], .little)})
             else
                 "",
         };
@@ -233,7 +233,7 @@ pub fn restore(allocator: std.mem.Allocator, fd: std.posix.fd_t, desired: metada
 }
 
 fn validateDarwinText(bytes: []const u8) !void {
-    if (bytes.len == 0 or bytes.len > 65536 or std.mem.indexOfScalar(u8, bytes, 0) != null)
+    if (bytes.len == 0 or bytes.len > 65536 or std.mem.findScalar(u8, bytes, 0) != null)
         return error.InvalidAcl;
 }
 

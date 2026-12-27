@@ -150,7 +150,7 @@ pub const Walker = struct {
             .root = root,
             .options = options,
             .stack = .empty,
-            .root_name = try alloc.dupe(u8, std.fs.path.basename(root_name)),
+            .root_name = try alloc.dupe(u8, std.Io.Dir.path.basename(root_name)),
         };
         errdefer self.deinit(alloc, io);
         self.extra = if (options.sources.extra_ignore) |text| try GitIgnore.parse(backing, text) else null;
@@ -309,7 +309,7 @@ pub const Walker = struct {
         const path = if (rel.len == 0)
             try backing.dupe(u8, file)
         else
-            try std.fs.path.join(backing, &.{ rel, file });
+            try std.Io.Dir.path.join(backing, &.{ rel, file });
         defer backing.free(path);
         const text = try self.root.readAlloc(io, backing, path, 1024 * 1024);
         defer backing.free(text);
@@ -356,7 +356,7 @@ pub const Walker = struct {
 
     fn matchesExt(self: *const Walker, name: []const u8) bool {
         if (self.options.exts.len == 0) return true;
-        const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return self.options.include_no_ext;
+        const dot = std.mem.findScalarLast(u8, name, '.') orelse return self.options.include_no_ext;
         if (dot == 0) return self.options.include_no_ext;
         const ext = name[dot + 1 ..];
         for (self.options.exts) |wanted| {
@@ -400,7 +400,7 @@ pub const Walker = struct {
             const rel = if (frame.rel.len == 0)
                 try backing.dupe(u8, item.name)
             else
-                try std.fs.path.join(backing, &.{ frame.rel, item.name });
+                try std.Io.Dir.path.join(backing, &.{ frame.rel, item.name });
             var returned = false;
             defer if (!returned) backing.free(rel);
             const name = rel[rel.len - item.name.len ..];
@@ -508,7 +508,7 @@ pub fn glob(
     pattern: []const u8,
     recursive: bool,
 ) GlobError![][]const u8 {
-    if (std.mem.indexOfScalar(u8, pattern, 0) != null) return error.NulInPattern;
+    if (std.mem.findScalar(u8, pattern, 0) != null) return error.NulInPattern;
     if (pattern.len != 0 and pattern[0] == '/') return error.AbsolutePattern;
     var components: std.ArrayList([]const u8) = .empty;
     defer components.deinit(alloc);
@@ -561,7 +561,7 @@ fn readDirNames(alloc: Allocator, io: Io, root: rootfs.Root, rel: []const u8) Gl
 
 fn joinComponent(alloc: Allocator, prefix: []const u8, name: []const u8) ![]u8 {
     if (prefix.len == 0) return alloc.dupe(u8, name);
-    return std.fs.path.join(alloc, &.{ prefix, name });
+    return std.Io.Dir.path.join(alloc, &.{ prefix, name });
 }
 
 fn expand(

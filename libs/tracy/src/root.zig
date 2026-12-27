@@ -112,7 +112,7 @@ pub const Ctx = if (enable) ___tracy_c_zone_context else struct {
 
 /// Opens a zone named after the calling function, with the file and line
 /// `@src()` carries. Pass it as `trace(@src())`.
-pub inline fn trace(comptime src: std.builtin.SourceLocation) Ctx {
+pub inline fn trace(comptime src: std.lang.SourceLocation) Ctx {
     if (!enable) return .{};
 
     const global = struct {
@@ -134,7 +134,7 @@ pub inline fn trace(comptime src: std.builtin.SourceLocation) Ctx {
 
 /// Like `trace`, with a name that is already a sentinel-terminated string.
 /// Use it to tell two zones in one function apart.
-pub inline fn traceNamed(comptime src: std.builtin.SourceLocation, comptime name: [:0]const u8) Ctx {
+pub inline fn traceNamed(comptime src: std.lang.SourceLocation, comptime name: [:0]const u8) Ctx {
     if (!enable) return .{};
 
     const global = struct {
@@ -202,7 +202,8 @@ pub fn TracyAllocator(comptime name: ?[:0]const u8) type {
         }
 
         fn resizeFn(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
-            assert(memory.len > 0 and new_len > 0);
+            assert(memory.len > 0);
+            assert(new_len > 0);
             const self: *Self = @ptrCast(@alignCast(ptr));
             if (!self.parent_allocator.rawResize(memory, alignment, new_len, ret_addr)) return false;
             if (name) |n| {
@@ -217,7 +218,8 @@ pub fn TracyAllocator(comptime name: ?[:0]const u8) type {
 
         // ziglint-ignore: Z024
         fn remapFn(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
-            assert(memory.len > 0 and new_len > 0);
+            assert(memory.len > 0);
+            assert(new_len > 0);
             const self: *Self = @ptrCast(@alignCast(ptr));
             const new_memory = self.parent_allocator.rawRemap(memory, alignment, new_len, ret_addr) orelse return null;
             if (name) |n| {

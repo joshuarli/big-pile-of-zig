@@ -95,7 +95,7 @@ pub const Parser = struct {
 
             // handle comments and escaping
             while (last_index < line.len) {
-                if (std.mem.indexOfAnyPos(u8, line, last_index, self.comment_characters)) |index| {
+                if (std.mem.findAnyPos(u8, line, last_index, self.comment_characters)) |index| {
                     // escape character if needed, then skip it (it's not a comment)
                     if (index > 0) {
                         const previous_index = index - 1;
@@ -128,7 +128,7 @@ pub const Parser = struct {
                 return .{ .section = insertNulTerminator(line[1 .. line.len - 1]) };
             }
 
-            if (std.mem.indexOfScalar(u8, line, '=')) |index| {
+            if (std.mem.findScalar(u8, line, '=')) |index| {
                 return .{
                     .property = .{
                         // note: the key *might* replace the '=' in the slice with 0!

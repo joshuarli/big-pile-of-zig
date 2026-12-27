@@ -43,7 +43,7 @@ pub const Lines = struct {
         while (true) {
             if (self.cursor >= self.source.len) return null;
             if (self.cursor >= self.options.input_limit) return self.fail(.limit, "codec input exceeds the configured limit");
-            const newline = std.mem.indexOfScalarPos(u8, self.source, self.cursor, '\n');
+            const newline = std.mem.findScalarPos(u8, self.source, self.cursor, '\n');
             const raw_end = newline orelse self.source.len;
             const consumed = if (newline != null) raw_end + 1 else raw_end;
             self.line_number += 1;

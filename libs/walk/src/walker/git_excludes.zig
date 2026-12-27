@@ -187,10 +187,10 @@ pub const Resolver = struct {
     fn excludesFile(r: *Resolver, dir: []const u8, path: []const u8) ?[]const u8 {
         const gpa = r.gpa;
         // The common case, an absolute path, is a lookup without allocating.
-        if (std.fs.path.isAbsolute(path)) {
+        if (std.Io.Dir.path.isAbsolute(path)) {
             if (r.files.get(path)) |content| return content;
         }
-        const key = std.fs.path.resolve(gpa, &.{ dir, path }) catch return null;
+        const key = std.Io.Dir.path.resolveAlloc(gpa, &.{ dir, path }) catch return null;
         const gop = r.files.getOrPut(gpa, key) catch {
             gpa.free(key);
             return null;
@@ -209,7 +209,7 @@ pub const Resolver = struct {
 /// info/exclude in every repository, and parsing it would buy an empty
 /// matcher.
 fn readDoc(gpa: Allocator, io: std.Io, parts: []const []const u8) ?[]u8 {
-    const path = std.fs.path.resolve(gpa, parts) catch return null;
+    const path = std.Io.Dir.path.resolveAlloc(gpa, parts) catch return null;
     defer gpa.free(path);
     const content = readFile(gpa, io, path) orelse return null;
     if (hasRules(content)) return content;
@@ -222,7 +222,7 @@ fn readDoc(gpa: Allocator, io: std.Io, parts: []const []const u8) ?[]u8 {
 /// target's `commondir` file (linked worktrees). Owned by the caller; null
 /// when `dir/.git` is not a repository.
 pub fn resolveCommonDir(gpa: Allocator, io: std.Io, dir: []const u8, dot_git: DotGit) ?[]u8 {
-    const dot = std.fs.path.join(gpa, &.{ dir, ".git" }) catch return null;
+    const dot = std.Io.Dir.path.join(gpa, &.{ dir, ".git" }) catch return null;
     var kind = dot_git;
     if (kind == .unknown) {
         const st = std.Io.Dir.cwd().statFile(io, dot, .{}) catch {
@@ -245,10 +245,10 @@ pub fn resolveCommonDir(gpa: Allocator, io: std.Io, dir: []const u8, dot_git: Do
     const pointer = readFile(gpa, io, dot) orelse return null;
     defer gpa.free(pointer);
     const target = gitdirPointerTarget(pointer) orelse return null;
-    const gitdir = std.fs.path.resolve(gpa, &.{ dir, target }) catch return null;
+    const gitdir = std.Io.Dir.path.resolveAlloc(gpa, &.{ dir, target }) catch return null;
 
     // A linked worktree's private gitdir names the shared one in `commondir`.
-    const commondir_file = std.fs.path.join(gpa, &.{ gitdir, "commondir" }) catch {
+    const commondir_file = std.Io.Dir.path.join(gpa, &.{ gitdir, "commondir" }) catch {
         gpa.free(gitdir);
         return null;
     };
@@ -258,7 +258,7 @@ pub fn resolveCommonDir(gpa: Allocator, io: std.Io, dir: []const u8, dot_git: Do
     const common_rel = mem.trim(u8, commondir_ptr, " \t\r\n");
     if (common_rel.len == 0) return gitdir;
     defer gpa.free(gitdir);
-    return std.fs.path.resolve(gpa, &.{ gitdir, common_rel }) catch null;
+    return std.Io.Dir.path.resolveAlloc(gpa, &.{ gitdir, common_rel }) catch null;
 }
 
 /// The path after `gitdir:` in a `.git` file, or null when the file is
@@ -279,7 +279,7 @@ pub fn resolveGlobalSetting(gpa: Allocator, io: std.Io) ?[]u8 {
     const home = homeDir(gpa);
     defer if (home) |h| gpa.free(h);
     const xdg: ?[]u8 = getEnvAlloc(gpa, "XDG_CONFIG_HOME") orelse
-        if (home) |h| (std.fs.path.join(gpa, &.{ h, ".config" }) catch null) else null;
+        if (home) |h| (std.Io.Dir.path.join(gpa, &.{ h, ".config" }) catch null) else null;
     defer if (xdg) |x| gpa.free(x);
 
     var setting: ?[]u8 = null;
@@ -298,11 +298,11 @@ pub fn resolveGlobalSetting(gpa: Allocator, io: std.Io) ?[]u8 {
     }
     if (setting) |s| return s;
     const x = xdg orelse return null;
-    return std.fs.path.join(gpa, &.{ x, "git", "ignore" }) catch null;
+    return std.Io.Dir.path.join(gpa, &.{ x, "git", "ignore" }) catch null;
 }
 
 fn settingFromFile(gpa: Allocator, io: std.Io, parts: []const []const u8) ?[]u8 {
-    const path = std.fs.path.join(gpa, parts) catch return null;
+    const path = std.Io.Dir.path.join(gpa, parts) catch return null;
     defer gpa.free(path);
     const config = readFile(gpa, io, path) orelse return null;
     defer gpa.free(config);
@@ -320,7 +320,7 @@ pub fn excludesFileSetting(gpa: Allocator, config: []const u8) ?[]u8 {
     unquoteValue(gpa, &buf, raw) catch return null;
     const v = buf.items;
     if (v.len > 0 and v[0] == '~') {
-        if (v.len > 1 and !std.fs.path.isSep(v[1])) return gpa.dupe(u8, "") catch null;
+        if (v.len > 1 and !std.Io.Dir.path.isSep(v[1])) return gpa.dupe(u8, "") catch null;
         const home = homeDir(gpa) orelse return gpa.dupe(u8, "") catch null;
         defer gpa.free(home);
         return mem.concat(gpa, u8, &.{ home, v[1..] }) catch null;
@@ -337,7 +337,7 @@ fn excludesFileValue(config: []const u8) ?[]const u8 {
     while (lines.next()) |raw_line| {
         var line = mem.trim(u8, raw_line, " \t\r");
         if (line.len > 0 and line[0] == '[') {
-            const close = mem.indexOfScalar(u8, line, ']') orelse {
+            const close = mem.findScalar(u8, line, ']') orelse {
                 in_core = false;
                 continue;
             };
@@ -347,7 +347,7 @@ fn excludesFileValue(config: []const u8) ?[]const u8 {
             line = mem.trimStart(u8, line[close + 1 ..], " \t");
         }
         if (!in_core or line.len == 0 or line[0] == '#' or line[0] == ';') continue;
-        const eq = mem.indexOfScalar(u8, line, '=') orelse continue;
+        const eq = mem.findScalar(u8, line, '=') orelse continue;
         if (!std.ascii.eqlIgnoreCase(mem.trim(u8, line[0..eq], " \t"), "excludesfile")) continue;
         found = mem.trim(u8, line[eq + 1 ..], " \t");
     }
@@ -503,8 +503,8 @@ test "excludesFileSetting expands a leading ~/" {
     defer gpa.free(home);
     const got = excludesFileSetting(gpa, "[core]\nexcludesfile = ~/.gitignore_global\n").?;
     defer gpa.free(got);
-    try testing.expect(mem.startsWith(u8, got, home));
-    try testing.expect(mem.endsWith(u8, got, ".gitignore_global"));
+    try testing.expectStringStartsWith(got, home);
+    try testing.expectStringEndsWith(got, ".gitignore_global");
 }
 
 const Fixture = struct {
@@ -515,7 +515,7 @@ const Fixture = struct {
 
     fn init(f: *Fixture) !void {
         f.io = std.Io.Threaded.global_single_threaded.io();
-        f.root = try std.fmt.bufPrint(&f.root_buf, ".zig-cache/walk-tests/git_excludes_{d}", .{std.Io.Timestamp.now(f.io, .real).toNanoseconds()});
+        f.root = try std.mem.print(&f.root_buf, ".zig-cache/walk-tests/git_excludes_{d}", .{std.Io.Timestamp.now(f.io, .real).toNanoseconds()});
         try std.Io.Dir.cwd().createDirPath(f.io, f.root);
     }
 
@@ -525,7 +525,7 @@ const Fixture = struct {
     }
 
     fn path(f: *Fixture, rel: []const u8) []const u8 {
-        return std.fmt.bufPrint(&f.path_buf, "{s}/{s}", .{ f.root, rel }) catch unreachable;
+        return std.mem.print(&f.path_buf, "{s}/{s}", .{ f.root, rel }) catch unreachable;
     }
 
     fn mkdir(f: *Fixture, rel: []const u8) !void {
@@ -546,7 +546,7 @@ fn resolverWithGlobal(io: std.Io, global: ?[]const u8) !Resolver {
 
 fn expectDocs(r: *Resolver, f: *Fixture, dir: []const u8, dot_git: DotGit, info: ?[]const u8, excludes: ?[]const u8) !void {
     var dir_buf: [256]u8 = undefined;
-    const d = try std.fmt.bufPrint(&dir_buf, "{s}", .{f.path(dir)});
+    const d = try std.mem.print(&dir_buf, "{s}", .{f.path(dir)});
     const docs = r.load(d, dot_git);
     defer docs.deinit(testing.allocator);
     if (info) |e| try testing.expectEqualStrings(e, docs.info_exclude orelse return error.MissingInfoExclude) else try testing.expect(docs.info_exclude == null);

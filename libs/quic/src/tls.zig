@@ -466,9 +466,7 @@ pub fn Fixed(comptime limits: Limits) type {
         pub fn deinit(self: *Self) void {
             if (self.running) self.engine.deinit();
             if (self.key) |*key| key.deinit();
-            self.chain_count = 0;
-            self.key = null;
-            self.running = false;
+            self.* = undefined;
         }
     };
 }
@@ -537,6 +535,7 @@ pub fn Storage(comptime limits: Limits) type {
         /// `start` or `credentials` ran.
         pub fn deinit(self: *Self) void {
             self.fixed.deinit();
+            self.* = undefined;
         }
     };
 }

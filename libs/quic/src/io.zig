@@ -337,6 +337,7 @@ pub fn Sizing(comptime limits_given: SizingLimits) type {
 
         fn deinit(self: *Self) void {
             for (&self.tls) |*tls| tls.deinit();
+            self.* = undefined;
         }
 
         fn loss(self: *Self, index: usize) Conn.Loss {

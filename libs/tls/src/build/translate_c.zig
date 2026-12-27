@@ -35,7 +35,7 @@ pub const Modules = struct {
 
 pub fn addModules(b: *Build, opts: struct {
     target: Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     /// libcrypto-family pkg-config modules, resolved once by the caller so
     /// every header search agrees with the link lines (#223).
     libs: crypto_libs.Libraries,

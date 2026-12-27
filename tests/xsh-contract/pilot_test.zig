@@ -77,22 +77,22 @@ fn assertCompressCase(alloc: std.mem.Allocator, case: contract.Case) !void {
 
     if (std.mem.eql(u8, case.name, "gzip-levels")) {
         for (0..10) |level| {
-            try expectLine(stdout, try std.fmt.allocPrint(alloc, "gzip {d} {s}", .{ level, plain_hex }));
+            try expectLine(stdout, try alloc.print("gzip {d} {s}", .{ level, plain_hex }));
         }
     } else if (std.mem.eql(u8, case.name, "zstd-levels")) {
         for ([_]i32{ -131072, -5, 0, 1, 3, 6, 9, 12, 19, 22 }) |level| {
-            try expectLine(stdout, try std.fmt.allocPrint(alloc, "zstd {d} {s}", .{ level, plain_hex }));
+            try expectLine(stdout, try alloc.print("zstd {d} {s}", .{ level, plain_hex }));
         }
     } else if (std.mem.eql(u8, case.name, "gzip-name")) {
         try expectLine(stdout, "name plain.bin");
-        try expectLine(stdout, try std.fmt.allocPrint(alloc, "decoded {s}", .{plain_hex}));
+        try expectLine(stdout, try alloc.print("decoded {s}", .{plain_hex}));
     } else if (std.mem.eql(u8, case.name, "concat")) {
         const first = try contract.readInput(alloc, testing.io, ".", case.lib, case.name, "first.txt");
         const second = try contract.readInput(alloc, testing.io, ".", case.lib, case.name, "second.txt");
         const joined = try alloc.alloc(u8, first.len + second.len);
         for (first, 0..) |byte, index| joined[index] = byte;
         for (second, 0..) |byte, index| joined[first.len + index] = byte;
-        try expectLine(stdout, try std.fmt.allocPrint(alloc, "concat {s}", .{try shaHex(alloc, joined)}));
+        try expectLine(stdout, try alloc.print("concat {s}", .{try shaHex(alloc, joined)}));
     } else {
         return error.UnknownCompressCase;
     }
@@ -146,7 +146,7 @@ fn findRow(rows: []const RegistryRow, case_path: []const u8) ?RegistryRow {
 }
 
 fn hasNestedCase(alloc: std.mem.Allocator, case_path: []const u8) !bool {
-    const path = try std.fs.path.join(alloc, &.{ contract.cases_dir, case_path, "case.zon" });
+    const path = try std.Io.Dir.path.join(alloc, &.{ contract.cases_dir, case_path, "case.zon" });
     std.Io.Dir.cwd().access(testing.io, path, .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
@@ -188,12 +188,12 @@ test "qualification registry names every case origin and records aggregate cover
     const cases = try contract.loadAll(alloc, testing.io, ".");
     try testing.expectEqual(@as(usize, 150), cases.len);
     for (cases) |case| {
-        const case_path = try std.fmt.allocPrint(alloc, "{s}/{s}", .{ case.lib, case.name });
+        const case_path = try alloc.print("{s}/{s}", .{ case.lib, case.name });
         const row = findRow(rows, case_path) orelse return error.CaseMissingFromRegistry;
         try testing.expectEqualStrings(case.spec.origin, row.origin);
         try testing.expectEqualStrings(case.expected.origin, row.origin);
         if (std.mem.eql(u8, row.profile, "required") and std.mem.eql(u8, row.mode, "behavior")) {
-            try testing.expect(std.mem.indexOf(u8, case.expected.stdout_hex, "6e6f742d72756e3a") == null);
+            try testing.expect(std.mem.find(u8, case.expected.stdout_hex, "6e6f742d72756e3a") == null);
         }
         expected_rows += 1;
     }

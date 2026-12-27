@@ -104,8 +104,6 @@ pub fn readExact(input: *Io.Reader, target: []u8) error{ Truncated, ReadFailed }
 /// and one-call pump delegate here.
 pub fn ReaderHooks(comptime F: type, comptime Host: type) type {
     return struct {
-        const Self = @This();
-
         const vtable: Io.Reader.VTable = lifecycle.VTable(Host, pump, rebase).vtable;
 
         /// Returns a `Host` that decodes one container from `input`, with
@@ -256,8 +254,6 @@ pub fn ReaderHooks(comptime F: type, comptime Host: type) type {
 /// and one-call pump delegate here.
 pub fn WriterHooks(comptime F: type, comptime Host: type) type {
     return struct {
-        const Self = @This();
-
         const vtable: Io.Writer.VTable = .{
             .drain = drain,
             .flush = flush,

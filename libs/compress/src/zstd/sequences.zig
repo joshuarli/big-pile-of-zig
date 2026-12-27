@@ -561,11 +561,6 @@ pub fn decode(
 /// is the same (`§3.1.1.3.2.1.2`); the state *updates* are not.
 const description_order = [alphabet_count]Alphabet{ .literals_lengths, .offsets, .match_lengths };
 
-/// `§3.1.1.3.2.1.2` — "Literals_Length_State is updated, followed by
-/// Match_Length_State, and then Offset_State" — the description order with
-/// match lengths and offsets swapped.
-const update_order = [alphabet_count]Alphabet{ .literals_lengths, .match_lengths, .offsets };
-
 /// A zero Number_of_Sequences (`§3.1.1.3.2.1`): "there are no sequences. The
 /// sequence section stops here. Decompressed content is defined entirely as
 /// Literals_Section content. The FSE tables used in Repeat_Mode are not

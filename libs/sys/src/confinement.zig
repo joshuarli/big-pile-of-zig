@@ -45,7 +45,7 @@ pub fn validate(plan: Plan) Error!void {
 fn validatePath(path: []const u8) Error!void {
     if (path.len == 0) return error.EmptyPath;
     if (path[0] != '/') return error.RelativePath;
-    if (std.mem.indexOfScalar(u8, path, 0) != null) return error.EmptyPath;
+    if (std.mem.findScalar(u8, path, 0) != null) return error.EmptyPath;
 }
 
 pub fn checkLandlockAbi(probe: anyerror!u8) Error!void {

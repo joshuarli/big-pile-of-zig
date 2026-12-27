@@ -1237,14 +1237,6 @@ const EncodeStorage = struct {
     writer22: Writer.DefaultBuffer = undefined,
 };
 
-fn writerBufferFor(comptime wbits: usize, storage: *EncodeStorage) *Writer.Buffer(wbits) {
-    return switch (wbits) {
-        10 => &storage.writer10,
-        16 => &storage.writer16,
-        else => &storage.writer22,
-    };
-}
-
 const SourceOp = enum {
     /// A slice of a golden vector's model bytes: real structure, so the
     /// matcher finds copies and the literal tree is not uniform.

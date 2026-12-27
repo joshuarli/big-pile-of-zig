@@ -113,14 +113,14 @@ fn validateLogical(name: []const u8) MetaError!void {
     if (name.len == 0) return error.EmptyName;
     if (name.len > 127) return error.InvalidLogicalName;
     for (name) |c| {
-        if (c < 0x20 or c == 0x7f or std.mem.indexOfScalar(u8, "/\\:*?\"<>|", c) != null)
+        if (c < 0x20 or c == 0x7f or std.mem.findScalar(u8, "/\\:*?\"<>|", c) != null)
             return error.InvalidLogicalName;
     }
     if (!std.unicode.utf8ValidateSlice(name)) return error.InvalidLogicalName;
 }
 
 fn validateRaw(name: []const u8) MetaError!void {
-    if (name.len == 0 or name.len > 255 or std.mem.indexOfScalar(u8, name, 0) != null)
+    if (name.len == 0 or name.len > 255 or std.mem.findScalar(u8, name, 0) != null)
         return error.InvalidRawName;
 }
 
@@ -128,7 +128,7 @@ fn validateAce(ace: Ace) MetaError!void {
     const named = ace.tag == .named_user or ace.tag == .named_group;
     if (named) {
         if (ace.name.len == 0 or !std.unicode.utf8ValidateSlice(ace.name)) return error.InvalidAceName;
-        if (std.mem.indexOfScalar(u8, ace.name, '/') != null or std.mem.indexOfScalar(u8, ace.name, 0) != null)
+        if (std.mem.findScalar(u8, ace.name, '/') != null or std.mem.findScalar(u8, ace.name, 0) != null)
             return error.InvalidAceName;
     } else if (ace.name.len != 0) return error.InvalidAceName;
 }

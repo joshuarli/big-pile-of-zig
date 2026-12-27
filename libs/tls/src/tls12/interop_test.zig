@@ -116,7 +116,7 @@ fn drive(arena: std.mem.Allocator, cipher: []const u8, random: [32]u8, response_
                 else => {},
             }
         }
-        if (std.mem.indexOf(u8, response[0..response_len], "hello") != null) break;
+        if (std.mem.find(u8, response[0..response_len], "hello") != null) break;
     }
     const term = try server.wait(testing.io);
     if (term != .exited or term.exited != 0) return error.PeerFailed;
@@ -124,7 +124,7 @@ fn drive(arena: std.mem.Allocator, cipher: []const u8, random: [32]u8, response_
 }
 
 fn expectResponse(response: []const u8) !void {
-    try testing.expect(std.mem.indexOf(u8, response, "HTTP/1.0 200") != null);
+    try testing.expect(std.mem.find(u8, response, "HTTP/1.0 200") != null);
     try testing.expect(response.len > 100);
 }
 

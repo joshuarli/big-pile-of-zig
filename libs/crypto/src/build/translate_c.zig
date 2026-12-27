@@ -10,7 +10,7 @@ pub const Modules = struct {
 
 pub fn addModules(b: *Build, opts: struct {
     target: Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     libs: crypto_libs.Libraries,
 }) Modules {
     const openssl_c = b.addTranslateC(.{

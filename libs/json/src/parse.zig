@@ -263,7 +263,7 @@ pub const Parser = struct {
     }
 
     fn duplicateKey(self: *Parser, key: []const u8) t.Error {
-        const message = std.fmt.bufPrint(&self.diagnostics.message_buffer, "duplicate key `{s}`", .{key}) catch
+        const message = std.mem.print(&self.diagnostics.message_buffer, "duplicate key `{s}`", .{key}) catch
             "duplicate key";
         return self.fail(.duplicate_key, message);
     }
@@ -300,7 +300,7 @@ fn scannerMessage(err: anyerror) []const u8 {
 }
 
 fn hasFractionOrExponent(text: []const u8) bool {
-    return std.mem.indexOfAny(u8, text, ".eE") != null;
+    return std.mem.findAny(u8, text, ".eE") != null;
 }
 
 fn classifyNumber(text: []const u8, preserve_floats: bool) t.Error!t.Event {

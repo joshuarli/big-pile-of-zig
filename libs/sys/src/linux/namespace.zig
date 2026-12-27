@@ -25,8 +25,8 @@ pub fn isKind(name: []const u8) bool {
 }
 
 pub fn parseLink(text: []const u8) Error!struct { kind: []const u8, ns: u64 } {
-    const open = std.mem.indexOfScalar(u8, text, '[') orelse return error.MalformedLink;
-    const close = std.mem.lastIndexOfScalar(u8, text, ']') orelse return error.MalformedLink;
+    const open = std.mem.findScalar(u8, text, '[') orelse return error.MalformedLink;
+    const close = std.mem.findScalarLast(u8, text, ']') orelse return error.MalformedLink;
     if (close <= open) return error.MalformedLink;
     const kind = std.mem.trimEnd(u8, text[0..open], ":");
     const remainder = text[open + 1 .. close];
@@ -56,14 +56,14 @@ pub fn list(alloc: std.mem.Allocator, io: std.Io, proc_root: []const u8, only_pi
         if (item.kind != .directory) continue;
         const pid = std.fmt.parseInt(i64, item.name, 10) catch continue;
         if (only_pid) |wanted| if (pid != wanted) continue;
-        const ns_dir = std.fs.path.join(alloc, &.{ proc_root, item.name, "ns" }) catch return error.MalformedStat;
+        const ns_dir = std.Io.Dir.path.join(alloc, &.{ proc_root, item.name, "ns" }) catch return error.MalformedStat;
         defer alloc.free(ns_dir);
         var ns_handle = std.Io.Dir.cwd().openDir(io, ns_dir, .{ .iterate = true }) catch continue;
         defer ns_handle.close(io);
         var ns_iterator = ns_handle.iterate();
         while (ns_iterator.next(io) catch return error.MalformedStat) |ns_item| {
             if (!isKind(ns_item.name)) continue;
-            const link_path = std.fs.path.join(alloc, &.{ ns_dir, ns_item.name }) catch return error.MalformedStat;
+            const link_path = std.Io.Dir.path.join(alloc, &.{ ns_dir, ns_item.name }) catch return error.MalformedStat;
             defer alloc.free(link_path);
             var target_buffer: [256]u8 = undefined;
             const length = std.Io.Dir.cwd().readLink(io, link_path, &target_buffer) catch continue;

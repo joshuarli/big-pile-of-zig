@@ -39,7 +39,7 @@ fn makeSource(io: Io, allocator: std.mem.Allocator, root: Root) !bool {
     try root.write(io, "source/file", payload, 0o640);
 
     var raw_supported = true;
-    const raw_path = try std.fs.path.join(allocator, &.{ "source", raw_name });
+    const raw_path = try std.Io.Dir.path.join(allocator, &.{ "source", raw_name });
     defer allocator.free(raw_path);
     root.write(io, raw_path, "raw bytes\x00\xff", 0o600) catch |err| switch (err) {
         error.BadPathName, error.Unexpected => raw_supported = false,
@@ -90,7 +90,7 @@ fn verifyTree(io: Io, allocator: std.mem.Allocator, root: Root, raw_supported: b
     try expectStrings("nested bytes", leaf);
 
     if (raw_supported) {
-        const raw_path = try std.fs.path.join(allocator, &.{ "destination", raw_name });
+        const raw_path = try std.Io.Dir.path.join(allocator, &.{ "destination", raw_name });
         defer allocator.free(raw_path);
         const raw = try root.readAlloc(io, allocator, raw_path, 1 << 20);
         defer allocator.free(raw);

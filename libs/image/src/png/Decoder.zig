@@ -778,7 +778,7 @@ fn sequence(d: *Decoder) Error!void {
 /// whatever its fcTL's region (plan.md decision 59): its image data is
 /// always the canvas's, and libpng and libspng show all of it.
 fn parseFctl(d: *Decoder, b: *const [26]u8, default_image: bool) Error!FrameControl {
-    const be = std.builtin.Endian.big;
+    const be = std.lang.Endian.big;
     if (std.mem.readInt(u32, b[0..4], be) != d.seq) return error.BadChunk;
     d.seq += 1;
     d.controls += 1;

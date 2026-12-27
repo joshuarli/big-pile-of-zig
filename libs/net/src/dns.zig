@@ -118,7 +118,7 @@ pub const HostAddress = struct {
 /// Validates the caller-facing name the same way the XSH baseline does.
 pub fn validateName(name: []const u8) BuildError!void {
     if (name.len == 0) return error.InvalidName;
-    if (std.mem.indexOfScalar(u8, name, 0) != null) return error.InvalidName;
+    if (std.mem.findScalar(u8, name, 0) != null) return error.InvalidName;
 }
 
 /// Encodes one question into `buf` and returns the bytes used.
@@ -163,12 +163,12 @@ pub fn buildQuery(buf: []u8, id: u16, name: []const u8, kind: Kind) BuildError![
 pub fn parseServer(io: Io, text: []const u8) LookupError!Io.net.IpAddress {
     try validateName(text);
     if (text.len != 0 and text[0] == '[') {
-        const end = std.mem.indexOfScalar(u8, text, ']') orelse return error.InvalidServer;
+        const end = std.mem.findScalar(u8, text, ']') orelse return error.InvalidServer;
         if (end == text.len - 1 or text[end + 1] != ':') return error.InvalidServer;
         const port = std.fmt.parseInt(u16, text[end + 2 ..], 10) catch return error.InvalidServer;
         return .{ .ip6 = Io.net.Ip6Address.parse(text[1..end], port) catch return error.InvalidServer };
     }
-    if (std.mem.indexOfScalar(u8, text, ':')) |colon| {
+    if (std.mem.findScalar(u8, text, ':')) |colon| {
         const port = std.fmt.parseInt(u16, text[colon + 1 ..], 10) catch return error.InvalidServer;
         return Io.net.IpAddress.parseIp4(text[0..colon], port) catch
             return Io.net.IpAddress.parseIp6(text[0..colon], port) catch
@@ -233,7 +233,7 @@ fn formatValue(allocator: std.mem.Allocator, kind: Kind, data: []const u8) Parse
     switch (kind) {
         .a => {
             if (data.len != 4) return error.ShortRecordData;
-            return std.fmt.allocPrint(allocator, "{d}.{d}.{d}.{d}", .{
+            return allocator.print("{d}.{d}.{d}.{d}", .{
                 data[0], data[1], data[2], data[3],
             }) catch return error.OutOfMemory;
         },
@@ -390,7 +390,7 @@ pub fn resolveHost(
     };
     if (!keeps) return &.{};
     const value = switch (address) {
-        .ip4 => |ip| std.fmt.allocPrint(allocator, "{d}.{d}.{d}.{d}", .{
+        .ip4 => |ip| allocator.print("{d}.{d}.{d}.{d}", .{
             ip.bytes[0], ip.bytes[1], ip.bytes[2], ip.bytes[3],
         }) catch return error.OutOfMemory,
         .ip6 => |ip| blk: {

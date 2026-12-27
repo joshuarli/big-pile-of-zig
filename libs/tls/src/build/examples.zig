@@ -4,7 +4,7 @@ const passthru = @import("args.zig");
 
 pub fn addSteps(b: *Build, opts: struct {
     target: Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     tls_mod: *Build.Module,
     fixtures_mod: *Build.Module,
 }) void {

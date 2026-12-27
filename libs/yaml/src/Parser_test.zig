@@ -204,7 +204,7 @@ test "parser errors (suite 9KBC, 3HFZ, SF5V, SR86, ZXT5, 9HCY)" {
         const got = try dump(testing.allocator, case[0]);
         defer testing.allocator.free(got);
         errdefer std.debug.print("input: {s}\ngot:\n{s}\n", .{ case[0], got });
-        try testing.expect(std.mem.endsWith(u8, got, "ERROR " ++ case[1] ++ "\n"));
+        try testing.expectStringEndsWith(got, "ERROR " ++ case[1] ++ "\n");
     }
 }
 

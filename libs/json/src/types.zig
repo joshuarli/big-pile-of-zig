@@ -128,8 +128,8 @@ fn writeEscaped(writer: *std.Io.Writer, text: []const u8) Error!void {
 fn writeFloat(writer: *std.Io.Writer, value: f64) Error!void {
     if (!std.math.isFinite(value)) return error.Overflow;
     var buffer: [std.fmt.float.min_buffer_size]u8 = undefined;
-    const scientific = std.fmt.bufPrint(&buffer, "{e}", .{value}) catch unreachable;
-    const split = std.mem.indexOfScalar(u8, scientific, 'e').?;
+    const scientific = std.mem.print(&buffer, "{e}", .{value}) catch unreachable;
+    const split = std.mem.findScalar(u8, scientific, 'e').?;
     const exponent = std.fmt.parseInt(i32, scientific[split + 1 ..], 10) catch unreachable;
     if (exponent < -5 or exponent > 15) {
         return writer.print("{s}e{s}{d}", .{ scientific[0..split], if (exponent > 0) "+" else "", exponent });

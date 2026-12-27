@@ -263,11 +263,11 @@ fn fileOperation(file: parallax.patch.File, git_headers: bool) Error!FileOp {
 fn cleanPath(alloc: Allocator, raw: []const u8, strip: usize, options: ApplyOptions) Error![]u8 {
     var rest = raw;
     for (0..strip) |_| {
-        const slash = std.mem.indexOfScalar(u8, rest, '/') orelse return fail(options, error.Path, "empty patch path");
+        const slash = std.mem.findScalar(u8, rest, '/') orelse return fail(options, error.Path, "empty patch path");
         rest = rest[slash + 1 ..];
     }
     if (rest.len == 0) return fail(options, error.Path, "empty patch path");
-    if (std.fs.path.isAbsolute(rest)) return fail(options, error.Path, "invalid patch path");
+    if (std.Io.Dir.path.isAbsolute(rest)) return fail(options, error.Path, "invalid patch path");
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     var parts = std.mem.splitScalar(u8, rest, '/');
@@ -324,7 +324,7 @@ fn readRegular(alloc: Allocator, io: Io, root: Root, path: []const u8, options: 
 }
 
 fn ensureParents(io: Io, root: Root, path: []const u8) Error!void {
-    const slash = std.mem.lastIndexOfScalar(u8, path, '/') orelse return;
+    const slash = std.mem.findScalarLast(u8, path, '/') orelse return;
     const parent = path[0..slash];
     if (parent.len == 0) return;
     if (root.statNoFollow(io, parent)) |info| {
@@ -417,8 +417,8 @@ pub fn applyPath(
     text: []const u8,
     options: ApplyOptions,
 ) Error!ApplyResult {
-    const parent_path = std.fs.path.dirname(path) orelse ".";
-    const leaf = std.fs.path.basename(path);
+    const parent_path = std.Io.Dir.path.dirname(path) orelse ".";
+    const leaf = std.Io.Dir.path.basename(path);
     if (leaf.len == 0) return error.Root;
     const parent_fd = rootfs.confine.openRoot(parent_path) catch return error.Root;
     defer _ = std.posix.system.close(parent_fd);

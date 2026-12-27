@@ -446,19 +446,6 @@ fn packSingle(p: *golden.Packer, symbol: u16, alphabet_bits: u5) void {
     p.pack(symbol, alphabet_bits);
 }
 
-/// One block type and one tree per category, NPOSTFIX 0, NDIRECT 0, mode
-/// LSB6 — the head of the hand-built streams that vary only their trees.
-fn packOneBlockHead(p: *golden.Packer) void {
-    p.pack(0, 1); // NBLTYPESL = 1
-    p.pack(0, 1); // NBLTYPESI = 1
-    p.pack(0, 1); // NBLTYPESD = 1
-    p.pack(0, 2); // NPOSTFIX = 0
-    p.pack(0, 4); // NDIRECT = 0
-    p.pack(0, 2); // context mode 0 = LSB6
-    p.pack(0, 1); // NTREESL = 1
-    p.pack(0, 1); // NTREESD = 1
-}
-
 test "stream header: every WBITS value from RFC 7932 §9.1's table" {
     // RFC 7932 §9.1 — the table's patterns, read right to left. Each entry
     // is the byte holding the pattern (the stream's first byte), its WBITS,
