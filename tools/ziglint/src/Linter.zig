@@ -922,7 +922,9 @@ fn isThisAliasInContainer(self: *Linter, name: []const u8, container: Ast.Node.I
 /// Name of the decl a container belongs to (`const Foo = struct {...}` → Foo),
 /// or null for anonymous containers.
 fn containerOwnName(self: *Linter, container: Ast.Node.Index) ?[]const u8 {
-    const parent = self.parent_map[@backingInt(container)].unwrap() orelse return null;
+    var parent = self.parent_map[@backingInt(container)].unwrap() orelse return null;
+    // `const Foo = if (builtin.os.tag == .linux) struct {...} else struct {...};`
+    while (self.tree.fullIf(parent) != null) parent = self.parent_map[@backingInt(parent)].unwrap() orelse return null;
     const var_decl = self.tree.fullVarDecl(parent) orelse return null;
     const name_token = var_decl.ast.mut_token + 1;
     return self.tree.tokenSlice(name_token);
@@ -1028,23 +1030,15 @@ fn checkExposedPrivateType(self: *Linter, node: Ast.Node.Index) void {
         if (self.tree.nodeTag(parent) == .fn_decl) return;
     }
 
-    // Collect generic type parameter names
+    // A parameter used as a type (`comptime T: type`, `Int: anytype`) is the
+    // caller's own.
     var generic_params: [16][]const u8 = undefined;
     var generic_count: usize = 0;
     var it = fn_proto.iterate(&self.tree);
     while (it.next()) |param| {
-        const type_node = param.type_expr orelse continue;
-        if (self.tree.nodeTag(type_node) == .identifier) {
-            const type_name = self.tree.tokenSlice(self.tree.nodeMainToken(type_node));
-            if (std.mem.eql(u8, type_name, "type")) {
-                if (param.name_token) |name_tok| {
-                    if (generic_count < 16) {
-                        generic_params[generic_count] = self.tree.tokenSlice(name_tok);
-                        generic_count += 1;
-                    }
-                }
-            }
-        }
+        if (generic_count == generic_params.len) break;
+        generic_params[generic_count] = self.tree.tokenSlice(param.name_token orelse continue);
+        generic_count += 1;
     }
 
     // Check return type
@@ -3705,6 +3699,15 @@ test "Z012: pub fn in tagged union using sibling pub type is ok" {
         \\    }
         \\};
     );
+}
+
+test "Z012: a type the caller passes, and a container behind an if, are ok" {
+    try expectFindings(.{ .Z012 = 0 }, "pub fn f(Int: anytype, max: Int) Int { return max; }");
+    try expectFindings(.{ .Z012 = 0 }, "const A = if (linux) struct {\n    pub fn f(a: A) void { _ = a; }\n} else struct {};");
+}
+
+test "Z012: members of a container built inside a function are ok" {
+    try expectFindings(.{ .Z012 = 0 }, "pub fn List(comptime T: type) type {\n    const Node = struct { x: T };\n    return struct {\n        pub fn f(t: T) ?*Node { _ = t; return null; }\n    };\n}");
 }
 
 test "Z012: Self alias of @This() in enclosing container is ok" {

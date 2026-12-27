@@ -230,8 +230,12 @@ const TaggedFix = struct {
 };
 
 fn taggedLessThan(_: void, lhs: TaggedFix, rhs: TaggedFix) bool {
-    if (lhs.fix.start != rhs.fix.start) return lhs.fix.start < rhs.fix.start;
-    return lhs.fix.end < rhs.fix.end;
+    return fixLessThan({}, lhs.fix, rhs.fix);
+}
+
+fn fixLessThan(_: void, lhs: Linter.Fix, rhs: Linter.Fix) bool {
+    if (lhs.start != rhs.start) return lhs.start < rhs.start;
+    return lhs.end < rhs.end;
 }
 
 fn groupFixCount(groups: []const Group) usize {
@@ -247,6 +251,8 @@ fn applyGroups(allocator: Allocator, source: [:0]const u8, groups: []const Group
     var all: std.ArrayList(Linter.Fix) = .empty;
     defer all.deinit(allocator);
     for (groups) |group| try all.appendSlice(allocator, group);
+    // One diagnostic's edits can stand inside another's: `((a / b) % c) * d`.
+    std.mem.sort(Linter.Fix, all.items, {}, fixLessThan);
 
     const combined = try applyFixes(allocator, source, all.items);
     if (try parses(allocator, combined)) return combined;
@@ -619,4 +625,10 @@ test "fixSource: escaped braces are not rewritten to writeAll" {
         \\
     ;
     try testing.expectEqual(null, try fixWith(config, source));
+}
+
+test "fixSource: parenthesizes nested operators in one pass" {
+    const fixed = (try fixWith(.{}, "pub const x = a / 3 % 200 * 7 | b << 8;\n")).?;
+    defer testing.allocator.free(fixed);
+    try testing.expectEqualStrings("pub const x = (((a / 3) % 200) * 7) | (b << 8);\n", fixed);
 }
