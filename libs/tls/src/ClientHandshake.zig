@@ -2193,7 +2193,7 @@ test "processServerHello: rejects unoffered cipher suite" {
 // module never requires the fixtures module (test-only, not in the published
 // tarball). Issue #66.
 fn rfc8448Fixture(comptime name: []const u8, out: []u8) []u8 {
-    // ziglint-ignore: Z028 -- test-only import; the published tls module
+    // Test-only import; the published tls module
     // must not require the fixtures module (#66).
     const bytes = @import("fixtures").rfc8448.b64(name);
     @memcpy(out[0..bytes.len], bytes);
@@ -2201,7 +2201,7 @@ fn rfc8448Fixture(comptime name: []const u8, out: []u8) []u8 {
 }
 
 fn serverEcdsaCertDerForTest() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     return &@import("fixtures").server_ecdsa_cert_der;
 }
 

@@ -16,13 +16,13 @@ const FuzzOptions = struct {
 const Context = struct {
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.Optimize,
+    optimize: std.lang.Optimize,
     crypto: CryptoBackend,
     dependencies: std.StringHashMap(*std.Build.Dependency),
 };
 
 /// An absent revision is not passed on, so such builds stay one dependency.
-fn zxshDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, native_tests: bool, revision: ?[]const u8) *std.Build.Dependency {
+fn zxshDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, native_tests: bool, revision: ?[]const u8) *std.Build.Dependency {
     const known = revision orelse return b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = native_tests });
     return b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = native_tests, .@"source-revision" = known });
 }
@@ -326,7 +326,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .crypto = .native,
     });
-    const qual_testingx_dep = b.lazyDependency("testingx", .{ .target = target });
+    const qual_testingx_dep = b.dependencyLazy("testingx", .{ .target = target }) catch null;
     const qual_fixtures = b.createModule(.{
         .root_source_file = b.path("libs/tls/tests/fixtures/fixtures.zig"),
         .target = target,
@@ -373,31 +373,26 @@ pub fn build(b: *std.Build) void {
         step.dependOn(&run.step);
     }
 
-    const tool_args = .{ .target = b.graph.host, .optimize = std.builtin.Optimize.fast };
+    const tool_args = .{ .target = b.graph.host, .optimize = std.lang.Optimize.fast };
     const lint_exe = b.dependency("ziglint", tool_args).artifact("ziglint");
-    const lint_run = b.addRunArtifact(lint_exe);
-    lint_run.expectExitCode(0);
-    lint_run.has_side_effects = true;
-    lint_run.setCwd(b.path("."));
-    var lint_dependencies = ctx.dependencies.valueIterator();
-    while (lint_dependencies.next()) |dependency| {
-        addLintImports(lint_run, dependency.*);
-    }
-    for ([_][]const u8{ "Z005", "Z007", "Z010", "Z014", "Z015", "Z018", "Z025", "Z026", "Z027", "Z030", "Z031", "Z034" }) |rule| {
-        lint_run.addArgs(&.{ "--only", rule });
-    }
+    const lint_run = addLintRun(b, &ctx, lint_exe);
     lint_run.addArg("build.zig");
     lint_run.addArg("build");
     lint_run.addArg("tests");
-    for (catalog.packages) |pkg| {
-        switch (pkg.tier) {
-            .library => lint_run.addArg(b.fmt("libs/{s}/{s}", .{ pkg.name, pkg.src })),
-            .tool => lint_run.addArg(b.fmt("tools/{s}/{s}", .{ pkg.name, pkg.src })),
-            .app => lint_run.addArg(b.fmt("apps/{s}/{s}", .{ pkg.name, pkg.src })),
-            .support_vendor => {},
-        }
-    }
     lint.dependOn(&lint_run.step);
+    for (catalog.packages) |pkg| {
+        const directory = switch (pkg.tier) {
+            .library => "libs",
+            .tool => "tools",
+            .app => "apps",
+            .support_vendor => continue,
+        };
+        // A package that owes a rule gets a run of its own.
+        const run = if (pkg.lint_debt.len == 0) lint_run else addLintRun(b, &ctx, lint_exe);
+        for (pkg.lint_debt) |rule| run.addArgs(&.{ "--ignore", rule });
+        run.addArg(b.fmt("{s}/{s}/{s}", .{ directory, pkg.name, pkg.src }));
+        lint.dependOn(&run.step);
+    }
 
     const docgen_exe = b.dependency("docgen", tool_args).artifact("docgen");
     const zigdoc_exe = b.dependency("zigdoc", tool_args).artifact("zigdoc");
@@ -414,11 +409,11 @@ pub fn build(b: *std.Build) void {
         const doc_run = b.addRunArtifact(docgen_exe);
         doc_run.setCwd(b.path("."));
         doc_run.addArgs(&.{
-            "--root", b.fmt("libs/{s}/src/root.zig", .{name}),
-            "--title", name,
+            "--root",     b.fmt("libs/{s}/src/root.zig", .{name}),
+            "--title",    name,
             "--repo-url", b.fmt("https://github.com/baskingspot/{s}", .{name}),
-            "--rev", source.rev,
-            "--format", "json",
+            "--rev",      source.rev,
+            "--format",   "json",
             "--out",
         });
         const doc_dir = doc_run.addOutputDirectoryArg("api");
@@ -594,11 +589,11 @@ fn addFuzzTests(
 ) void {
     run.addArg("--tests");
     // Only the built-in runner says which tests are fuzz targets.
-    run.addArtifactArg(if (tests.test_runner == null) tests else b.addTest(.{
+    run.addArtifactArg2(if (tests.test_runner == null) tests else b.addTest(.{
         .name = tests.name,
         .root_module = tests.root_module,
         .filters = tests.filters,
-    }));
+    }), .{});
     if (options.runs == null) {
         run.addArg("");
         return;
@@ -607,12 +602,12 @@ fn addFuzzTests(
     module.* = tests.root_module.*;
     module.fuzz = true;
     // Only LLVM emits the counters the fuzzer reads.
-    run.addArtifactArg(b.addTest(.{
+    run.addArtifactArg2(b.addTest(.{
         .name = b.fmt("{s}-fuzz", .{tests.name}),
         .root_module = module,
         .filters = tests.filters,
         .use_llvm = true,
-    }));
+    }), .{});
 }
 
 fn addFuzzLaneTests(b: *std.Build, step: *std.Build.Step, lane: *std.Build.Step.Compile) void {
@@ -669,6 +664,16 @@ fn addFuzzLaneTests(b: *std.Build, step: *std.Build.Step, lane: *std.Build.Step.
     step.dependOn(&unstarted.step);
 }
 
+fn addLintRun(b: *std.Build, ctx: *const Context, exe: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addRunArtifact(exe);
+    run.expectExitCode(0);
+    run.has_side_effects = true;
+    run.setCwd(b.path("."));
+    var dependencies = ctx.dependencies.valueIterator();
+    while (dependencies.next()) |dependency| addLintImports(run, dependency.*);
+    return run;
+}
+
 fn addLintImports(run: *std.Build.Step.Run, dependency: *std.Build.Dependency) void {
     for (dependency.builder.modules.values()) |module| {
         const source = module.root_source_file orelse continue;
@@ -677,7 +682,7 @@ fn addLintImports(run: *std.Build.Step.Run, dependency: *std.Build.Dependency) v
             const root = imported.root_source_file orelse continue;
             if (root != .src_path) continue;
             run.addArg("--module-import");
-            run.addDirectoryArg(source.dirname());
+            run.addDirectoryArg2(source.dirname(), .{});
             run.addArg(name);
             run.addFileArg(root);
         }

@@ -2179,7 +2179,7 @@ test "Time.timeFmt" {
 }
 
 test Instant {
-    // ziglint-ignore: Z022 -- donor test binds @This() to the module under test.
+    // Donor test binds @This() to the module under test.
     const zeit = @This();
 
     const alloc = std.testing.allocator;

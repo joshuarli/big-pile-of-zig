@@ -371,52 +371,52 @@ fn injectClientHelloForTest(client: *ClientHandshake, msg: []const u8) void {
 // the published tarball doesn't include the fixtures module.
 // Issue #66.
 fn testCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.server_cert_der;
 }
 fn serverEcdsaCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.server_ecdsa_cert_der;
 }
 fn serverEcdsaScalar() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.server_ecdsa_scalar;
 }
 fn ed25519CertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.ed25519_cert_der;
 }
 fn ed25519Pkcs8Der() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.native_ed25519_pkcs8_der;
 }
 fn serverRsaPssCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.rsa_pss_cert_der;
 }
 fn serverRsaPssSignedCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.rsa_pss_signed_cert_der;
 }
 fn serverRsaPssKeyPem() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return f.rsa_pss_key_pem;
 }
 fn clientEcdsaCertDer() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.client_ecdsa_cert_der;
 }
 fn clientEcdsaScalar() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     const f = @import("fixtures");
     return &f.client_ecdsa_scalar;
 }

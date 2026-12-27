@@ -33,7 +33,7 @@ const linux = std.os.linux;
 
 const Detector = if (options.variant) encoding.detect.DetectorWith(variant_tables) else encoding.Detector;
 // The module exists only with -Ddetect-tables.
-const variant_tables = if (options.variant) @import("tables") else void; // ziglint-ignore: Z028
+const variant_tables = if (options.variant) @import("tables") else void;
 
 const Sample = struct {
     kind: u8,

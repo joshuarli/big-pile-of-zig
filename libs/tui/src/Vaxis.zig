@@ -171,7 +171,6 @@ state: struct {
 } = .{},
 
 /// Initialize Vaxis with runtime options
-// ziglint-ignore: Z023 -- public parameter order
 pub fn init(io: std.Io, alloc: std.mem.Allocator, env_map: *std.process.Environ.Map, opts: Options) !Vaxis {
     return .{
         .io = io,

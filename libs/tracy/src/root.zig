@@ -216,7 +216,6 @@ pub fn TracyAllocator(comptime name: ?[:0]const u8) type {
             return true;
         }
 
-        // ziglint-ignore: Z024
         fn remapFn(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
             assert(memory.len > 0);
             assert(new_len > 0);
@@ -441,10 +440,8 @@ extern fn ___tracy_emit_memory_alloc_callstack(ptr: *const anyopaque, size: usiz
 extern fn ___tracy_emit_memory_free(ptr: *const anyopaque) void;
 extern fn ___tracy_emit_memory_free_callstack(ptr: *const anyopaque, depth: c_int) void;
 extern fn ___tracy_emit_memory_alloc_named(ptr: *const anyopaque, size: usize, name: [*:0]const u8) void;
-// ziglint-ignore: Z024
 extern fn ___tracy_emit_memory_alloc_callstack_named(ptr: *const anyopaque, size: usize, depth: c_int, name: [*:0]const u8) void;
 extern fn ___tracy_emit_memory_free_named(ptr: *const anyopaque, name: [*:0]const u8) void;
-// ziglint-ignore: Z024
 extern fn ___tracy_emit_memory_free_callstack_named(ptr: *const anyopaque, depth: c_int, name: [*:0]const u8) void;
 extern fn ___tracy_emit_logString(severity: i8, color: i32, callstack: i32, size: usize, txt: [*]const u8) void;
 extern fn ___tracy_emit_logStringL(severity: i8, color: i32, callstack: i32, txt: [*:0]const u8) void;

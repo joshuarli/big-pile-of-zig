@@ -43,38 +43,38 @@ const KtlsCipherType = RecordLayer.KtlsCipherType;
 
 /// `SOL_TCP` (IPPROTO_TCP) for `setsockopt(fd, SOL_TCP, TCP_ULP, ...)`.
 /// Kernel UAPI name kept verbatim for grep-ability against include/uapi/linux/tls.h.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const SOL_TCP: u32 = 6;
 /// `TCP_ULP` socket option to install the TLS ULP. include/uapi/linux/tls.h.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TCP_ULP: u32 = 31;
 /// `SOL_TLS` = `IPPROTO_TCP + 256`. include/uapi/linux/tls.h.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const SOL_TLS: u32 = 282;
 /// `TLS_TX` direction: install the transmit traffic key.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_TX: u32 = 1;
 /// `TLS_RX` direction: install the receive traffic key.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_RX: u32 = 2;
 /// Ancillary-data type used to select a non-application TLS TX record.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_SET_RECORD_TYPE: u32 = 1;
 /// Ancillary-data type carrying the decrypted TLS RX record type.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_GET_RECORD_TYPE: u32 = 2;
 
 /// `TLS_1_3_VERSION` (0x0304) for `tls_crypto_info.version`.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_1_3_VERSION: u16 = 0x0304;
 
 /// `tls_cipher_type` values from include/uapi/linux/tls.h. These mirror
 /// `RecordLayer.KtlsCipherType` but are the raw kernel UAPI integers.
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_CIPHER_AES_GCM_128: u16 = 51;
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_CIPHER_AES_GCM_256: u16 = 52;
-// ziglint-ignore: Z006 -- kernel UAPI constant, matches include/uapi/linux/tls.h
+// Kernel UAPI constant, matches include/uapi/linux/tls.h
 pub const TLS_CIPHER_CHACHA20_POLY1305: u16 = 54;
 
 /// `struct tls_crypto_info` from include/uapi/linux/tls.h.
