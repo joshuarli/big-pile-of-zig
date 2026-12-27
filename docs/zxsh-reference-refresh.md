@@ -275,7 +275,7 @@ three merged in. `libs/extract` (#202) is byte for byte `main`'s. `apps/zxsh/src
 | --- | --- | --- |
 | No link leads out of the destination, also over several archives (#199) | Yes | 6,000 random folders with up to five archives each, beside `main`'s ZXSH: none leads out |
 | An extraction that stops or is refused changes nothing (#199) | Yes | #199's tests unchanged, with a stop at every check and every allocation; the same random folders |
-| Following links takes little memory (#203) | Yes | #203's test unchanged (under 3 MiB); 100 links of 4,000 bytes take the process to 29 MiB, `main`'s to 28 and an empty script to 19 (debug builds); before #203 it was 11.5 GB |
+| Following links takes little memory (#203) | Yes | #203's test unchanged (under 3 MiB); 100 links of 4,000 bytes take the whole process to 20 MiB and `main`'s to 23, 1,000 links to 28 and 31, 7 to 16 MiB over an idle start (debug builds). It grows with the archive's size; before #203 the first took 11.5 GB |
 | `libs/extract` follows links and undoes a stopped merge (#202) | Yes | Its 23 tests, and 204,076 fuzz inputs with seed 0 |
 
 The archive tests pass as root and as an ordinary user. Five expectations in #199's tests changed, because the branch
