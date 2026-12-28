@@ -12,15 +12,6 @@ Next: 337
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-329 · P1 · Reduce Linux qualification hosted-runner footprint fleet-wide
-
-- **Area:** Linux qualification CI
-- **Where:** .github/workflows/ci.yml; fleet runner capacity
-- **Problem:** The sharded Linux qualification layout uses 19 concurrent hosted-runner slots, about 95% of the account's stated GitHub Free concurrency. This protects one BPOZ pipeline's latency but can queue or starve unrelated fleet work. Changes to prose and tickets alone already skip the shards; every other change starts all 19.
-- **Recommendation:** Optimize fleet-wide throughput rather than only BPOZ latency: evaluate niceforge or other owned capacity, measure queueing and runner-minute cost across concurrent fleet consumers, and only then choose a lower-slot or external-capacity design that preserves exact qualification coverage.
-- **Fix with:** architect
-- **Effort:** L
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
