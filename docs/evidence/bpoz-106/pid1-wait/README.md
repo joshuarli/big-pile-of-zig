@@ -110,3 +110,36 @@ tests. Do not apply both the standalone patches and combined patch.
 Keep the existing fake operations intact. All hardware, actual process
 lifecycle, Linux/ARM64, full app native product and promotion gates remain
 explicitly unqualified by these focused x86_64 proofs.
+
+## Post-#218 resolved sys intake
+
+The exact post218 graph candidate `8dbf435a7395f410bd80535aa3b8144b60ff22da`
+was checked path by path. Partition baseline
+`4206e7eeaab0354e9f3d451611d730236f8d2454`, PID1
+`2d874456bf164c6c1194322ac641ead83b23f5e5`, and storage registry
+`ef2701b87754374a8c03946b8905457598b4b44a` match the exact independently
+tested source ancestry. Block discovery baseline
+`cb3093f3a5d28c402b29c19a41d89e7defef7a55` differs from its older tested
+donor `b20907b8c766cda85a5fad61714641a99ffde7fe` only by approved replacement
+of std.fmt.allocPrint with allocator.print and std.fs.path.join with
+std.Io.Dir.path.join. Both are present in the exact tested final lazy source.
+
+The resolved code-only branch `wip/bpoz-106-sys-post218`,
+`bfa02b2fc13f26bc9082b97c6e1a3733f0644ce1` is based exactly on 8dbf435a
+and compare reports ahead4/behind0, only four modified paths:
+
+| Exact commit | Path | New tested blob |
+| --- | --- | --- |
+| `fb28e0bc90ab95d8c0b9bcbb04a0fc22e09aad92` | partition.zig | `13c713854c96b4b52074a777d5d16aeb3f931e9a` |
+| `ba018ec7cb021dfac6373609f06a784d1a867065` | block_discovery.zig | `de496781f0b59542170e42aa464d317c17828ac9` |
+| `214d38a434e6707c1ff3e21518f17575d1ad5fd5` | pid1.zig | `9cf4d976c52f20f2977f88fec1346b0b186b8124` |
+| `bfa02b2fc13f26bc9082b97c6e1a3733f0644ce1` | storage_tests.zig | `56103cea08248d371a09d0e12c3942b394b24ddd` |
+
+All source output blobs were independently matched against the actual
+tested local artifacts. The previously qualified strict scanner, signature
+fixture, legacy device bound fix, swap layout, Linux exports and cross-
+contract registry were independently checked unchanged on current graph
+baseline. No old whole-subtree replacement and no new native runtime claim.
+Convergence can cherry-pick these commits and apply only the evaluator/app
+test parts of combined patch (skip final sys storage hunk to avoid duplicate
+registration). The tooling lane owns future graph iteration.
