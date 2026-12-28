@@ -33985,6 +33985,33 @@ fn loopMayExit(body: *const ast.Block, captured: bool) bool {
     return flow.breaks or flow.escapes;
 }
 
+test "closed-loop flow consumes nested breaks and tracks reachable escapes" {
+    const s = @import("source.zig").Span{ .start = 0, .end = 1 };
+    var one: ast.Expr = .{ .id = 0, .span = s, .kind = .{ .int = 1 } };
+    var yes: ast.Expr = .{ .id = 1, .span = s, .kind = .{ .boolean = true } };
+    var no: ast.Expr = .{ .id = 2, .span = s, .kind = .{ .boolean = false } };
+    var add: ast.Stmt = .{ .span = s, .kind = .{ .assign = .{ .name = "n", .name_span = s, .op = .add, .value = &one } } };
+    var brk: ast.Stmt = .{ .span = s, .kind = .@"break" };
+    var ret: ast.Stmt = .{ .span = s, .kind = .{ .@"return" = &one } };
+    var inner: ast.Block = .{ .span = s, .stmts = &.{ &brk } };
+    var nested: ast.Stmt = .{ .span = s, .kind = .{ .@"while" = .{ .cond = &yes, .body = &inner, .has_break = true, .unconditional = true } } };
+    var condition: ast.Stmt = .{ .span = s, .kind = .{ .@"if" = .{ .cond = &no, .then = &inner, .otherwise = null } } };
+    const no_exit: ast.Block = .{ .span = s, .stmts = &.{ &add, &nested, &condition } };
+    try std.testing.expect(!loopMayExit(&no_exit, false));
+    const escapes: ast.Block = .{ .span = s, .stmts = &.{ &add, &ret } };
+    try std.testing.expect(loopMayExit(&escapes, false));
+    var skip: ast.Stmt = .{ .span = s, .kind = .@"continue" };
+    const unreachable_break: ast.Block = .{ .span = s, .stmts = &.{ &skip, &brk } };
+    try std.testing.expect(!loopMayExit(&unreachable_break, false));
+    const empty: ast.Expr = .{ .id = 3, .span = s, .kind = .{ .list = &.{} } };
+    var empty_again = empty;
+    var splice: ast.Expr = .{ .id = 4, .span = s, .kind = .{ .spread = &empty_again } };
+    const aggregate: ast.Expr = .{ .id = 5, .span = s, .kind = .{ .list = &.{&splice} } };
+    const nonempty: ast.Expr = .{ .id = 6, .span = s, .kind = .{ .list = &.{&one} } };
+    try std.testing.expect(emptyLiteralList(&aggregate));
+    try std.testing.expect(!emptyLiteralList(&nonempty));
+}
+
 pub fn immediateReturn(body: *const ast.Block) bool {
     if (body.stmts.len == 0 or body.stmts[0].kind != .@"return") return false;
     const value = body.stmts[0].kind.@"return" orelse return true;
