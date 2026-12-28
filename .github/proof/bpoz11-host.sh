@@ -2,7 +2,7 @@
 # One-off proof runner. This file lives only on the inert workflow ref.
 set -euo pipefail
 phase=$1
-test "$SOURCE_SHA" = 1eff127617f1861dfbb416c9098407befc218a6e
+test "$SOURCE_SHA" = 0990320b6df3eaca5c725616cfce1813b7347541
 test "$(uname -m)" = "$EXPECTED_UNAME"
 repo="$GITHUB_WORKSPACE/source"
 proof="$GITHUB_WORKSPACE/proof/.github/proof"
@@ -120,6 +120,19 @@ oracle)
       /tmp/musl-link-probe
       export RUSTFLAGS="-C link-self-contained=no -L native=$crt -L native=/usr/lib -C linker=$compiler -C link-arg=-B$crt -C link-arg=--ld-path=$linker -C target-feature=+crt-static"
       rustup run "$TC" rustc -vV
+      rustup run "$TC" cargo test --no-run --locked --offline --release --target "$RUST_TARGET" \
+        --manifest-path /src-ro/tools/qualification/oracle/Cargo.toml
+      test_count=0
+      for test_bin in "/state/target/$RUST_TARGET/release/deps"/bpoz_qualification_oracle-*; do
+        [ -f "$test_bin" ] && [ -x "$test_bin" ] || continue
+        verify-static-elf "$test_bin"
+        "$test_bin" --nocapture > /out/oracle-boundary.log
+        cat /out/oracle-boundary.log
+        grep -Fx "test tests::hkdf_sha256_accepts_the_last_legal_block ... ok" /out/oracle-boundary.log
+        grep -Fx "test tests::hkdf_sha512_accepts_the_last_legal_block ... ok" /out/oracle-boundary.log
+        test_count=$((test_count + 1))
+      done
+      test "$test_count" -eq 1
       rustup run "$TC" cargo build --locked --offline --release --target "$RUST_TARGET" \
         --manifest-path /src-ro/tools/qualification/oracle/Cargo.toml
       oracle="/state/target/$RUST_TARGET/release/bpoz-qualification-oracle"

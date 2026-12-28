@@ -5,7 +5,7 @@ name: BPOZ-11 native crypto proof (one-off)
 # workflow commit. No PR/main trigger and no permanent workflow.
 on:
   push:
-    branches: [codex/bpoz-11-proof-run-main1911-1eff127]
+    branches: [codex/bpoz-11-proof-run-main1911-0990320]
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
             zig: aarch64-linux-musl
             rust: aarch64-unknown-linux-musl
     env:
-      SOURCE_SHA: 1eff127617f1861dfbb416c9098407befc218a6e
+      SOURCE_SHA: 0990320b6df3eaca5c725616cfce1813b7347541
       ARCH: ${{ matrix.arch }}
       EXPECTED_UNAME: ${{ matrix.uname }}
       ZIG_TARGET: ${{ matrix.zig }}
@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
         with:
-          ref: 1eff127617f1861dfbb416c9098407befc218a6e
+          ref: 0990320b6df3eaca5c725616cfce1813b7347541
           path: source
           persist-credentials: false
 
@@ -98,7 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: bpoz11-native-proof-${{ matrix.arch }}-1eff127
+          name: bpoz11-native-proof-${{ matrix.arch }}-0990320
           path: proof-out/${{ matrix.arch }}/
           if-no-files-found: error
           overwrite: false
