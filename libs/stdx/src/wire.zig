@@ -103,6 +103,24 @@ fn encodeLeb128(comptime T: type, out: []u8, value: T) usize {
     }
 }
 
+fn wireSize(comptime T: type, comptime api: []const u8) comptime_int {
+    return switch (@typeInfo(T)) {
+        .int => @divExact(@bitSizeOf(T), 8),
+        .@"enum" => |info| wireSize(info.tag_type, api),
+        .@"struct" => |info| {
+            if (info.layout != .@"packed") @compileError(
+                api ++ ": " ++ @typeName(T) ++ " has no wire form; " ++
+                    "only a packed struct does",
+            );
+            if (@bitSizeOf(T) % 8 != 0) @compileError(
+                api ++ ": " ++ @typeName(T) ++ " is not a whole number of bytes",
+            );
+            return @divExact(@bitSizeOf(T), 8);
+        },
+        else => @compileError(api ++ ": unsupported type " ++ @typeName(T)),
+    };
+}
+
 /// A forward-only writer of big- or little-endian values into caller-owned
 /// bytes.
 ///
@@ -184,7 +202,7 @@ pub fn Writer(comptime endian: std.builtin.Endian) type {
         /// integer from its low bit. Returns `error.NoSpaceLeft` when the value
         /// does not fit.
         pub fn append(self: *Self, comptime T: type, value: T) error{NoSpaceLeft}!void {
-            if (wireSize(T) > self.unusedCapacityLen()) {
+            if (wireSize(T, "wire.Writer") > self.unusedCapacityLen()) {
                 return error.NoSpaceLeft;
             }
             self.appendAssumeCapacity(T, value);
@@ -194,7 +212,7 @@ pub fn Writer(comptime endian: std.builtin.Endian) type {
         pub fn appendAssumeCapacity(self: *Self, comptime T: type, value: T) void {
             switch (@typeInfo(T)) {
                 .int => {
-                    const n = comptime wireSize(T);
+                    const n = comptime wireSize(T, "wire.Writer");
                     assert(n <= self.buffer.len - self.end);
                     writeInt(T, self.destination(n), value, endian);
                     self.end += n;
@@ -240,7 +258,7 @@ pub fn Writer(comptime endian: std.builtin.Endian) type {
             comptime Elem: type,
             values: []const Elem,
         ) error{NoSpaceLeft}!void {
-            if (wireSize(Elem) * values.len > self.unusedCapacityLen()) {
+            if (wireSize(Elem, "wire.Writer") * values.len > self.unusedCapacityLen()) {
                 return error.NoSpaceLeft;
             }
             self.appendSliceEndianAssumeCapacity(Elem, values);
@@ -252,7 +270,7 @@ pub fn Writer(comptime endian: std.builtin.Endian) type {
             comptime Elem: type,
             values: []const Elem,
         ) void {
-            assert(wireSize(Elem) * values.len <= self.buffer.len - self.end);
+            assert(wireSize(Elem, "wire.Writer") * values.len <= self.buffer.len - self.end);
             for (values) |value| self.appendAssumeCapacity(Elem, value);
         }
 
@@ -306,24 +324,6 @@ pub fn Writer(comptime endian: std.builtin.Endian) type {
 
         fn destination(self: *Self, comptime n: usize) *[n]u8 {
             return @ptrCast(self.buffer.ptr + self.end);
-        }
-
-        fn wireSize(comptime T: type) comptime_int {
-            return switch (@typeInfo(T)) {
-                .int => @divExact(@bitSizeOf(T), 8),
-                .@"enum" => |info| wireSize(info.tag_type),
-                .@"struct" => |info| {
-                    if (info.layout != .@"packed") @compileError(
-                        "wire.Writer: " ++ @typeName(T) ++ " has no wire form; " ++
-                            "only a packed struct does",
-                    );
-                    if (@bitSizeOf(T) % 8 != 0) @compileError(
-                        "wire.Writer: " ++ @typeName(T) ++ " is not a whole number of bytes",
-                    );
-                    return @divExact(@bitSizeOf(T), 8);
-                },
-                else => @compileError("wire.Writer: unsupported type " ++ @typeName(T)),
-            };
         }
     };
 }
@@ -391,14 +391,14 @@ pub fn Reader(comptime endian: std.builtin.Endian) type {
         /// a panic here.
         pub fn read(self: *Self, comptime T: type) error{UnexpectedEof}!T {
             const value = try self.peek(T);
-            self.end += comptime wireSize(T);
+            self.end += comptime wireSize(T, "wire.Reader");
             return value;
         }
 
         /// `read` without the error return. Asserts the value fits.
         pub fn assumeRead(self: *Self, comptime T: type) T {
             const value = self.assumePeek(T);
-            self.end += comptime wireSize(T);
+            self.end += comptime wireSize(T, "wire.Reader");
             return value;
         }
 
@@ -408,7 +408,7 @@ pub fn Reader(comptime endian: std.builtin.Endian) type {
         /// This is how a decoder looks at a tag or a length before it commits
         /// to reading it, or decides which decoder to route a field to.
         pub fn peek(self: *Self, comptime T: type) error{UnexpectedEof}!T {
-            if (wireSize(T) > self.remaining().len) return error.UnexpectedEof;
+            if (wireSize(T, "wire.Reader") > self.remaining().len) return error.UnexpectedEof;
             return self.assumePeek(T);
         }
 
@@ -416,7 +416,7 @@ pub fn Reader(comptime endian: std.builtin.Endian) type {
         pub fn assumePeek(self: *Self, comptime T: type) T {
             switch (@typeInfo(T)) {
                 .int => {
-                    const n = comptime wireSize(T);
+                    const n = comptime wireSize(T, "wire.Reader");
                     assert(n <= self.remaining().len);
                     return readInt(T, self.destination(n), endian);
                 },
@@ -451,13 +451,13 @@ pub fn Reader(comptime endian: std.builtin.Endian) type {
             comptime Elem: type,
             dest: []Elem,
         ) error{UnexpectedEof}!void {
-            if (wireSize(Elem) * dest.len > self.remaining().len) return error.UnexpectedEof;
+            if (wireSize(Elem, "wire.Reader") * dest.len > self.remaining().len) return error.UnexpectedEof;
             self.assumeReadSliceEndian(Elem, dest);
         }
 
         /// `readSliceEndian` without the error return. Asserts the run fits.
         pub fn assumeReadSliceEndian(self: *Self, comptime Elem: type, dest: []Elem) void {
-            assert(wireSize(Elem) * dest.len <= self.remaining().len);
+            assert(wireSize(Elem, "wire.Reader") * dest.len <= self.remaining().len);
             for (dest) |*slot| slot.* = self.assumeRead(Elem);
         }
 
@@ -641,24 +641,6 @@ pub fn Reader(comptime endian: std.builtin.Endian) type {
 
         fn destination(self: *Self, comptime n: usize) *const [n]u8 {
             return @ptrCast(self.buffer.ptr + self.end);
-        }
-
-        fn wireSize(comptime T: type) comptime_int {
-            return switch (@typeInfo(T)) {
-                .int => @divExact(@bitSizeOf(T), 8),
-                .@"enum" => |info| wireSize(info.tag_type),
-                .@"struct" => |info| {
-                    if (info.layout != .@"packed") @compileError(
-                        "wire.Reader: " ++ @typeName(T) ++ " has no wire form; " ++
-                            "only a packed struct does",
-                    );
-                    if (@bitSizeOf(T) % 8 != 0) @compileError(
-                        "wire.Reader: " ++ @typeName(T) ++ " is not a whole number of bytes",
-                    );
-                    return @divExact(@bitSizeOf(T), 8);
-                },
-                else => @compileError("wire.Reader: unsupported type " ++ @typeName(T)),
-            };
         }
     };
 }
