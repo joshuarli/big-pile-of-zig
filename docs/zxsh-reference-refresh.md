@@ -333,10 +333,16 @@ whose links would lead a link from an earlier extraction out of the target.
 
 ### After the approval
 
-1. Take `main` as it is then into #198. That is a new revision, so these run again: the build, one complete native run
-   against the new baseline, the paired scripts, Repomod and Buildlib's comparison. The pair of runs doesn't: the
-   baseline that it made decides.
-2. Change `target` in `pins.json` and merge #198 only if that run loses nothing protected and every check passes.
+1. Take current `main` into #198. In a clean isolated checkout select the frozen candidate pin and qualify the
+   exact integrated source: two complete independent native runs that agree, no loss of surviving historical or
+   candidate protection, the paired scripts, Buildlib and Repomod, and archive, diagnostics and lifecycle review.
+   Keep the verified Rust source builds distinct from the Buildlib release products. Reuse the two source-built
+   artifacts only after checking their exact build identity, fixture, digests and complete agreeing event ledgers.
+2. Only after the runs are independently reviewed, make the target change and new scoped ratchet effective in
+   one revision. The old target inventory and ratchet remain present. The current merge preserves #208's
+   leftmost POSIX regex correction, which is newer than the frozen Rust source. If its observed results differ,
+   record them explicitly before deciding whether they are compatible with this gate. Do not change a recorded
+   denominator or accept a protected loss.
 3. Add `xsht module-graph` to ZXSH. Buildlib's `main` calls it since #187 (XSH `71ecc3273`, after the candidate), and it
    is the one cause of all 11 cases that differ there: 571 of 582 cases and 10 of 10 commands match with ZXSH
    `a0f00f1e0` and an empty list of known differences (Buildlib run 52062322670).
