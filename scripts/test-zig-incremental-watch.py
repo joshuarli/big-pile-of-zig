@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -69,6 +70,27 @@ def preflight(directory):
         os.close(fd)
     return {"mount_id": mount.value, "file_handle_bytes": handle.bytes}
 
+def bootstrap_digest(root, build_id):
+    if root.is_symlink() or not root.is_dir() or set(p.name for p in root.iterdir()) != {build_id}:
+        raise ValueError("bootstrap seed must contain only the verified owned build ID")
+    namespace = root/build_id
+    allowed = {"maker", "maker_zcu.o", "libcompiler_rt.a", "compiler_rt_zcu.o"}
+    # Only the failed-before-configuration compiler-tool cache may be used;
+    # no app or other executable is allowed in the output-object namespace.
+    if (namespace/"tmp").exists() and any((namespace/"tmp").iterdir()):
+        raise ValueError("bootstrap seed has unfinished compiler artifacts")
+    result = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError("bootstrap seed contains redirected/special path")
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root)
+        if rel.parts[1] == "o" and path.name not in allowed:
+            raise ValueError("bootstrap seed contains a non-compiler-tool object: " + str(rel))
+        result.update(str(rel).encode()+b"\0"+digest(path).encode()+b"\n")
+    return result.hexdigest()
+
 def mutate(path, value):
     source = 'pub const text = "unterminated;\n' if value is None else f'pub const text = "{value}\\n";\n'
     path.write_text(source)
@@ -84,10 +106,10 @@ def stop(process):
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
 
-def checked_run(argv, cwd, log, timeout):
+def checked_run(argv, cwd, log, timeout, env):
     start = time.monotonic_ns()
     with log.open("wb") as out:
-        proc = subprocess.Popen(argv, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             status = proc.wait(timeout=timeout)
         finally:
@@ -151,12 +173,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--zig",type=Path,required=True,help="pinned BPOZ Zig launcher or verified exact native executable")
     p.add_argument("--compiler-sha256",required=True,help="expected SHA-256 of the owned native compiler from verified toolchain receipt")
+    p.add_argument("--bootstrap-seed",type=Path,help="optional verified compiler-tool-only seed from an earlier failed-before-configuration run")
+    p.add_argument("--bootstrap-seed-sha256",help="expected sorted relative-path/file SHA-256 digest for the seed")
     p.add_argument("--cache-root",type=Path,help="new private cache root; default below output, may be another filesystem")
     p.add_argument("--output",type=Path,required=True,help="new disposable directory on intended worktree filesystem")
     p.add_argument("--isolated",action="store_true",help="coordinator granted idle build slot")
     a=p.parse_args()
     if not a.isolated:
         p.error("run only in an explicitly granted isolated build slot")
+    if bool(a.bootstrap_seed) != bool(a.bootstrap_seed_sha256):
+        p.error("bootstrap seed and its SHA-256 must be provided together")
     a.zig=a.zig.resolve(); a.output=a.output.resolve()
     a.output.mkdir(parents=False, mode=0o700)
     cache_root=(a.cache_root if a.cache_root else a.output/"cache").resolve()
@@ -194,10 +220,24 @@ def main():
         (a.output/"inputs.json").write_text(json.dumps(meta,indent=2)+"\n")
         print("watch unavailable:",e,file=sys.stderr)
         return 75
+    if a.bootstrap_seed:
+        seed=a.bootstrap_seed.resolve()
+        if bootstrap_digest(seed,build_id.group(1)) != a.bootstrap_seed_sha256:
+            raise ValueError("bootstrap seed digest mismatch")
+        for kind in ("ordinary","watch"):
+            destination=cache_root/(kind+"-global")
+            shutil.copytree(seed,destination)
+            if bootstrap_digest(destination,build_id.group(1)) != a.bootstrap_seed_sha256:
+                raise ValueError("private bootstrap copy digest mismatch")
+        meta["bootstrap_seed_sha256"]=a.bootstrap_seed_sha256
     (a.output/"inputs.json").write_text(json.dumps(meta,indent=2)+"\n")
+    def mode_env(kind):
+        env=os.environ.copy()
+        env["ZIG_GLOBAL_CACHE_DIR"]=str(cache_root/(kind+"-global"))
+        return env
     def command(kind,inc):
         return [str(a.zig),"build","-Dtarget=x86_64-linux-musl","-j1","--summary","all","--color","off",
-                "--cache-dir",str(cache_root/(kind+"-local")),"--global-cache-dir",str(cache_root/(kind+"-global")),
+                "--cache-dir",str(cache_root/(kind+"-local")),
                 "--prefix",str(a.output/(kind+"-install")),*inc]
     with (a.output/"observations.jsonl").open("w") as record:
         def row(**kwargs):
@@ -205,7 +245,7 @@ def main():
         # Ordinary fresh invocation baseline in the exact same source path.
         for i,value in enumerate(VALUES):
             if i: mutate(payload,value)
-            status,elapsed=checked_run(command("ordinary",["-fno-incremental"]),source,a.output/f"ordinary-{i}.log",BOOTSTRAP_TIMEOUT if i==0 else TIMEOUT)
+            status,elapsed=checked_run(command("ordinary",["-fno-incremental"]),source,a.output/f"ordinary-{i}.log",BOOTSTRAP_TIMEOUT if i==0 else TIMEOUT,mode_env("ordinary"))
             if (status == 0) != (value is not None):
                 raise ValueError(f"ordinary build had wrong status at edit {i}: {status}")
             result=check_output(a.output/"ordinary-install/bin/watch-probe",value) if value is not None else None
@@ -215,7 +255,7 @@ def main():
         log=a.output/"watch.log"; offset=0
         with log.open("wb",buffering=0) as out:
             began=time.monotonic_ns()
-            proc=subprocess.Popen(command("watch",["-fincremental","--watch"]),cwd=source,
+            proc=subprocess.Popen(command("watch",["-fincremental","--watch"]),cwd=source,env=mode_env("watch"),
                                   stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
             try:
                 identities=[]
