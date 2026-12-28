@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 
 lane=${1:-all}
 # Fail-fast on comparator admission regressions before building providers.
-python3 tools/qualification/test_compare.py
+python3 -B tools/qualification/test_compare.py
 work=.work/tmp/qualification
 mkdir -p "$work"
 export CARGO_TARGET_DIR="$PWD/$work/cargo-target"
