@@ -76,3 +76,47 @@ manufacture any of these Rust metrics from native RSS, bytes, AST
 counts, timing, or empty worker placeholders. No new provisional public
 flag or fake schema; native runtime-stats stays explicitly refused
 until real backend-neutral measurement is designed.
+
+## Actual focused native evidence
+
+Exact candidate source leaves xsht_layout.zig
+63e525bda39f06eba28652d4bf51869892ddf127 and xsht_syntax.zig
+f5b7c1cada44a14d4abafab82dcd5923623e9b78 passed pinned AST checks.
+Syntax fmt0; layout's only exact formatter drift is the pre-existing
+backing-int modernization at HashContext.hash (not a new hunk).
+
+The initial actual exact combined dependency closure failed before
+any layout test: types.zig 99fd528cc00b87447a05ac219c09c0f5a43de622
+line 1245 captured `field` and shadowed the existing Table.field
+method at 1763 (pinned result log SHA-256
+d09ef314bf5218fafcbf3f4eb99b1715f6daaf6d1954c228eb06823773ab2c24).
+The semantic writer separately corrected that capture; this formatter
+branch did not alter it.
+
+Since this written layout only references ast.Effect rather than the
+new semantic type-table functions, an independently isolated leaf test
+used exact pre-semantic types.zig
+3c0a3dbd8af8b3bb9e9d7121c6e15e1ae8dfca20, with all other dependency
+blobs matched to the combined base: ast d02466868c6cd583533455c98a1efe6ecf7434ce,
+ir d9291f818e9e2ae2e08e9eb478828042a70813b0,
+source 060555f25856acf3a21b6f0733771bf4fb2c5168,
+cli_form 72d966a7f200837192bb3290941de6aa70cb7f7f,
+cli 2541d9118df496b799662b9c3f77c04a0c182685,
+xsht_grouping 46fd1b8e417945778d264ee3d6405fbda2015e4c.
+
+Pinned Zig 0.17.1 x86-64 Linux musl payload
+aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051.
+Actual `zig test xsht_layout.zig -O ReleaseSafe -target x86_64-linux-musl`
+returned 0. SHA-256 of log
+059629879c71afe0932149970385e32df3f555a343f9459a8ced59f1164c1f15.
+
+```
+1/1 xsht_layout.test.authored declaration comments retain exact pinned layout and idempotence...OK
+All 1 tests passed.
+```
+
+This one test executes all 18 exact b293 formatted-byte controls and
+all 18 second-pass stable output-byte checks; no fixtures were removed
+or weakened. Full native checker+formatter path and semantic module/
+wire enum qualification remain outstanding. The layout leaf's isolated
+pass does not establish the combined application compiles.
