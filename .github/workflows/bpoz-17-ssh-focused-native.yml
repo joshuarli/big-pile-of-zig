@@ -21,7 +21,6 @@ env:
   SOURCE_REVISION: a8be2edafd47d6449b2a18888e4b7bc79d82c398
   IMAGE_INPUT_REVISION: 7ec953cf5a9b95266318bf4b1534c1fd266b77a6
   QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
-  RESULT_DIR: ${{ runner.temp }}/ssh-focus-result
 
 jobs:
   ssh-linux-amd64:
@@ -41,7 +40,9 @@ jobs:
 
       - name: Require exact native source and image inputs
         run: |
+          RESULT_DIR="$RUNNER_TEMP/ssh-focus-result"
           mkdir -p "$RESULT_DIR"
+          echo "RESULT_DIR=$RESULT_DIR" >> "$GITHUB_ENV"
           test "$(uname -m)" = x86_64
           test "$(git -C candidate rev-parse HEAD)" = "$SOURCE_REVISION"
           test "$(git -C image-inputs rev-parse HEAD)" = "$IMAGE_INPUT_REVISION"
@@ -204,5 +205,5 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: bpoz17-ssh-focused-amd64-${{ env.SOURCE_REVISION }}
-          path: ${{ env.RESULT_DIR }}/
+          path: ${{ runner.temp }}/ssh-focus-result/
           if-no-files-found: error

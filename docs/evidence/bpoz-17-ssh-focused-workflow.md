@@ -39,3 +39,15 @@ verified, every shell step passed `bash -n`. Workflow SHA-256
 `fc9dcc780096eb5dd95a44b042f32a71e490690e6bc14e06c81e03c707f27486`.
 No workflow, image build, runner allocation, or native SSH execution was
 triggered by this staging commit.
+
+## Workflow schema correction
+
+First activation created the exact distinct ref. GitHub reported validation
+failures `52235236894` and `52235296247` on the staging branch, both with
+zero jobs. No runner or package execution occurred. The workflow-level
+`runner.temp` expression is replaced by setting the path inside a runner
+step through GITHUB_ENV, and artifact upload uses runner.temp in its normal
+step-level with context. Exact source/image revisions, native gates and
+activation trigger are unchanged. YAML and all shell steps passed the static
+check again. Corrected workflow SHA-256
+`98b81eabac76f2cac6a33d0578f3e4960607908ced346c31ed1262b80da0ad0a`.
