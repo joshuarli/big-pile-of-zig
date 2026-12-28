@@ -268,6 +268,33 @@ def main() -> None:
         path.write_text(path.read_text().replace('{"schema":', '{"schema":"wrong", "schema":', 1))
         expect_fail(duplicate_key, "duplicate JSON key schema")
 
+        stray = temporary_path / "stray-log"
+        copy_fixture(valid, stray)
+        source_log = stray / "tests-compress/logs/tests-compress.log"
+        lines = source_log.read_text().splitlines(keepends=True)
+        first = lines.index("test-component success\n")
+        moved = lines[first:first + 2]
+        del lines[first:first + 2]
+        source_log.write_text("".join(lines))
+        (stray / "m2/logs/tests-stray.log").write_text("".join(moved))
+        path = stray / receipt_name
+        data = json.loads(path.read_text())
+        del data["lanes"][0]
+        del data["runs"][0]
+        for row in data["runs"]:
+            row["id"] -= 1
+        for lane in data["lanes"]:
+            lane["runs"] = [index - 1 for index in lane["runs"]]
+        path.write_text(json.dumps(data))
+        # A rogue log is forbidden even if its names would make the old global
+        # regex inventory look complete.
+        expect_fail(stray, "undeclared or missing test-lane logs")
+
+        stray_receipt = temporary_path / "stray-receipt"
+        copy_fixture(valid, stray_receipt)
+        shutil.copyfile(stray_receipt / receipt_name, stray_receipt / "tests-compress/execution/stray.json")
+        expect_fail(stray_receipt, "undeclared execution receipts")
+
         presentation = temporary_path / "presentation-only"
         copy_fixture(valid, presentation)
         with (presentation / "tests-compress/logs/tests-compress.log").open("a") as handle:

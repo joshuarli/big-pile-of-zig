@@ -39,6 +39,8 @@ fn collect(
             // Zig Maker skips cached Run steps unless they have side effects.
             // A qualification receipt requires actual execution, not a cache hit.
             run.has_side_effects = true;
+            run.skip_foreign_checks = false;
+            run.failing_to_execute_foreign_is_an_error = true;
         }
         ids.append(b.allocator, id.value_ptr.*) catch @panic("OOM");
     }
@@ -81,11 +83,10 @@ pub fn add(b: *std.Build) void {
         var ids: std.ArrayList(usize) = .empty;
         collect(b, lane, &visited, &run_ids, &rows, &ids);
         if (ids.items.len == 0) @panic("qualification test lane has no run");
-        if (!std.mem.eql(u8, name, "fuzz-http")) {
-            for (ids.items) |id| {
-                if (rows.items[id].kind == .@"test") break;
-            } else @panic("qualification test lane has no test executable");
-        }
+        const fuzz = std.mem.eql(u8, name, "fuzz-http");
+        for (ids.items) |id| {
+            if (rows.items[id].kind == .@"test" or (fuzz and rows.items[id].kind == .driver)) break;
+        } else @panic("qualification test lane has no test executable or registered fuzz driver");
         lanes.append(b.allocator, .{ .name = name, .runs = ids.items }) catch @panic("OOM");
         roots.append(b.allocator, lane) catch @panic("OOM");
     }

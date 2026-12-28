@@ -202,11 +202,10 @@ def validate_record(shard_dir: Path, expected_revision: str, expected_target_pre
     return names
 
 
-def validate_lanes(root: Path) -> None:
+def validate_lanes(logs: list[Path]) -> None:
     modules = required_modules()
     if not modules:
         raise failure("no required contract modules found for the test lanes")
-    logs = sorted(root.glob("*/logs/tests-*.log"))
     counts, run_tests = merged_steps(logs)
 
     for module in modules:
@@ -259,12 +258,26 @@ def check_sharded_record(root: Path, expected_revision: str, qualification_arch:
         extra = sorted(set(profiles) - set(EXPECTED_PROFILES))
         raise failure("sharded profiles do not match the required profile set; missing=" + ",".join(missing) + " extra=" + ",".join(extra))
 
-    validate_lanes(root)
+    # Only declared profiles may contribute legacy or structured execution.
+    # A stray log in another shard must never satisfy a missing required lane.
+    declared: list[tuple[Path, dict[str, Any], dict[str, Any]]] = []
+    logs: list[Path] = []
+    receipts: set[Path] = set()
     for record_path in record_paths:
         record = read_record(record_path)
         for profile in record["profiles"]:
-            if profile["profile"] in ("tests-compress", "tests-system", "tests-network"):
-                validate_execution_receipt(record_path.parent, record, profile)
+            name = profile["profile"]
+            if name in ("tests-compress", "tests-system", "tests-network"):
+                declared.append((record_path.parent, record, profile))
+                logs.append(record_path.parent / "logs" / (name + ".log"))
+                receipts.add(record_path.parent / "execution" / (name + ".json"))
+    if set(root.glob("*/logs/tests-*.log")) != set(logs):
+        raise failure("undeclared or missing test-lane logs")
+    if set(root.glob("*/execution/*.json")) - receipts:
+        raise failure("undeclared execution receipts")
+    validate_lanes(sorted(logs))
+    for shard_dir, record, profile in declared:
+        validate_execution_receipt(shard_dir, record, profile)
     return "check-sharded-record: " + str(len(record_paths)) + " shards passed with every required profile and test lane exactly once"
 
 

@@ -301,8 +301,8 @@ run_test_lanes() {
         registry="$repo/tests/xsh-contract/registry.tsv"
         modules_raw="$work/modules.raw"
         awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" > "$modules_raw" || die 'could not read the qualification registry'
+        printf '%s\n' stdx >> "$modules_raw"
         sort -u "$modules_raw" > "$module_list" || die 'could not sort the required module set'
-        printf '%s\n' stdx >> "$module_list"
     else
         test_shard_fixed "$shard" > "$fixed_list" || die "unknown test shard: $shard"
         test_shard_modules "$shard" > "$module_list" || die "unknown test shard: $shard"
