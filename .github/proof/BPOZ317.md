@@ -46,3 +46,24 @@ The first wrapper omitted Docker's -i, so bash -s read EOF and returned 0.
 This was a false green, not a qualifying result. Successor passes -i and
 requires all actual evidence artifacts, distinct raw container status, explicit
 terminal marker, old fixture checksum comparison and actual replay pass.
+
+## Actual native partial proof, Cargo build boundary
+
+Run 52236806437/job 161536890355 actually ran native with exact historical
+image: independently verified ZIP 18027070990 (10020 bytes, SHA-256
+24cf36229dc231590c5d84338645f79a0b89a54805df30cc2d09326af1eaf4cd).
+Real independent same-mount source sparse extent: size 4,194,304,
+hole 4,096, next data 4,190,208; the Zig fixture separately observed
+exactly that gap, and then the required missing-record refusal. Rust
+1.102.0-nightly commit 5b7b37aefcb5b2fba3c2392bc9065b9e4602d494, host
+x86_64-unknown-linux-musl, LLVM23.1.5, actual Zig0.17.1. However, the
+foundation oracle's implicit native Cargo build failed `cannot produce
+proc-macro for laputa-deser-derive ... as the target x86_64-unknown-linux-musl
+does not support these crate types` with explicit +crt-static inherited
+by host proc-macro targets. No expected.zon or complete qualification.
+Proof-only successor removes the explicit crt-static target feature while
+preserving the exact historical musl toolchain, both linker ABI aliases,
+source and existing oracle command. The resulting runtime must still pass
+actual static native ELF admission; no dynamic-runtime waiver. If that
+fails, use a separately reviewed explicit-target Cargo path, not fake
+expected bytes or substitute binary.

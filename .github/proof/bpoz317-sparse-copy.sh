@@ -45,12 +45,15 @@ jq -e --arg image "$image" '.[0].RepoDigests | index($image) != null' < <(docker
 uname -a >"$root/evidence/host"
 # The entire write surface is a disposable runner work directory. Ordinary
 # user, ordinary Linux filesystem, no caps/devices/privileged flags.
+# The foundation oracle builds the host target implicitly. Do not force
+# +crt-static onto host proc macros; the resulting runtime still must pass
+# actual static-musl ELF admission. Retain the historical linker ABI aliases.
 status=0
 docker run --rm -i --platform linux/amd64 --user "$(id -u):$(id -g)" \
     --env HOME=/proof/home --env TMPDIR=/proof/scratch --env CARGO_HOME=/proof/cargo-home \
     --env XSH_REPO=/proof/reference --env RUSTUP_TOOLCHAIN=nightly-2026-11-09 \
     --env CARGO_INCREMENTAL=0 \
-    --env 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C target-feature=+crt-static -C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol' \
+    --env 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol' \
     --mount "type=bind,source=$root,target=/proof" \
     --workdir /proof/bpoz "$image" bash -euo pipefail -s <<'INNER' >"$root/evidence/proof.log" 2>&1 || status=$?
 export PATH="/root/.rustup/toolchains/nightly-2026-11-09-x86_64-unknown-linux-musl/bin:$PATH"

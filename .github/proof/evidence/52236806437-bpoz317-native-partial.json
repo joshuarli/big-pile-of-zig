@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "run": 52236806437,
+  "job": 161536890355,
+  "driver": "ad6f87e4d0c769cf19ce45c1148806642223f1ce",
+  "archive": {
+    "id": 18027070990,
+    "sha256": "24cf36229dc231590c5d84338645f79a0b89a54805df30cc2d09326af1eaf4cd",
+    "size": 10020
+  },
+  "source": "e0b0ee24a1a44a60d66b6a2ce36b6f558cd7e055",
+  "reference": "88c37ad65c5261e6b0ca11ace62347496119a425",
+  "native": {
+    "container_status": 1,
+    "zig_before_status": 1,
+    "filesystem": "ext2/ext3 319f25db825e32e (both paths)",
+    "sparse_preflight": {
+      "size": 4194304,
+      "device": 66305,
+      "hole": 4096,
+      "data": 4190208,
+      "capable": true
+    },
+    "zig_gap": [
+      4096,
+      4190208
+    ],
+    "zig": "0.17.1",
+    "rustc": "1.102.0-nightly 5b7b37aefcb5b2fba3c2392bc9065b9e4602d494 x86_64-unknown-linux-musl LLVM23.1.5",
+    "rust_sysroot": "/root/.rustup/toolchains/nightly-2026-11-09-x86_64-unknown-linux-musl",
+    "first_failure": "cannot produce proc-macro for `laputa-deser-derive v0.10.3 (registry `mycrates`)` as the target `x86_64-unknown-linux-musl` does not support these crate types",
+    "expected_zon_present": false
+  }
+}
