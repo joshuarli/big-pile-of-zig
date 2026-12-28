@@ -1,0 +1,798 @@
+{
+  "schema": 1,
+  "source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "candidate_run": 52228230093,
+  "artifact": 18023137733,
+  "candidate": {
+    "zxsh": "85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8",
+    "zxsht": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e"
+  },
+  "published_oracle": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "xsht": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7"
+  },
+  "fixture_commit": "03d18b43b5033da534480be99e295ad9f3414e1b",
+  "normalization": "Only absolute fixture root and product directory replaced; check timing lines and native test reported wall times retained. Ordinary force-frame env unset; forced-frames=1 only. Prepared cache off, isolated /dev/shm TMPDIR, 12 s subprocess timeout.",
+  "rows": [
+    {
+      "id": "proof/module-match/pure-control/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/pure-control/call",
+      "mode": "run",
+      "source_sha256": "5e2d8ed2c6244506abc01dccd90749a461c01f01c9b60dd0ffd579232a9d63b3",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "missing\nx\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "missing\nx\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/explicit-result/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/explicit-result/call",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/inferred-statement/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/inferred-statement/call",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/inferred-bound/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/inferred-bound/steps.xsh:7:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/inferred-bound/call",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/inferred-bound/steps.xsh:7:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/inferred-bound/call.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/inferred-bound/call.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/loop-return/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/loop-return/call",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/loop-return/call.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/loop-return/call.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "ok\nx\nleft\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/nested/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/nested/call",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/generic/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/generic/call",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/negative-fallthrough/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/negative-fallthrough/steps.xsh:8:21\n      Found(token) => print $token\n                      ^^^^^^^^^^^^ expected Int, found Unit\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/negative-fallthrough/steps.xsh:8:21\n      Found(token) => print $token\n                      ^^^^^^^^^^^^ expected Int, found Unit\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/negative-fallthrough/call",
+      "mode": "run",
+      "source_sha256": "0a81ec8cf6eb5f5e0f26bea6a8e792a01932b7d662fcbe9a1f607c809bfe6270",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/negative-fallthrough/steps.xsh:8:21\n      Found(token) => print $token\n                      ^^^^^^^^^^^^ expected Int, found Unit\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/negative-fallthrough/steps.xsh:8:21\n      Found(token) => print $token\n                      ^^^^^^^^^^^^ expected Int, found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/negative-fallthrough/steps.xsh:8:21\n      Found(token) => print $token\n                      ^^^^^^^^^^^^ expected Int, found Unit\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/qualified/import",
+      "mode": "xsht-check",
+      "source_sha256": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.unresolved-name]: write the variant `Missing` without its enum `Step`\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:7:5\n      Step.Missing => { fail \"m\" }\n      ^^^^ an enum is a type, not a value\nnote: the rule: an enum's variants are in scope by their own names\nhelp: write `Missing`\nhelp: the line becomes: `Missing => { fail \"m\" }`\n\nerr[check.unresolved-name]: write the variant `Found` without its enum `Step`\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:8:5\n      Step.Found(token) => print $token\n      ^^^^ an enum is a type, not a value\nnote: the rule: an enum's variants are in scope by their own names\nhelp: write `Found`\nhelp: the line becomes: `Found(token) => print $token`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-constructor]: unknown error variant pattern\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:7:5\n      Step.Missing => { fail \"m\" }\n      ^^^^^^^^^^^^ unknown error variant pattern\n\nerr[check.pattern-constructor]: unknown constructor pattern\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:8:5\n      Step.Found(token) => print $token\n      ^^^^^^^^^^^^^^^^^ unknown constructor pattern\n\nerr[check.non-exhaustive-match]: non-exhaustive match: missing variant(s) `Missing`\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:6:9\n    match step {\n          ^^^^ not every variant of this enum is handled\nnote: handle each missing variant, or end the match with `else =>` as the deliberate catch-all\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/qualified/call",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.unresolved-name]: write the variant `Missing` without its enum `Step`\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:7:5\n      Step.Missing => { fail \"m\" }\n      ^^^^ an enum is a type, not a value\nnote: the rule: an enum's variants are in scope by their own names\nhelp: write `Missing`\nhelp: the line becomes: `Missing => { fail \"m\" }`\n\nerr[check.unresolved-name]: write the variant `Found` without its enum `Step`\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:8:5\n      Step.Found(token) => print $token\n      ^^^^ an enum is a type, not a value\nnote: the rule: an enum's variants are in scope by their own names\nhelp: write `Found`\nhelp: the line becomes: `Found(token) => print $token`\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-constructor]: unknown error variant pattern\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:7:5\n      Step.Missing => { fail \"m\" }\n      ^^^^^^^^^^^^ unknown error variant pattern\n\nerr[check.pattern-constructor]: unknown constructor pattern\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:8:5\n      Step.Found(token) => print $token\n      ^^^^^^^^^^^^^^^^^ unknown constructor pattern\n\nerr[check.non-exhaustive-match]: non-exhaustive match: missing variant(s) `Missing`\n  <fixture>/apps/zxsh/parity/cases/bpoz301/discriminators/qualified/steps.xsh:6:9\n    match step {\n          ^^^^ not every variant of this enum is handled\nnote: handle each missing variant, or end the match with `else =>` as the deliberate catch-all\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/direct",
+      "mode": "run",
+      "source_sha256": "f6de35bf948b7df233013e3dfa80da44c30b3dbaa957654b80350038e4c27d6d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/declared-result",
+      "mode": "run",
+      "source_sha256": "9dc2957b43141e29dfdc087f602ac976f33e4a538e7d690818676be71d6c6ba1",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/qualified-caller",
+      "mode": "run",
+      "source_sha256": "8bc7037d9fb7c2ed2982362b2cd7b04f03cd08c78951a67268b6a5eddcf280d3",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "missing\nx\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "missing\nx\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/inferred-local",
+      "mode": "run",
+      "source_sha256": "20391071b0ece015c13eb62e7bee9a0db16dacdb9d7c1130a1ac715b5ddc76d3",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/module-match/forced-frames",
+      "mode": "run",
+      "source_sha256": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/worker-temp",
+      "mode": "xsht-test",
+      "source_sha256": "b917be092e262e87e9f0491178ae94dae5dda4eac52aaed18ba6f60685733748",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "test result: FAILED. 0 passed; 0 failed; 0 skipped\n",
+          "stderr": "err[zxsh.unsupported]: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet\n  <fixture>/tests/worker-temp.xsh:37:14\n    let dirs = [0, 1, 2, 3] |> par-map(jobs: 2) { |number| make_dir(ctx, number) } |> collect()\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\nnote: worker reaches `test_temp` in `make_dir`\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "running 4 tests\ntests/worker-temp.xsh::test_worker_temp_dir_parallel ... ok 3ms\ntests/worker-temp.xsh::test_worker_temp_dir_single ... ok 4ms\ntests/worker-temp.xsh::test_worker_temp_file_single ... ok 1ms\ntests/worker-temp.xsh::test_worker_temp_file_parallel ... ok 3ms\ntest result: ok. 4 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/uint-append",
+      "mode": "run",
+      "source_sha256": "79ffc5d0775bc474964759f28c0c4194c877bfa40e0f8a36684adfa187ebaebf",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-append.xsh:7:16\n    row.items += if true {\n                 ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/uint-append-failure-single",
+      "mode": "run",
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-append-failure.xsh:17:18\n      row.items += if true {\n                   ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9} 16 0\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-append-failure.xsh:9:18\n      row.items += [if true {\n                   ^^^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-append-failure.xsh:9:18-15:7\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/type/uint-append-failure-multi",
+      "mode": "run",
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-append-failure.xsh:17:18\n      row.items += if true {\n                   ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9} 16 0\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-append-failure.xsh:20:7\n        [60, -1]\n        ^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-append-failure.xsh:20:7-20:15\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/type/int-append-control",
+      "mode": "run",
+      "source_sha256": "2f66cddf3a5d235e52f10e8311086b80edb163d050bc8e26793387f090855461",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/uint-basic",
+      "mode": "run",
+      "source_sha256": "3b0b72e7a2a04d510696d4bfdba5271c9423b3093e9397092a94464eaded2c0a",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "basic\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "basic\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/uint-self-alias",
+      "mode": "run",
+      "source_sha256": "dede91b8a2b583a688e46a098ad265e85e81630a5ce5e186ac4d58227211b197",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "alias\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "alias\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-if",
+      "mode": "run",
+      "source_sha256": "ff3bc5b74034f21ae1d8d10979837ffc892231a50334eab03e59961cefb1860f",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/optional-result-if.xsh:4:3\n    if flag { Ok([note(7)]) } else { null }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]?\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "seen\n1\ntrue\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-match",
+      "mode": "run",
+      "source_sha256": "b632bb74852f7b9e23d45744bac91a603e2e29ddf7d67d4199c720208c0f50df",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/optional-result-match.xsh:3:24\n    match flag { true => Ok([11]), false => null }\n                         ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-return",
+      "mode": "run",
+      "source_sha256": "c2473628fb0d520a577dd72c542d58ec3c3a7e9d1ea71a7c3434b9205454d3b1",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/optional-result-return.xsh:3:20\n    if flag { return Ok([13]) }\n                     ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-typed",
+      "mode": "run",
+      "source_sha256": "cf0e21a38b3e2e9bfa1cb3000e545b52b68ca4ca8e357e0970cbbe7c2a75185b",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-pretyped",
+      "mode": "run",
+      "source_sha256": "a26bd4d7f4436d212751eb7f2a46734dd97d92910bee29593f70cb6c423c26e1",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-required",
+      "mode": "run",
+      "source_sha256": "88543f3ab884e4422e06ea026c470543807cfd274e7ecf41e90a5c7af7077bb0",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-scalar",
+      "mode": "run",
+      "source_sha256": "70d0bce929fd10ff2c91135867fd509d6de69eacca04fd55ad4bd37d825b8c25",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/optional-result-scalar.xsh:3:3\n    if flag { Ok(11) } else { null }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error]?, found Result[Int, Error]?\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/optional-result-wrong",
+      "mode": "xsht-check",
+      "source_sha256": "9d8c04c30c68a6c7bde351df6c8ca3b878ad3003a265eb159c6ba8f0b78be5d0",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/optional-result-wrong.xsh:2:40\n  proc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\n                                         ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/optional-result-wrong.xsh:2:37\n  proc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\n                                      ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/type/null-field-stricter-negative",
+      "mode": "xsht-check",
+      "source_sha256": "40eb43e407342cfcb2b924daf38bcd0e50c008ef4eb99b48d3a27a56a4b56cb3",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/null-field-stricter-negative.xsh:11:19\n      return strict(value)\n                    ^^^^^ unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/null-field-stricter-negative.xsh:11:19\n      return strict(value)\n                    ^^^^^ expected {offered: Map[Any], watch: proc(since: Str) [error] -> Result[Int, Error]}, found {offered: Map[Any], watch: proc(since: Str) [error] -> Result[Int, Error]?}\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      ]
+    },
+    {
+      "id": "proof/type/null-field-stricter-positive",
+      "mode": "run",
+      "source_sha256": "450719fc808af3a2d231f94217670e4130df109a87c252e467ef3d525bb3a38b",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "0\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "rc": 0,
+          "stdout": "0\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "id": "proof/type/uint-equality-type-mismatch",
+      "mode": "xsht-check",
+      "source_sha256": "b8464c7bd8b3dfc30822f6f37ea7fdbf8e8b8ae9eef18d547a02cf9fa1b985be",
+      "products": [
+        {
+          "product": "candidate",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-equality-type-mismatch.xsh:5:21\n  assert row.items == [1, 2]\n                      ^^^^^^ expected List[UInt], found List[Int]\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/apps/zxsh/parity/cases/bpoz301/type-discriminators/uint-equality-type-mismatch.xsh:6:26\n  assert snapshot.items == [1]\n                           ^^^ expected List[UInt], found List[Int]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      ]
+    }
+  ]
+}
