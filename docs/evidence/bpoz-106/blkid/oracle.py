@@ -86,14 +86,21 @@ def main():
                     assert off+len(part)<=size,(name,off,len(part),size)
                     f.seek(off);f.write(part)
             before=image.lstat();assert stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_size==size
+            original=image.read_bytes()
             result=subprocess.run([a.reference.resolve(),query,image],capture_output=True,timeout=10,check=False)
             assert result.returncode==0 and not result.stderr,(name,result)
             expected=json.loads(result.stdout)
             assert set(expected)=={"label","part_entry_uuid","part_table_type","type","uuid"}
             after=image.lstat();assert (after.st_ino,after.st_size)==(before.st_ino,before.st_size)
+            assert image.read_bytes()==original, name
             rows.append({"name":name,"size":size,"patches":[{"offset":off,"hex":part.hex()} for off,part in patches],"expected":expected})
             image.unlink()
-    a.receipt.write_text(json.dumps({"pin":PIN,"page":PAGE,"rows":rows},indent=2)+"\n")
+        query.write_text('match linux.blkid(fp"{args[0]}") {\n Ok(_) => print "unexpected ok"\n Err(failure) => { print codec.encode("json", {errno: failure.errno, message: failure.message, not_found: failure is NotFound})? }\n}\n')
+        absent=subprocess.run([a.reference.resolve(),query,work/"not-present"],capture_output=True,timeout=10,check=False)
+        assert absent.returncode==0 and not absent.stderr,absent
+        failure=json.loads(absent.stdout)
+        assert failure=={"errno":2,"message":"No such file or directory (os error 2)","not_found":True},failure
+    a.receipt.write_text(json.dumps({"pin":PIN,"page":PAGE,"rows":rows,"private_missing_path":failure},indent=2)+"\n")
     lines=['//! Actual pinned b293 linux.blkid regular-file oracle.',
            'pub const Patch = struct { offset: u64, bytes: []const u8 };',
            'pub const Expected = struct { label: []const u8, part_entry_uuid: []const u8, part_table_type: []const u8, format: []const u8, uuid: []const u8 };',
