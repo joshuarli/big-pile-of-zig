@@ -149,7 +149,7 @@ fn directChild(func: *const zxsh.ast.Func, stmt: *const zxsh.ast.Stmt) ?Id {
     const cond = following.kind.assert.cond;
     if (cond.kind != .binary) return null;
     const compare = cond.kind.binary;
-    if (compare.lhs.kind != .name or !std.mem.eql(u8, compare.lhs.kind.name, binding.name.?) or
+    if (compare.op != .eq or compare.lhs.kind != .name or !std.mem.eql(u8, compare.lhs.kind.name, binding.name.?) or
         compare.rhs.kind != .string or compare.rhs.kind.string.len != 0)
         return null;
     const capture = binding.value.kind.run_capture;

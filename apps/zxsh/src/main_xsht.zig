@@ -2834,7 +2834,7 @@ fn readChildTrace(run: Run, path: []const u8) ![]const u8 {
     const name = try run.arena.dupe(u8, entry.name);
     if ((iterator.next(run.io) catch return "") != null) return "";
     return dir.readFileAlloc(run.io, name, run.arena, .limited(child_wire.max_trace_bytes)) catch |failure| switch (failure) {
-        error.OutOfMemory => error.OutOfMemory,
+        error.OutOfMemory => return error.OutOfMemory,
         else => "",
     };
 }
