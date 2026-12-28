@@ -1,0 +1,649 @@
+{
+  "cases": [
+    [
+      "let-space",
+      {
+        "main.xsh": "let value = reveal_type(1)    \n"
+      }
+    ],
+    [
+      "let-comment",
+      {
+        "main.xsh": "let value = reveal_type(1) # comment\n"
+      }
+    ],
+    [
+      "let-semicolon",
+      {
+        "main.xsh": "let value = reveal_type(1); print 4\n"
+      }
+    ],
+    [
+      "let-eof",
+      {
+        "main.xsh": "let value = reveal_type(1)"
+      }
+    ],
+    [
+      "if-space",
+      {
+        "main.xsh": "if true { reveal_type(1) }    \n"
+      }
+    ],
+    [
+      "if-comment",
+      {
+        "main.xsh": "if true { reveal_type(1) } # comment\n"
+      }
+    ],
+    [
+      "paren",
+      {
+        "main.xsh": "(reveal_type(1))\n"
+      }
+    ],
+    [
+      "assign",
+      {
+        "main.xsh": "var value = ()\nvalue = reveal_type(1)\n"
+      }
+    ],
+    [
+      "loop",
+      {
+        "main.xsh": "for value in [1] { reveal_type(value) }\n"
+      }
+    ],
+    [
+      "multi",
+      {
+        "main.xsh": "use helper\nproc local() { reveal_type(true) }\nif true { reveal_type(1) }\n",
+        "helper.xsh": "##! Helper module.\nproc first() { reveal_type(\"x\") }\nproc second() { reveal_type(2) }\n"
+      }
+    ],
+    [
+      "two-local",
+      {
+        "main.xsh": "proc first() { reveal_type(true); reveal_type(1) }\nproc second() { reveal_type(\"x\") }\n"
+      }
+    ],
+    [
+      "import-let",
+      {
+        "main.xsh": "use helper\n",
+        "helper.xsh": "##! Module.\nlet value = reveal_type(1)\n"
+      }
+    ],
+    [
+      "default",
+      {
+        "main.xsh": "proc go(value: Unit = reveal_type(1)) {}\n"
+      }
+    ],
+    [
+      "nested-call",
+      {
+        "main.xsh": "reveal_type(reveal_type(1))\n"
+      }
+    ],
+    [
+      "standalone-semicolon",
+      {
+        "main.xsh": "reveal_type(1); reveal_type(\"x\")\n"
+      }
+    ]
+  ],
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "6aa5": "0ff6b21691ebf308fc036db54ca31915f60fc1f3eb64af1935e09b4791c7d5ab",
+    "candidate": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e"
+  },
+  "results": [
+    {
+      "case": "let-space",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":2,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":2,\"end_column\":1,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":27,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1)    \n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "79f080e7471ed6ceca1fb80dab7bbf34f69d228fd2c3f2798dc5340f6b009015",
+      "err_sha": "4d09f7871ea5753dd17d057bb9fc15b88c29a18b49544655e0d4e81e115b2a1b",
+      "after": {
+        "main.xsh": "let value = reveal_type(1)    \n"
+      }
+    },
+    {
+      "case": "let-space",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":2,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":2,\"end_column\":1,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1)    \n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "4276174397d94cdfdcf91c1db4b643701e102658ab33bd3780d14842681c785c",
+      "err_sha": "b26c2b0081c8683a41ad159fbe5cb7cd6ef2a3055817ff8fb0a3632056628835",
+      "after": {
+        "main.xsh": "let value = reveal_type(1)    \n"
+      }
+    },
+    {
+      "case": "let-space",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "7a1982df42c1adca0dc5e5bede87b723803d4511bc79871078f0638dd170b90c",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "let value = reveal_type(1)    \n"
+      }
+    },
+    {
+      "case": "let-comment",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":27,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1) # comment\n                          ^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "72690799c7d5856f1f2ad8bb734518ce48e6573646b41c7342a30b8b7f02021a",
+      "err_sha": "2b5226aa79b127564c3779c475011672a4558ff7e4f7c97e99d37c775d2de7ba",
+      "after": {
+        "main.xsh": "let value = reveal_type(1) # comment\n"
+      }
+    },
+    {
+      "case": "let-comment",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1) # comment\n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "849e3be585d1841385b3f647957628b1e66b24bc3ab1c10216227a39f1cd1380",
+      "err_sha": "738c410367478b289f37053e0137ee6c2d9b3e319fcea52c0e8edec904a8a394",
+      "after": {
+        "main.xsh": "let value = reveal_type(1) # comment\n"
+      }
+    },
+    {
+      "case": "let-comment",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "7a1982df42c1adca0dc5e5bede87b723803d4511bc79871078f0638dd170b90c",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "let value = reveal_type(1) # comment\n"
+      }
+    },
+    {
+      "case": "let-semicolon",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":27,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1); print 4\n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "72690799c7d5856f1f2ad8bb734518ce48e6573646b41c7342a30b8b7f02021a",
+      "err_sha": "d667cd9df4ccbf681ffc56573ce93f9c44b21ae22cdc97073892e9b6dbab5bcf",
+      "after": {
+        "main.xsh": "let value = reveal_type(1); print 4\n"
+      }
+    },
+    {
+      "case": "let-semicolon",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":28,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1); print 4\n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "849e3be585d1841385b3f647957628b1e66b24bc3ab1c10216227a39f1cd1380",
+      "err_sha": "b8bd2aa5ee1d2df1b29ec25573bc9ea2cfe35846c46e12ddfb28734a51c13d77",
+      "after": {
+        "main.xsh": "let value = reveal_type(1); print 4\n"
+      }
+    },
+    {
+      "case": "let-semicolon",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "7a1982df42c1adca0dc5e5bede87b723803d4511bc79871078f0638dd170b90c",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "let value = reveal_type(1); print 4\n"
+      }
+    },
+    {
+      "case": "let-eof",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":27,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1)\n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "532c2be297ed59c7574fb9d1f3463c896cd6ff477549ba585d9b8b220b0badea",
+      "err_sha": "27d083c482978e353debe84e3c406828059577f93f1a4183d2072e1676106f1c",
+      "after": {
+        "main.xsh": "let value = reveal_type(1)"
+      }
+    },
+    {
+      "case": "let-eof",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  let value = reveal_type(1)\n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "bfdd81e546c001ae893189fd713eebd1f859cca3661b57b3fb0628caa74fc8d1",
+      "err_sha": "aac9d6a762a3a897b35a9b9c81ae5230b5136d5e3ef757781872d1a46be91ec0",
+      "after": {
+        "main.xsh": "let value = reveal_type(1)"
+      }
+    },
+    {
+      "case": "let-eof",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "7a1982df42c1adca0dc5e5bede87b723803d4511bc79871078f0638dd170b90c",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "let value = reveal_type(1)"
+      }
+    },
+    {
+      "case": "if-space",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":11,\"end_line\":1,\"end_column\":25,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:23\n  if true { reveal_type(1) }    \n                        ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e30501c1bab7a4033a47a274855b57bb6b7876aa99cd66ca0c0f085570663d50",
+      "err_sha": "fb72d1c2b5489d31a0875415796bcb64a0695fea1f5da92a3c8f9ff62e721fc0",
+      "after": {
+        "main.xsh": "if true { reveal_type(1) }    \n"
+      }
+    },
+    {
+      "case": "if-space",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:23\n  if true { reveal_type(1) }    \n                        ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "bfdd81e546c001ae893189fd713eebd1f859cca3661b57b3fb0628caa74fc8d1",
+      "err_sha": "fb72d1c2b5489d31a0875415796bcb64a0695fea1f5da92a3c8f9ff62e721fc0",
+      "after": {
+        "main.xsh": "if true { reveal_type(1) }    \n"
+      }
+    },
+    {
+      "case": "if-space",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":24,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":24,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "495ddeecf8b973d8aee5a4f666a8d11fea5f4854780957372c93fb1fcd3e5742",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "if true { reveal_type(1) }    \n"
+      }
+    },
+    {
+      "case": "if-comment",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":11,\"end_line\":1,\"end_column\":25,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:23\n  if true { reveal_type(1) } # comment\n                        ^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e30501c1bab7a4033a47a274855b57bb6b7876aa99cd66ca0c0f085570663d50",
+      "err_sha": "f15d7c36fd6ce7dfe15f0d5e49dee0b3f1b2e8e3d454199e7a1bf05fa07cb1ce",
+      "after": {
+        "main.xsh": "if true { reveal_type(1) } # comment\n"
+      }
+    },
+    {
+      "case": "if-comment",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":27,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:23\n  if true { reveal_type(1) } # comment\n                        ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "bfdd81e546c001ae893189fd713eebd1f859cca3661b57b3fb0628caa74fc8d1",
+      "err_sha": "2ce219f2604d412af7ec8cadfc50a7f9a08f73b5617578616d9c194cef137413",
+      "after": {
+        "main.xsh": "if true { reveal_type(1) } # comment\n"
+      }
+    },
+    {
+      "case": "if-comment",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":24,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":24,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "495ddeecf8b973d8aee5a4f666a8d11fea5f4854780957372c93fb1fcd3e5742",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "if true { reveal_type(1) } # comment\n"
+      }
+    },
+    {
+      "case": "paren",
+      "product": "b293",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:14\n  (reveal_type(1))\n               ^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "f8c38b5ecbb7bdb6dd11cca26efa41a5684283ce7499c4359c3c94467df1d5e7",
+      "after": {
+        "main.xsh": "(reveal_type(1))\n"
+      }
+    },
+    {
+      "case": "paren",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"check.redundant-parens\",\"severity\":\"error\",\"message\":\"parentheses do not change how this expression parses\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":17,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":17,\"text\":\"remove these parentheses\"}],\"notes\":[],\"helps\":[\"remove the parentheses\"],\"fixes\":[{\"message\":\"remove the parentheses\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":17,\"start_offset\":0,\"end_offset\":16,\"replacement\":\"reveal_type(1)\"}]}\n",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "out_sha": "0f626348c5632f2a579027ca8153d8c5ce907e4baf81ba75fa70d6fc41a6a938",
+      "err_sha": "0239ac69a1c0d51a771ba726c24ddad8af0aec66541d07f95d361f4c8e19c564",
+      "after": {
+        "main.xsh": "(reveal_type(1))\n"
+      }
+    },
+    {
+      "case": "paren",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":15,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "0f6a4ddffff8f101526dc64cdc359ea752ec42122155f3000d4936060f36c3d2",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "(reveal_type(1))\n"
+      }
+    },
+    {
+      "case": "assign",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":9,\"end_line\":2,\"end_column\":23,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:2:21\n  value = reveal_type(1)\n                      ^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "a733314d4534e5ae3546c4aa8ddb148eaf326e59f5c01df7f8ee225254edce6b",
+      "err_sha": "59466a83ade7ee7bd7bb9ee35df79a6660a157ee13584e7af754a5af7184d47a",
+      "after": {
+        "main.xsh": "var value = ()\nvalue = reveal_type(1)\n"
+      }
+    },
+    {
+      "case": "assign",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:2:21\n  value = reveal_type(1)\n                      ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "dcade69d2bf63e6d12bcd516e6124eed26e6991dd0c4409615ef543ce9b4bf53",
+      "err_sha": "b26276e7103ed86da1a2af352f928e0d719bc59d7ef9782b69fab2b78b5d37c0",
+      "after": {
+        "main.xsh": "var value = ()\nvalue = reveal_type(1)\n"
+      }
+    },
+    {
+      "case": "assign",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":21,\"end_line\":2,\"end_column\":22,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":21,\"end_line\":2,\"end_column\":22,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "35f5a9fe85e7b1ec8beebabb0f4099d9cb098524cf8d2b5da6d54778bf4e279a",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "var value = ()\nvalue = reveal_type(1)\n"
+      }
+    },
+    {
+      "case": "loop",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":40,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":40,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":20,\"end_line\":1,\"end_column\":38,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:32\n  for value in [1] { reveal_type(value) }\n                                 ^^^^^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "c1911a064a6fba62130cd7b4149cf62c7f78ed7785c850f2275e24dd19da8471",
+      "err_sha": "503f47bf29b4dde792de2c899c8085a323e11577824106c1bc0e45ad72b36042",
+      "after": {
+        "main.xsh": "for value in [1] { reveal_type(value) }\n"
+      }
+    },
+    {
+      "case": "loop",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `top_level_boundary_blocker`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":40,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":40,\"text\":\"indexed IR could not encode `top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:32\n  for value in [1] { reveal_type(value) }\n                                 ^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "d857dc6c00aac4218027832e5844d5c0ac72a442e817ecc585e7dac6938c584a",
+      "err_sha": "6c64bf10174537402569bf8f4e7953e236a5fa68ec21f64386caa1a81c9201ae",
+      "after": {
+        "main.xsh": "for value in [1] { reveal_type(value) }\n"
+      }
+    },
+    {
+      "case": "loop",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":37,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":37,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "c4ea70baf3b601c10a74dbf21623f41ca19cd2140d3495bf57f87bf2495cad8b",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "for value in [1] { reveal_type(value) }\n"
+      }
+    },
+    {
+      "case": "multi",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":27,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":33,\"text\":\"checker-only directive\"}],\"notes\":[\"this function cannot be compiled yet: call `reveal_type`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Str\n  helper.xsh:2:28\n  proc first() { reveal_type(\"x\") }\n                             ^^^ expression has this type\n\nnote[check.reveal-type]: revealed type: Int\n  helper.xsh:3:29\n  proc second() { reveal_type(2) }\n                              ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Bool\n  main.xsh:2:28\n  proc local() { reveal_type(true) }\n                             ^^^^ expression has this type\n\nnote[check.reveal-type]: revealed type: Int\n  main.xsh:3:23\n  if true { reveal_type(1) }\n                        ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "732d09d56a9413428fcf852b5fac0da9d42fab4a829989108b68354fb9312a97",
+      "err_sha": "792340e1034159cbd2e270264770d1cfe14b0c2a05fbd2b6b659efc46bfb7c4c",
+      "after": {
+        "main.xsh": "use helper\nproc local() { reveal_type(true) }\nif true { reveal_type(1) }\n",
+        "helper.xsh": "##! Helper module.\nproc first() { reveal_type(\"x\") }\nproc second() { reveal_type(2) }\n"
+      }
+    },
+    {
+      "case": "multi",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"this function cannot be compiled yet: call `reveal_type`\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":27,\"text\":\"this function cannot be compiled yet: call `reveal_type`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Str\n  helper.xsh:2:28\n  proc first() { reveal_type(\"x\") }\n                             ^^^ expression has this type\n\nnote[check.reveal-type]: revealed type: Int\n  helper.xsh:3:29\n  proc second() { reveal_type(2) }\n                              ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Bool\n  main.xsh:2:28\n  proc local() { reveal_type(true) }\n                             ^^^^ expression has this type\n\nnote[check.reveal-type]: revealed type: Int\n  main.xsh:3:23\n  if true { reveal_type(1) }\n                        ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "44b2f3c4d64aeca248342d3b6ce3a7256605346cd9ea21876798646e95c5a967",
+      "err_sha": "792340e1034159cbd2e270264770d1cfe14b0c2a05fbd2b6b659efc46bfb7c4c",
+      "after": {
+        "main.xsh": "use helper\nproc local() { reveal_type(true) }\nif true { reveal_type(1) }\n",
+        "helper.xsh": "##! Helper module.\nproc first() { reveal_type(\"x\") }\nproc second() { reveal_type(2) }\n"
+      }
+    },
+    {
+      "case": "multi",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Str\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":28,\"end_line\":2,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":28,\"end_line\":2,\"end_column\":31,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"helper.xsh\",\"start_line\":3,\"start_column\":29,\"end_line\":3,\"end_column\":30,\"labels\":[{\"style\":\"primary\",\"file\":\"helper.xsh\",\"start_line\":3,\"start_column\":29,\"end_line\":3,\"end_column\":30,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Bool\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":28,\"end_line\":2,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":28,\"end_line\":2,\"end_column\":32,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":3,\"start_column\":23,\"end_line\":3,\"end_column\":24,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":3,\"start_column\":23,\"end_line\":3,\"end_column\":24,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "3d6c4623e76cc7fff412feaaa266be0c4654a89e11f8938e34f09c51f3d70ca7",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "use helper\nproc local() { reveal_type(true) }\nif true { reveal_type(1) }\n",
+        "helper.xsh": "##! Helper module.\nproc first() { reveal_type(\"x\") }\nproc second() { reveal_type(2) }\n"
+      }
+    },
+    {
+      "case": "two-local",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":46,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":46,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":49,\"text\":\"checker-only directive\"}],\"notes\":[\"this function cannot be compiled yet: call `reveal_type`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Bool\n  main.xsh:1:28\n  proc first() { reveal_type(true); reveal_type(1) }\n                             ^^^^ expression has this type\n\nnote[check.reveal-type]: revealed type: Int\n  main.xsh:1:47\n  proc first() { reveal_type(true); reveal_type(1) }\n                                                ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Str\n  main.xsh:2:29\n  proc second() { reveal_type(\"x\") }\n                              ^^^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "6c311d1b0204e2853bdb258be888cc275fc2abe42d9b14f7fa43ae655e75b6d9",
+      "err_sha": "8634b6906e99e26f700cd9c06beefbd2cf60bba274b45ac07e0eca49ff0e173e",
+      "after": {
+        "main.xsh": "proc first() { reveal_type(true); reveal_type(1) }\nproc second() { reveal_type(\"x\") }\n"
+      }
+    },
+    {
+      "case": "two-local",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"this function cannot be compiled yet: call `reveal_type`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":46,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":46,\"text\":\"this function cannot be compiled yet: call `reveal_type`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Bool\n  main.xsh:1:28\n  proc first() { reveal_type(true); reveal_type(1) }\n                             ^^^^ expression has this type\n\nnote[check.reveal-type]: revealed type: Int\n  main.xsh:1:47\n  proc first() { reveal_type(true); reveal_type(1) }\n                                                ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Str\n  main.xsh:2:29\n  proc second() { reveal_type(\"x\") }\n                              ^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "651b9684fc631ee483ae79772aeb2a7c05b8d2a9b958d9ae0dddaf22baaaed6a",
+      "err_sha": "96e3271e7cd80c84f703922e67247836c092ad321ce00360ef0dce48d6aa1515",
+      "after": {
+        "main.xsh": "proc first() { reveal_type(true); reveal_type(1) }\nproc second() { reveal_type(\"x\") }\n"
+      }
+    },
+    {
+      "case": "two-local",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Bool\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":28,\"end_line\":1,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":28,\"end_line\":1,\"end_column\":32,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":47,\"end_line\":1,\"end_column\":48,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":47,\"end_line\":1,\"end_column\":48,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Str\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":29,\"end_line\":2,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":2,\"start_column\":29,\"end_line\":2,\"end_column\":32,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "ecfc523a7fb305e2d5ef791d196ee52ba847074026b20b7929fa490e3e8eb3f6",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "proc first() { reveal_type(true); reveal_type(1) }\nproc second() { reveal_type(\"x\") }\n"
+      }
+    },
+    {
+      "case": "import-let",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":13,\"end_line\":2,\"end_column\":27,\"text\":\"checker-only directive\"}],\"notes\":[\"indexed IR could not encode `module_top_level_boundary_blocker`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  helper.xsh:2:25\n  let value = reveal_type(1)\n                          ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "1087370d3d0345ba0f93f99bd28ff7fd5885feab6646b672eb9847b831de4c19",
+      "err_sha": "b79b1d2937d54a60d22d538d0c46bb4aaef44c457a369b4a04b9623b9a3325e8",
+      "after": {
+        "main.xsh": "use helper\n",
+        "helper.xsh": "##! Module.\nlet value = reveal_type(1)\n"
+      }
+    },
+    {
+      "case": "import-let",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"indexed IR could not encode `module_top_level_boundary_blocker`\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":1,\"end_line\":3,\"end_column\":1,\"text\":\"indexed IR could not encode `module_top_level_boundary_blocker`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  helper.xsh:2:25\n  let value = reveal_type(1)\n                          ^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e968a614480129597412823d874b3eeaf0bfe986d45cc0337706c24089b48cce",
+      "err_sha": "4f5ed4a7a08fc15e5f20d003b8675c0981524e084ed7be6becd944a4c7a3375e",
+      "after": {
+        "main.xsh": "use helper\n",
+        "helper.xsh": "##! Module.\nlet value = reveal_type(1)\n"
+      }
+    },
+    {
+      "case": "import-let",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":25,\"end_line\":2,\"end_column\":26,\"labels\":[{\"style\":\"primary\",\"file\":\"helper.xsh\",\"start_line\":2,\"start_column\":25,\"end_line\":2,\"end_column\":26,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "2b92562c3c1553500f50c1b14f1a4e639b1c18b7e9727df39bd5887c68cd8d52",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "use helper\n",
+        "helper.xsh": "##! Module.\nlet value = reveal_type(1)\n"
+      }
+    },
+    {
+      "case": "default",
+      "product": "b293",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":34,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":34,\"text\":\"cannot prepare code containing a nested `reveal_type`; use a standalone top-level call in `xsht check`\"},{\"style\":\"secondary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":37,\"text\":\"checker-only directive\"}],\"notes\":[\"this function cannot be compiled yet: call `reveal_type`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:35\n  proc go(value: Unit = reveal_type(1)) {}\n                                    ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e7081df4ff6ddeb6ade8aab42d5a2178aadd7a0a9255316b89298f1c9fb1b232",
+      "err_sha": "8201aac134a72b4449ee61eaee5caeeacdd22b415ded9d2c25c731ff7398202f",
+      "after": {
+        "main.xsh": "proc go(value: Unit = reveal_type(1)) {}\n"
+      }
+    },
+    {
+      "case": "default",
+      "product": "6aa5",
+      "rc": 2,
+      "stdout": "{\"code\":\"compact.indexed-build\",\"severity\":\"error\",\"message\":\"this function cannot be compiled yet: call `reveal_type`\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":34,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":34,\"text\":\"this function cannot be compiled yet: call `reveal_type`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:35\n  proc go(value: Unit = reveal_type(1)) {}\n                                    ^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "a516ccb6b154ed323ee1ca3e020e1754d74bfeb641184c5d44c4fbee2ab8f6e4",
+      "err_sha": "8201aac134a72b4449ee61eaee5caeeacdd22b415ded9d2c25c731ff7398202f",
+      "after": {
+        "main.xsh": "proc go(value: Unit = reveal_type(1)) {}\n"
+      }
+    },
+    {
+      "case": "default",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":36,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":36,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "6936b8967d938b5f6983c72b089ddc0d2cda85b91b287822db9f3ef2998b0014",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "proc go(value: Unit = reveal_type(1)) {}\n"
+      }
+    },
+    {
+      "case": "nested-call",
+      "product": "b293",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  reveal_type(reveal_type(1))\n                          ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Unit\n  main.xsh:1:13\n  reveal_type(reveal_type(1))\n              ^^^^^^^^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "c8d77973a7360c4ead49673835d66214dee44b212f55cf6bde1e3d145d902235",
+      "after": {
+        "main.xsh": "reveal_type(reveal_type(1))\n"
+      }
+    },
+    {
+      "case": "nested-call",
+      "product": "6aa5",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:25\n  reveal_type(reveal_type(1))\n                          ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Unit\n  main.xsh:1:13\n  reveal_type(reveal_type(1))\n              ^^^^^^^^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "4bd0fead0d72e1209559cf5395f01780d7c08fb903f0c3cc11860df9f9957a4e",
+      "after": {
+        "main.xsh": "reveal_type(reveal_type(1))\n"
+      }
+    },
+    {
+      "case": "nested-call",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Unit\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":27,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "f9bcacc580b39bf8aa01c5f190daf941b4a04556721abe5cf23f9fd4a16680d4",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "reveal_type(reveal_type(1))\n"
+      }
+    },
+    {
+      "case": "standalone-semicolon",
+      "product": "b293",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:13\n  reveal_type(1); reveal_type(\"x\")\n              ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Str\n  main.xsh:1:29\n  reveal_type(1); reveal_type(\"x\")\n                              ^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "14fe89306ab93af75cd5e40d3b6676679fe631eb5a579b4563a28a360d81a33c",
+      "after": {
+        "main.xsh": "reveal_type(1); reveal_type(\"x\")\n"
+      }
+    },
+    {
+      "case": "standalone-semicolon",
+      "product": "6aa5",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "note[check.reveal-type]: revealed type: Int\n  main.xsh:1:13\n  reveal_type(1); reveal_type(\"x\")\n              ^ expression has this type\n\nnote[check.reveal-type]: revealed type: Str\n  main.xsh:1:29\n  reveal_type(1); reveal_type(\"x\")\n                              ^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "764147eda07866ec8c78c2c3e8fa3742c74262495804ffcbbe44437f659dbdcd",
+      "after": {
+        "main.xsh": "reveal_type(1); reveal_type(\"x\")\n"
+      }
+    },
+    {
+      "case": "standalone-semicolon",
+      "product": "candidate",
+      "rc": 0,
+      "stdout": "{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Int\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":13,\"end_line\":1,\"end_column\":14,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.reveal-type\",\"severity\":\"note\",\"message\":\"revealed type: Str\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":29,\"end_line\":1,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"main.xsh\",\"start_line\":1,\"start_column\":29,\"end_line\":1,\"end_column\":32,\"text\":\"expression has this type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "782e10e38813976b2f77005d179ec15f66861a776fbbad6958f95fa783bb8c7e",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": {
+        "main.xsh": "reveal_type(1); reveal_type(\"x\")\n"
+      }
+    }
+  ]
+}

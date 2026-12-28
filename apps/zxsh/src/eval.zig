@@ -401,6 +401,11 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
 pub const TestCoverage = struct {
     code: []const ir.Inst,
     bits: []u8,
+    /// When set, only real source observation PCs are recorded.
+    source_pc_mask: ?[]const u8 = null,
+    /// Only observed child scripts need counted dispatches, separate from the
+    /// native test runner's boolean hit map.
+    source_counts: ?[]u64 = null,
 
     pub fn size(code: []const ir.Inst) usize {
         return (code.len + 7) / 8;
@@ -410,6 +415,17 @@ pub const TestCoverage = struct {
         if (code.ptr != self.code.ptr) return;
         const mask = @as(u8, 1) << @as(u3, @truncate(pc));
         _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+    }
+
+    fn markSource(self: TestCoverage, code: []const ir.Inst, pc: usize) void {
+        const source_mask = self.source_pc_mask orelse return;
+        if (code.ptr != self.code.ptr or code.len != self.code.len) return;
+        const mask = @as(u8, 1) << @as(u3, @truncate(pc));
+        if (source_mask[pc / 8] & mask != 0) {
+            _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+            if (self.source_counts) |counts|
+                _ = @atomicRmw(u64, &counts[pc], .Add, 1, .monotonic);
+        }
     }
 };
 
@@ -424,6 +440,8 @@ pub const ScriptHost = struct {
     temp_root: []const u8,
     /// XSH_MODULE_PATH for the test and nested scripts, before their own overrides.
     module_path: ?[]const u8 = null,
+    /// Parent-authenticated persistent child for one measured test.
+    coverage_child: ?struct { path: []const u8, directory: []const u8 } = null,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
     deadline: std.Io.Timeout,
@@ -27553,11 +27571,14 @@ const Machine = struct {
             try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
-            if (self.host.test_coverage) |hits| {
-                if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
+            const coverage = self.host.test_coverage;
+            if (coverage) |hits| {
+                if (hits.source_pc_mask == null and (inst.checkpoint or frame.pc == 0))
+                    hits.mark(self.p.code, f.code.start + frame.pc);
             }
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
+            if (coverage) |hits| hits.markSource(self.p.code, f.code.start + frame.pc);
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
@@ -33800,7 +33821,8 @@ const Machine = struct {
         const relaying = !observing and self.host.preparation_observation != null;
         var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
         defer trace_env.deinit(self.heap);
-        if (flags.overlays != 0 or observing or relaying) {
+        const coverage_child = if (self.host.scripts) |scripts| scripts.coverage_child else null;
+        if (flags.overlays != 0 or observing or relaying or coverage_child != null) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
@@ -33820,6 +33842,17 @@ const Machine = struct {
         else
             null;
         const executable = try resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
+        if (coverage_child) |coverage| {
+            // The supervisor admits only a direct, bound run.text child. Do
+            // not export the reserved trace directory to any other process.
+            const script_host = self.host.scripts.?;
+            if (form != .text or argv.len != 2 or !std.mem.eql(u8, target, script_host.xsh_bin) or
+                !std.mem.eql(u8, argv[1], coverage.path) or !std.mem.eql(u8, self.cwd, self.process_cwd) or
+                !std.fs.path.isAbsolute(coverage.directory) or executable != .path or
+                !(try sameExecutable(scratch.allocator(), script_host.xsh_bin, executable.path)))
+                return self.fail(.{ .test_stop = .{ .skip = false, .message = "child coverage invocation does not match admitted source" } });
+            try environment.?.put(@import("coverage_child_wire.zig").env_name, coverage.directory);
+        }
         if (executable != .path) {
             if (unchecked_status) {
                 self.store(&s[inst.a], try self.execStatus(scratch.allocator(), executable, target));
