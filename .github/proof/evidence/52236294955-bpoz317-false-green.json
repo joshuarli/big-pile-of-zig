@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "run": 52236294955,
+  "job": 161535247611,
+  "driver": "6f3dc364a95524b4c3fc1ca88d7bf3148388894f",
+  "artifact": {
+    "id": 18026875332,
+    "size": 2901,
+    "sha256": "d838a6f5f21fa434b24422738985434989bf92e71cc0bff947f95a055a80b968"
+  },
+  "zip_members": [
+    "bpoz-revision",
+    "bpoz-tree",
+    "foundation-image-recipe.diff",
+    "foundation-inputs.sha256",
+    "foundation-revision",
+    "foundation-tree",
+    "historical-image-recipe.revision",
+    "historical-image-recipe.sha256",
+    "host",
+    "image",
+    "proof.log",
+    "proof.status"
+  ],
+  "proof_status": 0,
+  "proof_log_bytes": 0,
+  "expected_zon_present": false,
+  "observed": "GitHub green only; Docker omitted -i, bash -s got EOF, inner native commands were never executed; outer exact source/lock checks and image pull succeeded. No actual recording or qualification.",
+  "fix": "Enable stdin and fail closed on missing terminal marker and receipt files."
+}

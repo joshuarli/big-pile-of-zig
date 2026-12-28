@@ -34,3 +34,15 @@ pass and old macOS fixture byte-identical. Archive actual generated
 expected.zon plus checksums/logs; no automated source writes or merge.
 
 Activation branch proof/bpoz317-sparse-copy; draft branch does not trigger.
+
+## Original wrapper false green
+
+Run 52236294955 / job 161535247611 reported success and pulled the actual pinned
+historical OCI image, but independently verified artifact 18026875332
+(2901 bytes, SHA-256 d838a6f5f21fa434b24422738985434989bf92e71cc0bff947f95a055a80b968)
+contained only outer source/image metadata, empty proof.log and proof.status 0.
+No preflight, build, oracle record or check, Zig replay or expected.zon exists.
+The first wrapper omitted Docker's -i, so bash -s read EOF and returned 0.
+This was a false green, not a qualifying result. Successor passes -i and
+requires all actual evidence artifacts, distinct raw container status, explicit
+terminal marker, old fixture checksum comparison and actual replay pass.
