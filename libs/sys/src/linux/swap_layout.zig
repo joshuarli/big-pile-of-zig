@@ -39,12 +39,24 @@ pub const Layout = struct {
 /// page instead of silently truncating a huge area. Entropy is copied
 /// verbatim, as in XSH; it is not reformatted as a UUID version.
 pub fn prepare(size: u64, page_size: u32, entropy: UuidEntropy) Error!Layout {
+    const Fixed = struct {
+        bytes: UuidEntropy,
+        pub fn next(self: @This()) error{}!UuidEntropy {
+            return self.bytes;
+        }
+    };
+    return prepareWithEntropy(size, page_size, Fixed{ .bytes = entropy });
+}
+
+/// Validate all geometry before requesting entropy or preparing mutable bytes.
+pub fn prepareWithEntropy(size: u64, page_size: u32, provider: anytype) !Layout {
     if (page_size < 4096 or page_size > 65536 or !std.math.isPowerOfTwo(page_size)) {
         return error.InvalidPageSize;
     }
     const pages = size / page_size;
     if (pages < 10) return error.SwapAreaTooSmall;
     const last_page = std.math.cast(u32, pages - 1) orelse return error.LastPageOutOfRange;
+    const entropy = try provider.next();
     var layout = Layout{
         .header = @splat(0),
         .magic_offset = @as(u64, page_size) - magic.len,
@@ -53,6 +65,14 @@ pub fn prepare(size: u64, page_size: u32, entropy: UuidEntropy) Error!Layout {
     std.mem.writeInt(u32, layout.header[4..8], last_page, .little);
     @memcpy(layout.header[uuid_offset..][0..entropy.len], &entropy);
     return layout;
+}
+
+/// Commit the fixed, ordered patches to an explicitly caller-owned writer
+/// and synchronize once. A failure stops the sequence immediately; partial
+/// IO before that error is not disguised as an atomic rollback.
+pub fn applyPrepared(layout: *const Layout, writer: anytype) !void {
+    for (layout.patches()) |patch| try writer.writeAt(patch.offset, patch.bytes);
+    try writer.sync();
 }
 
 /// Apply an already-validated layout only to a mutable byte slice. Every
@@ -156,4 +176,60 @@ test "swap fixture is recognized by the independent block-signature scanner" {
     try testing.expectEqual(signatures.Format.swap, item.format);
     try testing.expectEqual(signatures.Kind.filesystem, item.kind);
     try testing.expectEqualStrings("SWAPSPACE2", item.magic);
+}
+
+const MockEntropy = struct {
+    calls: usize = 0,
+    failed: bool = false,
+
+    pub fn next(self: *MockEntropy) error{Unavailable}!UuidEntropy {
+        self.calls += 1;
+        if (self.failed) return error.Unavailable;
+        return fixed_entropy;
+    }
+};
+const MockWriter = struct {
+    calls: usize = 0,
+    fail_at: usize = 4,
+    layout: *const Layout,
+
+    pub fn writeAt(self: *MockWriter, offset: u64, bytes: []const u8) error{WriteError}!void {
+        const index = self.calls;
+        self.calls += 1;
+        const expected = self.layout.patches()[index];
+        std.debug.assert(offset == expected.offset and std.mem.eql(u8, bytes, expected.bytes));
+        if (index == self.fail_at) return error.WriteError;
+    }
+
+    pub fn sync(self: *MockWriter) error{SyncError}!void {
+        std.debug.assert(self.calls == 3);
+        self.calls += 1;
+        if (self.fail_at == 3) return error.SyncError;
+    }
+};
+
+test "swap layout writer validates entropy and stops each ordered failure before later IO" {
+    var entropy: MockEntropy = .{};
+    try testing.expectError(error.InvalidPageSize, prepareWithEntropy(40960, 512, &entropy));
+    try testing.expectError(error.SwapAreaTooSmall, prepareWithEntropy(40959, 4096, &entropy));
+    try testing.expectError(error.LastPageOutOfRange, prepareWithEntropy(std.math.maxInt(u64), 4096, &entropy));
+    try testing.expectEqual(@as(usize, 0), entropy.calls);
+    entropy.failed = true;
+    try testing.expectError(error.Unavailable, prepareWithEntropy(40960, 4096, &entropy));
+    try testing.expectEqual(@as(usize, 1), entropy.calls);
+    entropy.failed = false;
+    const layout = try prepareWithEntropy(40960, 4096, &entropy);
+    try testing.expectEqualDeep(try prepare(40960, 4096, fixed_entropy), layout);
+    try testing.expectEqual(@as(usize, 2), entropy.calls);
+    for (0..3) |stop| {
+        var writer: MockWriter = .{ .fail_at = stop, .layout = &layout };
+        try testing.expectError(error.WriteError, applyPrepared(&layout, &writer));
+        try testing.expectEqual(stop + 1, writer.calls);
+    }
+    var writer: MockWriter = .{ .fail_at = 3, .layout = &layout };
+    try testing.expectError(error.SyncError, applyPrepared(&layout, &writer));
+    try testing.expectEqual(@as(usize, 4), writer.calls);
+    writer = .{ .layout = &layout };
+    try applyPrepared(&layout, &writer);
+    try testing.expectEqual(@as(usize, 4), writer.calls);
 }
