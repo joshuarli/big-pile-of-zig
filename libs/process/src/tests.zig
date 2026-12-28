@@ -222,7 +222,7 @@ test "spawn inherits an explicitly selected file without changing parent flags" 
     try testing.expect(initial >= 0);
     try testing.expect(c.fcntl(file.handle, c.F.SETFD, initial | c.FD_CLOEXEC) >= 0);
     var number: [16]u8 = undefined;
-    const fd = try std.fmt.bufPrint(&number, "{d}", .{file.handle});
+    const fd = try std.mem.print(&number, "{d}", .{file.handle});
     var child = try process.Child.spawn(testing.allocator, io, .{
         .argv = &.{ "/bin/sh", "-c", "eval \"printf child >&$1\"", "sh", fd },
         .inherited_file = file,
@@ -292,7 +292,7 @@ test "a child enters its Landlock ruleset and keeps no other descriptor" {
     try testing.expectEqual(linux.E.SUCCESS, linux.errno(root));
     defer _ = linux.close(@intCast(root));
     const Rule = extern struct { access: u64 align(4), parent: i32 };
-    const rule: Rule = .{ .access = 1 << 0 | 1 << 2 | 1 << 3, .parent = @intCast(root) };
+    const rule: Rule = .{ .access = (1 << 0) | (1 << 2) | (1 << 3), .parent = @intCast(root) };
     try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.syscall4(.landlock_add_rule, @intCast(made), 1, @intFromPtr(&rule), 0)));
     var child = try process.Child.spawn(testing.allocator, io, .{
         .argv = &.{ "/bin/sh", "-c", "ls /proc/self/fd | wc -l; echo x 2>/dev/null >made || echo denied; grep NoNewPrivs /proc/self/status" },
@@ -375,13 +375,13 @@ test "cancelling a child in an inherited process group signals only its pid" {
 fn startedDescendant(child: *process.Child) !c.pid_t {
     var buffer: [32]u8 = undefined;
     var len: usize = 0;
-    while (std.mem.indexOfScalar(u8, buffer[0..len], '\n') == null) {
+    while (std.mem.findScalar(u8, buffer[0..len], '\n') == null) {
         if (len == buffer.len) return error.StreamTooLong;
         const count = c.read(child.stdout.?.handle, buffer[len..].ptr, buffer.len - len);
         if (count <= 0) return error.EndOfStream;
         len += @intCast(count);
     }
-    return std.fmt.parseInt(c.pid_t, buffer[0..std.mem.indexOfScalar(u8, buffer[0..len], '\n').?], 10);
+    return std.fmt.parseInt(c.pid_t, buffer[0..std.mem.findScalar(u8, buffer[0..len], '\n').?], 10);
 }
 
 fn awaitGone(io: std.Io, pid: c.pid_t) !bool {
