@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "historical_partition_available": false,
+  "prior_observed_partition_source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "prior_observed_partition_artifact": 18022725654,
+  "current_partition_rows": 1164,
+  "all_prior_observed_gap_ids_exact": true,
+  "protected_git_blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae",
+  "old_protected_git_blob": "311b2cde0a4e3335fe857589c47cc95063021231",
+  "reference_inventory_git_blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+  "independent_first_pending": true,
+  "qualification_pending": true,
+  "artifact": {
+    "id": 18029324251,
+    "size": 1786403,
+    "sha": "4cf9bceae71c916ffe76a96ea74f2ec007a372fe2d890535a156d971e20f521f",
+    "mode": "second",
+    "sha256": "4cf9bceae71c916ffe76a96ea74f2ec007a372fe2d890535a156d971e20f521f",
+    "tar_sha256": "750bb87c6ba37582a5be3c25c046643e3e9bf68b1cdf926bf9c4a165c8e230d4",
+    "tar_size": 14039040,
+    "members": 254,
+    "crc": true
+  },
+  "meta": {
+    "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+    "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": true,
+    "origin": "restored-exact-build-artifact",
+    "producer_artifact": 18027959571,
+    "runner": "GitHub Actions 1000072508",
+    "run": "52245273144",
+    "attempt": "1",
+    "mode": "second"
+  },
+  "fixture": "f02427d0ba223c2e4791bfd7b194cad76a266a2f95c8d2fd56fbee87cc078b09 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]\n",
+  "native_receipt": "20261228T071027Z-native-55",
+  "native_receipt_sha256": "db1a49c3034818abd4f9cc4dc09e7725d98850c049cb40c213a403c3a073266e",
+  "status": 1,
+  "counts": {
+    "files": 1338,
+    "tests": 18939,
+    "passed": 17421,
+    "skipped": 354,
+    "unsupported": 1072,
+    "differ": 87,
+    "rejected": 0,
+    "missing": 0,
+    "extra": 0,
+    "spurious": 4,
+    "needs_environment": 1,
+    "upstream_race": 0,
+    "not_ratcheted": 0,
+    "slow_in_reference": 0,
+    "ratchet": "new"
+  },
+  "case_set": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+  "protected": 17774,
+  "old_protected": 16797,
+  "lost": [],
+  "historicalLost": [],
+  "gains": [
+    {
+      "id": "core/tests/test-ss.xsh::test_ss_filter_expressions_combine_ports_and_prefixes",
+      "reference": "passed",
+      "actual": "passed"
+    }
+  ],
+  "prior_observed_added": [],
+  "prior_observed_removed": [],
+  "native_log_summary": [
+    "zxsh-parity: native tests at b29303014216eda9e3ec3625f37d1b89d9003c34, against recorded linux-x86-64-musl outcomes: 18939 tests in 1338 files: 17421 passed as recorded, 354 skipped as recorded, 1072 unsupported, 87 differ, 0 in rejected files, 0 missing, 0 extra, 4 spurious",
+    "zxsh-parity: native cases needing environment: 1",
+    "zxsh-parity: native upstream races: 0; passed but excluded from ratchet: 0",
+    "zxsh-parity: ratchet: 17774 ids in the baseline, 0 lost, 1 new"
+  ],
+  "live": {
+    "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home": "failed"
+  }
+}
