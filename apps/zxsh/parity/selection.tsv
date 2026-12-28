@@ -6073,3 +6073,16 @@ local/bpoz287/loop-for	local:cases/bpoz287-loop/for.xsh	[]	{}	xsht-check
 local/bpoz287/loop-value	local:cases/bpoz287-loop/value.xsh	[]	{}	xsht-check
 local/bpoz287/loop-positive	local:cases/bpoz287-loop/positive.xsh	[]	{}	xsht-check
 local/bpoz287/loop-empty-equality	local:cases/bpoz287-loop/empty-equality.xsh	[]
+
+local/bpoz288/records	local:cases/bpoz288-list-pattern/records.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/alternatives	local:cases/bpoz288-list-pattern/alternatives.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/literals	local:cases/bpoz288-list-pattern/literals.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/test-binding	local:cases/bpoz288-list-pattern/test-binding.xsh	[]	{}	xsht-check
+local/bpoz288/test-rest-binding	local:cases/bpoz288-list-pattern/test-rest-binding.xsh	[]	{}	xsht-check
+local/bpoz288/test-record-binding	local:cases/bpoz288-list-pattern/test-record-binding.xsh	[]	{}	xsht-check
+local/bpoz288/alternative-mismatch	local:cases/bpoz288-list-pattern/alternative-mismatch.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-subject	local:cases/bpoz288-list-pattern/invalid-subject.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-nested-subject	local:cases/bpoz288-list-pattern/invalid-nested-subject.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-record-subject	local:cases/bpoz288-list-pattern/invalid-record-subject.xsh	[]	{}	xsht-check
+local/bpoz288/rest-middle	local:cases/bpoz288-list-pattern/rest-middle.xsh	[]	{}	xsht-check
+local/bpoz288/rest-duplicate	local:cases/bpoz288-list-pattern/rest-duplicate.xsh	[]	{}	xsht-check
