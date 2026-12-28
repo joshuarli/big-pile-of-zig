@@ -186,7 +186,7 @@ test "qualification registry names every case origin and records aggregate cover
     try testing.expectEqual(@as(usize, 146), required_rows);
 
     const cases = try contract.loadAll(alloc, testing.io, ".");
-    try testing.expectEqual(@as(usize, 150), cases.len);
+    try testing.expectEqual(@as(usize, 151), cases.len);
     for (cases) |case| {
         const case_path = try std.fmt.allocPrint(alloc, "{s}/{s}", .{ case.lib, case.name });
         const row = findRow(rows, case_path) orelse return error.CaseMissingFromRegistry;
@@ -197,7 +197,7 @@ test "qualification registry names every case origin and records aggregate cover
         }
         expected_rows += 1;
     }
-    try testing.expectEqual(@as(usize, 150), expected_rows);
+    try testing.expectEqual(@as(usize, 151), expected_rows);
 }
 
 test "fixture validation: recorded digest observations agree with derived vectors" {
