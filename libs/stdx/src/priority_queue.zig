@@ -29,6 +29,7 @@ pub fn Custom(
 ) type {
     return struct {
         const Self = @This();
+        const Heap = std.PriorityQueue(T, *Self, compareView);
 
         /// Smallest integer type that can hold `0..capacity`.
         pub const Index = math.IntFittingRange(0, buffer_capacity);
@@ -64,9 +65,10 @@ pub fn Custom(
         /// at capacity.
         pub fn pushAssumeCapacity(self: *Self, elem: T) void {
             assert(self.len < capacity);
-            self.buffer[self.len] = elem;
+            var heap = self.heapView();
             self.len += 1;
-            self.siftUp(self.len - 1);
+            // The embedded capacity was checked above. Never allocate.
+            heap.push(.failing, elem) catch unreachable;
         }
 
         /// Add each element in `items`, maintaining priority. All or nothing:
@@ -102,28 +104,9 @@ pub fn Custom(
         /// `index < count()`.
         pub fn popIndex(self: *Self, index: usize) T {
             assert(self.len > index);
-            const i: Index = @intCast(index);
-            const last = self.buffer[self.len - 1];
-            const item = self.buffer[i];
-            self.buffer[i] = last;
+            var heap = self.heapView();
             self.len -= 1;
-
-            const new_len: usize = self.len;
-            if (index == new_len) {
-                // Last element removed, nothing more to do.
-            } else if (index == 0) {
-                self.siftDown(0);
-            } else {
-                const parent_index: Index = @intCast((@as(usize, i) - 1) >> 1);
-                const parent = self.buffer[parent_index];
-                if (compareFn(self.context, last, parent) == .gt) {
-                    self.siftDown(i);
-                } else {
-                    self.siftUp(i);
-                }
-            }
-
-            return item;
+            return heap.popIndex(index);
         }
 
         /// Number of elements currently in the queue.
@@ -141,23 +124,8 @@ pub fn Custom(
         /// `new_elem`, maintaining priority. Returns `error.ElementNotFound`
         /// if no stored element compares equal to `elem`.
         pub fn update(self: *Self, elem: T, new_elem: T) error{ElementNotFound}!void {
-            const update_index: Index = blk: {
-                const len: usize = self.len;
-                var idx: usize = 0;
-                while (idx < len) : (idx += 1) {
-                    if (compareFn(self.context, self.buffer[idx], elem) == .eq) {
-                        break :blk @intCast(idx);
-                    }
-                }
-                return error.ElementNotFound;
-            };
-            const old_elem = self.buffer[update_index];
-            self.buffer[update_index] = new_elem;
-            switch (compareFn(self.context, new_elem, old_elem)) {
-                .lt => self.siftUp(update_index),
-                .gt => self.siftDown(update_index),
-                .eq => {}, // Equal priority: the heap property still holds.
-            }
+            var heap = self.heapView();
+            return heap.update(elem, new_elem);
         }
 
         pub const Iterator = struct {
@@ -183,46 +151,21 @@ pub fn Custom(
             return .{ .queue = self, .index = 0 };
         }
 
-        fn siftUp(self: *Self, start_index: Index) void {
-            const child = self.buffer[start_index];
-            var child_index = start_index;
-            while (child_index > 0) {
-                const parent_index: Index = @intCast((@as(usize, child_index) - 1) >> 1);
-                const parent = self.buffer[parent_index];
-                if (compareFn(self.context, child, parent) != .lt) break;
-                self.buffer[child_index] = parent;
-                child_index = parent_index;
-            }
-            self.buffer[child_index] = child;
+        // An ephemeral non-owning view: std owns the heap algorithm, while
+        // the queue owns storage and its compact length. Never deinit this
+        // view or use a capacity-changing operation.
+        inline fn heapView(self: *Self) Heap {
+            return .{
+                .items = self.buffer[0..@as(usize, self.len)],
+                .cap = capacity,
+                .context = self,
+            };
         }
 
-        fn siftDown(self: *Self, target_index: Index) void {
-            const target_element = self.buffer[target_index];
-            const len: usize = self.len;
-            var index: usize = target_index;
-            while (true) {
-                var lesser_child_i = (math.mul(usize, index, 2) catch break) | 1;
-                if (!(lesser_child_i < len)) break;
-
-                const next_child_i = lesser_child_i + 1;
-                if (next_child_i < len and
-                    compareFn(
-                        self.context,
-                        self.buffer[next_child_i],
-                        self.buffer[lesser_child_i],
-                    ) == .lt)
-                {
-                    lesser_child_i = next_child_i;
-                }
-
-                if (compareFn(self.context, target_element, self.buffer[lesser_child_i]) == .lt) {
-                    break;
-                }
-
-                self.buffer[index] = self.buffer[lesser_child_i];
-                index = lesser_child_i;
-            }
-            self.buffer[index] = target_element;
+        // Read the live comparator context, including when a comparator
+        // observes the queue through its own context.
+        fn compareView(self: *Self, a: T, b: T) Order {
+            return compareFn(self.context, a, b);
         }
     };
 }
