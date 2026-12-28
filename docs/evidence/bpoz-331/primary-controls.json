@@ -1,0 +1,1243 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "case": "valid",
+      "arch": "amd64",
+      "expected": null,
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "duplicate-module",
+      "arch": "amd64",
+      "expected": "duplicate or empty lane",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: duplicate or empty lane in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-module/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: duplicate or empty lane in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-module/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: duplicate or empty lane in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-module/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "missing-module",
+      "arch": "amd64",
+      "expected": "test-unit-compress succeeded 0 times",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: test-unit-compress succeeded 0 times across the shards, expected exactly once\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: test-unit-compress succeeded 0 times across the shards, expected exactly once\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: test-unit-compress succeeded 0 times across the shards, expected exactly once\n",
+        true
+      ]
+    },
+    {
+      "case": "duplicate-profile",
+      "arch": "amd64",
+      "expected": "profiles appear in more than one shard",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: profiles appear in more than one shard: M1\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: profiles appear in more than one shard: M1\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: profiles appear in more than one shard: M1\n",
+        true
+      ]
+    },
+    {
+      "case": "missing-fixed",
+      "arch": "amd64",
+      "expected": "test-component succeeded 0 times",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: test-component succeeded 0 times across the shards, expected exactly once\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: test-component succeeded 0 times across the shards, expected exactly once\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: test-component succeeded 0 times across the shards, expected exactly once\n",
+        true
+      ]
+    },
+    {
+      "case": "empty-lane",
+      "arch": "amd64",
+      "expected": "lane lacks a test execution",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: lane lacks a test execution in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/empty-lane/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: lane lacks a test execution in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/empty-lane/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: lane lacks a test execution in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/empty-lane/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "missing-profile",
+      "arch": "amd64",
+      "expected": "sharded profiles do not match",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: sharded profiles do not match the required profile set; missing=offline-relocated extra=\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: sharded profiles do not match the required profile set; missing=offline-relocated extra=\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: sharded profiles do not match the required profile set; missing=offline-relocated extra=\n",
+        true
+      ]
+    },
+    {
+      "case": "combined-shard",
+      "arch": "amd64",
+      "expected": null,
+      "legacy": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "stale-revision",
+      "arch": "amd64",
+      "expected": "execution receipt identity mismatch",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/stale-revision/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/stale-revision/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/stale-revision/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "stale-invocation",
+      "arch": "amd64",
+      "expected": "execution receipt identity mismatch",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/stale-invocation/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/stale-invocation/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/stale-invocation/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "wrong-profile",
+      "arch": "amd64",
+      "expected": "execution receipt identity mismatch",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/wrong-profile/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/wrong-profile/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: execution receipt identity mismatch in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/wrong-profile/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "cached",
+      "arch": "amd64",
+      "expected": "unexecuted or malformed run",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/cached/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/cached/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/cached/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "failed",
+      "arch": "amd64",
+      "expected": "unexecuted or malformed run",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/failed/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/failed/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/failed/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "duplicate-run",
+      "arch": "amd64",
+      "expected": "unexecuted or malformed run",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-run/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-run/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-run/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "missing-run",
+      "arch": "amd64",
+      "expected": "missing or duplicate run reference",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/missing-run/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/missing-run/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/missing-run/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "duplicate-reference",
+      "arch": "amd64",
+      "expected": "missing or duplicate run reference",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-reference/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-reference/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/duplicate-reference/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "unexpected-lane",
+      "arch": "amd64",
+      "expected": "test-component succeeded 0 times",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: test-component succeeded 0 times across the shards, expected exactly once\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: test-component succeeded 0 times across the shards, expected exactly once\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: test-component succeeded 0 times across the shards, expected exactly once\n",
+        true
+      ]
+    },
+    {
+      "case": "unreferenced-run",
+      "arch": "amd64",
+      "expected": "unreferenced run",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unreferenced run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/unreferenced-run/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unreferenced run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/unreferenced-run/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unreferenced run in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/unreferenced-run/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "missing-receipt",
+      "arch": "amd64",
+      "expected": "missing execution receipt",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing execution receipt /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/missing-receipt/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing execution receipt /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/missing-receipt/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing execution receipt /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/missing-receipt/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "truncated-receipt",
+      "arch": "amd64",
+      "expected": "malformed JSON",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: malformed JSON in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/truncated-receipt/tests-compress/execution/tests-compress.json: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: malformed JSON in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/truncated-receipt/tests-compress/execution/tests-compress.json: unexpected end of file\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: malformed JSON in /tmp/bpoz331-sharded-primary/.work/tmp/check-sharded-record-test.s0rc8otd/truncated-receipt/tests-compress/execution/tests-compress.json: unexpected end of file\n",
+        true
+      ]
+    },
+    {
+      "case": "duplicate-key",
+      "arch": "amd64",
+      "expected": "duplicate JSON key schema",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: duplicate JSON key schema\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: duplicate JSON key schema\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: duplicate JSON key schema\n",
+        true
+      ]
+    },
+    {
+      "case": "stray-log",
+      "arch": "amd64",
+      "expected": "undeclared or missing test-lane logs",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n",
+        true
+      ]
+    },
+    {
+      "case": "stray-receipt",
+      "arch": "amd64",
+      "expected": "undeclared execution receipts",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: undeclared execution receipts\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: undeclared execution receipts\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: undeclared execution receipts\n",
+        true
+      ]
+    },
+    {
+      "case": "presentation-only",
+      "arch": "amd64",
+      "expected": null,
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "directory-at-log",
+      "arch": "amd64",
+      "expected": "missing or non-file test-lane log",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing or non-file test-lane log\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing or non-file test-lane log\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing or non-file test-lane log\n",
+        true
+      ]
+    },
+    {
+      "case": "missing-log",
+      "arch": "amd64",
+      "expected": "undeclared or missing test-lane logs",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n",
+        true
+      ]
+    },
+    {
+      "case": "wrong-architecture",
+      "arch": "arm64",
+      "expected": "expected aarch64-linux for arm64",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: isolation-m0: target is x86_64-linux.7.2.9...7.2.9-musl, expected aarch64-linux for arm64\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: isolation-m0: target is x86_64-linux.7.2.9...7.2.9-musl, expected aarch64-linux for arm64\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: isolation-m0: target is x86_64-linux.7.2.9...7.2.9-musl, expected aarch64-linux for arm64\n",
+        true
+      ]
+    },
+    {
+      "case": "bool-run-id",
+      "arch": "amd64",
+      "expected": "unexecuted or malformed run",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/bool-run-id/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/bool-run-id/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/bool-run-id/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "float-run-id",
+      "arch": "amd64",
+      "expected": "unexecuted or malformed run",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/float-run-id/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/float-run-id/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/float-run-id/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "integer-cached",
+      "arch": "amd64",
+      "expected": "unexecuted or malformed run",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/integer-cached/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/integer-cached/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-sharded-migration-l0m7llj0/integer-cached/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "bool-reference",
+      "arch": "amd64",
+      "expected": "missing or duplicate run reference",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-migration-l0m7llj0/bool-reference/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-migration-l0m7llj0/bool-reference/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-migration-l0m7llj0/bool-reference/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "float-reference",
+      "arch": "amd64",
+      "expected": "missing or duplicate run reference",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-migration-l0m7llj0/float-reference/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-migration-l0m7llj0/float-reference/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing or duplicate run reference in /tmp/bpoz331-sharded-migration-l0m7llj0/float-reference/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "driver-not-test",
+      "arch": "amd64",
+      "expected": "lane lacks a test execution",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: lane lacks a test execution in /tmp/bpoz331-sharded-migration-l0m7llj0/driver-not-test/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: lane lacks a test execution in /tmp/bpoz331-sharded-migration-l0m7llj0/driver-not-test/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: lane lacks a test execution in /tmp/bpoz331-sharded-migration-l0m7llj0/driver-not-test/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "empty-graph",
+      "arch": "amd64",
+      "expected": "empty or malformed execution graph",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: empty or malformed execution graph in /tmp/bpoz331-sharded-migration-l0m7llj0/empty-graph/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: empty or malformed execution graph in /tmp/bpoz331-sharded-migration-l0m7llj0/empty-graph/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: empty or malformed execution graph in /tmp/bpoz331-sharded-migration-l0m7llj0/empty-graph/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "unknown-receipt-field",
+      "arch": "amd64",
+      "expected": "invalid execution receipt fields",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: invalid execution receipt fields in /tmp/bpoz331-sharded-migration-l0m7llj0/unknown-receipt-field/tests-compress/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: invalid execution receipt fields in /tmp/bpoz331-sharded-migration-l0m7llj0/unknown-receipt-field/tests-compress/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: invalid execution receipt fields in /tmp/bpoz331-sharded-migration-l0m7llj0/unknown-receipt-field/tests-compress/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "hidden-receipt",
+      "arch": "amd64",
+      "expected": "undeclared execution receipts",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: undeclared execution receipts\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: undeclared execution receipts\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: undeclared execution receipts\n",
+        true
+      ]
+    },
+    {
+      "case": "hidden-shard",
+      "arch": "amd64",
+      "expected": null,
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "stray-no-record",
+      "arch": "amd64",
+      "expected": "undeclared or missing test-lane logs",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: undeclared or missing test-lane logs\n",
+        true
+      ]
+    },
+    {
+      "case": "unknown-arch",
+      "arch": "unknown",
+      "expected": "unknown QUALIFICATION_ARCH",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unknown QUALIFICATION_ARCH: unknown\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unknown QUALIFICATION_ARCH: unknown\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unknown QUALIFICATION_ARCH: unknown\n",
+        true
+      ]
+    },
+    {
+      "case": "absent",
+      "arch": "amd64",
+      "expected": "missing shard results directory",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: /tmp/bpoz331-sharded-migration-l0m7llj0/absent\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: /tmp/bpoz331-sharded-migration-l0m7llj0/absent\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: /tmp/bpoz331-sharded-migration-l0m7llj0/absent\n",
+        true
+      ]
+    },
+    {
+      "case": "empty",
+      "arch": "amd64",
+      "expected": "no shard results found",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: no shard results found under /tmp/bpoz331-sharded-migration-l0m7llj0/empty\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: no shard results found under /tmp/bpoz331-sharded-migration-l0m7llj0/empty\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: no shard results found under /tmp/bpoz331-sharded-migration-l0m7llj0/empty\n",
+        true
+      ]
+    },
+    {
+      "case": "cli-no-args",
+      "legacy": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR [EXPECTED-REVISION]\n"
+      ],
+      "arch": "amd64",
+      "reference": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR [EXPECTED-REVISION]\n",
+        true
+      ],
+      "zxsh": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR [EXPECTED-REVISION]\n",
+        true
+      ]
+    },
+    {
+      "case": "cli-extra-arg",
+      "legacy": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR [EXPECTED-REVISION]\n"
+      ],
+      "arch": "amd64",
+      "reference": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR [EXPECTED-REVISION]\n",
+        true
+      ],
+      "zxsh": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR [EXPECTED-REVISION]\n",
+        true
+      ]
+    },
+    {
+      "case": "cli-missing-revision",
+      "legacy": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR EXPECTED-REVISION\nor set EXPECTED_REVISION\n"
+      ],
+      "arch": "amd64",
+      "reference": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR EXPECTED-REVISION\nor set EXPECTED_REVISION\n",
+        true
+      ],
+      "zxsh": [
+        2,
+        "",
+        "usage: CHECKER SHARD-RESULTS-DIR EXPECTED-REVISION\nor set EXPECTED_REVISION\n",
+        true
+      ]
+    },
+    {
+      "case": "cli-env-revision",
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "arch": "amd64",
+      "reference": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "cli-relative-path",
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "arch": "amd64",
+      "reference": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "cli-dot-path",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: missing\n"
+      ],
+      "arch": "amd64",
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: missing\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: missing\n",
+        true
+      ]
+    },
+    {
+      "case": "cli-lexical-parent",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: foo/bar/../baz\n"
+      ],
+      "arch": "amd64",
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: foo/bar/../baz\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: foo/bar/../baz\n",
+        true
+      ]
+    },
+    {
+      "case": "cli-double-root",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: //nonexistent-bpoz-shard\n"
+      ],
+      "arch": "amd64",
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: //nonexistent-bpoz-shard\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: //nonexistent-bpoz-shard\n",
+        true
+      ]
+    },
+    {
+      "case": "cli-triple-root",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: /nonexistent-bpoz-shard\n"
+      ],
+      "arch": "amd64",
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: /nonexistent-bpoz-shard\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: missing shard results directory: /nonexistent-bpoz-shard\n",
+        true
+      ]
+    },
+    {
+      "case": "non-string-target",
+      "arch": "",
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: tests-compress: missing string field target in /tmp/bpoz331-sharded-migration-l0m7llj0/non-string-target/tests-compress/results.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: tests-compress: missing string field target in /tmp/bpoz331-sharded-migration-l0m7llj0/non-string-target/tests-compress/results.json\n",
+        true
+      ]
+    },
+    {
+      "case": "actual-native-pristine",
+      "arch": "amd64",
+      "legacy": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "actual-native-replaced-presentation",
+      "arch": "amd64",
+      "legacy": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "actual-native-cached-run-refusal",
+      "arch": "amd64",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-native-primary-zoco306q/amd64/qualification-linux-amd64-tests-compress-network-a2b426bd479c844732cbd0cea6003295b67cc973/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-native-primary-zoco306q/amd64/qualification-linux-amd64-tests-compress-network-a2b426bd479c844732cbd0cea6003295b67cc973/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-native-primary-zoco306q/amd64/qualification-linux-amd64-tests-compress-network-a2b426bd479c844732cbd0cea6003295b67cc973/execution/tests-compress.json\n",
+        true
+      ]
+    },
+    {
+      "case": "actual-native-pristine",
+      "arch": "arm64",
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "actual-native-replaced-presentation",
+      "arch": "arm64",
+      "legacy": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        ""
+      ],
+      "reference": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ],
+      "zxsh": [
+        0,
+        "check-sharded-record: 10 shards passed with every required profile and test lane exactly once\n",
+        "",
+        true
+      ]
+    },
+    {
+      "case": "actual-native-cached-run-refusal",
+      "arch": "arm64",
+      "legacy": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-native-primary-zoco306q/arm64/qualification-linux-arm64-tests-compress-a2b426bd479c844732cbd0cea6003295b67cc973/execution/tests-compress.json\n"
+      ],
+      "reference": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-native-primary-zoco306q/arm64/qualification-linux-arm64-tests-compress-a2b426bd479c844732cbd0cea6003295b67cc973/execution/tests-compress.json\n",
+        true
+      ],
+      "zxsh": [
+        1,
+        "",
+        "check-sharded-record: unexecuted or malformed run in /tmp/bpoz331-native-primary-zoco306q/arm64/qualification-linux-arm64-tests-compress-a2b426bd479c844732cbd0cea6003295b67cc973/execution/tests-compress.json\n",
+        true
+      ]
+    }
+  ]
+}

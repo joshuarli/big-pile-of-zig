@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shadow migration of the existing sharded native receipt fixture corpus."""
+"""Structured-primary migration of the existing sharded native receipt corpus."""
 import argparse
 import hashlib
 import json
@@ -23,7 +23,12 @@ def main() -> int:
     parser.add_argument("reference", type=Path)
     parser.add_argument("--zxsh", type=Path, required=True)
     parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--native-artifact-root", type=Path,
+                        help="Already extracted, independently verified combined actual native artifact")
+    parser.add_argument("--native-revision")
     args = parser.parse_args()
+    if bool(args.native_artifact_root) != bool(args.native_revision):
+        parser.error("supply both --native-artifact-root and --native-revision")
     arms = [("reference", args.reference.resolve(), PIN),
             ("zxsh", args.zxsh.resolve(), DIAGNOSTIC_PIN)]
     for name, executable, digest in arms:
@@ -155,6 +160,45 @@ def main() -> int:
             row[arm] = [result.returncode, result.stdout, result.stderr,
                         result.returncode == 1 and not result.stdout and "missing string field target" in result.stderr]
         rows.append(row)
+
+    if args.native_artifact_root:
+        # Native archives originate in the two target runners; all validators
+        # themselves run on the verifier host. Copy to temporary paths before
+        # altering any presentation or receipt bytes.
+        with tempfile.TemporaryDirectory(prefix="bpoz331-native-primary-") as temp:
+            for arch in ("amd64", "arm64"):
+                source = args.native_artifact_root / f"qualification-shards-{arch}"
+                assert source.is_dir()
+                root = Path(temp) / arch
+                shutil.copytree(source, root)
+                def actual(case, required_status, diagnostic=None):
+                    env = {**os.environ, "QUALIFICATION_ARCH": arch}
+                    def invoke(command):
+                        r = subprocess.run(command + [str(root), args.native_revision],
+                                           cwd=fixture.REPO, env=env, text=True,
+                                           capture_output=True, timeout=30, check=False)
+                        return [r.returncode, r.stdout, r.stderr]
+                    legacy = invoke([sys.executable, str(fixture.VALIDATOR)])
+                    assert legacy[0] == required_status
+                    if diagnostic:
+                        assert diagnostic in legacy[2]
+                    row = {"case": case, "arch": arch, "legacy": legacy}
+                    for arm, executable, _ in arms:
+                        result = invoke([str(executable), str(CHECKER)])
+                        row[arm] = result + [result == legacy]
+                    rows.append(row)
+                actual("actual-native-pristine", 0)
+                for path in root.glob("*/logs/tests-*.log"):
+                    path.write_bytes(b"arbitrary presentation only\n"
+                                     b"test-unit-false success\n"
+                                     b"test-unit-false success\n"
+                                     b"\xff invalid UTF8 does not affect proof\n")
+                actual("actual-native-replaced-presentation", 0)
+                path = sorted(root.glob("*/execution/*.json"))[0]
+                receipt = json.loads(path.read_text())
+                receipt["runs"][0]["cached"] = True
+                path.write_text(json.dumps(receipt))
+                actual("actual-native-cached-run-refusal", 1, "unexecuted or malformed run")
 
     failures = [row for row in rows if any(not row[arm[0]][3] for arm in arms)]
     payload = {"schema": 1, "rows": rows}
