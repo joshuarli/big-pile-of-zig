@@ -61,15 +61,6 @@ const Node = union(enum) {
         return node;
     }
 
-    fn alternates(node: *const Node) bool {
-        return switch (node.*) {
-            .byte, .any, .set, .start, .end => false,
-            .either => true,
-            .group, .star, .plus, .optional => |inner| inner.alternates(),
-            .pair => |sides| sides[0].alternates() or sides[1].alternates(),
-        };
-    }
-
     fn write(node: *const Node, out: *std.Io.Writer, extended: bool) !void {
         const escape: []const u8 = if (extended) "" else "\\";
         switch (node.*) {
@@ -160,14 +151,7 @@ fn leftmostLongest(_: void, smith: *Smith) !void {
     const captures = try regex.captures(gpa, text, 0);
     const got = if (captures) |found| found.get(0) else null;
     errdefer std.debug.print("pattern {s} text {s}: wanted {?}, got {?}\n", .{ pattern.written(), text, wanted, got });
-    if (wanted != null and got != null and node.alternates()) {
-        // With an alternation, the engine can miss the leftmost match: for
-        // `(b+|a+)(ab+|.)` in "baab" it finds "aab" and not "ba". What it
-        // finds is still a match.
-        var from: Positions = .empty;
-        from.set(got.?.start);
-        try std.testing.expect(node.ends(text, from).isSet(got.?.end));
-    } else try std.testing.expectEqual(wanted, got);
+    try std.testing.expectEqual(wanted, got);
     // A group lies inside the match.
     if (captures) |found| for (1..found.len()) |index| {
         const group = found.get(index) orelse continue;
@@ -211,7 +195,7 @@ fn anyPattern(_: void, smith: *Smith) !void {
     }
 }
 
-test "a match is the leftmost and then the longest, or with an alternation a real one" {
+test "a match is the leftmost and then the longest" {
     try std.testing.fuzz({}, leftmostLongest, .{});
 }
 
