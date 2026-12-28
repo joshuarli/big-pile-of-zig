@@ -1,0 +1,3 @@
+1/2 pid1.test.owned child preserves every exit code and signal without confusing stops with death...OK
+2/2 pid1.test.owned child reducer rejects foreign and invalid observations atomically...OK
+All 2 tests passed.
