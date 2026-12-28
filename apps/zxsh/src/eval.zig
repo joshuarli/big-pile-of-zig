@@ -1872,6 +1872,26 @@ const SegmentHistory = union(enum) {
     }
 };
 
+test "exec format statuses own their segment across allocation failure and transfer" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var machine: Machine = .{ .arena = heap, .heap = heap, .host = undefined, .p = undefined };
+            const first = try machine.singleStatus("first", .exec, Machine.ExecFailure.invalid_executable, null);
+            defer machine.release(first);
+            const same = try machine.singleStatus("first", .exec, Machine.ExecFailure.invalid_executable, null);
+            defer machine.release(same);
+            const other = try machine.singleStatus("other", .exec, Machine.ExecFailure.invalid_executable, null);
+            defer machine.release(other);
+            const copied = try machine.transferSlot(first, 0);
+            defer machine.release(copied);
+            try std.testing.expect(valuesEqual(first, same));
+            try std.testing.expect(!valuesEqual(first, other));
+            try std.testing.expect(valuesEqual(first, copied));
+        }
+    };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check.run, .{});
+}
+
 test "error annotations release on allocation failure and transfer" {
     const check = struct {
         fn run(heap: std.mem.Allocator) !void {
@@ -19233,8 +19253,10 @@ const Machine = struct {
     }
 
     const ExecFailure = struct {
-        kind: enum { @"not-found", @"not-executable", @"permission-denied", spawn },
+        kind: enum { @"not-found", @"not-executable", @"permission-denied", @"exec-format", spawn },
         message: []const u8,
+
+        const invalid_executable: ExecFailure = .{ .kind = .@"exec-format", .message = "executable format error" };
     };
 
     fn execResolutionError(scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!ExecFailure {
@@ -30881,7 +30903,14 @@ const Machine = struct {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.CgroupJoinFailed => self.store(&s[inst.a], try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)),
-                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
+                error.InvalidExe => {
+                    const status = if (accept == null)
+                        try self.singleStatus(target, .exec, ExecFailure.invalid_executable, null)
+                    else
+                        Slot{ .process_status = .{ .segments = .launch, .term = .exec } };
+                    self.store(&s[inst.a], try self.successValue(status));
+                },
+                error.FileNotFound, error.AccessDenied, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
                 else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
             }
             return;
@@ -31610,6 +31639,24 @@ const Machine = struct {
             const child = launched catch |err| {
                 if (i == 0) if (clock) |active| active.finishWorkerLaunch(null);
                 if (err == error.CgroupJoinFailed) return self.fail(.{ .process = .{ .kind = "cgroup", .message = try cpu_scope.?.joinMessage(self.arena), .span = inst.span } });
+                if (err == error.InvalidExe and kind == .status and !exec_fails and !explicit_accept) {
+                    const failure = ExecFailure.invalid_executable;
+                    if (i == 0) {
+                        if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
+                        const status = try self.singleStatus(target, .exec, failure, null);
+                        defer self.release(status);
+                        try self.storeRunCapture(&s[inst.a], kind, result_type, status, null, inst.span);
+                        if (observation) |file| file.close(io);
+                        return;
+                    }
+                    // The failed stage has no child; the previous pipe end
+                    // closes when this iteration leaves, just like a missing
+                    // executable. Earlier child statuses remain observable.
+                    if (observation) |file| file.close(io);
+                    unresolved = .{ .argv = argv, .failure = failure };
+                    stages = stages[0..i];
+                    break;
+                }
                 return self.launchFailed(s, inst, kind, err, argv);
             };
             stage.* = .{ .child = child, .argv = argv, .accept = accept, .observation = observation };
@@ -31934,6 +31981,10 @@ const Machine = struct {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();
             if (err == error.CgroupJoinFailed) return self.fail(.{ .process = .{ .kind = "cgroup", .message = try cpu_scope.?.joinMessage(self.arena), .span = inst.span } });
+            if (err == error.InvalidExe and unchecked_status) {
+                self.store(&s[inst.a], try self.singleStatus(target, .exec, ExecFailure.invalid_executable, null));
+                return;
+            }
             return self.launchFailed(s, inst, launch_form, err, argv);
         };
         if (worker_clock) |supervisor| {
