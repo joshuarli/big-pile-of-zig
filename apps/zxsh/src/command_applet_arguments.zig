@@ -154,7 +154,7 @@ test "scalar argument parser returns exact pinned first rejection, not usage or 
         } else try std.testing.expect(result == .accepted);
     }
     try std.testing.expect((try contract.argumentError(arena, &.{ "--onse", null })) == .skipped);
-    try std.testing.expect((try contract.argumentError(arena, &.{ "eth0\x00" })) == .unsupported);
+    try std.testing.expect((try contract.argumentError(arena, &.{"eth0\x00"})) == .unsupported);
 }
 
 test "alias minimum and scalar duration/path preserve actual parser outcomes" {
