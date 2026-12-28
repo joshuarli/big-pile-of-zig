@@ -27,19 +27,7 @@ fn Element(comptime T: type) type {
         .@"union" => |u| struct {
             const Self = @This();
 
-            pub const Bare = Bare: {
-                const Attrs = std.builtin.Type.Union.FieldAttributes;
-                const count = u.field_names.len;
-                var field_names: [count][]const u8 = undefined;
-                var field_types: [count]type = undefined;
-                var field_attrs: [count]Attrs = undefined;
-                for (0..count) |i| {
-                    field_names[i] = u.field_names[i];
-                    field_types[i] = u.field_types[i];
-                    field_attrs[i] = u.field_attrs[i];
-                }
-                break :Bare @Union(u.layout, null, &field_names, &field_types, &field_attrs);
-            };
+            pub const Bare = meta.BareUnion(T);
             pub const Tag = u.tag_type orelse @compileError(
                 "multi_array.Array and multi_array.Buffer do not support untagged unions",
             );
@@ -116,6 +104,67 @@ fn SortContext(comptime Container: type, comptime SubCtx: type) type {
     };
 }
 
+inline fn readRow(comptime T: type, storage: anytype, index: usize) T {
+    const Elem = Element(T);
+    const fields = @typeInfo(Elem).@"struct".field_names;
+    var result: Elem = undefined;
+    inline for (fields) |name| {
+        @field(result, name) = @field(storage.*, name)[index];
+    }
+    return switch (@typeInfo(T)) {
+        .@"struct" => result,
+        .@"union" => Elem.toT(result.tags, result.data),
+        else => unreachable,
+    };
+}
+
+inline fn elementFromRow(comptime T: type, row: T) Element(T) {
+    return switch (@typeInfo(T)) {
+        .@"struct" => row,
+        .@"union" => Element(T).fromT(row),
+        else => unreachable,
+    };
+}
+
+inline fn writeRow(comptime T: type, storage: anytype, index: usize, row: T) void {
+    const fields = @typeInfo(Element(T)).@"struct".field_names;
+    const element = elementFromRow(T, row);
+    inline for (fields) |name| {
+        @field(storage.*, name)[index] = @field(element, name);
+    }
+}
+
+inline fn swapRows(comptime T: type, storage: anytype, a: usize, b: usize) void {
+    const info = @typeInfo(Element(T)).@"struct";
+    inline for (0..info.field_names.len) |i| {
+        const name = comptime info.field_names[i];
+        const FieldT = comptime info.field_types[i];
+        if (@sizeOf(FieldT) != 0) {
+            const arr = &@field(storage.*, name);
+            mem.swap(FieldT, &arr[a], &arr[b]);
+        }
+    }
+}
+
+inline fn moveRows(comptime T: type, storage: anytype, dest: usize, src: usize, count: usize) void {
+    const info = @typeInfo(Element(T)).@"struct";
+    inline for (0..info.field_names.len) |i| {
+        const name = comptime info.field_names[i];
+        if (@sizeOf(info.field_types[i]) != 0) {
+            const arr = &@field(storage.*, name);
+            @memmove(arr[dest..][0..count], arr[src..][0..count]);
+        }
+    }
+}
+
+fn sortRows(comptime Container: type, self: *Container, count: usize, ctx: anytype, comptime mode: std.sort.Mode) void {
+    const sort_context = SortContext(Container, @TypeOf(ctx)){ .sub_ctx = ctx, .container = self };
+    switch (mode) {
+        .stable => mem.sortContext(0, count, sort_context),
+        .unstable => mem.sortUnstableContext(0, count, sort_context),
+    }
+}
+
 /// A struct-of-arrays container of exactly `length` elements of `T`, stored
 /// inline — the fixed-size sibling of `std.MultiArrayList` and the
 /// comptime-length sibling of `mem.Array`.
@@ -163,38 +212,17 @@ pub fn Array(comptime T: type, comptime length: comptime_int) type {
 
         /// Gather the element at `index` back into a `T`.
         pub fn get(self: *const Self, index: usize) T {
-            var result: Elem = undefined;
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                @field(result, name) = @field(self.storage, name)[index];
-            }
-            return switch (@typeInfo(T)) {
-                .@"struct" => result,
-                .@"union" => Elem.toT(result.tags, result.data),
-                else => unreachable,
-            };
+            return readRow(T, &self.storage, index);
         }
 
         /// Scatter `elem` into the per-field arrays at `index`.
         pub fn set(self: *Self, index: usize, elem: T) void {
-            const e = switch (@typeInfo(T)) {
-                .@"struct" => elem,
-                .@"union" => Elem.fromT(elem),
-                else => unreachable,
-            };
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                @field(self.storage, name)[index] = @field(e, name);
-            }
+            writeRow(T, &self.storage, index, elem);
         }
 
         /// Scatter `value` into every element.
         pub fn fill(self: *Self, value: T) void {
-            const e = switch (@typeInfo(T)) {
-                .@"struct" => value,
-                .@"union" => Elem.fromT(value),
-                else => unreachable,
-            };
+            const e = elementFromRow(T, value);
             inline for (0..elem_field_count) |field_index| {
                 const name = comptime elem_info.field_names[field_index];
                 @memset(&@field(self.storage, name), @field(e, name));
@@ -203,14 +231,7 @@ pub fn Array(comptime T: type, comptime length: comptime_int) type {
 
         /// Exchange the elements at `a` and `b`.
         pub fn swap(self: *Self, a: usize, b: usize) void {
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                const FieldT = comptime elem_info.field_types[field_index];
-                if (@sizeOf(FieldT) != 0) {
-                    const arr = &@field(self.storage, name);
-                    mem.swap(FieldT, &arr[a], &arr[b]);
-                }
-            }
+            swapRows(T, &self.storage, a, b);
         }
 
         /// Build from an array of structs (AoS to SoA).
@@ -227,25 +248,13 @@ pub fn Array(comptime T: type, comptime length: comptime_int) type {
             return values;
         }
 
-        fn sortInternal(self: *Self, ctx: anytype, comptime mode: std.sort.Mode) void {
-            const sort_context = SortContext(Self, @TypeOf(ctx)){
-                .sub_ctx = ctx,
-                .container = self,
-            };
-
-            switch (mode) {
-                .stable => mem.sortContext(0, len, sort_context),
-                .unstable => mem.sortUnstableContext(0, len, sort_context),
-            }
-        }
-
         /// Stable sort of all `len` elements. Preserves the relative order of
         /// equal elements; `sortUnstable` is a faster alternative when that
         /// does not matter.
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
         pub fn sort(self: *Self, ctx: anytype) void {
-            self.sortInternal(ctx, .stable);
+            sortRows(Self, self, len, ctx, .stable);
         }
 
         /// Unstable sort of all `len` elements. The relative order of equal
@@ -253,7 +262,7 @@ pub fn Array(comptime T: type, comptime length: comptime_int) type {
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
         pub fn sortUnstable(self: *Self, ctx: anytype) void {
-            self.sortInternal(ctx, .unstable);
+            sortRows(Self, self, len, ctx, .unstable);
         }
     };
 }
@@ -273,8 +282,6 @@ pub fn Buffer(comptime T: type, comptime buffer_capacity: comptime_int) type {
         pub const capacity: Index = @intCast(buffer_capacity);
 
         const Elem = Element(T);
-        const elem_info = @typeInfo(Elem).@"struct";
-        const elem_field_count = elem_info.field_names.len;
         pub const Field = meta.FieldEnum(Elem);
 
         storage: Storage(T, capacity),
@@ -300,30 +307,13 @@ pub fn Buffer(comptime T: type, comptime buffer_capacity: comptime_int) type {
         /// Gather the element at `index` back into a `T`.
         pub fn get(self: *const Self, index: usize) T {
             assert(index < self.len);
-            var result: Elem = undefined;
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                @field(result, name) = @field(self.storage, name)[index];
-            }
-            return switch (@typeInfo(T)) {
-                .@"struct" => result,
-                .@"union" => Elem.toT(result.tags, result.data),
-                else => unreachable,
-            };
+            return readRow(T, &self.storage, index);
         }
 
         /// Scatter `elem` into the per-field arrays at `index`.
         pub fn set(self: *Self, index: usize, elem: T) void {
             assert(index < self.len);
-            const e = switch (@typeInfo(T)) {
-                .@"struct" => elem,
-                .@"union" => Elem.fromT(elem),
-                else => unreachable,
-            };
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                @field(self.storage, name)[index] = @field(e, name);
-            }
+            writeRow(T, &self.storage, index, elem);
         }
 
         pub fn remainingCapacity(self: *const Self) Index {
@@ -398,14 +388,7 @@ pub fn Buffer(comptime T: type, comptime buffer_capacity: comptime_int) type {
             assert(index <= self.len);
             const length: usize = self.len;
             self.len += 1;
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                const FieldT = comptime elem_info.field_types[field_index];
-                if (@sizeOf(FieldT) != 0) {
-                    const arr = &@field(self.storage, name);
-                    @memmove(arr[index + 1 .. length + 1], arr[index..length]);
-                }
-            }
+            moveRows(T, &self.storage, index + 1, index, length - index);
             self.set(index, elem);
         }
 
@@ -424,14 +407,7 @@ pub fn Buffer(comptime T: type, comptime buffer_capacity: comptime_int) type {
             assert(self.len > 0);
             assert(index < self.len);
             const last: usize = @as(usize, self.len) - 1;
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                const FieldT = comptime elem_info.field_types[field_index];
-                if (@sizeOf(FieldT) != 0) {
-                    const arr = &@field(self.storage, name);
-                    @memmove(arr[index..last], arr[index + 1 .. last + 1]);
-                }
-            }
+            moveRows(T, &self.storage, index, index + 1, last - index);
             self.len -= 1;
         }
 
@@ -447,26 +423,7 @@ pub fn Buffer(comptime T: type, comptime buffer_capacity: comptime_int) type {
         }
 
         fn swap(self: *Self, a: usize, b: usize) void {
-            inline for (0..elem_field_count) |field_index| {
-                const name = comptime elem_info.field_names[field_index];
-                const FieldT = comptime elem_info.field_types[field_index];
-                if (@sizeOf(FieldT) != 0) {
-                    const arr = &@field(self.storage, name);
-                    mem.swap(FieldT, &arr[a], &arr[b]);
-                }
-            }
-        }
-
-        fn sortInternal(self: *Self, ctx: anytype, comptime mode: std.sort.Mode) void {
-            const sort_context = SortContext(Self, @TypeOf(ctx)){
-                .sub_ctx = ctx,
-                .container = self,
-            };
-
-            switch (mode) {
-                .stable => mem.sortContext(0, self.len, sort_context),
-                .unstable => mem.sortUnstableContext(0, self.len, sort_context),
-            }
+            swapRows(T, &self.storage, a, b);
         }
 
         /// Stable sort of the populated elements. Preserves the relative
@@ -475,7 +432,7 @@ pub fn Buffer(comptime T: type, comptime buffer_capacity: comptime_int) type {
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
         pub fn sort(self: *Self, ctx: anytype) void {
-            self.sortInternal(ctx, .stable);
+            sortRows(Self, self, self.len, ctx, .stable);
         }
 
         /// Unstable sort of the populated elements. The relative order of
@@ -483,9 +440,27 @@ pub fn Buffer(comptime T: type, comptime buffer_capacity: comptime_int) type {
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
         pub fn sortUnstable(self: *Self, ctx: anytype) void {
-            self.sortInternal(ctx, .unstable);
+            sortRows(Self, self, self.len, ctx, .unstable);
         }
     };
+}
+
+test "fixed arrays keep sparse union tags through row movement" {
+    const Tag = enum(u8) { absent = 3, word = 17 };
+    const Row = union(Tag) { absent: void, word: u32 };
+    var rows: Buffer(Row, 4) = .empty;
+    try rows.append(.absent);
+    try rows.append(.{ .word = 7 });
+    try rows.insert(0, .{ .word = 42 });
+    rows.orderedRemove(1);
+    try testing.expectEqualSlices(Tag, &.{ .word, .word }, rows.constItems(.tags));
+    try testing.expectEqual(@as(u32, 42), rows.get(0).word);
+    try testing.expectEqual(@as(u32, 7), rows.get(1).word);
+
+    var exact: Array(Row, 2) = .fromArray(.{ .absent, .{ .word = 11 } });
+    exact.swap(0, 1);
+    try testing.expectEqualSlices(Tag, &.{ .word, .absent }, exact.constItems(.tags));
+    try testing.expectEqual(@as(u32, 11), exact.get(0).word);
 }
 
 test "Array: get, set, constItems, swap" {
