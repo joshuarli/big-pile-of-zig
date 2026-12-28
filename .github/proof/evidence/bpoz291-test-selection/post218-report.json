@@ -1,0 +1,481 @@
+{
+  "product": "984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1",
+  "cases": [
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "present",
+        "tests/unlisted.xsh"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "running 1 tests\ntests/present.xsh::present ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--list",
+        "tests/unlisted.xsh"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--list-json",
+        "present",
+        "tests/unlisted.xsh"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "[\"tests/present.xsh::present\"]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--list",
+        "present",
+        "tests/unlisted.xsh"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "tests/present.xsh::present\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "present"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "running 1 tests\ntests/present.xsh::present ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--exact",
+        "tests/present.xsh::missing"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: no native tests matched exact filter: tests/present.xsh::missing\n"
+      }
+    },
+    {
+      "group": "opaque",
+      "phase": 0,
+      "argv": [
+        "--progress",
+        "--exact-ids-file",
+        "ids.json",
+        "--list-json"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "[\"tests/gate.xsh0.xsh::earlier\",\"tests/gate.xsh::with\\nnewline.xsh::chosen\"]\n",
+        "stderr": "xsht: finding native test files\nxsht: native test files to load: 2\nxsht: native test files to check: 2\nxsht: checked 2/2 native test files\n"
+      }
+    },
+    {
+      "group": "opaque",
+      "phase": 0,
+      "argv": [
+        "--progress",
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "running 2 tests\ntests/gate.xsh0.xsh::earlier ... ok\ntests/gate.xsh::with\nnewline.xsh::chosen ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+        "stderr": "xsht: finding native test files\nxsht: native test files to load: 2\nxsht: native test files to check: 2\nxsht: checked 2/2 native test files\n"
+      }
+    },
+    {
+      "group": "opaque",
+      "phase": 0,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/gate.xsh::with\nnewline.xsh::chosen"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "[\"tests/gate.xsh::with\\nnewline.xsh::chosen\"]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 0,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 0,
+      "argv": [
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 0,
+      "argv": [
+        "--list-json"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "[[116,101,115,116,115,47,97,128,46,120,115,104,58,58,99,104,111,115,101,110],\"tests/good.xsh::good\"]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [],
+      "result": {
+        "status": 0,
+        "stdout": "running 3 tests\ntests/a\\x80.xsh::chosen ... ok\ntests/a\\x81.xsh::chosen ... ok\ntests/good.xsh::good ... ok\ntest result: ok. 3 passed; 0 failed; 0 skipped\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "chosen"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "running 2 tests\ntests/a\\x80.xsh::chosen ... ok\ntests/a\\x81.xsh::chosen ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen",
+        "--exact-id",
+        "tests/good.xsh::missing"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact",
+        "tests/a\ufffd.xsh::chosen",
+        "tests/good.xsh::missing"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "tests/a\\x80.xsh::chosen\ntests/a\\x81.xsh::chosen\ntests/good.xsh::good\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "chosen"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "tests/a\\x80.xsh::chosen\ntests/a\\x81.xsh::chosen\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen",
+        "--exact-id",
+        "tests/good.xsh::missing"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen",
+        "tests/good.xsh::missing"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "[[116,101,115,116,115,47,97,128,46,120,115,104,58,58,99,104,111,115,101,110],[116,101,115,116,115,47,97,129,46,120,115,104,58,58,99,104,111,115,101,110],\"tests/good.xsh::good\"]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "chosen"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "[[116,101,115,116,115,47,97,128,46,120,115,104,58,58,99,104,111,115,101,110],[116,101,115,116,115,47,97,129,46,120,115,104,58,58,99,104,111,115,101,110]]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen",
+        "--exact-id",
+        "tests/good.xsh::missing"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen",
+        "tests/good.xsh::missing"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "chosen",
+        "absent-selector"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "running 2 tests\ntests/a\\x80.xsh::chosen ... ok\ntests/a\\x81.xsh::chosen ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+        "stderr": ""
+      }
+    },
+    {
+      "group": "event-write",
+      "phase": 0,
+      "argv": [
+        "--exact-id",
+        "tests/failed.xsh::fails",
+        "--events-jsonl",
+        "limited-events.jsonl"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "running 1 tests\ntests/failed.xsh::fails ... FAILED\n",
+        "stderr": "zxsht: cannot write test events limited-events.jsonl: FileTooBig\n",
+        "events": "{\"schema\":1,\"run_id\":\"107-1798441642847170646\",\"event\":\"run_started\",\"selected\":[\"tests/failed.xsh::fails\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"107-1798441642847170646\",\"event\":\"case_started\",\"case_id\":\"tests/failed.xsh::fails\",\"worker\":0,\"start_offset_ns\":682924}\n{\"schema\":1,\"run_id\":\"107-1798441642847170646\",\"event\":\"case_finished\",\"case_id\":\"tests/failed.xsh::fails\",\"outcome\":\"failed\",\"duration_ns\":20181321,\"reason\":{\"kind\":\"test_failure\",\"detail\":\"AssertionError.Failed: assertion failed: false: xxxxxxxxx"
+      }
+    }
+  ]
+}

@@ -1,0 +1,730 @@
+{
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "diagnostic": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e"
+  },
+  "cases": [
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "present",
+        "tests/unlisted.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched filter: tests/unlisted.xsh\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/present.xsh::present ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--list",
+        "tests/unlisted.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--list-json",
+        "present",
+        "tests/unlisted.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "[\"tests/present.xsh::present\"]\n",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "[\"tests/present.xsh::present\"]\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--list",
+        "present",
+        "tests/unlisted.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "tests/present.xsh::present\n",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "tests/present.xsh::present\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "present"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/present.xsh::present ... ok 7ms\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/present.xsh::present ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "filter",
+      "phase": 0,
+      "argv": [
+        "--exact",
+        "tests/present.xsh::missing"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/present.xsh::missing\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/present.xsh::missing\n"
+        }
+      }
+    },
+    {
+      "group": "opaque",
+      "phase": 0,
+      "argv": [
+        "--progress",
+        "--exact-ids-file",
+        "ids.json",
+        "--list-json"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "[\"tests/gate.xsh0.xsh::earlier\",\"tests/gate.xsh::with\\nnewline.xsh::chosen\"]\n",
+          "stderr": "xsht: finding native test files\nxsht: native test files to load: 3\nxsht: native test files to check: 3\nxsht: checked 3/3 native test files\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "[\"tests/gate.xsh0.xsh::earlier\",\"tests/gate.xsh::with\\nnewline.xsh::chosen\"]\n",
+          "stderr": "xsht: finding native test files\nxsht: native test files to load: 2\nxsht: native test files to check: 2\nxsht: checked 2/2 native test files\n"
+        }
+      }
+    },
+    {
+      "group": "opaque",
+      "phase": 0,
+      "argv": [
+        "--progress",
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/gate.xsh0.xsh::earlier ... ok 1ms\ntests/gate.xsh::with\nnewline.xsh::chosen ... ok 1ms\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": "xsht: finding native test files\nxsht: native test files to load: 3\nxsht: native test files to check: 3\nxsht: checked 3/3 native test files\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/gate.xsh0.xsh::earlier ... ok\ntests/gate.xsh::with\nnewline.xsh::chosen ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": "xsht: finding native test files\nxsht: native test files to load: 2\nxsht: native test files to check: 2\nxsht: checked 2/2 native test files\n"
+        }
+      }
+    },
+    {
+      "group": "opaque",
+      "phase": 0,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/gate.xsh::with\nnewline.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "[\"tests/gate.xsh::with\\nnewline.xsh::chosen\"]\n",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "[\"tests/gate.xsh::with\\nnewline.xsh::chosen\"]\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 0,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "[\"tests/a\ufffd.xsh::chosen\"]\n",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 0,
+      "argv": [
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/a\ufffd.xsh::chosen ... ok 0ms\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 0,
+      "argv": [
+        "--list-json"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "[\"tests/a\ufffd.xsh::chosen\",\"tests/good.xsh::good\"]\n",
+          "stderr": ""
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "[[116,101,115,116,115,47,97,128,46,120,115,104,58,58,99,104,111,115,101,110],\"tests/good.xsh::good\"]\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "running 3 tests\ntests/a\\x80.xsh::chosen ... ok\ntests/a\\x81.xsh::chosen ... ok\ntests/good.xsh::good ... ok\ntest result: ok. 3 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/a\\x80.xsh::chosen ... ok\ntests/a\\x81.xsh::chosen ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen",
+        "--exact-id",
+        "tests/good.xsh::missing"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/good.xsh::missing\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--exact",
+        "tests/a\ufffd.xsh::chosen",
+        "tests/good.xsh::missing"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/good.xsh::missing\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "tests/a\\x80.xsh::chosen\ntests/a\\x81.xsh::chosen\ntests/good.xsh::good\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "tests/a\\x80.xsh::chosen\ntests/a\\x81.xsh::chosen\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen",
+        "--exact-id",
+        "tests/good.xsh::missing"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/good.xsh::missing\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen",
+        "tests/good.xsh::missing"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/good.xsh::missing\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "[[116,101,115,116,115,47,97,128,46,120,115,104,58,58,99,104,111,115,101,110],[116,101,115,116,115,47,97,129,46,120,115,104,58,58,99,104,111,115,101,110],\"tests/good.xsh::good\"]\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "[[116,101,115,116,115,47,97,128,46,120,115,104,58,58,99,104,111,115,101,110],[116,101,115,116,115,47,97,129,46,120,115,104,58,58,99,104,111,115,101,110]]\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact-ids-file",
+        "ids.json"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: duplicate discovered test ID: tests/a\ufffd.xsh::chosen\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact-id",
+        "tests/a\ufffd.xsh::chosen",
+        "--exact-id",
+        "tests/good.xsh::missing"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/good.xsh::missing\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: missing exact test ID: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "--list-json",
+        "--exact",
+        "tests/a\ufffd.xsh::chosen",
+        "tests/good.xsh::missing"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/good.xsh::missing\n"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched exact filter: tests/a\ufffd.xsh::chosen\n"
+        }
+      }
+    },
+    {
+      "group": "invalid-byte",
+      "phase": 1,
+      "argv": [
+        "chosen",
+        "absent-selector"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: no native tests matched filter: absent-selector\n"
+        },
+        "diagnostic": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/a\\x80.xsh::chosen ... ok\ntests/a\\x81.xsh::chosen ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "event-write",
+      "phase": 0,
+      "argv": [
+        "--exact-id",
+        "tests/failed.xsh::fails",
+        "--events-jsonl",
+        "limited-events.jsonl"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 1 tests\ntests/failed.xsh::fails ... FAILED 1ms\n\nfailures:\n\n---- tests/failed.xsh::fails ----\nAssertionError.Failed: assertion failed: false: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+          "stderr": "xsht: cannot write test events: File too large (os error 27)\n",
+          "events": "{\"event\":\"run_started\",\"run_id\":\"565-1798441403480049341\",\"schema\":1,\"selected\":[\"tests/failed.xsh::fails\"],\"workers\":1}\n{\"case_id\":\"tests/failed.xsh::fails\",\"event\":\"case_started\",\"run_id\":\"565-1798441403480049341\",\"schema\":1,\"start_offset_ns\":288146,\"worker\":0}\n{\"case_id\":\"tests/failed.xsh::fails\",\"duration_ns\":1932553,\"event\":\"case_finished\",\"outcome\":\"failed\",\"reason\":{\"kind\":\"test_failure\",\"detail\":\"AssertionError.Failed: assertion failed: false: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "diagnostic": {
+          "status": 2,
+          "stdout": "running 1 tests\ntests/failed.xsh::fails ... FAILED\n",
+          "stderr": "zxsht: cannot write test events limited-events.jsonl: FileTooBig\n",
+          "events": "{\"schema\":1,\"run_id\":\"579-1798441403490597983\",\"event\":\"run_started\",\"selected\":[\"tests/failed.xsh::fails\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"579-1798441403490597983\",\"event\":\"case_started\",\"case_id\":\"tests/failed.xsh::fails\",\"worker\":0,\"start_offset_ns\":1192949}\n{\"schema\":1,\"run_id\":\"579-1798441403490597983\",\"event\":\"case_finished\",\"case_id\":\"tests/failed.xsh::fails\",\"outcome\":\"failed\",\"duration_ns\":20172179,\"reason\":{\"kind\":\"test_failure\",\"detail\":\"AssertionError.Failed: assertion failed: false: xxxxxxxx"
+        }
+      }
+    }
+  ]
+}

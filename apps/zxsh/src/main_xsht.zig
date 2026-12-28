@@ -18,6 +18,7 @@ const handler_tools = @import("handler_tools.zig");
 const process = @import("process");
 const test_select = @import("test_select.zig");
 const Coverage = @import("Coverage.zig");
+const test_identity = @import("test_identity.zig");
 const child_wire = @import("coverage_child_wire.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
@@ -126,6 +127,7 @@ const Totals = struct {
     skipped: u32 = 0,
     rejected_files: u32 = 0,
     invalid_selection: bool = false,
+    summary_written: bool = false,
     cleanup_failure: ?[]const u8 = null,
     failures: std.ArrayList(FailureBlock) = .empty,
     /// A test's evaluator outlived its cancellation grace, which ends the run.
@@ -388,7 +390,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         else => return failure,
     };
     if (exact_ids.items.len != 0) {
-        if (try selectExact(arena, io, env, &err.interface, exact_ids.items, &files)) |status| return status;
+        if (try selectExact(arena, io, env, &err.interface, &project, exact_ids.items, &files)) |status| return status;
     } else if (project_filters != null) {
         const discovered = project.testFiles() catch |failure| switch (failure) {
             error.DiscoveryFailed => return 2,
@@ -452,8 +454,9 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     return executeTests(run, files.items, project_filters != null, progress, &totals) catch |failure| switch (failure) {
         error.EventWriteFailed => {
             const cause = events.?.err orelse error.WriteFailed;
-            try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
-            return 2;
+            if (!totals.summary_written) try writeTestSummary(run, &totals, true);
+            try err.interface.print("xsht: cannot write test events: {s}\n", .{eventWriteMessage(cause)});
+            return if (totals.forced or totals.failed != 0) 1 else 2;
         },
         else => return failure,
     };
@@ -473,7 +476,7 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         };
         if (totals.rejected_files != 0) return refuse(run.io, run.env, run.err, Coverage.unsupported);
         for (files.items) |file| {
-            if (file.selected.len == 0) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+            if (file.selected.len == 0 or !std.unicode.utf8ValidateSlice(file.path)) return refuse(run.io, run.env, run.err, Coverage.unsupported);
             const program = file.prepared.prepared.program;
             const bound = collector.bind(file.path, file.coverage.?, program.ir, file.selected) catch |failure| switch (failure) {
                 error.UnsupportedJsonSites => return refuse(run.io, run.env, run.err, Coverage.unsupported_json_sites),
@@ -487,7 +490,7 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         ledger = .{ .sink = sink, .io = run.io, .started = .now(run.io, .awake), .run_id = try std.fmt.allocPrint(run.arena, "{d}-{d}", .{ std.c.getpid(), run.run_nanos }) };
         for (files.items) |file| {
             for (file.selected) |selection| if (!try ledger.select(run, selection.id)) return 2;
-            if (file.invalid() and !try ledger.select(run, file.path)) return 2;
+            if (file.invalid() and !try ledger.select(run, try test_identity.display(run.arena, file.path))) return 2;
         }
         // Refusals without runnable cases retain the standalone file_rejected record.
         if (ledger.cases.count() != 0 or (files.items.len == 0 and totals.rejected_files == 0)) {
@@ -535,6 +538,19 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
             }
         }
     }
+    const incomplete = totals.cleanup_failure != null or (run.exact_ids.len != 0 and totals.skipped != 0);
+    try writeTestSummary(run, totals, incomplete);
+    if (totals.forced) {
+        try run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n");
+    }
+    const status: u8 = if (totals.forced) 1 else if (totals.rejected_files != 0) 2 else if (totals.failed != 0) 1 else if (incomplete) 2 else 0;
+    if (run.ledger) |events| try events.end(run.arena, status, totals.cleanup_failure, coverage_failure, case_failed);
+    return status;
+}
+
+// A failed event sink does not erase already observed case outcomes or
+// failure details, but cannot admit more work or publish run_finished.
+fn writeTestSummary(run: Run, totals: *Totals, incomplete: bool) !void {
     if (totals.failures.items.len != 0) {
         try run.out.writeAll("\nfailures:\n\n");
         for (totals.failures.items) |file| {
@@ -544,15 +560,9 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         }
     }
     if (totals.cleanup_failure) |message| try run.err.print("xsht: {s}\n", .{message});
-    const incomplete = totals.cleanup_failure != null or (run.exact_ids.len != 0 and totals.skipped != 0);
     const verdict = if (totals.failed != 0 or totals.rejected_files != 0) "FAILED" else if (incomplete) "INCOMPLETE" else "ok";
     try run.out.print("test result: {s}. {d} passed; {d} failed; {d} skipped\n", .{ verdict, totals.passed, totals.failed, totals.skipped });
-    if (totals.forced) {
-        try run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n");
-    }
-    const status: u8 = if (totals.forced) 1 else if (totals.rejected_files != 0) 2 else if (totals.failed != 0) 1 else if (incomplete) 2 else 0;
-    if (run.ledger) |events| try events.end(run.arena, status, totals.cleanup_failure, coverage_failure, case_failed);
-    return status;
+    totals.summary_written = true;
 }
 
 fn hasListOption(args: []const [:0]const u8) bool {
@@ -593,16 +603,16 @@ fn selectedTestPaths(arena: std.mem.Allocator, io: std.Io, paths: []const []cons
     if (filters.len == 0) return paths;
     var selected: std.ArrayList([]const u8) = .empty;
     for (paths) |path| {
+        const shown = try test_identity.display(arena, path);
         var text: ?[]const u8 = null;
         defer if (text) |source| arena.free(source);
         for (filters) |filter| {
             if (exact) {
-                const id = test_select.split(filter) orelse continue;
-                if (std.mem.eql(u8, path, id.file)) break;
-            } else if (std.mem.indexOf(u8, path, filter) != null or std.mem.indexOfScalar(u8, path, ':') != null) {
+                if (test_identity.inFile(filter, shown)) break;
+            } else if (std.mem.indexOf(u8, shown, filter) != null or std.mem.indexOfScalar(u8, shown, ':') != null) {
                 break;
             } else if (std.mem.indexOfScalar(u8, filter, ':')) |separator| {
-                if (std.mem.endsWith(u8, path, filter[0..separator])) break;
+                if (std.mem.endsWith(u8, shown, filter[0..separator])) break;
             } else {
                 if (text == null) text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
                     error.OutOfMemory => return error.OutOfMemory,
@@ -727,7 +737,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
             try err.writeAll("xsht: `--exact-id` cannot combine with FILTER or `--exact`\n");
             return 2;
         }
-        if (try selectExact(arena, io, env, err, exact_ids.items, &exact_paths)) |status| return status;
+        if (try selectExact(arena, io, env, err, &project, exact_ids.items, &exact_paths)) |status| return status;
         break :selected exact_paths.items;
     } else discovered: {
         break :discovered project.testFiles() catch |failure| switch (failure) {
@@ -737,6 +747,8 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     };
     var ids: std.ArrayList([]const u8) = .empty;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var invalid: std.ArrayList([]const u8) = .empty;
+    var duplicate: ?[]const u8 = null;
     const selected_paths = try selectedTestPaths(arena, io, paths, filters.items, exact);
     if (progress) try reportTestPaths(err, selected_paths.len);
     var last_update: std.Io.Clock.Timestamp = .now(io, .awake);
@@ -753,24 +765,38 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                 else => return failure,
             };
             if (checked_source == .prepared and checked_source.prepared == .rejected and !checked_source.prepared.rejected.hasUnsupported()) {
-                if (matchesFilters(filters.items, exact, path) and !(try seen.getOrPut(arena, path)).found_existing) try ids.append(arena, path);
+                const shown = try test_identity.display(arena, path);
+                if (try selectedInvalidFile(arena, path, source, filters.items, exact)) {
+                    try invalid.append(arena, shown);
+                    try test_identity.recordDiscovered(arena, &seen, &duplicate, shown);
+                    try ids.append(arena, shown);
+                }
                 continue;
             }
         }
         for (try test_select.declaredTests(arena, path, source)) |decl| {
             if (decl.kind != .@"test") continue;
-            const id = try std.fmt.allocPrint(arena, "{s}::{s}", .{ path, decl.name });
+            const id = try test_identity.identifier(arena, path, decl.name);
             if (exact_ids.items.len != 0 and !exactSelected(exact_ids.items, id)) continue;
             if (!matchesFilters(filters.items, exact, id)) continue;
-            if (!(try seen.getOrPut(arena, id)).found_existing) try ids.append(arena, id);
+            try test_identity.recordDiscovered(arena, &seen, &duplicate, id);
+            try ids.append(arena, id);
         }
     }
     if (progress) try checkedTests(io, err, &last_update, selected_paths.len, selected_paths.len);
     if (exact) for (filters.items) |filter| {
         if (seen.contains(filter)) continue;
-        try err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});
-        return 2;
+        for (invalid.items) |path| {
+            if (test_identity.inFile(filter, path)) break;
+        } else {
+            try err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});
+            return 2;
+        }
     };
+    if (duplicate) |id| {
+        try err.print("xsht: duplicate discovered test ID: {s}\n", .{id});
+        return 2;
+    }
     std.mem.sort([]const u8, ids.items, {}, struct {
         fn lessThan(_: void, left: []const u8, right: []const u8) bool {
             return std.mem.lessThan(u8, left, right);
@@ -1321,34 +1347,53 @@ const KeyOrder = struct {
 
 /// Checks the IDs as `xsht test --exact-id` does before anything runs, then
 /// lists the files they name. A status is returned for an input error.
-fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, ids: []const []const u8, files: *std.ArrayList([]const u8)) !?u8 {
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
+fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, project: *Discovery, ids: []const []const u8, files: *std.ArrayList([]const u8)) !?u8 {
+    var requested: std.StringHashMapUnmanaged(void) = .empty;
     for (ids) |id| {
         if (id.len == 0) {
             try err.writeAll("xsht: exact test ID must not be empty\n");
             return 2;
         }
-        if ((try seen.getOrPut(arena, id)).found_existing) {
+        if ((try requested.getOrPut(arena, id)).found_existing) {
             try err.print("xsht: duplicate exact test ID: {s}\n", .{id});
             return 2;
         }
     }
-    var texts: std.StringArrayHashMapUnmanaged(?[]const u8) = .empty;
-    for (ids) |id| {
-        const path = if (test_select.split(id)) |parts| parts.file else id;
-        const entry = try texts.getOrPut(arena, path);
-        // A file XSH cannot read holds no test it can discover: its IDs are missing.
-        if (!entry.found_existing) entry.value_ptr.* = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |cause| switch (cause) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => null,
+    var paths: std.StringArrayHashMapUnmanaged(void) = .empty;
+    if (test_identity.requiresInventory(ids)) {
+        const discovered = project.testFiles() catch |failure| switch (failure) {
+            error.DiscoveryFailed => return 2,
+            else => return failure,
         };
+        for (discovered) |path| {
+            const shown = try test_identity.display(arena, path);
+            for (ids) |id| {
+                if (test_identity.inFile(id, shown)) break;
+            } else continue;
+            try paths.put(arena, path, {});
+        }
+    } else {
+        for (ids) |id| {
+            const path = if (test_select.split(id)) |parts| parts.file else id;
+            try paths.put(arena, path, {});
+        }
     }
-    texts.sort(KeyOrder{ .keys = texts.keys() });
-    var declared: std.StringHashMapUnmanaged([]const test_select.Declared) = .empty;
-    for (texts.keys(), texts.values()) |path, maybe_text| {
-        const text = maybe_text orelse continue;
+    paths.sort(KeyOrder{ .keys = paths.keys() });
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var duplicate: ?[]const u8 = null;
+    for (paths.keys()) |path| {
+        // Keep the raw path for filesystem access and preparation. The ID
+        // remains the lossy displayed path even if two files display alike.
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |cause| switch (cause) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => continue,
+        };
         if (!std.unicode.utf8ValidateSlice(text)) continue;
-        try declared.put(arena, path, try test_select.declaredTests(arena, path, text));
+        for (try test_select.declaredTests(arena, path, text)) |declaration| {
+            if (declaration.kind != .@"test") continue;
+            const id = try test_identity.identifier(arena, path, declaration.name);
+            if (requested.contains(id)) try test_identity.recordDiscovered(arena, &seen, &duplicate, id);
+        }
         const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(arena, "./{s}", .{path}) else path;
         const preparation = zxsh.prepareScript(arena, io, env, display, text, .tests) catch |e| switch (e) {
             error.VerificationFailed => continue,
@@ -1362,23 +1407,23 @@ fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             .project_error => continue,
         };
         if (rejected.hasUnsupported()) continue;
-        try err.print("xsht: invalid selected native test module {s}:\n", .{path});
+        try err.print("xsht: invalid selected native test module {s}:\n", .{try test_identity.display(arena, path)});
         try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
         try err.writeByte('\n');
         return 2;
     }
+    // Selected invalid files outrank missing IDs, and missing IDs outrank
+    // duplicate discovered IDs. Listing and execution use the same check.
     for (ids) |id| {
-        const parts = test_select.split(id);
-        const tests = if (parts) |named| declared.get(named.file) orelse &.{} else &.{};
-        const found = for (tests) |declaration| {
-            if (declaration.kind == .@"test" and std.mem.eql(u8, declaration.name, parts.?.name)) break true;
-        } else false;
-        if (!found) {
-            try err.print("xsht: missing exact test ID: {s}\n", .{id});
-            return 2;
-        }
+        if (seen.contains(id)) continue;
+        try err.print("xsht: missing exact test ID: {s}\n", .{id});
+        return 2;
     }
-    try files.appendSlice(arena, texts.keys());
+    if (duplicate) |id| {
+        try err.print("xsht: duplicate discovered test ID: {s}\n", .{id});
+        return 2;
+    }
+    try files.appendSlice(arena, paths.keys());
     return null;
 }
 
@@ -1929,6 +1974,14 @@ fn writeReadFailure(err: *std.Io.Writer, command: []const u8, path: []const u8, 
     } else try err.print("{s}: failed to read '{s}': {s}\n", .{ command, path, @errorName(failure) });
 }
 
+fn eventWriteMessage(failure: anyerror) []const u8 {
+    return switch (failure) {
+        error.FileTooBig => "File too large (os error 27)",
+        error.NoSpaceLeft => "No space left on device (os error 28)",
+        else => fileErrorMessage(failure),
+    };
+}
+
 pub fn fileErrorMessage(failure: anyerror) []const u8 {
     return switch (failure) {
         error.FileNotFound => "No such file or directory (os error 2)",
@@ -2287,7 +2340,7 @@ fn selectTests(run: Run, path: []const u8, program: zxsh.ir.Program) ![]const Se
     var selected: std.ArrayList(Selected) = .empty;
     for (program.functions, 0..) |f, index| {
         if (!entryTest(f)) continue;
-        const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, f.name });
+        const id = try test_identity.identifier(run.arena, path, f.name);
         if (run.exact_ids.len != 0 and !exactSelected(run.exact_ids, id)) continue;
         if (!matchesTestFilter(run, id)) continue;
         try selected.append(run.arena, .{ .function = @intCast(index), .name = f.name, .id = id });
@@ -3030,6 +3083,17 @@ const NativeFile = struct {
     }
 };
 
+/// Invalid selected files stand in for their diagnostic, including a filter
+/// matching one of their declared test names.
+fn selectedInvalidFile(arena: std.mem.Allocator, path: []const u8, source: []const u8, filters: []const []const u8, exact: bool) !bool {
+    if (matchesFilters(filters, exact, try test_identity.display(arena, path))) return true;
+    for (try test_select.declaredTests(arena, path, source)) |declaration| {
+        if (declaration.kind == .helper and !std.mem.startsWith(u8, declaration.name, "test_")) continue;
+        if (matchesFilters(filters, exact, try test_identity.identifier(arena, path, declaration.name))) return true;
+    }
+    return false;
+}
+
 fn matchesTestFilter(run: Run, id: []const u8) bool {
     return matchesFilters(run.filters, run.exact_filter, id);
 }
@@ -3047,14 +3111,17 @@ fn entryTest(function: zxsh.ir.Function) bool {
 fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayList(NativeFile), totals: *Totals, progress: bool) !?u8 {
     const matched = try run.arena.alloc(bool, run.filters.len);
     @memset(matched, false);
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var duplicate: ?[]const u8 = null;
+    var rejected = false;
     var last_update: std.Io.Clock.Timestamp = .now(run.io, .awake);
     for (paths, 0..) |path, checked| {
         if (progress) try checkedTests(run.io, run.err, &last_update, checked, paths.len);
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, null);
+        const shown = try test_identity.display(run.arena, path);
         if (run.exact_filter) {
             for (run.filters) |filter| {
-                const id = test_select.split(filter) orelse continue;
-                if (std.mem.eql(u8, id.file, path)) break;
+                if (test_identity.inFile(filter, shown)) break;
             } else continue;
         }
         var file = (try readTestFile(run, path, totals)) orelse continue;
@@ -3062,24 +3129,33 @@ fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayLis
             file.selected = try selectTests(run, path, file.prepared.prepared.program.ir);
             if (file.selected.len == 0) continue;
         }
-        if (run.exact_filter) for (run.filters, matched) |filter, *found| {
-            if (file.selected.len == 0) {
-                if (test_select.split(filter)) |id| {
-                    if (std.mem.eql(u8, id.file, path)) found.* = true;
+        if (file.selected.len == 0) {
+            rejected = true;
+            if (file.invalid()) try test_identity.recordDiscovered(run.arena, &seen, &duplicate, shown);
+            if (run.exact_filter) for (run.filters, matched) |filter, *found| {
+                if (test_identity.inFile(filter, shown)) found.* = true;
+            };
+        } else {
+            for (file.selected) |selection| {
+                try test_identity.recordDiscovered(run.arena, &seen, &duplicate, selection.id);
+                for (run.filters, matched) |filter, *found| {
+                    if (if (run.exact_filter) std.mem.eql(u8, selection.id, filter) else std.mem.indexOf(u8, selection.id, filter) != null) found.* = true;
                 }
-            } else for (file.selected) |selection| {
-                if (std.mem.eql(u8, selection.id, filter)) found.* = true;
             }
-        };
+        }
         try files.append(run.arena, file);
     }
     if (progress) try checkedTests(run.io, run.err, &last_update, paths.len, paths.len);
-    if (run.exact_filter) for (run.filters, matched) |filter, found| {
+    if (run.exact_filter or (!rejected and totals.rejected_files == 0)) for (run.filters, matched) |filter, found| {
         if (!found) {
-            try run.err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});
+            try run.err.print("xsht: no native tests matched {s}filter: {s}\n", .{ if (run.exact_filter) "exact " else "", filter });
             return 2;
         }
     };
+    if (duplicate) |id| {
+        try run.err.print("xsht: duplicate discovered test ID: {s}\n", .{id});
+        return 2;
+    }
     return null;
 }
 
@@ -3096,13 +3172,7 @@ fn readTestFile(run: Run, path: []const u8, totals: *Totals) !?NativeFile {
         try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "invalid-utf8" });
         return null;
     }
-    if (!matchesTestFilter(run, path)) {
-        for (try test_select.declaredTests(run.arena, path, text)) |declaration| {
-            if (declaration.kind == .helper and !std.mem.startsWith(u8, declaration.name, "test_")) continue;
-            const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, declaration.name });
-            if (matchesTestFilter(run, id)) break;
-        } else return null;
-    }
+    if (!try selectedInvalidFile(run.arena, path, text, run.filters, run.exact_filter)) return null;
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(run.arena, "./{s}", .{path}) else path;
     const coverage = if (run.coverage != null) blk: {
         const preparation = try run.arena.create(zxsh.CoveragePreparation);
@@ -3122,7 +3192,7 @@ fn readTestFile(run: Run, path: []const u8, totals: *Totals) !?NativeFile {
 }
 
 fn reportRejectedFile(run: Run, file: NativeFile, totals: *Totals) !void {
-    const path = file.path;
+    const path = try test_identity.display(run.arena, file.path);
     const script = switch (file.prepared) {
         .project_error => |message| {
             try run.err.print("xsht: {s}\n", .{message});
@@ -3182,9 +3252,10 @@ fn exactSelected(ids: []const []const u8, id: []const u8) bool {
 
 fn selectedText(run: Run, path: []const u8, text: []const u8) ![]const u8 {
     var names: std.ArrayList([]const u8) = .empty;
+    const shown = try test_identity.display(run.arena, path);
     for (run.exact_ids) |id| {
         const parts = test_select.split(id) orelse continue;
-        if (std.mem.eql(u8, parts.file, path)) try names.append(run.arena, parts.name);
+        if (std.mem.eql(u8, parts.file, shown)) try names.append(run.arena, parts.name);
     }
     return test_select.withOnly(run.arena, text, try test_select.declaredTests(run.arena, path, text), names.items);
 }
