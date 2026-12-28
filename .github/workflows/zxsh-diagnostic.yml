@@ -1,0 +1,86 @@
+name: ZXSH diagnostic build only
+
+# Exact experimental product recovery for gap reproduction. This does not
+# invoke native/selection/frontier qualification or move a reference pin.
+on:
+  push:
+    branches: [proof/zxsh-b293-diagnostic-build]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  CANDIDATE_REVISION: 5ede56077bb4ad90232b7aa54f4775842647c6e4
+  CANDIDATE_TREE: d5a3d6c3f37fd27343eae4118609bed160ac7480
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          persist-credentials: false
+      - name: Authenticate the exact old observed source tree
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+      - name: Download the independently authenticated source-reference artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
+      - name: Build only the exact diagnostic candidate
+        id: prepare
+        run: |
+          bash driver/.github/proof/zxsh-candidate.sh prepare first "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
+      - name: Compare with the previous candidate-second binary digests
+        run: |
+          evidence=/srv/bpoz-q/evidence
+          cat >"$evidence/previous-candidate.sha256" <<'HASHES'
+          d7dd847b805394b6ac85189acc854010f14dfe0d5d5bd95711e146e5a4ffda83  zxsh
+          f69bc01896715172ce97a1d3bc273b5255b7ac7d25e4e250f9998e1b7965c61e  zxsht
+          cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86  xsh-test-helper
+          HASHES
+          (cd "$evidence/products"; sha256sum -c ../products.sha256)
+          if cmp -s "$evidence/previous-candidate.sha256" "$evidence/products.sha256"; then
+            printf '%s\n' 'EXACT BYTES: matches the observed candidate-second triplet' | tee "$evidence/diagnostic-comparison.txt"
+          else
+            printf '%s\n' 'DIFFERENT BYTES: exact observed source/tree and build mode, not an identical binary; no old native result inherited' | tee "$evidence/diagnostic-comparison.txt"
+          fi
+          printf '%s\n' 'DIAGNOSTIC ONLY: no native or consumer qualification and no reference promotion' | tee -a "$evidence/diagnostic-comparison.txt"
+      - name: Retain the diagnostic triplet and provenance
+        uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        with:
+          name: zxsh-diagnostic-products
+          path: |
+            /srv/bpoz-q/evidence/products
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/previous-candidate.sha256
+            /srv/bpoz-q/evidence/diagnostic-comparison.txt
+            /srv/bpoz-q/evidence/build.log
+          if-no-files-found: error
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: bash driver/.github/proof/zxsh-candidate.sh cleanup first
