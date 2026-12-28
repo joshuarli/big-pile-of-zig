@@ -38,7 +38,20 @@ A function that allocates has a test that makes each of its allocations fail. Se
 
 | Code | Lines | Why it is here |
 | --- | --- | --- |
-| `libs/stdx` | 42,600 | Under review, symbol by symbol. 26 of its 44 public modules have no user in this repository |
+| `libs/stdx` | 42,500 | Reviewed against Zig 0.17.1 and external consumers; 26 of 44 public modules have no direct repository user but retained public/semantic obligations |
 | `vendor/zio` | 82,900 | Cancellation and evented I/O for ZXSH and its libraries. See `Io.Evented` above |
+
+BPOZ-336 closed after PR #215: 110 net maintained physical lines removed across
+10 files, one eager docgen→stdx dependency and one internal fmt→static_map edge
+removed, no public declarations removed. The original package's 42,631 lines
+include 12,950 lexical test-block lines and 8,172 non-test comment/blank lines;
+only 14,309 residual lines are even an upper bound on implementation. External
+users and exact semantics justify retaining the no-direct-use exports. Native
+Linux AMD64/ARM64 qualification passed 19 shards with every required lane and
+profile exactly once. Focused tests and independent differential controls are
+archived at the evidence branches for #215. The additional priority-queue
+standard-library reuse candidate passed exact parity but showed inconclusive
+high-noise runtime measurements and adverse update/legacy trends, so the
+incumbent compact heap remains. Revisit only with quiet matched evidence.
 
 Add a row when a review keeps something, with the evidence.
