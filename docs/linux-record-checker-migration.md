@@ -86,3 +86,11 @@ gate and must remain enforced. This was direct `/dev/stdin` function replay
 of actual staged source, not the full real-file CLI harness, not native
 qualification, and not a performance measurement. No caller or malformed
 record contract changed.
+
+Six additional direct malformed/refusal controls on those same actual
+products matched exactly (rc 1, stdout empty, stderr identical): duplicate
+revision key, positive executed-count sum overflow, huge integer in an
+unrelated JSON field, trailing comma, zero executed profiles and boolean
+native count. These are fail-closed controls for the proposed strict
+emitted-record contract, not evidence that the more permissive historical
+Python parser's malformed-input messages or acceptance were preserved.
