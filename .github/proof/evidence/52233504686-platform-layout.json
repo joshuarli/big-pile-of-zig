@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "run": 52233504686,
+  "job": 161526454676,
+  "driver": "6c6c1c7708197e6f4b049141a8c50b0aa5638af4",
+  "archive": {
+    "id": 18024113954,
+    "sha256": "0660dbd2412dbf4bc672ab67a681a5caf4e5838de0c0d2a1db7faf8306a8b13b",
+    "size": 4442
+  },
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "candidate": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "observed": {
+    "status": 1,
+    "stderr": "bwrap: Can't create file /run/user: Read-only file system",
+    "native_case_executed": false
+  },
+  "disposition": "Hosted preflight reached filesystem-layout refusal (different from prior local NETLINK_ROUTE denial). Native case not executed, no protected status change. Experimental layout-only successor uses empty container private tmpfs /run/user without host bind, extra cap, sysctl or fixture changes; not activated."
+}

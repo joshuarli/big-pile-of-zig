@@ -65,11 +65,16 @@ docker image inspect --format '{{.Id}} {{.Os}} {{.Architecture}} {{.RepoDigests}
 test "$(docker image inspect --format '{{.Os}}:{{.Architecture}}' "$image")" = Linux:amd64 ||
     test "$(docker image inspect --format '{{.Os}}:{{.Architecture}}' "$image")" = linux:amd64
 # Evidence is private per-job and writable only to the ordinary fixture user.
+# The unchanged bwrap fixture masks /run/user after ro-binding /. The pinned
+# image lacks that mount-point directory, so supply an empty container-private
+# tmpfs before entering the nested sandbox. No host bind, fixture change, or
+# additional capabilities; this is layout only, not a qualification result.
 sudo install -d -o 1000 -g 1000 -m 700 "$evidence/actual"
 status=0
 docker run --rm --platform linux/amd64 --network none --user 1000:1000 \
     --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
     --cap-add=SYS_ADMIN --cap-add=NET_ADMIN \
+    --tmpfs /run/user:rw,nosuid,nodev,noexec,mode=755 \
     --env HOME=/home/compat --env TMPDIR=/out/scratch \
     --mount "type=bind,source=$reference,target=/reference,readonly" \
     --mount "type=bind,source=$products,target=/products,readonly" \
@@ -77,6 +82,8 @@ docker run --rm --platform linux/amd64 --network none --user 1000:1000 \
     --mount "type=bind,source=$evidence/actual,target=/out" \
     --workdir /reference "$image" sh -eu -c '
         mkdir /out/scratch
+        test -d /run/user
+        printf "%s\n" "container-private empty /run/user mount target present" >/out/layout
         bwrap --version >/out/bwrap-version 2>&1 || :
         admission=0
         sh /gates/scripts/zxsh-userns-preflight.sh >/out/preflight.log 2>&1 || admission=$?
