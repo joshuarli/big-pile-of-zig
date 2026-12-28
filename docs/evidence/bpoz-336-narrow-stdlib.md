@@ -1,8 +1,8 @@
-# BPOZ-336: narrow standard-library substitutions (pending)
+# BPOZ-336: narrow standard-library substitutions
 
 - Baseline: `e5cf0eae5a22092e9033cd3f337409a6ecf9b39c`
 - Source candidate: `91a2498a2dc735977fe37e8607dfaaa6e7fcec15`
-- **Unqualified.** This is a source-only follow-up, not a passing receipt.
+- Native Linux x86-64 musl, pinned Zig 0.17.1 LLVM ReleaseSafe, verified exact stable payload through BPOZ launcher. Focused checks passed.
 
 The changes preserve public interfaces and remove only demonstrated,
 overlapping implementations:
@@ -44,14 +44,23 @@ Use the exact BPOZ launcher and current stable compiler:
 ./zig test -fllvm -OReleaseSafe -target x86_64-linux-musl compare.zig
 ```
 
-For more bounded runs, use individual test-name filters. V7 clock
-serialization must also retain its existing Uuid module tests. The
-paired differential covers exact byte/error parity for 8,461 boolean
-spellings/mutations, 18,506 UUID grammar/format cases and 140 small
-wire width/capacity/byte-order combinations. Also add representative
-compile-fail checks on both arms for unpacked structures, non-byte-width
-packed structures, unsupported type and exhaustive enum reader; compare
-the existing context-specific message text, not source paths.
+The unfiltered standalone suite passed 136/136 tests, including actual
+Uuid v4/v7 runtime shape tests and stdx format/wire time dependencies.
+All 27,107 independent controls (8,461 boolean spellings/mutations,
+18,506 UUID grammar/format, 140 wire width/capacity/endian) passed.
+Candidate src physically omits both static_map.zig and
+bounded_array_hash_map.zig; baseline includes them and their tests.
+Three fuzz tests were discovered by default, not a timed fuzz campaign.
+Pinned format check passed. Independent positive oracle SHA-256
+`2a7f2cbc5a2ec2b2747b63542f95d65d809ef29ea9b1d951771f276cd5572079`.
+End-to-end compile/test 41.298s (36.554s user / 3.804s sys), not a
+throughput benchmark.
+
+Seven paired compile-failure controls also passed; both baseline and
+candidate status 1 and identical diagnostic messages after source
+locations are removed (including duplicate Reader messages). See exact
+negative fixture below. No speed, ARM64, Darwin or full-product qualification
+claim.
 
 ```zig
 const std = @import("std");
@@ -233,4 +242,72 @@ test "Wire width validation preserves checks and standard integer representation
         try compareWire(order, Pack, .{ .count = 41, .mode = 5, .flags = 0xabc });
     }
 }
+```
+
+## Paired negative controls
+
+Save this identical source as `wire_negative.zig` inside each of the
+two fixture trees. For each of the seven named tests, run both arms with
+the pinned `./zig test -fllvm -OReleaseSafe -target x86_64-linux-musl
+ARM/wire_negative.zig --test-filter TEST_NAME`. Require exit status 1 and
+the same complete `wire.Reader` or `wire.Writer` diagnostic text after
+removing source location prefixes. Negative source SHA-256:
+`725e0f31700c83cb9f393e3255ac5375c2c039bb0aed5b5e5d91db01e1e654a2`.
+
+```zig
+const wire = @import("wire.zig");
+
+const Plain = struct { x: u8 };
+const Bits = packed struct(u7) { x: u7 };
+const Closed = enum(u8) { yes = 1 };
+
+test "writer_plain" {
+    var bytes: [8]u8 = undefined;
+    var w: wire.Writer(.little) = .init(&bytes);
+    try w.append(Plain, .{ .x = 1 });
+}
+
+test "reader_plain" {
+    var r: wire.Reader(.little) = .init(&.{1});
+    _ = try r.read(Plain);
+}
+
+test "writer_packed_bits" {
+    var bytes: [8]u8 = undefined;
+    var w: wire.Writer(.little) = .init(&bytes);
+    try w.append(Bits, .{ .x = 1 });
+}
+
+test "reader_packed_bits" {
+    var r: wire.Reader(.little) = .init(&.{1});
+    _ = try r.read(Bits);
+}
+
+test "writer_unsupported_float" {
+    var bytes: [8]u8 = undefined;
+    var w: wire.Writer(.little) = .init(&bytes);
+    try w.append(f32, 1.0);
+}
+
+test "reader_unsupported_float" {
+    var r: wire.Reader(.little) = .init(&.{ 1, 2, 3, 4 });
+    _ = try r.read(f32);
+}
+
+test "reader_exhaustive_enum" {
+    var r: wire.Reader(.little) = .init(&.{1});
+    _ = try r.read(Closed);
+}
+```
+
+Observed identical refusals on both arms:
+
+```text
+wire.Writer: wire_negative.Plain has no wire form; only a packed struct does
+wire.Reader: wire_negative.Plain has no wire form; only a packed struct does
+wire.Writer: wire_negative.Bits is not a whole number of bytes
+wire.Reader: wire_negative.Bits is not a whole number of bytes
+wire.Writer: unsupported type f32
+wire.Reader: unsupported type f32
+wire.Reader: enum wire_negative.Closed must be non-exhaustive, so the caller validates an unknown tag
 ```
