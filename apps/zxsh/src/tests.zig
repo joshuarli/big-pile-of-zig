@@ -2345,6 +2345,18 @@ test {
     _ = @import("base_encoding.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
+    _ = @import("test_identity.zig");
+    _ = @import("coverage_report.zig");
+    _ = @import("coverage_sites.zig");
+    _ = @import("coverage_child_wire.zig");
+    _ = @import("profile_compare.zig");
+    _ = @import("profile_compare_cli.zig");
+    _ = @import("scalar_contract.zig");
+    _ = @import("command_signature.zig");
+    _ = @import("command_applet_arguments.zig");
+    _ = @import("command_applet_contract.zig");
+    _ = @import("xsht_grep_match.zig");
+    _ = @import("nested_reveal.zig");
     _ = @import("compression.zig");
     // Filtered-out test bodies cannot be relied on to discover these modules.
     _ = @import("archive_codec.zig");
@@ -2355,6 +2367,9 @@ test {
     _ = @import("host_mime.zig");
     _ = @import("host_net.zig");
     _ = @import("host_process.zig");
+    _ = @import("host_partitions.zig");
+    _ = @import("host_block_observe.zig");
+    _ = @import("host_block_devices.zig");
     _ = @import("host_process_control.zig");
     _ = @import("host_shlex.zig");
     _ = @import("loader.zig");

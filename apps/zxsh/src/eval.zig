@@ -32,6 +32,9 @@ const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_partitions = @import("host_partitions.zig");
+const host_block_observe = @import("host_block_observe.zig");
+const host_block_devices = @import("host_block_devices.zig");
+const pid1_supervisor = @import("sys").linux.pid1;
 const host_user_dirs = @import("host_user_dirs.zig");
 const host_namespace = @import("host_namespace.zig");
 const host_tree = @import("host_tree.zig");
@@ -1713,6 +1716,7 @@ const StreamCursor = struct {
         file_chunks: *FileChunks,
         process_lines: *ProcessLines,
         threads: *ThreadStream,
+        block_devices: *BlockDeviceStream,
         directory: *DirectoryEntries,
         /// `name` is what XSH calls the live stream these entries stand for.
         /// Without one they are a listing, which every consumer reads whole.
@@ -1732,6 +1736,11 @@ const StreamCursor = struct {
     fn host(self: *StreamCursor) *StreamCursor {
         return if (self.source == .reader) self.source.reader.of else self;
     }
+};
+
+const BlockDeviceStream = struct {
+    entries: host_block_devices.Snapshot,
+    fields: []const ir.types.Field,
 };
 
 const ThreadStream = struct {
@@ -4342,6 +4351,10 @@ const Machine = struct {
                 .threads => |threads| {
                     threads.entries.deinit(self.heap);
                     self.heap.destroy(threads);
+                },
+                .block_devices => |devices| {
+                    devices.entries.deinit(self.heap);
+                    self.heap.destroy(devices);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
                 .queue => |queue| {
@@ -14106,6 +14119,46 @@ const Machine = struct {
         };
     }
 
+    fn blockObserveFailure(self: *Machine, kind: []const u8, failure: host_block_observe.Failure, span: u32) Error!Slot {
+        return switch (failure) {
+            .message => |message| self.failureValue(message, kind, span),
+            .errno => |code| self.hostFailure(kind, null, code, span),
+        };
+    }
+
+    fn linuxBlockSignatures(self: *Machine, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "linux-block-signatures";
+        const found = switch (host_block_observe.scan(path)) {
+            .matches => |matches| matches,
+            .failure => |failure| return self.blockObserveFailure(kind, failure, span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list: Slot = .{ .list = try self.newList(&.{}, found.items().len) };
+        defer self.release(list);
+        for (found.items()) |item| {
+            const offset = std.math.cast(i64, item.offset) orelse return self.failureValue("kernel value exceeds the UInt range", kind, span);
+            const magic = try self.storageBytes(item.magic);
+            defer self.release(magic);
+            list.list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{
+                staticText(item.kind.name()), magic, .{ .int = offset }, staticText(@tagName(item.format)),
+            }) });
+        }
+        return self.successValue(share(list));
+    }
+
+    fn linuxBlockdevInfo(self: *Machine, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "linux-blockdev";
+        const observed = switch (host_block_observe.info(path)) {
+            .info => |value| value,
+            .failure => |failure| return self.blockObserveFailure(kind, failure, span),
+        };
+        return self.rootObservationRecord(result_type, &.{
+            .{ .int = observed.logical_sector_bytes }, .{ .int = observed.physical_sector_bytes },
+            .{ .boolean = observed.read_only }, .{ .int = observed.size_bytes },
+        });
+    }
+
     fn partitionFieldFailure(self: *Machine, scratch: std.mem.Allocator, field: []const u8, kind: []const u8, span: u32) Error!Slot {
         return self.failureValue(try std.fmt.allocPrint(scratch, "missing {s} field `{s}`", .{ kind, field }), "record-field", span);
     }
@@ -17150,7 +17203,38 @@ const Machine = struct {
         return self.successValue(.unit);
     }
 
-    const pid1_poll_ms = 100;
+    const pid1_poll_ms = pid1_supervisor.wait_poll_ms;
+
+    /// Adapter for the existing evaluator-owned reap/status and wake sources.
+    /// The pure scheduling kernel owns ordering, deadline and recheck rules.
+    const Pid1WaitDriver = struct {
+        machine: *Machine,
+        started: std.Io.Timestamp,
+        children: *ListObj,
+        event_type: ir.Type,
+        wake: ?std.posix.fd_t,
+
+        pub fn check(self: *Pid1WaitDriver) error{ Failed, WithinExpired, ShutdownPending }!void {
+            return self.machine.checkInputWait();
+        }
+
+        pub fn drain(self: *Pid1WaitDriver) Error!pid1_supervisor.Drain {
+            if (try self.machine.drainChildEvents(self.children, self.event_type)) |code| return .{ .errno = code };
+            return if (self.children.items.items.len != 0) .children else .none;
+        }
+
+        pub fn takeSignal(_: *Pid1WaitDriver) ?[]const u8 {
+            return Pid1Signal.take();
+        }
+
+        pub fn elapsed(self: *Pid1WaitDriver) i96 {
+            return self.started.untilNow(self.machine.host.io, .awake).toNanoseconds();
+        }
+
+        pub fn wait(self: *Pid1WaitDriver, timeout_ms: i64) error{Canceled}!pid1_supervisor.Wake {
+            return self.machine.waitPid1Wake(self.wake, timeout_ms);
+        }
+    };
 
     fn waitPid1Event(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const kind = "unix-wait-pid1-event";
@@ -17165,27 +17249,19 @@ const Machine = struct {
         const limit: ?i96 = if (args.get(0)) |timeout| @as(i96, timeout.duration) * std.time.ns_per_ms else null;
         const children = try self.newList(&.{}, 0);
         defer self.release(.{ .list = children });
-        var polled = false;
-        while (true) {
-            try self.checkInputWait();
-            if (try self.drainChildEvents(children, event_type)) |code| return self.hostFailure("unix-waitpid", null, code, span);
-            if (children.items.items.len != 0) return self.pid1Event(result_type, children, "children", "");
-            if (Pid1Signal.take()) |signal| return self.pid1Event(result_type, children, "signal", signal);
-            // Without a timeout one poll interval ends the wait.
-            if (polled) return self.pid1Event(result_type, children, "poll", "");
-            const left: i96 = if (limit) |value| @max(0, value - started.untilNow(io, .awake).toNanoseconds()) else pid1_poll_ms * std.time.ns_per_ms;
-            const wait: i64 = @intCast(@min(std.math.divCeil(i96, left, std.time.ns_per_ms) catch unreachable, pid1_poll_ms));
-            switch (try self.waitPid1Wake(wake, wait)) {
-                .ready => return self.pid1Event(result_type, children, "poll", ""),
-                .idle => {},
-                .closed => return self.failureValue("wake descriptor is closed or has a terminal condition", kind, span),
-                .errno => |code| return self.hostFailure(kind, null, code, span),
-            }
-            if (limit == null) polled = true else if (left == 0) return self.pid1Event(result_type, children, "timeout", "");
-        }
+        var driver: Pid1WaitDriver = .{ .machine = self, .started = started, .children = children, .event_type = event_type, .wake = wake };
+        return switch (try pid1_supervisor.waitEvent(&driver, limit)) {
+            .children => self.pid1Event(result_type, children, "children", ""),
+            .signal => |signal| self.pid1Event(result_type, children, "signal", signal),
+            .poll => self.pid1Event(result_type, children, "poll", ""),
+            .timeout => self.pid1Event(result_type, children, "timeout", ""),
+            .wake_closed => self.failureValue("wake descriptor is closed or has a terminal condition", kind, span),
+            .wake_errno => |code| self.hostFailure(kind, null, code, span),
+            .child_errno => |code| self.hostFailure("unix-waitpid", null, code, span),
+        };
     }
 
-    fn waitPid1Wake(self: *Machine, wake: ?std.posix.fd_t, timeout_ms: i64) error{Canceled}!union(enum) { ready, idle, closed, errno: std.posix.E } {
+    fn waitPid1Wake(self: *Machine, wake: ?std.posix.fd_t, timeout_ms: i64) error{Canceled}!pid1_supervisor.Wake {
         const fd = wake orelse {
             if (timeout_ms != 0) try self.host.io.sleep(.fromMilliseconds(timeout_ms), .awake);
             return .idle;
@@ -19444,13 +19520,22 @@ const Machine = struct {
                 const code = std.os.linux.errno(std.os.linux.umount2(try self.hostPath(scratch, args.path(0)), flags));
                 return if (code == .SUCCESS) self.successValue(.unit) else self.hostFailure("linux-umount", null, code, span);
             },
-            .linux_blockdev_info, .linux_blockdev_set_read_only, .linux_blockdev_flush,
-            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_block_signatures, .linux_wipe_block_signatures,
+            .linux_block_signatures, .linux_blockdev_info => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                const path = try self.hostPath(scratch, args.path(0));
+                return if (call == .linux_block_signatures) self.linuxBlockSignatures(path, result_type, span) else self.linuxBlockdevInfo(path, result_type, span);
+            },
+            .linux_blockdev_set_read_only, .linux_blockdev_flush,
+            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_wipe_block_signatures,
             .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
             .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
             .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
-            .linux_block_devices, .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
+            .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
             => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_block_devices => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                return self.openBlockDevices(result_type, span);
+            },
             .linux_sample => {
                 if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span);
                 return self.linuxSample(scratch, args, result_type, span);
@@ -24522,6 +24607,7 @@ const Machine = struct {
                 work.close(self);
                 queue.work = null;
             },
+            .block_devices => self.closeBlockDevices(cursor),
             .directory_snapshot, .threads, .archive, .range, .foreign => {},
             .producer, .process_lines, .reader => unreachable,
         }
@@ -24536,6 +24622,7 @@ const Machine = struct {
             .directory => |entries| entries.name,
             .directory_snapshot => |snapshot| snapshot.name,
             .threads => "process.threads",
+            .block_devices => "linux.block_devices",
             .range => "range",
             .queue => "queue",
             .archive => "archive.list",
@@ -29334,6 +29421,7 @@ const Machine = struct {
                             .file_lines => self.nextFileLine(shared, inst.span) catch |err| return self.stopPull(shared, frame.*, err),
                             .process_lines => self.nextProcessLine(shared) catch |err| return self.stopPull(shared, frame.*, err),
                             .threads => self.nextThread(shared) catch |err| return self.stopPull(shared, frame.*, err),
+                            .block_devices => self.nextBlockDevice(shared) catch |err| return self.stopPull(shared, frame.*, err),
                             .directory, .directory_snapshot => self.nextDirectoryEntry(shared, inst.span) catch |err| return self.stopPull(shared, frame.*, err),
                             .range => |*range| blk: {
                                 if (shared.finished or range.next == range.end) {
@@ -32536,6 +32624,55 @@ const Machine = struct {
         const open: []const u8, const close: []const u8 = if (v6) .{ "[", "]" } else .{ "", "" };
         if (port == 0) return std.fmt.allocPrint(scratch, "{s}{s}{s}:*", .{ open, address, close });
         return std.fmt.allocPrint(scratch, "{s}{s}{s}:{d}", .{ open, address, close, port });
+    }
+
+    fn openBlockDevices(self: *Machine, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        try self.checkInputWait();
+        const cursor = stream: {
+            var entries = switch (try host_block_devices.open(self.heap, "/sys/block")) {
+                .snapshot => |snapshot| snapshot,
+                .errno => |code| return self.hostFailure("linux-block-devices", null, code, span),
+            };
+            errdefer entries.deinit(self.heap);
+            try self.checkInputWait();
+            const result = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(result);
+            const devices = try self.heap.create(BlockDeviceStream);
+            devices.* = .{ .entries = entries, .fields = self.streamRecordFields(result_type) };
+            result.* = .{ .refs = 1, .origin = span, .source = .{ .block_devices = devices } };
+            break :stream result;
+        };
+        return self.successValue(.{ .stream = cursor });
+    }
+
+    fn closeBlockDevices(self: *Machine, cursor: *StreamCursor) void {
+        cursor.source.block_devices.entries.close(self.heap);
+        cursor.finished = true;
+    }
+
+    fn nextBlockDevice(self: *Machine, cursor: *StreamCursor) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        if (cursor.finished or cursor.remaining == 0) return .none;
+        try self.checkInputWait();
+        var arena = std.heap.ArenaAllocator.init(self.heap);
+        defer arena.deinit();
+        const devices = cursor.source.block_devices;
+        const row = (try host_block_devices.next(&devices.entries, arena.allocator(), self.host.io)) orelse {
+            self.closeBlockDevices(cursor);
+            return .none;
+        };
+        const name = try self.ownStr(try self.heap.dupe(u8, row.name));
+        defer self.release(name);
+        const path = try self.ownPath(try self.heap.dupe(u8, row.path));
+        defer self.release(path);
+        const partitions: Slot = .{ .list = try self.newList(&.{}, row.partitions.len) };
+        defer self.release(partitions);
+        for (row.partitions) |partition|
+            partitions.list.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, partition)));
+        return .{ .record = try self.newRecord(devices.fields, &.{
+            name, .{ .boolean = row.partitioned }, partitions, path,
+            .{ .boolean = row.removable }, .{ .boolean = row.rotational },
+            .{ .int = row.sector_size }, .{ .int = row.sectors }, .{ .int = row.size },
+        }) };
     }
 
     fn openThreads(self: *Machine, pid: ?i64, result_type: ir.Type, span: u32) Error!Slot {

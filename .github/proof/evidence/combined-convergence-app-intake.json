@@ -1,0 +1,466 @@
+{
+  "schema": 1,
+  "kind": "future-app-only-source-convergence",
+  "parent": "8376953b3e66f83503f5ffc987bea09e5886146d",
+  "parent_tree": "bafe0d2904e1415b3a6e07a9941a305f0c8f042d",
+  "previous_manifest": ".github/proof/evidence/combined-convergence-verifier-successor.json",
+  "pin_blob_unchanged": "dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f",
+  "stages": [
+    {
+      "commit": "5f1dc3f2dfb93dfc7d9f71d324a0c5c5452d12c7",
+      "parent": "d2645930d59c16e001cd402d0a3b88bc574319a0",
+      "scope": "semantic call/aggregate authority exact preimage matched",
+      "checker_preimage": "3a8477ccc9a318014c6b47f71853c35dc0a25ae1",
+      "checker_blob": "07a081749f8f43250d2734eed0bab9bbdc7a163f"
+    },
+    {
+      "commit": "8376953b3e66f83503f5ffc987bea09e5886146d",
+      "scope": "test-selection actual pinned leaf receipt 4/4, main AST0, leaf fmt0; no app proof",
+      "native_log_sha256": "964e6ef198e1a74cb3210d6bb317a5442b00c83fd1c76523dfb1d84237f1e658"
+    },
+    {
+      "commit": "e2cf3c43d6c3b89a643422103182707ea302a323",
+      "scope": "BPOZ106 app-only exact combined hunk intake; original evidence/recipe from docs/evidence/bpoz-106/pid1-wait/README.md, patch40005042, no hardware/live PID1 gate",
+      "patch": "400050428d52b68088b6f182d30ac322166c1b48",
+      "app_hunks": [
+        {
+          "path": "apps/zxsh/src/eval.zig",
+          "sha": "fa958f0bdd26a284c268d902720b8915d72fbedd",
+          "preimage": "a63bf3e77d0714feb2d92dc8a2291cb10698865e",
+          "frozen": "912bb02e74db4349dce6ab745e2e2d4ea27baf65",
+          "base": "52217b7601a38eb3019f33b639be5fb0b649403d",
+          "hunks": [
+            {
+              "base_line": 32,
+              "current_line": 32,
+              "old": 6,
+              "new": 9
+            },
+            {
+              "base_line": 1695,
+              "current_line": 1716,
+              "old": 6,
+              "new": 7
+            },
+            {
+              "base_line": 1716,
+              "current_line": 1738,
+              "old": 6,
+              "new": 11
+            },
+            {
+              "base_line": 4290,
+              "current_line": 4352,
+              "old": 6,
+              "new": 10
+            },
+            {
+              "base_line": 14053,
+              "current_line": 14119,
+              "old": 6,
+              "new": 46
+            },
+            {
+              "base_line": 17097,
+              "current_line": 17203,
+              "old": 7,
+              "new": 38
+            },
+            {
+              "base_line": 17112,
+              "current_line": 17249,
+              "old": 27,
+              "new": 19
+            },
+            {
+              "base_line": 19391,
+              "current_line": 19520,
+              "old": 13,
+              "new": 22
+            },
+            {
+              "base_line": 24463,
+              "current_line": 24607,
+              "old": 6,
+              "new": 7
+            },
+            {
+              "base_line": 24477,
+              "current_line": 24622,
+              "old": 6,
+              "new": 7
+            },
+            {
+              "base_line": 29269,
+              "current_line": 29421,
+              "old": 6,
+              "new": 7
+            },
+            {
+              "base_line": 32466,
+              "current_line": 32626,
+              "old": 6,
+              "new": 55
+            }
+          ]
+        },
+        {
+          "path": "apps/zxsh/src/tests.zig",
+          "sha": "ab7c22cf01eedb60cdcae4d33e816dc9277bb8c3",
+          "preimage": "814f83c6290fc9ad70eb9a7632fb6dee945555d8",
+          "frozen": "d98ae63076ccd8e7ab5e0110932333ce5a5c644c",
+          "base": "dea969549635f5d17d44a8e94dd05a4a0aa651c4",
+          "hunks": [
+            {
+              "base_line": 2355,
+              "current_line": 2355,
+              "old": 6,
+              "new": 9
+            }
+          ]
+        }
+      ],
+      "host_sources": [
+        {
+          "path": "apps/zxsh/src/host_partitions.zig",
+          "ref": "7fd459dff55add5ce5c0a1ab19c54681a2fbe8f4",
+          "sha": "13fbb182d8e5ed135409e5c0f172eab9befe5ed3",
+          "preimage": "eaaf949ce656f75dca5cd5eec557a1023a6271c3",
+          "mode": "100644",
+          "type": "blob"
+        },
+        {
+          "path": "apps/zxsh/src/host_partitions_oracle.zig",
+          "ref": "7fd459dff55add5ce5c0a1ab19c54681a2fbe8f4",
+          "sha": "429d15d4533d5d8d932e3b55514df793c157e1f0",
+          "preimage": null,
+          "mode": "100644",
+          "type": "blob"
+        },
+        {
+          "path": "apps/zxsh/src/host_block_observe.zig",
+          "ref": "4c96f46cbdbd35f4524831f4a3e77342784da318",
+          "sha": "7e03e8e341428fc1cad0627f5cd26dd40213db4e",
+          "preimage": null,
+          "mode": "100644",
+          "type": "blob"
+        },
+        {
+          "path": "apps/zxsh/src/host_block_devices.zig",
+          "ref": "f7e77871cc6e975deebb0b548b711fc31244cc0e",
+          "sha": "efa51f15b97daeb1c0fc59d569f1ad88a17d00f3",
+          "preimage": null,
+          "mode": "100644",
+          "type": "blob"
+        }
+      ],
+      "registry": {
+        "bpoz106_preimage": "ab7c22cf01eedb60cdcae4d33e816dc9277bb8c3",
+        "final_blob": "344a2fce7c6b768088811419c199c9a0407157ed",
+        "added_tooling_leaf_imports": [
+          "test_identity",
+          "coverage_report",
+          "coverage_sites",
+          "coverage_child_wire",
+          "profile_compare",
+          "profile_compare_cli",
+          "scalar_contract",
+          "command_signature",
+          "command_applet_arguments",
+          "command_applet_contract",
+          "xsht_grep_match",
+          "nested_reveal"
+        ]
+      },
+      "sys_separate": {
+        "base": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+        "branch": "wip/bpoz-106-sys-post218",
+        "head": "bfa02b2fc13f26bc9082b97c6e1a3733f0644ce1",
+        "note": "Root transplants app delta and separately resolved exact sys stage; never apply storage-registry hunk twice."
+      }
+    }
+  ],
+  "selection": {
+    "prior_count": 6365,
+    "added": 44,
+    "removed": 0,
+    "replaced": 0,
+    "count": 6409,
+    "unique": 6409,
+    "blob": "7ad74626bbc89fde3635743162b1cb53f74b3c41",
+    "added_ids": [
+      "local/bpoz301-call-aggregate-authority/main-splice-name",
+      "local/bpoz301-call-aggregate-authority/main-splice-name/frames",
+      "local/bpoz301-call-aggregate-authority/main-splice-call",
+      "local/bpoz301-call-aggregate-authority/main-splice-call/frames",
+      "local/bpoz301-call-aggregate-authority/main-splice-inner",
+      "local/bpoz301-call-aggregate-authority/main-splice-known",
+      "local/bpoz301-call-aggregate-authority/main-splice-known/frames",
+      "local/bpoz301-call-aggregate-authority/main-direct-splice",
+      "local/bpoz301-call-aggregate-authority/main-direct-splice/frames",
+      "local/bpoz301-call-aggregate-authority/ground-invalid",
+      "local/bpoz301-call-aggregate-authority/ground-invalid/frames",
+      "local/bpoz301-call-aggregate-authority/main-alias-rest-only",
+      "local/bpoz301-call-aggregate-authority/main-alias-rest-only/frames",
+      "local/bpoz301-call-aggregate-authority/main-alias-fixed-rest",
+      "local/bpoz301-call-aggregate-authority/main-alias-fixed-before-rest",
+      "local/bpoz301-call-aggregate-authority/main-alias-fixed-before-rest/frames",
+      "local/bpoz301-call-aggregate-authority/main-direct-fixed-rest",
+      "local/bpoz301-call-aggregate-authority/main-alias-known-empty",
+      "local/bpoz301-call-aggregate-authority/main-alias-known-two",
+      "local/bpoz301-call-aggregate-authority/main-alias-known-two/frames",
+      "local/bpoz301-call-aggregate-authority/main-alias-known-nested",
+      "local/bpoz301-call-aggregate-authority/main-alias-dynamic-two-hops",
+      "local/bpoz301-call-aggregate-authority/ordinary-unknown-spread",
+      "local/bpoz301-call-aggregate-authority/main-direct-cli-source",
+      "local/bpoz301-call-aggregate-authority/record-same-any",
+      "local/bpoz301-call-aggregate-authority/record-any-real",
+      "local/bpoz301-call-aggregate-authority/record-map-any-real",
+      "local/bpoz301-call-aggregate-authority/record-any-field-unused",
+      "local/bpoz301-call-aggregate-authority/record-any-diff-fields",
+      "local/bpoz301-call-aggregate-authority/list-record-same-any",
+      "local/bpoz301-call-aggregate-authority/list-record-any-real",
+      "local/bpoz301-call-aggregate-authority/record-any-ok",
+      "local/bpoz301-call-aggregate-authority/record-any-ok/frames",
+      "local/bpoz301-call-aggregate-authority/record-nested-same",
+      "local/bpoz301-call-aggregate-authority/record-nested-real",
+      "local/bpoz301-call-aggregate-authority/record-optional-any-real",
+      "local/bpoz301-call-aggregate-authority/record-list-optional-any",
+      "local/bpoz301-call-aggregate-authority/record-result-any-real",
+      "local/bpoz301-call-aggregate-authority/record-map-any-union-real",
+      "local/bpoz301-call-aggregate-authority/qualified-main-unknown",
+      "local/bpoz301-call-aggregate-authority/qualified-main-known",
+      "local/bpoz301-call-aggregate-authority/qualified-main-alias",
+      "local/bpoz301-call-aggregate-authority/qualified-main-rest",
+      "local/bpoz301-call-aggregate-authority/ordinary-nested-spread"
+    ]
+  },
+  "exact_paths": [
+    {
+      "path": ".github/proof/evidence/bpoz301-call-aggregate-authority-baseline.json",
+      "sha": "58d78a60f462a3ba734446a516d76734f9f373a5"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-call-aggregate-authority.md",
+      "sha": "c6a36c533381298f2e17d78533201e612ed49c32"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/ground-invalid.xsh",
+      "sha": "873d00815b45761a33c2cc34d371212c86be1b1c"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/list-record-any-real.xsh",
+      "sha": "b1c93c9c2c4cadb6aa2cb207028ab2c6f12f44ca"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/list-record-same-any.xsh",
+      "sha": "4a07bc0229d75622a1e9262092e3ce6cb898fbf0"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-dynamic-two-hops.xsh",
+      "sha": "78106fa63b272e29663f7ece5a0e75873070ba4a"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-fixed-before-rest.xsh",
+      "sha": "f7a106a6d8d099a989dbb89583c2869a20da16e6"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-fixed-rest.xsh",
+      "sha": "7ba6b12a5cbd42337ad5712bb125cda670825dea"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-known-empty.xsh",
+      "sha": "6e67aa0acc669af3e49efcbe4d3b6f8b5c9a5eee"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-known-nested.xsh",
+      "sha": "38925185757dd8f61329c70c8f05049b538079db"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-known-two.xsh",
+      "sha": "6db99a517abe5d7174d4d471ce2f9b8b7ffb8850"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-parenthesized.xsh",
+      "sha": "ef6d5a6f3ecc8283aea9a4ff2d14b970e9640290"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-alias-rest-only.xsh",
+      "sha": "a77dc88d6d8ce47a9999091a1c61c27cfed8fc84"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-direct-cli-source.xsh",
+      "sha": "5125044bc87769695870243383909aa02df49a87"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-direct-fixed-rest.xsh",
+      "sha": "348a3e3a0e9873fb1082ecaec687e52c4e69712d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-direct-splice.xsh",
+      "sha": "cff66e3a811bdb51be1b94ce91ae8e8b44c7459e"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-method-direct.xsh",
+      "sha": "e32bc6fe1f16f8e8c8a661d16aa9e5c77ba4beae"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-splice-call.xsh",
+      "sha": "b69e4ee7944dd2dad2e3b0fd0794c69e14b44432"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-splice-inner.xsh",
+      "sha": "0b04818bebcb5b07bea60b2ebe524b9477615aba"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-splice-known.xsh",
+      "sha": "022f0839750abd0695c0bb20e50f3dfc302d2301"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/main-splice-name.xsh",
+      "sha": "6cf23e3e0de054e4e87e962defdd5e96f8702415"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/ordinary-nested-spread.xsh",
+      "sha": "8fef9ed5bb4c361df3f4af95cfcadafb9fc540e3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/ordinary-unknown-spread.xsh",
+      "sha": "1456faf9bd3173f237b063157ce7d9b00bcfb232"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-alias/caller.xsh",
+      "sha": "fea8e8d362b750c03ed0ebd6382f7ee7bb6d0f92"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-alias/plugin.xsh",
+      "sha": "53c61e5fa1069603382ed6108ec358cdfd6f8217"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-known/caller.xsh",
+      "sha": "07d92b73bcc07bb63a8a22861df2943772297927"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-known/plugin.xsh",
+      "sha": "53c61e5fa1069603382ed6108ec358cdfd6f8217"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-rest/caller.xsh",
+      "sha": "bcae276770497e8b813e11a0bfc741b7ebb7f532"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-rest/plugin.xsh",
+      "sha": "11a7396d3fc70b6a932e0e26f7d2514740a1bf5a"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-unknown/caller.xsh",
+      "sha": "bb8a739c0c7cd7d0d9b3774acea3481da8c3219e"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/qualified-main-unknown/plugin.xsh",
+      "sha": "53c61e5fa1069603382ed6108ec358cdfd6f8217"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-any-diff-fields.xsh",
+      "sha": "28dea41226ab054812c067d429d82f49ae80af06"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-any-field-unused.xsh",
+      "sha": "bdc2eb893fd1d343e1d2395d6c4a182f54b42ebb"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-any-nested-real.xsh",
+      "sha": "d245bb707a5d8fd79b0d05f32ece4faa5027a561"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-any-nested-same.xsh",
+      "sha": "7f0fa0704a00d1808ad3fa13fae86af3792ff5b3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-any-ok.xsh",
+      "sha": "b6d13b24cda89ed584ed5385a3ec9b32db4ba7ab"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-any-real.xsh",
+      "sha": "30a0e28b97d98210b0fc3fd3c5f22eb50692cbde"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-list-optional-any.xsh",
+      "sha": "1e2924ccbe7bd9457e2a607eb58a830a43ee4c6d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-map-any-real.xsh",
+      "sha": "06a1726298006075f4c4dd710fae1f9cee0d9af4"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-map-any-union-real.xsh",
+      "sha": "e5ab7b19dd84d5951b0dab6abf43d8415085b9e3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-nested-real.xsh",
+      "sha": "4925f0cec7e4a53df77c95843d5fa5989aec8dac"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-nested-same.xsh",
+      "sha": "8cd635b6fcde0ed053c6563988c37241879be55d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-optional-any-real.xsh",
+      "sha": "48c2cdbc188f5c47183c9752e6ef33881e216efd"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-result-any-real.xsh",
+      "sha": "75fe663566e908844fa70e40511c31ea4695d08b"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/call-aggregate-authority/record-same-any.xsh",
+      "sha": "a93526966e808bd7ea4ba881c62af97fb34686df"
+    },
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "sha": "07a081749f8f43250d2734eed0bab9bbdc7a163f"
+    },
+    {
+      "path": "apps/zxsh/parity/selection.tsv",
+      "sha": "7ad74626bbc89fde3635743162b1cb53f74b3c41"
+    },
+    {
+      "path": "apps/zxsh/src/host_partitions.zig",
+      "sha": "13fbb182d8e5ed135409e5c0f172eab9befe5ed3"
+    },
+    {
+      "path": "apps/zxsh/src/host_partitions_oracle.zig",
+      "sha": "429d15d4533d5d8d932e3b55514df793c157e1f0"
+    },
+    {
+      "path": "apps/zxsh/src/host_block_observe.zig",
+      "sha": "7e03e8e341428fc1cad0627f5cd26dd40213db4e"
+    },
+    {
+      "path": "apps/zxsh/src/host_block_devices.zig",
+      "sha": "efa51f15b97daeb1c0fc59d569f1ad88a17d00f3"
+    },
+    {
+      "path": "apps/zxsh/src/eval.zig",
+      "sha": "fa958f0bdd26a284c268d902720b8915d72fbedd"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "sha": "344a2fce7c6b768088811419c199c9a0407157ed"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz291-test-selection/native.md",
+      "sha": "a0c3c6f23ea0219a81b4825b43df48c77af89ee4"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz291-test-selection/native-leaf.log",
+      "sha": "108cb5feecd1954b90bbe81d906731f575127a86"
+    }
+  ],
+  "qualification": {
+    "native_app": false,
+    "reference_gate": false,
+    "canonical_promotion": false,
+    "note": "Source checkpoint only; prior unqualified boundaries and all existing scientific evidence preserved. Current frozen post218 graph and sys untouched."
+  }
+}

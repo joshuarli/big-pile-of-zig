@@ -1,0 +1,5 @@
+1/4 test_identity.test.distinct raw paths may have the same discovered ID and duplicate order is deterministic...OK
+2/4 test_identity.test.lossy UTF-8 test paths retain valid scalars and invalid prefix boundaries...OK
+3/4 test_identity.test.opaque IDs need complete prefix discovery and ordinary IDs do not...OK
+4/4 source.test.scalar offsets agree with decoding from either end...OK
+All 4 tests passed.
