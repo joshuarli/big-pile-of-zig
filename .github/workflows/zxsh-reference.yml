@@ -33,7 +33,8 @@ defaults:
 env:
   ROOT: /srv/zxsh-reference
   # Update this one reviewed exact source SHA before activating a new proof.
-  CANDIDATE_REVISION: 5ede56077bb4ad90232b7aa54f4775842647c6e4
+  CANDIDATE_REVISION: a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35
+  CANDIDATE_TREE: 5a03b1b766cc8b6379b568dc2dea16c69929cd17
 
 jobs:
   run:
@@ -197,6 +198,7 @@ jobs:
           RUN: ${{ matrix.run }}
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
       - name: Retain the build triplet immediately (not a release)
         uses: actions/upload-artifact@v7.0.2
@@ -264,6 +266,7 @@ jobs:
       - name: Independently compare candidate results and reference inventories
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           first=runs/zxsh-candidate-first
           second=runs/zxsh-candidate-second
           candidate/scripts/zxsh-reference.sh compare "$first/reference.jsonl" "$second/reference.jsonl"

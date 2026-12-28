@@ -101,3 +101,25 @@ Validation is source-only: the full outer shell and inner heredoc parse,
 Python aggregate AST parses, and workflow YAML parses with the prepare /
 early-upload / gates / report-upload / always-cleanup steps. No activation
 or native results claimed.
+
+## Exact final source candidate (review hold)
+
+Current main 9decd4a6cbade1e78235ef3d85b0fccfa15f2ba6 (tree
+58cae880248f8901cadfda3ba50c90dcede02c0e) contains the reviewed #215 and #216
+landed trees; each equals its tested synthetic merge tree. Canonical side
+`campaign/zxsh-b293-reconcile-final` commit
+4d4a7908ff2d62ea9997899af341245d2656a45a tree23f1a8ae8482178cc9308f9d85420f3a33a76fd6
+retains the current canonical 6aa5a740 pin. The only conflict between the
+exact #198 delta and newly landed main was `build.zig`; its two disjoint
+proof hunks were retained against the newer root build APIs. Separate
+hygiene commit 332dff0a removed exactly the accidentally tracked generated
+CPython bytecode blob 3359c273. All other source/records were preserved
+by independent Merkle comparison.
+
+Isolated pin-only candidate `proof/zxsh-b293-candidate-final`:
+a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35, tree 5a03b1b766cc8b6379b568dc2dea16c69929cd17.
+The workflow requires both exact revision and tree on checkout for each
+runner and the aggregate. This is the reviewed-source proposal; original
+canonical main and #198 remain unchanged. The coordinator must verify the
+final source and explicitly authorize moving the activation ref. No
+activation from this draft branch.
