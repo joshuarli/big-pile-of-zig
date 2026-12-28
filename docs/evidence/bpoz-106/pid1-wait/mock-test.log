@@ -1,0 +1,4 @@
+1/3 pid1.test.pid1 wait scheduler preserves child signal and wake precedence...OK
+2/3 pid1.test.pid1 wait scheduler bounded poll and recheck retain exact ordering...OK
+3/3 pid1.test.pid1 wait scheduler stops on cancellation without further observations...OK
+All 3 tests passed.
