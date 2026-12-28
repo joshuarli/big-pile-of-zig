@@ -109,3 +109,20 @@ actual observation digest, guard active, actual source compiler/Cargo/debug
 product and static ELF, records exact old CLI unsupported status and stderr
 rather than asserting a version it cannot emit, full Zig replay and registry,
 Mac receipt preserved. No source reference or probe/test change.
+
+## Exact repeated record and static rootfs proof; final registry count
+
+Run52241224542/job161550927416 actual repeated source record/check,
+expected20858a3d..., native static ELF and actual Zig rootfs sparse replay
+PASS. Full registry failed only `expected 150, found 151` (two older
+recorded-case aggregate count assertions). Verified artifact18028581396
+14184B SHA93a8a57854ca36130d70ce6172a14171cdc76df380073d72f13fa4dd91a15721.
+Actual source-built debug product SHA e2af25cc75532eae175278a00f3cb28ca0d48ee7361b3e5b13a912b3ec4e24ec;
+old CLI --version unsupported rc2 explicitly, exact Cargo + compiler receipts.
+Coordinator approved no redundant Rust rebuild: final source e1c00c0c162245b8f3a28b1155d66576f7c07e48
+contains exact actual generated expected, two registry counts150→151 and
+README update, unchanged probe/oracle/rootfs/registry. Final narrow native
+proof authenticates actual prior ZIP/receipt and unchanged source blobs,
+static ELF/product, same expected bytes, exact historical locked image;
+real same-mount gap and full native Zig rootfs + registry replay with old
+Mac before/after/previous manifest equality. No hand-authored observations.

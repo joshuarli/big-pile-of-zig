@@ -1,10 +1,10 @@
-name: BPOZ-317 pinned native sparse copy proof
-# Separate native witness: no source, reference pin, or promotion writes.
+name: BPOZ-317 exact recorded native sparse replay
 on:
   push:
     branches: [proof/bpoz317-sparse-copy]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: bpoz317-sparse-copy
   cancel-in-progress: false
@@ -12,9 +12,9 @@ defaults:
   run:
     shell: bash -euo pipefail {0}
 jobs:
-  witness:
+  replay:
     runs-on: ubuntu-26.04
-    timeout-minutes: 80
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -25,13 +25,17 @@ jobs:
         with:
           persist-credentials: false
           path: proof/bpoz
-          ref: 43ae88ba686bba38241a977a529f476b1ac2cc10
+          ref: e1c00c0c162245b8f3a28b1155d66576f7c07e48
       - uses: actions/checkout@v7.0.1
         with:
           repository: laputa-systems/xsh
           persist-credentials: false
           path: proof/reference
           ref: 88c37ad65c5261e6b0ca11ace62347496119a425
+          sparse-checkout: |
+            /Dockerfile.test
+            /dev/images.lock
+          sparse-checkout-cone-mode: false
       - uses: actions/checkout@v7.0.1
         with:
           repository: laputa-systems/xsh
@@ -42,11 +46,15 @@ jobs:
             /Dockerfile.test
             /dev/images.lock
           sparse-checkout-cone-mode: false
-      - name: Record source-built foundation and replay exact rootfs witness
-        run: bash driver/.github/proof/bpoz317-sparse-copy.sh "$PWD/proof" "$PWD/proof/bpoz" "$PWD/proof/reference"
+      - name: Download genuine source recording and actual partial proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18028581396/zip" >"$RUNNER_TEMP/prior.zip"
+      - name: Replay source-bound recorded rootfs and registry
+        run: bash driver/.github/proof/bpoz317-replay.sh "$PWD/driver" "$PWD/proof" "$RUNNER_TEMP/prior.zip"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: bpoz317-native-sparse-copy
+          name: bpoz317-native-sparse-copy-final-replay
           path: proof/evidence/
           if-no-files-found: error
