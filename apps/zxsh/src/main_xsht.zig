@@ -1605,7 +1605,15 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             },
             .prepared => |prepared| prepared,
         };
-        if (tool != .check) {
+        if (tool == .check) {
+            // Project loading already produced the ordinary config failure
+            // if there was one. Explicit-file checks additionally validate
+            // the command-signature grammar without resolving applets.
+            discovery.validateCommandSignatureConfig(path) catch |failure| switch (failure) {
+                error.DiscoveryFailed => return 2,
+                else => return failure,
+            };
+        } else {
             const source = switch (prepared) {
                 .program => |p| p.source,
                 .rejected => |r| r.source,
