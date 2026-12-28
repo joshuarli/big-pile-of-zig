@@ -51,3 +51,14 @@ Integration sequence:
 Stage the codec alone for source review. Do not remove the integrated
 coverage child's fail-closed admission guard until actual native paired
 coverage proves end-to-end behavior.
+
+## Focused implementation receipt
+
+The exact codec Git blob `90b7d5f6fa63fe75f000b63bb9a1df0d20e19931`
+passed both standalone tests and formatting via the pinned 0.17.1
+Linux x86-64 musl Zig payload (SHA-256
+`aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`)
+with the repository launcher at `bc758a6e`, ReleaseSafe.
+The actual pinned Rust seven-row trace decoded and re-encoded byte-for-byte,
+and malformed/truncated/duplicate/out-of-range/unknown records refused.
+The native child runtime integration is still held independently.
