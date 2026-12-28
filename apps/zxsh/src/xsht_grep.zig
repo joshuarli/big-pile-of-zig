@@ -1,6 +1,10 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const ast = zxsh.ast;
+const surface = @import("xsht_grep_match.zig");
+const Bindings = surface.Bindings;
+const supported = surface.supported;
+const metaName = surface.metaName;
 
 const LoopHead = struct { index: ?[]const u8, name: []const u8, iterable: *const ast.Expr };
 
@@ -32,77 +36,6 @@ pub fn parse(arena: std.mem.Allocator, text: []const u8) !Pattern {
     return .{ .expression = first.kind.let.value };
 }
 
-fn supported(node: *const ast.Expr) bool {
-    return switch (node.kind) {
-        .name, .int, .uint, .float, .boolean, .duration, .null, .string, .path, .bytes, .regex => true,
-        .method => |method| method.named.len == 0 and supported(method.receiver) and supportedItems(method.args),
-        .call => |call| call.named.len == 0 and supportedItems(call.args),
-        .field => |field| supported(field.target),
-        .binary => |binary| supported(binary.lhs) and supported(binary.rhs),
-        .list => |items| supportedItems(items),
-        .paren, .@"try" => |inner| supported(inner),
-        .unary => |unary| supported(unary.operand),
-        .scalar_match => |m| m.pattern_test and supported(m.subject) and supportedPatternArms(m.arms),
-        .retry_delays => |r| supported(r.delays) and r.selector_facet == null and
-            (if (r.selector) |s| supported(s) else true) and
-            (if (singleExpression(r.body)) |e| supported(e) else false),
-        .retry_backoff => |r| supported(r.first) and supported(r.cap) and supported(r.limit) and r.selector_facet == null and
-            (if (r.selector) |s| supported(s) else true) and
-            (if (singleExpression(r.body)) |e| supported(e) else false),
-        else => false,
-    };
-}
-
-fn singleExpression(block: *const ast.Block) ?*const ast.Expr {
-    if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
-    return block.stmts[0].kind.expr;
-}
-
-fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
-    for (arms) |arm| {
-        if (arm.wildcard) continue;
-        if (arm.pattern) |pattern| {
-            if (!supported(pattern) or arm.error_fields != null or arm.error_literals.len != 0 or arm.alternatives.len != 0) return false;
-        } else if (arm.structural_pattern) |pattern| switch (pattern) {
-            .list => |list| if (!supportedListPattern(list)) return false,
-            else => return false,
-        } else return false;
-    }
-    return true;
-}
-
-fn supportedListPattern(list: ast.ListPattern) bool {
-    if (list.tail != null) return false;
-    for (list.elements) |element| switch (element) {
-        .literals => |literals| if (!supportedItems(literals)) return false,
-        .discard => {},
-        .list => |nested| if (!supportedListPattern(nested)) return false,
-        else => return false,
-    };
-    return true;
-}
-
-fn matchListPattern(arena: std.mem.Allocator, bindings: ?*Bindings, left: ast.ListPattern, right: ast.ListPattern) std.mem.Allocator.Error!bool {
-    if (left.rest != right.rest or left.elements.len != right.elements.len) return false;
-    for (left.elements, right.elements) |a, b| {
-        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
-        switch (a) {
-            .literals => |literals| {
-                if (literals.len != b.literals.len) return false;
-                for (literals, b.literals) |literal, other| if (!try matchNode(arena, bindings, literal, other)) return false;
-            },
-            .list => |nested| if (!try matchListPattern(arena, bindings, nested, b.list)) return false,
-            else => {},
-        }
-    }
-    return true;
-}
-
-fn supportedItems(items: []const *ast.Expr) bool {
-    for (items) |item| if (!supported(item)) return false;
-    return true;
-}
-
 const Match = struct { span: @import("source.zig").Span, bindings: Bindings };
 
 fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Match {
@@ -118,8 +51,9 @@ fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Matc
     switch (pattern) {
         .expression => |query| for (nodes) |maybe_expr| {
             const expr = maybe_expr orelse continue;
+            if (expr.kind == .spread or expr.kind == .named_spread) continue;
             bindings.clearRetainingCapacity();
-            if (try matchNode(arena, &bindings, query, expr)) try found.append(arena, .{ .span = expr.span, .bindings = try bindings.clone(arena) });
+            if (try surface.matchNode(arena, source.text, &bindings, query, expr)) try found.append(arena, .{ .span = expr.span, .bindings = try bindings.clone(arena) });
         },
         .loop => |query| for (loops.items) |statement| {
             const head = statement.kind.@"for".head(false);
@@ -127,7 +61,7 @@ fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Matc
             if (query.index) |name| if (!metaName(name) and !std.mem.eql(u8, name, head.index.?)) continue;
             if (!metaName(query.name) and (head.item != .name or !std.mem.eql(u8, query.name, head.item.name))) continue;
             bindings.clearRetainingCapacity();
-            if (try matchNode(arena, &bindings, query.iterable, head.source)) try found.append(arena, .{ .span = statement.span, .bindings = .empty });
+            if (try surface.matchNode(arena, source.text, &bindings, query.iterable, head.source)) try found.append(arena, .{ .span = statement.span, .bindings = .empty });
         },
         else => unreachable,
     }
@@ -153,6 +87,8 @@ pub fn replacements(arena: std.mem.Allocator, pattern: Pattern, template: []cons
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
     const program = try zxsh.parser.parse(arena, replacement, &diagnostics);
     if (diagnostics.has()) return &.{};
+    if (program.stmts.len != 1 or program.stmts[0].kind != .let) return &.{};
+    const root = program.stmts[0].kind.let.value;
     const nodes = try arena.alloc(?*const ast.Expr, program.expr_count);
     @memset(nodes, null);
     try visit(arena, program.stmts, nodes, null);
@@ -160,6 +96,12 @@ pub fn replacements(arena: std.mem.Allocator, pattern: Pattern, template: []cons
     var end: u32 = 0;
     for (try find(arena, pattern, source)) |m| {
         if (m.span.start < end) continue;
+        if (root.kind != .retry_delays and root.kind != .retry_backoff and root.kind != .scalar_match) {
+            const replacement_text = (try surface.renderTemplate(arena, root, text, &m.bindings, source.text)) orelse continue;
+            try edits.append(arena, .{ .span = m.span, .replacement = replacement_text });
+            end = m.span.end;
+            continue;
+        }
         var splice: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         for (nodes) |maybe_expr| {
             const expr = maybe_expr orelse continue;
@@ -205,106 +147,3 @@ fn visit(arena: std.mem.Allocator, value: anytype, nodes: []?*const ast.Expr, lo
     }
 }
 
-const Bindings = std.StringHashMapUnmanaged(*const ast.Expr);
-
-fn matchNode(arena: std.mem.Allocator, bindings: ?*Bindings, pattern: *const ast.Expr, target: *const ast.Expr) std.mem.Allocator.Error!bool {
-    if (pattern.kind == .paren) return matchNode(arena, bindings, pattern.kind.paren, target);
-    if (target.kind == .paren) return matchNode(arena, bindings, pattern, target.kind.paren);
-    if (pattern.kind == .name) {
-        const name = pattern.kind.name;
-        if (bindings) |map| {
-            if (metaName(name)) {
-                const bound = try map.getOrPut(arena, name);
-                if (bound.found_existing) return matchNode(arena, null, bound.value_ptr.*, target);
-                bound.value_ptr.* = target;
-                return true;
-            }
-        }
-    }
-    if (std.meta.activeTag(pattern.kind) != std.meta.activeTag(target.kind)) return false;
-    return switch (pattern.kind) {
-        .name => |name| std.mem.eql(u8, name, target.kind.name),
-        .int => |number| number == target.kind.int,
-        .uint => |number| number == target.kind.uint,
-        .float => |number| number == target.kind.float,
-        .duration => |time| time == target.kind.duration,
-        .boolean => |value| value == target.kind.boolean,
-        .null => true,
-        .string => |text| std.mem.eql(u8, text, target.kind.string),
-        .path => |text| std.mem.eql(u8, text, target.kind.path),
-        .bytes => |bytes| std.mem.eql(u8, bytes, target.kind.bytes),
-        .regex => |text| std.mem.eql(u8, text, target.kind.regex),
-        .@"try" => |inner| try matchNode(arena, bindings, inner, target.kind.@"try"),
-        .unary => |unary| unary.op == target.kind.unary.op and
-            try matchNode(arena, bindings, unary.operand, target.kind.unary.operand),
-        .method => |call| std.mem.eql(u8, call.name, target.kind.method.name) and
-            target.kind.method.named.len == 0 and
-            try matchNode(arena, bindings, call.receiver, target.kind.method.receiver) and
-            try matchItems(arena, bindings, call.args, target.kind.method.args),
-        .call => |call| std.mem.eql(u8, call.callee, target.kind.call.callee) and
-            target.kind.call.named.len == 0 and
-            try matchItems(arena, bindings, call.args, target.kind.call.args),
-        .field => |field| std.mem.eql(u8, field.name, target.kind.field.name) and
-            field.access == target.kind.field.access and
-            try matchNode(arena, bindings, field.target, target.kind.field.target),
-        .binary => |binary| binary.op == target.kind.binary.op and
-            try matchNode(arena, bindings, binary.lhs, target.kind.binary.lhs) and
-            try matchNode(arena, bindings, binary.rhs, target.kind.binary.rhs),
-        .list => |items| try matchItems(arena, bindings, items, target.kind.list),
-        .scalar_match => |m| target.kind.scalar_match.pattern_test and
-            try matchNode(arena, bindings, m.subject, target.kind.scalar_match.subject) and
-            try matchPatternArms(arena, bindings, m.arms, target.kind.scalar_match.arms),
-        .retry_delays => |r| blk: {
-            const other = target.kind.retry_delays;
-            if (!std.mem.eql(u8, r.selector_facet orelse "", other.selector_facet orelse "")) break :blk false;
-            if ((r.selector == null) != (other.selector == null)) break :blk false;
-            if (r.selector) |s| if (!try matchNode(arena, bindings, s, other.selector.?)) break :blk false;
-            break :blk try matchNode(arena, bindings, r.delays, other.delays) and
-                try matchNode(arena, bindings, singleExpression(r.body) orelse return false, singleExpression(other.body) orelse return false);
-        },
-        .retry_backoff => |r| blk: {
-            const other = target.kind.retry_backoff;
-            if (!std.mem.eql(u8, r.selector_facet orelse "", other.selector_facet orelse "")) break :blk false;
-            if ((r.selector == null) != (other.selector == null)) break :blk false;
-            if (r.selector) |s| if (!try matchNode(arena, bindings, s, other.selector.?)) break :blk false;
-            break :blk try matchNode(arena, bindings, r.first, other.first) and
-                try matchNode(arena, bindings, r.cap, other.cap) and
-                try matchNode(arena, bindings, r.limit, other.limit) and
-                try matchNode(arena, bindings, singleExpression(r.body) orelse return false, singleExpression(other.body) orelse return false);
-        },
-        else => false,
-    };
-}
-
-fn matchPatternArms(arena: std.mem.Allocator, bindings: ?*Bindings, left: []const ast.ScalarMatchArm, right: []const ast.ScalarMatchArm) std.mem.Allocator.Error!bool {
-    if (left.len != right.len or !supportedPatternArms(right)) return false;
-    for (left, right) |a, b| {
-        if (a.wildcard != b.wildcard) return false;
-        if (a.wildcard) continue;
-        if (a.pattern) |pattern| {
-            if (!try matchNode(arena, bindings, pattern, b.pattern orelse return false)) return false;
-        } else {
-            const a_shape = a.structural_pattern orelse return false;
-            const other = b.structural_pattern orelse return false;
-            if (a_shape != .list or other != .list) return false;
-            if (!try matchListPattern(arena, bindings, a_shape.list, other.list)) return false;
-        }
-    }
-    return true;
-}
-
-fn matchItems(arena: std.mem.Allocator, bindings: ?*Bindings, left: []const *ast.Expr, right: []const *ast.Expr) std.mem.Allocator.Error!bool {
-    if (left.len != right.len) return false;
-    for (left, right) |a, b| {
-        if (!try matchNode(arena, bindings, a, b)) return false;
-    }
-    return true;
-}
-
-fn metaName(name: []const u8) bool {
-    if (name.len == 0 or !std.ascii.isUpper(name[0])) return false;
-    for (name) |byte| {
-        if (!(std.ascii.isUpper(byte) or std.ascii.isDigit(byte) or byte == '_')) return false;
-    }
-    return true;
-}

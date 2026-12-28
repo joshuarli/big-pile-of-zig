@@ -1,0 +1,3623 @@
+{
+  "cases": [
+    [
+      "guard-index",
+      "let a = value?[0]\nlet b = value[0]\n",
+      "EXPR?[0]",
+      "EXPR?[1]"
+    ],
+    [
+      "plain-index",
+      "let a = value?[0]\nlet b = value[0]\n",
+      "EXPR[0]",
+      "EXPR[1]"
+    ],
+    [
+      "guard-slice",
+      "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "EXPR?[1..]",
+      "EXPR?[2..]"
+    ],
+    [
+      "guard-method",
+      "let a = value?.trim()\nlet b = value.trim()\n",
+      "EXPR?.trim()",
+      "EXPR?.upper()"
+    ],
+    [
+      "list-splice",
+      "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "[@EXPR]",
+      "[@f(EXPR)]"
+    ],
+    [
+      "list-plain",
+      "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "[EXPR]",
+      null
+    ],
+    [
+      "named-record",
+      "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "{gnu: FIRST, null: SECOND, true: THIRD}",
+      "{true: THIRD, null: SECOND, gnu: FIRST}"
+    ],
+    [
+      "map-computed",
+      "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "{[KEY]: VALUE}",
+      "{[KEY]: VALUE, [\"two\"]: 2}"
+    ],
+    [
+      "typed-map",
+      "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "{[KEY]: VALUE, [OTHER]: REST}",
+      "{[OTHER]: REST, [KEY]: VALUE}"
+    ],
+    [
+      "map-mixed",
+      "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "{[KEY]: VALUE, fixed: OTHER}",
+      "{fixed: OTHER, [KEY]: VALUE}"
+    ],
+    [
+      "record-update",
+      "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "{...BASE, build.jobs: VALUE}",
+      "{...BASE, build.jobs: changed(VALUE)}"
+    ],
+    [
+      "record-pun",
+      "let key = 1\nlet a = {key}\nlet b = {key: key}\n",
+      "{key}",
+      null
+    ],
+    [
+      "record-colon-pun",
+      "let key = 1\nlet a = {key:}\nlet b = {key: key}\n",
+      "{key:}",
+      null
+    ],
+    [
+      "named-spread",
+      "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "f(...EXPR)",
+      "g(...EXPR)"
+    ],
+    [
+      "pos-spread",
+      "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "f(@EXPR)",
+      "g(@EXPR)"
+    ],
+    [
+      "plain-arg",
+      "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "f(EXPR)",
+      "g(EXPR)"
+    ],
+    [
+      "named-arg",
+      "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "f(first: EXPR)",
+      "g(first: EXPR)"
+    ],
+    [
+      "named-order",
+      "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "f(EXPR, a: A, b: B)",
+      "g(EXPR, b: B, a: A)"
+    ],
+    [
+      "named-pun",
+      "let x = 1\nf(x:)\nf(x: x)\n",
+      "f(x: ARG)",
+      null
+    ],
+    [
+      "named-spread-order",
+      "f(1, ...options)\nf(...options, 1)\nf(1, name: options)\n",
+      "f(EXPR, ...OPTIONS)",
+      null
+    ],
+    [
+      "typed-cause",
+      "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "Err(OUTER, cause: CAUSE)",
+      "Err(OUTER, cause: CAUSE)"
+    ],
+    [
+      "nested-typed-cause",
+      "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "Inner.Failed(message: VALUE)",
+      "Inner.Failed(message: VALUE)"
+    ],
+    [
+      "named-spread-operand",
+      "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "options()",
+      "Pair(first: 4, second: 5)"
+    ],
+    [
+      "try-capture",
+      "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "try { EXPR }",
+      "try { new(EXPR) }"
+    ],
+    [
+      "ctx",
+      "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "ctx \"café\" { BODY }",
+      "ctx \"café updated\" { BODY }"
+    ],
+    [
+      "record-repeat",
+      "let a = {x: 1, y: 1}\nlet b = {x: 1, y: 2}\n",
+      "{x: VALUE, y: VALUE}",
+      null
+    ],
+    [
+      "call-repeat",
+      "let a = f(name: 1, other: 1)\nlet b = f(name: 1, other: 2)\n",
+      "f(name: VALUE, other: VALUE)",
+      null
+    ],
+    [
+      "guard-nested",
+      "let a = value?[0]?.trim()\nlet b = value[0]?.trim()\n",
+      "EXPR?[0]?.trim()",
+      null
+    ]
+  ],
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "6aa5": "0ff6b21691ebf308fc036db54ca31915f60fc1f3eb64af1935e09b4791c7d5ab",
+    "candidate": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e"
+  },
+  "results": [
+    {
+      "case": "guard-index",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "EXPR?[0]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?[0]\n1 match\n",
+      "stderr": "",
+      "out_sha": "aeceeb17a3df401d710d9217ef3a8d6459d247086eaea23448dc6e3d61fa5a29",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "guard-index",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?[0]",
+        "EXPR?[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[0]\n      -> EXPR?[1]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "3e557d474a933aaf2dc5967198b8068207b6d0ebe42fddf0d94e837895cbc2bb",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "guard-index",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "EXPR?[0]",
+        "EXPR?[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[0]\n      -> EXPR?[1]\n1 change\n",
+      "stderr": "",
+      "out_sha": "88c20ba37a9278dfe57a569b4ded0f3664570ffbf5f76b96c8cf1fcb2ddb80a1",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = EXPR?[1]\nlet b = value[0]\n",
+      "after_sha": "39f1c1a2afbf1608a8756a25914b9c8b8e9d358f655b5a994beb6efc38abd662"
+    },
+    {
+      "case": "guard-index",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "EXPR?[0]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?[0]\n1 match\n",
+      "stderr": "",
+      "out_sha": "aeceeb17a3df401d710d9217ef3a8d6459d247086eaea23448dc6e3d61fa5a29",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "guard-index",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?[0]",
+        "EXPR?[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[0]\n      -> EXPR?[1]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "3e557d474a933aaf2dc5967198b8068207b6d0ebe42fddf0d94e837895cbc2bb",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "guard-index",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "EXPR?[0]",
+        "EXPR?[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[0]\n      -> EXPR?[1]\n1 change\n",
+      "stderr": "",
+      "out_sha": "88c20ba37a9278dfe57a569b4ded0f3664570ffbf5f76b96c8cf1fcb2ddb80a1",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = EXPR?[1]\nlet b = value[0]\n",
+      "after_sha": "39f1c1a2afbf1608a8756a25914b9c8b8e9d358f655b5a994beb6efc38abd662"
+    },
+    {
+      "case": "guard-index",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "EXPR?[0]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "guard-index",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?[0]",
+        "EXPR?[1]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "guard-index",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "EXPR?[0]",
+        "EXPR?[1]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "plain-index",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "EXPR[0]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let b = value[0]\n1 match\n",
+      "stderr": "",
+      "out_sha": "844e5c64deeddc2754a68817faee166edb4c02e47f4b8923f0fd44400fcc546a",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "plain-index",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR[0]",
+        "EXPR[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let b = value[0]\n      -> EXPR[1]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "abdaa232fa038edbd063e4241c36f76170b8173ec669e9122156262a7ed0690f",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "plain-index",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "EXPR[0]",
+        "EXPR[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let b = value[0]\n      -> EXPR[1]\n1 change\n",
+      "stderr": "",
+      "out_sha": "3083a45e7018d94a17d53adb4ec0f60b83a11e1dde69d1207c44c225d40bbb24",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = EXPR[1]\n",
+      "after_sha": "8aa93b469e59783d1f731cfb610c12857aee44ced37461c56b38583905352b78"
+    },
+    {
+      "case": "plain-index",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "EXPR[0]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let b = value[0]\n1 match\n",
+      "stderr": "",
+      "out_sha": "844e5c64deeddc2754a68817faee166edb4c02e47f4b8923f0fd44400fcc546a",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "plain-index",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR[0]",
+        "EXPR[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let b = value[0]\n      -> EXPR[1]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "abdaa232fa038edbd063e4241c36f76170b8173ec669e9122156262a7ed0690f",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "plain-index",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "EXPR[0]",
+        "EXPR[1]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let b = value[0]\n      -> EXPR[1]\n1 change\n",
+      "stderr": "",
+      "out_sha": "3083a45e7018d94a17d53adb4ec0f60b83a11e1dde69d1207c44c225d40bbb24",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]\nlet b = EXPR[1]\n",
+      "after_sha": "8aa93b469e59783d1f731cfb610c12857aee44ced37461c56b38583905352b78"
+    },
+    {
+      "case": "plain-index",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "EXPR[0]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "plain-index",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR[0]",
+        "EXPR[1]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "plain-index",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "EXPR[0]",
+        "EXPR[1]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let a = value?[0]\nlet b = value[0]\n",
+      "after_sha": "eea6c29a16e4d9f65d749d9b3bb953c976a6fdcbdf01c82665c32f8205b54d2f"
+    },
+    {
+      "case": "guard-slice",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "EXPR?[1..]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?[1..]\n1 match\n",
+      "stderr": "",
+      "out_sha": "8f7fc642d81872ce676884680750e89db8a6f7cfaf02d546325d7ae28ac9c1a0",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "bca339dd4a5bc4a296f2945b54511283de97efa66da41e5bbcdc74b30bc2f4e1"
+    },
+    {
+      "case": "guard-slice",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?[1..]",
+        "EXPR?[2..]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[1..]\n      -> EXPR?[2..]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "829ad3a85c598da34835cae5662d4d327d4fe189be42c9d7ea4135c9e210f487",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "bca339dd4a5bc4a296f2945b54511283de97efa66da41e5bbcdc74b30bc2f4e1"
+    },
+    {
+      "case": "guard-slice",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "EXPR?[1..]",
+        "EXPR?[2..]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[1..]\n      -> EXPR?[2..]\n1 change\n",
+      "stderr": "",
+      "out_sha": "31749b579dbaa1888eb55a2207ba279e8a35f2f906ecf9d70ad24645faa810ed",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = EXPR?[2..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "fbfdc40b0f0cc22b8ac48d7c8879fc14f842e2946cffa870ee6d7a52df2d6768"
+    },
+    {
+      "case": "guard-slice",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "EXPR?[1..]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?[1..]\n1 match\n",
+      "stderr": "",
+      "out_sha": "8f7fc642d81872ce676884680750e89db8a6f7cfaf02d546325d7ae28ac9c1a0",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "bca339dd4a5bc4a296f2945b54511283de97efa66da41e5bbcdc74b30bc2f4e1"
+    },
+    {
+      "case": "guard-slice",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?[1..]",
+        "EXPR?[2..]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[1..]\n      -> EXPR?[2..]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "829ad3a85c598da34835cae5662d4d327d4fe189be42c9d7ea4135c9e210f487",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "bca339dd4a5bc4a296f2945b54511283de97efa66da41e5bbcdc74b30bc2f4e1"
+    },
+    {
+      "case": "guard-slice",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "EXPR?[1..]",
+        "EXPR?[2..]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?[1..]\n      -> EXPR?[2..]\n1 change\n",
+      "stderr": "",
+      "out_sha": "31749b579dbaa1888eb55a2207ba279e8a35f2f906ecf9d70ad24645faa810ed",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = EXPR?[2..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "fbfdc40b0f0cc22b8ac48d7c8879fc14f842e2946cffa870ee6d7a52df2d6768"
+    },
+    {
+      "case": "guard-slice",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "EXPR?[1..]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "bca339dd4a5bc4a296f2945b54511283de97efa66da41e5bbcdc74b30bc2f4e1"
+    },
+    {
+      "case": "guard-slice",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?[1..]",
+        "EXPR?[2..]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "bca339dd4a5bc4a296f2945b54511283de97efa66da41e5bbcdc74b30bc2f4e1"
+    },
+    {
+      "case": "guard-slice",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "EXPR?[1..]",
+        "EXPR?[2..]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n",
+      "after_sha": "bca339dd4a5bc4a296f2945b54511283de97efa66da41e5bbcdc74b30bc2f4e1"
+    },
+    {
+      "case": "guard-method",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "EXPR?.trim()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?.trim()\n1 match\n",
+      "stderr": "",
+      "out_sha": "1eebadcf1a8169fd086521595a4661f8e497f9ee7bb2960b0f20af8a25a3eba8",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.trim()\nlet b = value.trim()\n",
+      "after_sha": "ce74debc4e131d570ae0a8f54bc25baaaac8a4aafed4723e6f9632399bda8342"
+    },
+    {
+      "case": "guard-method",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?.trim()",
+        "EXPR?.upper()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?.trim()\n      -> (value)?.upper()\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "1d888a7662275825e5abfb192669476e5cb21f2cdbd6c28a6c6648efdaeb29ef",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.trim()\nlet b = value.trim()\n",
+      "after_sha": "ce74debc4e131d570ae0a8f54bc25baaaac8a4aafed4723e6f9632399bda8342"
+    },
+    {
+      "case": "guard-method",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "EXPR?.trim()",
+        "EXPR?.upper()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?.trim()\n      -> (value)?.upper()\n1 change\n",
+      "stderr": "",
+      "out_sha": "bb69aac6e3d69d8771847c2958e585d77afc27ea851a3918b9fbe3deee4bc11e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.upper()\nlet b = value.trim()\n",
+      "after_sha": "5ace5539595fd08ee59de7bfd4e57cdf5f00c947947d7ec39b101a535417389e"
+    },
+    {
+      "case": "guard-method",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "EXPR?.trim()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?.trim()\n1 match\n",
+      "stderr": "",
+      "out_sha": "1eebadcf1a8169fd086521595a4661f8e497f9ee7bb2960b0f20af8a25a3eba8",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.trim()\nlet b = value.trim()\n",
+      "after_sha": "ce74debc4e131d570ae0a8f54bc25baaaac8a4aafed4723e6f9632399bda8342"
+    },
+    {
+      "case": "guard-method",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?.trim()",
+        "EXPR?.upper()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?.trim()\n      -> (value)?.upper()\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "1d888a7662275825e5abfb192669476e5cb21f2cdbd6c28a6c6648efdaeb29ef",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.trim()\nlet b = value.trim()\n",
+      "after_sha": "ce74debc4e131d570ae0a8f54bc25baaaac8a4aafed4723e6f9632399bda8342"
+    },
+    {
+      "case": "guard-method",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "EXPR?.trim()",
+        "EXPR?.upper()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?.trim()\n      -> (value)?.upper()\n1 change\n",
+      "stderr": "",
+      "out_sha": "bb69aac6e3d69d8771847c2958e585d77afc27ea851a3918b9fbe3deee4bc11e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.upper()\nlet b = value.trim()\n",
+      "after_sha": "5ace5539595fd08ee59de7bfd4e57cdf5f00c947947d7ec39b101a535417389e"
+    },
+    {
+      "case": "guard-method",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "EXPR?.trim()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?.trim()\n1 match\n",
+      "stderr": "",
+      "out_sha": "1eebadcf1a8169fd086521595a4661f8e497f9ee7bb2960b0f20af8a25a3eba8",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.trim()\nlet b = value.trim()\n",
+      "after_sha": "ce74debc4e131d570ae0a8f54bc25baaaac8a4aafed4723e6f9632399bda8342"
+    },
+    {
+      "case": "guard-method",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "EXPR?.trim()",
+        "EXPR?.upper()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?.trim()\n      -> value?.upper()\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "f10ced5af42b9a4a0d977fb82d12e0feaf711045cf9241f4f8b30cba9834a434",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.trim()\nlet b = value.trim()\n",
+      "after_sha": "ce74debc4e131d570ae0a8f54bc25baaaac8a4aafed4723e6f9632399bda8342"
+    },
+    {
+      "case": "guard-method",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "EXPR?.trim()",
+        "EXPR?.upper()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let a = value?.trim()\n      -> value?.upper()\n1 change\n",
+      "stderr": "",
+      "out_sha": "4af1ced366d811ccbb4ac3362a2c906e4980f9d74ac55f3d0acf1833e15f3bc8",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?.upper()\nlet b = value.trim()\n",
+      "after_sha": "5ace5539595fd08ee59de7bfd4e57cdf5f00c947947d7ec39b101a535417389e"
+    },
+    {
+      "case": "list-splice",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "[@EXPR]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:let spliced = [@source]\n1 match\n",
+      "stderr": "",
+      "out_sha": "b1f5f42561c83e454f5a47f2c5742864c7caaaa4911e90b0722ab9807d15ef1e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-splice",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "[@EXPR]",
+        "[@f(EXPR)]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let spliced = [@source]\n      -> [@f(EXPR)]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "5c16eaa75a5a0ccbcd2e2aa2c572df10a8e9ee87c40e3a95172733a6df55dd87",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-splice",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "[@EXPR]",
+        "[@f(EXPR)]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let spliced = [@source]\n      -> [@f(EXPR)]\n1 change\n",
+      "stderr": "",
+      "out_sha": "e8c5078f7d1f880ad115fd740def4ef1fef56158b52332b9ead2f69d2b16a8fa",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@f(EXPR)]\n",
+      "after_sha": "bee5d902536b6f0e4f4cbc6bad9ff2f2119aa1a1af4595468d1691645b31e390"
+    },
+    {
+      "case": "list-splice",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "[@EXPR]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:let spliced = [@source]\n1 match\n",
+      "stderr": "",
+      "out_sha": "b1f5f42561c83e454f5a47f2c5742864c7caaaa4911e90b0722ab9807d15ef1e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-splice",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "[@EXPR]",
+        "[@f(EXPR)]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let spliced = [@source]\n      -> [@f(EXPR)]\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "5c16eaa75a5a0ccbcd2e2aa2c572df10a8e9ee87c40e3a95172733a6df55dd87",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-splice",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "[@EXPR]",
+        "[@f(EXPR)]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let spliced = [@source]\n      -> [@f(EXPR)]\n1 change\n",
+      "stderr": "",
+      "out_sha": "e8c5078f7d1f880ad115fd740def4ef1fef56158b52332b9ead2f69d2b16a8fa",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@f(EXPR)]\n",
+      "after_sha": "bee5d902536b6f0e4f4cbc6bad9ff2f2119aa1a1af4595468d1691645b31e390"
+    },
+    {
+      "case": "list-splice",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "[@EXPR]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-splice",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "[@EXPR]",
+        "[@f(EXPR)]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-splice",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "[@EXPR]",
+        "[@f(EXPR)]",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-plain",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "[EXPR]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let source = [1]\nfixture.xsh:2:let nested = [source]\n2 matches\n",
+      "stderr": "",
+      "out_sha": "aeca71e036435c1475a05e0650dc8a6417ea5b5afdc276c896d458e9d28767a3",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-plain",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "[EXPR]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let source = [1]\nfixture.xsh:2:let nested = [source]\n2 matches\n",
+      "stderr": "",
+      "out_sha": "aeca71e036435c1475a05e0650dc8a6417ea5b5afdc276c896d458e9d28767a3",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "list-plain",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "[EXPR]",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let source = [1]\nfixture.xsh:2:let nested = [source]\nfixture.xsh:3:let spliced = [@source]\n3 matches\n",
+      "stderr": "",
+      "out_sha": "0a066cc9f69e2528a518024920f3b534239dc6588e797d2956bfbbfc1facd0f6",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n",
+      "after_sha": "ae33ab47f85729d5c4e8c6de9e8009b9e0517539844b311d00763c7f8e226fd4"
+    },
+    {
+      "case": "named-record",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let row = {gnu: 1, null: 2, true: 3}\n1 match\n",
+      "stderr": "",
+      "out_sha": "a53ad39e176438d8737087f29e7ff9714e659bdcc39e7d6df1bda667e5a13c37",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "7a6c9641082d8e8b0747931799cd80b246915a6da5e757810c8d24ab283f6ab4"
+    },
+    {
+      "case": "named-record",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "{true: THIRD, null: SECOND, gnu: FIRST}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let row = {gnu: 1, null: 2, true: 3}\n      -> {true: 3, null: 2, gnu: 1}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "abb062aebb66b2940856cb94a9c8b39898f3e7f92f2aeec76cab5d6f8085e2fb",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "7a6c9641082d8e8b0747931799cd80b246915a6da5e757810c8d24ab283f6ab4"
+    },
+    {
+      "case": "named-record",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "{true: THIRD, null: SECOND, gnu: FIRST}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let row = {gnu: 1, null: 2, true: 3}\n      -> {true: 3, null: 2, gnu: 1}\n1 change\n",
+      "stderr": "",
+      "out_sha": "288d76adb1a16a78b3ae7e20210c842ecfdeec66185864ee98e8d9a5d5971089",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let row = {true: 3, null: 2, gnu: 1}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "0b91e0f5eb3bf578a2f4a21b6e073f3debef2fad6eb3d5fa19670a08c6709b89"
+    },
+    {
+      "case": "named-record",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let row = {gnu: 1, null: 2, true: 3}\n1 match\n",
+      "stderr": "",
+      "out_sha": "a53ad39e176438d8737087f29e7ff9714e659bdcc39e7d6df1bda667e5a13c37",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "7a6c9641082d8e8b0747931799cd80b246915a6da5e757810c8d24ab283f6ab4"
+    },
+    {
+      "case": "named-record",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "{true: THIRD, null: SECOND, gnu: FIRST}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let row = {gnu: 1, null: 2, true: 3}\n      -> {true: 3, null: 2, gnu: 1}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "abb062aebb66b2940856cb94a9c8b39898f3e7f92f2aeec76cab5d6f8085e2fb",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "7a6c9641082d8e8b0747931799cd80b246915a6da5e757810c8d24ab283f6ab4"
+    },
+    {
+      "case": "named-record",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "{true: THIRD, null: SECOND, gnu: FIRST}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let row = {gnu: 1, null: 2, true: 3}\n      -> {true: 3, null: 2, gnu: 1}\n1 change\n",
+      "stderr": "",
+      "out_sha": "288d76adb1a16a78b3ae7e20210c842ecfdeec66185864ee98e8d9a5d5971089",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let row = {true: 3, null: 2, gnu: 1}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "0b91e0f5eb3bf578a2f4a21b6e073f3debef2fad6eb3d5fa19670a08c6709b89"
+    },
+    {
+      "case": "named-record",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "7a6c9641082d8e8b0747931799cd80b246915a6da5e757810c8d24ab283f6ab4"
+    },
+    {
+      "case": "named-record",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "{true: THIRD, null: SECOND, gnu: FIRST}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "7a6c9641082d8e8b0747931799cd80b246915a6da5e757810c8d24ab283f6ab4"
+    },
+    {
+      "case": "named-record",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "{gnu: FIRST, null: SECOND, true: THIRD}",
+        "{true: THIRD, null: SECOND, gnu: FIRST}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n",
+      "after_sha": "7a6c9641082d8e8b0747931799cd80b246915a6da5e757810c8d24ab283f6ab4"
+    },
+    {
+      "case": "map-computed",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let dynamic = {[key]: 1}\n1 match\n",
+      "stderr": "",
+      "out_sha": "6dce786b149811953575f4444b8801748c0021ea895b1d32702f3f6ba6e36bb6",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "after_sha": "f2060b6035e764a209e627eddc1a173a9fd93ab1a2ea0ccda30fe9479f023eee"
+    },
+    {
+      "case": "map-computed",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE}",
+        "{[KEY]: VALUE, [\"two\"]: 2}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1}\n      -> {[key]: 1, [\"two\"]: 2}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "d9c0572c03a283f26e93525811ee0d5b9c0b410ba48c64c72526db8a2e1134c0",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "after_sha": "f2060b6035e764a209e627eddc1a173a9fd93ab1a2ea0ccda30fe9479f023eee"
+    },
+    {
+      "case": "map-computed",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE}",
+        "{[KEY]: VALUE, [\"two\"]: 2}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1}\n      -> {[key]: 1, [\"two\"]: 2}\n1 change\n",
+      "stderr": "",
+      "out_sha": "7d0170861505e391b03c6698ad89b48f492da3738bbfb3b4968b5d2fe6a43b74",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, [\"two\"]: 2}\nlet fixed = {key: 1}\n",
+      "after_sha": "59f15b7edaef3f807748968bdb626f81a45718405fad4a2e67b6c6ef1d95996d"
+    },
+    {
+      "case": "map-computed",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let dynamic = {[key]: 1}\n1 match\n",
+      "stderr": "",
+      "out_sha": "6dce786b149811953575f4444b8801748c0021ea895b1d32702f3f6ba6e36bb6",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "after_sha": "f2060b6035e764a209e627eddc1a173a9fd93ab1a2ea0ccda30fe9479f023eee"
+    },
+    {
+      "case": "map-computed",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE}",
+        "{[KEY]: VALUE, [\"two\"]: 2}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1}\n      -> {[key]: 1, [\"two\"]: 2}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "d9c0572c03a283f26e93525811ee0d5b9c0b410ba48c64c72526db8a2e1134c0",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "after_sha": "f2060b6035e764a209e627eddc1a173a9fd93ab1a2ea0ccda30fe9479f023eee"
+    },
+    {
+      "case": "map-computed",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE}",
+        "{[KEY]: VALUE, [\"two\"]: 2}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1}\n      -> {[key]: 1, [\"two\"]: 2}\n1 change\n",
+      "stderr": "",
+      "out_sha": "7d0170861505e391b03c6698ad89b48f492da3738bbfb3b4968b5d2fe6a43b74",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, [\"two\"]: 2}\nlet fixed = {key: 1}\n",
+      "after_sha": "59f15b7edaef3f807748968bdb626f81a45718405fad4a2e67b6c6ef1d95996d"
+    },
+    {
+      "case": "map-computed",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "after_sha": "f2060b6035e764a209e627eddc1a173a9fd93ab1a2ea0ccda30fe9479f023eee"
+    },
+    {
+      "case": "map-computed",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE}",
+        "{[KEY]: VALUE, [\"two\"]: 2}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "after_sha": "f2060b6035e764a209e627eddc1a173a9fd93ab1a2ea0ccda30fe9479f023eee"
+    },
+    {
+      "case": "map-computed",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE}",
+        "{[KEY]: VALUE, [\"two\"]: 2}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n",
+      "after_sha": "f2060b6035e764a209e627eddc1a173a9fd93ab1a2ea0ccda30fe9479f023eee"
+    },
+    {
+      "case": "typed-map",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n1 match\n",
+      "stderr": "",
+      "out_sha": "344cb5adab2319da90d650ebd8ead176e9f1bbda2a9dcfbe6820532b9e17139e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "after_sha": "bffae029c5449e7028b35b221a70e4c2b1a0f3663faf82a4cc8693a22f6b255a"
+    },
+    {
+      "case": "typed-map",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "{[OTHER]: REST, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n      -> {[3]: \"three\", [20]: \"twenty\"}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "573e4762a9cc0c0eb7e51671abc0ee1a4d4fa74c8d42a95b1903767bcb8b4343",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "after_sha": "bffae029c5449e7028b35b221a70e4c2b1a0f3663faf82a4cc8693a22f6b255a"
+    },
+    {
+      "case": "typed-map",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "{[OTHER]: REST, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n      -> {[3]: \"three\", [20]: \"twenty\"}\n1 change\n",
+      "stderr": "",
+      "out_sha": "056778f958a584069bb7d2c18bfbf22260a659d6eeeaca346019a14c9db19f1d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "var entries: Map[Int, Str] = {[3]: \"three\", [20]: \"twenty\"}\n",
+      "after_sha": "9091426e7df3bb2664191ae25e29e279810d4627d6290664b2fcc272d722f400"
+    },
+    {
+      "case": "typed-map",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n1 match\n",
+      "stderr": "",
+      "out_sha": "344cb5adab2319da90d650ebd8ead176e9f1bbda2a9dcfbe6820532b9e17139e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "after_sha": "bffae029c5449e7028b35b221a70e4c2b1a0f3663faf82a4cc8693a22f6b255a"
+    },
+    {
+      "case": "typed-map",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "{[OTHER]: REST, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n      -> {[3]: \"three\", [20]: \"twenty\"}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "573e4762a9cc0c0eb7e51671abc0ee1a4d4fa74c8d42a95b1903767bcb8b4343",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "after_sha": "bffae029c5449e7028b35b221a70e4c2b1a0f3663faf82a4cc8693a22f6b255a"
+    },
+    {
+      "case": "typed-map",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "{[OTHER]: REST, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n      -> {[3]: \"three\", [20]: \"twenty\"}\n1 change\n",
+      "stderr": "",
+      "out_sha": "056778f958a584069bb7d2c18bfbf22260a659d6eeeaca346019a14c9db19f1d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "var entries: Map[Int, Str] = {[3]: \"three\", [20]: \"twenty\"}\n",
+      "after_sha": "9091426e7df3bb2664191ae25e29e279810d4627d6290664b2fcc272d722f400"
+    },
+    {
+      "case": "typed-map",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "after_sha": "bffae029c5449e7028b35b221a70e4c2b1a0f3663faf82a4cc8693a22f6b255a"
+    },
+    {
+      "case": "typed-map",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "{[OTHER]: REST, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "after_sha": "bffae029c5449e7028b35b221a70e4c2b1a0f3663faf82a4cc8693a22f6b255a"
+    },
+    {
+      "case": "typed-map",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE, [OTHER]: REST}",
+        "{[OTHER]: REST, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n",
+      "after_sha": "bffae029c5449e7028b35b221a70e4c2b1a0f3663faf82a4cc8693a22f6b255a"
+    },
+    {
+      "case": "map-mixed",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let dynamic = {[key]: 1, fixed: 2}\n1 match\n",
+      "stderr": "",
+      "out_sha": "ebfeddb3909a53510b55290c1b377aa8bb69da28eb1d357e9b6f760cc7a8d890",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "0f474c3b1aebcf9dc303ffe87533a81e1a00742614070e5fcff4f6857b154148"
+    },
+    {
+      "case": "map-mixed",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "{fixed: OTHER, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1, fixed: 2}\n      -> {fixed: 2, [key]: 1}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "af47bad17c1b062029b4660a7a95d56a33d20d25dd7cf971619905d61ba3b13d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "0f474c3b1aebcf9dc303ffe87533a81e1a00742614070e5fcff4f6857b154148"
+    },
+    {
+      "case": "map-mixed",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "{fixed: OTHER, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1, fixed: 2}\n      -> {fixed: 2, [key]: 1}\n1 change\n",
+      "stderr": "",
+      "out_sha": "21f33147a157128d1ba30b4ce45862cf186a7eed70591c2743f845020e806dd0",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {fixed: 2, [key]: 1}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "b5983a762b516a25d0729f4c80771563180490c9de3d78046cf7a1a601adf461"
+    },
+    {
+      "case": "map-mixed",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let dynamic = {[key]: 1, fixed: 2}\n1 match\n",
+      "stderr": "",
+      "out_sha": "ebfeddb3909a53510b55290c1b377aa8bb69da28eb1d357e9b6f760cc7a8d890",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "0f474c3b1aebcf9dc303ffe87533a81e1a00742614070e5fcff4f6857b154148"
+    },
+    {
+      "case": "map-mixed",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "{fixed: OTHER, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1, fixed: 2}\n      -> {fixed: 2, [key]: 1}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "af47bad17c1b062029b4660a7a95d56a33d20d25dd7cf971619905d61ba3b13d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "0f474c3b1aebcf9dc303ffe87533a81e1a00742614070e5fcff4f6857b154148"
+    },
+    {
+      "case": "map-mixed",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "{fixed: OTHER, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let dynamic = {[key]: 1, fixed: 2}\n      -> {fixed: 2, [key]: 1}\n1 change\n",
+      "stderr": "",
+      "out_sha": "21f33147a157128d1ba30b4ce45862cf186a7eed70591c2743f845020e806dd0",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = \"one\"\nlet dynamic = {fixed: 2, [key]: 1}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "b5983a762b516a25d0729f4c80771563180490c9de3d78046cf7a1a601adf461"
+    },
+    {
+      "case": "map-mixed",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "0f474c3b1aebcf9dc303ffe87533a81e1a00742614070e5fcff4f6857b154148"
+    },
+    {
+      "case": "map-mixed",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "{fixed: OTHER, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "0f474c3b1aebcf9dc303ffe87533a81e1a00742614070e5fcff4f6857b154148"
+    },
+    {
+      "case": "map-mixed",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "{[KEY]: VALUE, fixed: OTHER}",
+        "{fixed: OTHER, [KEY]: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n",
+      "after_sha": "0f474c3b1aebcf9dc303ffe87533a81e1a00742614070e5fcff4f6857b154148"
+    },
+    {
+      "case": "record-update",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{...BASE, build.jobs: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let next = {...base, build.jobs: 2}\n1 match\n",
+      "stderr": "",
+      "out_sha": "a1e553205c50aa9a69f226d08ed088a49a9d962a93cb63310b03a0f9ee78edb7",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "b9929ceb41bf7a8a7567175a498b11e9916ef6598d9ce48c4fce2e65720bf082"
+    },
+    {
+      "case": "record-update",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{...BASE, build.jobs: VALUE}",
+        "{...BASE, build.jobs: changed(VALUE)}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let next = {...base, build.jobs: 2}\n      -> {...base, build.jobs: changed(2)}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "450dde6b8933ae893403d4c461c211a021cd2d139020b3bf4459daca1009eb21",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "b9929ceb41bf7a8a7567175a498b11e9916ef6598d9ce48c4fce2e65720bf082"
+    },
+    {
+      "case": "record-update",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "{...BASE, build.jobs: VALUE}",
+        "{...BASE, build.jobs: changed(VALUE)}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let next = {...base, build.jobs: 2}\n      -> {...base, build.jobs: changed(2)}\n1 change\n",
+      "stderr": "",
+      "out_sha": "802bb973c2b282eae11645436466987b2fc1905d6933a817f99c32d4ad114888",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: changed(2)}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "7759142d61c5ac6853685631a97a135debf791ce28f257a47d88c09069c01038"
+    },
+    {
+      "case": "record-update",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{...BASE, build.jobs: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let next = {...base, build.jobs: 2}\n1 match\n",
+      "stderr": "",
+      "out_sha": "a1e553205c50aa9a69f226d08ed088a49a9d962a93cb63310b03a0f9ee78edb7",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "b9929ceb41bf7a8a7567175a498b11e9916ef6598d9ce48c4fce2e65720bf082"
+    },
+    {
+      "case": "record-update",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{...BASE, build.jobs: VALUE}",
+        "{...BASE, build.jobs: changed(VALUE)}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let next = {...base, build.jobs: 2}\n      -> {...base, build.jobs: changed(2)}\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "450dde6b8933ae893403d4c461c211a021cd2d139020b3bf4459daca1009eb21",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "b9929ceb41bf7a8a7567175a498b11e9916ef6598d9ce48c4fce2e65720bf082"
+    },
+    {
+      "case": "record-update",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "{...BASE, build.jobs: VALUE}",
+        "{...BASE, build.jobs: changed(VALUE)}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: let next = {...base, build.jobs: 2}\n      -> {...base, build.jobs: changed(2)}\n1 change\n",
+      "stderr": "",
+      "out_sha": "802bb973c2b282eae11645436466987b2fc1905d6933a817f99c32d4ad114888",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: changed(2)}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "7759142d61c5ac6853685631a97a135debf791ce28f257a47d88c09069c01038"
+    },
+    {
+      "case": "record-update",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{...BASE, build.jobs: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "b9929ceb41bf7a8a7567175a498b11e9916ef6598d9ce48c4fce2e65720bf082"
+    },
+    {
+      "case": "record-update",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "{...BASE, build.jobs: VALUE}",
+        "{...BASE, build.jobs: changed(VALUE)}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "b9929ceb41bf7a8a7567175a498b11e9916ef6598d9ce48c4fce2e65720bf082"
+    },
+    {
+      "case": "record-update",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "{...BASE, build.jobs: VALUE}",
+        "{...BASE, build.jobs: changed(VALUE)}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n",
+      "after_sha": "b9929ceb41bf7a8a7567175a498b11e9916ef6598d9ce48c4fce2e65720bf082"
+    },
+    {
+      "case": "record-pun",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{key}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let a = {key}\n1 match\n",
+      "stderr": "",
+      "out_sha": "3a98ccc67378f01281e71a53f646bec6ac9c76dfc0c12a2d943439512cb2c6bf",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = 1\nlet a = {key}\nlet b = {key: key}\n",
+      "after_sha": "7e66e18ef57525cd0e8d1193e02794d688a17b6ca3833b218db6a41143f2243a"
+    },
+    {
+      "case": "record-pun",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{key}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:let a = {key}\n1 match\n",
+      "stderr": "",
+      "out_sha": "3a98ccc67378f01281e71a53f646bec6ac9c76dfc0c12a2d943439512cb2c6bf",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let key = 1\nlet a = {key}\nlet b = {key: key}\n",
+      "after_sha": "7e66e18ef57525cd0e8d1193e02794d688a17b6ca3833b218db6a41143f2243a"
+    },
+    {
+      "case": "record-pun",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{key}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let key = 1\nlet a = {key}\nlet b = {key: key}\n",
+      "after_sha": "7e66e18ef57525cd0e8d1193e02794d688a17b6ca3833b218db6a41143f2243a"
+    },
+    {
+      "case": "record-colon-pun",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{key:}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht grep: failed to parse pattern '{key:}': expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "49668483fd1305c125721f22d3151b39c579c204cca946f49d410d8c0610467b",
+      "after": "let key = 1\nlet a = {key:}\nlet b = {key: key}\n",
+      "after_sha": "3c46db531a1aeb1eeaffbc33de3059bea7b10db0838b2e0b3acdcdc6f00f6e09"
+    },
+    {
+      "case": "record-colon-pun",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{key:}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht grep: failed to parse pattern '{key:}': expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "49668483fd1305c125721f22d3151b39c579c204cca946f49d410d8c0610467b",
+      "after": "let key = 1\nlet a = {key:}\nlet b = {key: key}\n",
+      "after_sha": "3c46db531a1aeb1eeaffbc33de3059bea7b10db0838b2e0b3acdcdc6f00f6e09"
+    },
+    {
+      "case": "record-colon-pun",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{key:}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht grep: failed to parse pattern '{key:}': expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "49668483fd1305c125721f22d3151b39c579c204cca946f49d410d8c0610467b",
+      "after": "let key = 1\nlet a = {key:}\nlet b = {key: key}\n",
+      "after_sha": "3c46db531a1aeb1eeaffbc33de3059bea7b10db0838b2e0b3acdcdc6f00f6e09"
+    },
+    {
+      "case": "named-spread",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:f(...options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "d3839f87a4bb839a6f62d46cdff8f842784ce678374aaae07a345f6e407795cf",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-spread",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(...EXPR)",
+        "g(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: f(...options)\n      -> g(...options)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "0bc74299156e180a65f0c6c28cc9f8cd37a5dc7a6590d8b0c67620c356f89992",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-spread",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "f(...EXPR)",
+        "g(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: f(...options)\n      -> g(...options)\n1 change\n",
+      "stderr": "",
+      "out_sha": "340d0239d794cbf7059aa6da362929fa0230dd4594801676be1ef8c38db100d4",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\ng(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "0d3a888268ef3701fd3094e246cf33158b3b85c420006510efc8f38a99d965d4"
+    },
+    {
+      "case": "named-spread",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:f(...options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "d3839f87a4bb839a6f62d46cdff8f842784ce678374aaae07a345f6e407795cf",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-spread",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(...EXPR)",
+        "g(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: f(...options)\n      -> g(...options)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "0bc74299156e180a65f0c6c28cc9f8cd37a5dc7a6590d8b0c67620c356f89992",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-spread",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "f(...EXPR)",
+        "g(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: f(...options)\n      -> g(...options)\n1 change\n",
+      "stderr": "",
+      "out_sha": "340d0239d794cbf7059aa6da362929fa0230dd4594801676be1ef8c38db100d4",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\ng(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "0d3a888268ef3701fd3094e246cf33158b3b85c420006510efc8f38a99d965d4"
+    },
+    {
+      "case": "named-spread",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-spread",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(...EXPR)",
+        "g(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-spread",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "f(...EXPR)",
+        "g(...EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "pos-spread",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:f(@options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "8e5ab9ff26a591687fee1377c9e3644ad58aea3d07ced376ff4aad2df7fa0283",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "pos-spread",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(@EXPR)",
+        "g(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: f(@options)\n      -> g(@(options))\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "ff0410a4b022657a91418c92cc9f7e179e58545e7a507a69f53c28642201ffb1",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "pos-spread",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "f(@EXPR)",
+        "g(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: f(@options)\n      -> g(@(options))\n1 change\n",
+      "stderr": "",
+      "out_sha": "f0b6fd59aef4c75cfba0ecf1f0d740de2f009341898ddd628fe2066420c11a3c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\ng(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "d822f64f226001ee638610e8c80339c8f1f879cc4852f6775c76b4890ba4e1b6"
+    },
+    {
+      "case": "pos-spread",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:f(@options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "8e5ab9ff26a591687fee1377c9e3644ad58aea3d07ced376ff4aad2df7fa0283",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "pos-spread",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(@EXPR)",
+        "g(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: f(@options)\n      -> g(@(options))\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "ff0410a4b022657a91418c92cc9f7e179e58545e7a507a69f53c28642201ffb1",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "pos-spread",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "f(@EXPR)",
+        "g(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: f(@options)\n      -> g(@(options))\n1 change\n",
+      "stderr": "",
+      "out_sha": "f0b6fd59aef4c75cfba0ecf1f0d740de2f009341898ddd628fe2066420c11a3c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\ng(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "d822f64f226001ee638610e8c80339c8f1f879cc4852f6775c76b4890ba4e1b6"
+    },
+    {
+      "case": "pos-spread",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "pos-spread",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(@EXPR)",
+        "g(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "pos-spread",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "f(@EXPR)",
+        "g(@EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "plain-arg",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4:f(options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "768adc08d6ec3b9bedc8e1ba7deb7710443ee34148fc3df97f4c33971eda0a41",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "plain-arg",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(EXPR)",
+        "g(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: f(options)\n      -> g(options)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "3cbe4895cfaa4742e4168e80f8dcfba025895a97366765f9756c2ced167953a1",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "plain-arg",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "f(EXPR)",
+        "g(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: f(options)\n      -> g(options)\n1 change\n",
+      "stderr": "",
+      "out_sha": "894ae91f53e1cefc9d329f1f80d8b8762511e8a338b81acf693f59be6e93dbd6",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\ng(options)\nf(first: options)\n",
+      "after_sha": "c301d8fd0e2b13ce6981cef2b141b7ef9262d8a7300bb3cb04a87bd97fd5a6ef"
+    },
+    {
+      "case": "plain-arg",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4:f(options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "768adc08d6ec3b9bedc8e1ba7deb7710443ee34148fc3df97f4c33971eda0a41",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "plain-arg",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(EXPR)",
+        "g(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: f(options)\n      -> g(options)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "3cbe4895cfaa4742e4168e80f8dcfba025895a97366765f9756c2ced167953a1",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "plain-arg",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "f(EXPR)",
+        "g(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: f(options)\n      -> g(options)\n1 change\n",
+      "stderr": "",
+      "out_sha": "894ae91f53e1cefc9d329f1f80d8b8762511e8a338b81acf693f59be6e93dbd6",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\ng(options)\nf(first: options)\n",
+      "after_sha": "c301d8fd0e2b13ce6981cef2b141b7ef9262d8a7300bb3cb04a87bd97fd5a6ef"
+    },
+    {
+      "case": "plain-arg",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:f(...options)\nfixture.xsh:3:f(@options)\nfixture.xsh:4:f(options)\n3 matches\n",
+      "stderr": "",
+      "out_sha": "1a5d88ff7f93b07ef6354aad0024a5c92e7f6a5f4889c34e8e0607526d458eb8",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "plain-arg",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(EXPR)",
+        "g(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: f(...options)\n      -> g(...options)\nfixture.xsh:3: f(@options)\n      -> g(@options)\nfixture.xsh:4: f(options)\n      -> g(options)\n3 changes (dry run)\n",
+      "stderr": "",
+      "out_sha": "3e7e24f1b4a38a161e83a461a7262c9228b8fc986f909384d61ceaa023817fc7",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "plain-arg",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "f(EXPR)",
+        "g(EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2: f(...options)\n      -> g(...options)\nfixture.xsh:3: f(@options)\n      -> g(@options)\nfixture.xsh:4: f(options)\n      -> g(options)\n3 changes\n",
+      "stderr": "",
+      "out_sha": "a8d692817eb23553dce4c72d2f8046c8635e1e40e0e6b5bfb9a87e28e996d004",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\ng(...options)\ng(@options)\ng(options)\nf(first: options)\n",
+      "after_sha": "f3998ffe70c89f7ae83957009a0f3ef1a546cb5c8777c4a2f4afaf5fced3910d"
+    },
+    {
+      "case": "named-arg",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:5:f(first: options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "bd409e88a66b075202fc98aaa43a3a597b2a95a364f02645905cb2e49782e439",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-arg",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(first: EXPR)",
+        "g(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:5: f(first: options)\n      -> g(first: options)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "e5516cba3be3fbaf37e7b7d70e7b58924371a4261745a59c0f78fbbc9b318811",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-arg",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "f(first: EXPR)",
+        "g(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:5: f(first: options)\n      -> g(first: options)\n1 change\n",
+      "stderr": "",
+      "out_sha": "35aa3ade0b3849eef257fadff34f14c5ac6274ae6ebfc52b0496d292312cdd59",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\ng(first: options)\n",
+      "after_sha": "1d7ad293f7bc908b17643e195d3ec0148268e5eaa18115b4b343a7d1f6639e85"
+    },
+    {
+      "case": "named-arg",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:5:f(first: options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "bd409e88a66b075202fc98aaa43a3a597b2a95a364f02645905cb2e49782e439",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-arg",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(first: EXPR)",
+        "g(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:5: f(first: options)\n      -> g(first: options)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "e5516cba3be3fbaf37e7b7d70e7b58924371a4261745a59c0f78fbbc9b318811",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-arg",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "f(first: EXPR)",
+        "g(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:5: f(first: options)\n      -> g(first: options)\n1 change\n",
+      "stderr": "",
+      "out_sha": "35aa3ade0b3849eef257fadff34f14c5ac6274ae6ebfc52b0496d292312cdd59",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\ng(first: options)\n",
+      "after_sha": "1d7ad293f7bc908b17643e195d3ec0148268e5eaa18115b4b343a7d1f6639e85"
+    },
+    {
+      "case": "named-arg",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-arg",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(first: EXPR)",
+        "g(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-arg",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "f(first: EXPR)",
+        "g(first: EXPR)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n",
+      "after_sha": "3a63055f0ffa2a60885caeb05d1d7c91194f6b8eafa6b7cc98a0930ea4d7b03e"
+    },
+    {
+      "case": "named-order",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(EXPR, a: A, b: B)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:f(1, a: 2, b: 3)\n1 match\n",
+      "stderr": "",
+      "out_sha": "eba13ba1a0fab774c756a41557f2732f0516c2feefd0b1579b54daaf40727901",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "831cdf0269074cc5e0443f9ae15c9102872849530a6da3718c4eb7d4d8622c98"
+    },
+    {
+      "case": "named-order",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(EXPR, a: A, b: B)",
+        "g(EXPR, b: B, a: A)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: f(1, a: 2, b: 3)\n      -> g(1, b: 3, a: 2)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "5d64f73f62949355b5d3c88b5260283e409bc5e35563f19e60510411a3d98d54",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "831cdf0269074cc5e0443f9ae15c9102872849530a6da3718c4eb7d4d8622c98"
+    },
+    {
+      "case": "named-order",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "f(EXPR, a: A, b: B)",
+        "g(EXPR, b: B, a: A)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: f(1, a: 2, b: 3)\n      -> g(1, b: 3, a: 2)\n1 change\n",
+      "stderr": "",
+      "out_sha": "68ad189d828b29350e547c97c255a6e7eeaeb07762a39120f3bc5716d2f5d07d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "g(1, b: 3, a: 2)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "c114841c65ff72bc1b01ea0175dc08d3b521534c9b31192dd066994ea82b8320"
+    },
+    {
+      "case": "named-order",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(EXPR, a: A, b: B)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:f(1, a: 2, b: 3)\n1 match\n",
+      "stderr": "",
+      "out_sha": "eba13ba1a0fab774c756a41557f2732f0516c2feefd0b1579b54daaf40727901",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "831cdf0269074cc5e0443f9ae15c9102872849530a6da3718c4eb7d4d8622c98"
+    },
+    {
+      "case": "named-order",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(EXPR, a: A, b: B)",
+        "g(EXPR, b: B, a: A)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: f(1, a: 2, b: 3)\n      -> g(1, b: 3, a: 2)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "5d64f73f62949355b5d3c88b5260283e409bc5e35563f19e60510411a3d98d54",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "831cdf0269074cc5e0443f9ae15c9102872849530a6da3718c4eb7d4d8622c98"
+    },
+    {
+      "case": "named-order",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "f(EXPR, a: A, b: B)",
+        "g(EXPR, b: B, a: A)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: f(1, a: 2, b: 3)\n      -> g(1, b: 3, a: 2)\n1 change\n",
+      "stderr": "",
+      "out_sha": "68ad189d828b29350e547c97c255a6e7eeaeb07762a39120f3bc5716d2f5d07d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "g(1, b: 3, a: 2)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "c114841c65ff72bc1b01ea0175dc08d3b521534c9b31192dd066994ea82b8320"
+    },
+    {
+      "case": "named-order",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(EXPR, a: A, b: B)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "831cdf0269074cc5e0443f9ae15c9102872849530a6da3718c4eb7d4d8622c98"
+    },
+    {
+      "case": "named-order",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "f(EXPR, a: A, b: B)",
+        "g(EXPR, b: B, a: A)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "831cdf0269074cc5e0443f9ae15c9102872849530a6da3718c4eb7d4d8622c98"
+    },
+    {
+      "case": "named-order",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "f(EXPR, a: A, b: B)",
+        "g(EXPR, b: B, a: A)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n",
+      "after_sha": "831cdf0269074cc5e0443f9ae15c9102872849530a6da3718c4eb7d4d8622c98"
+    },
+    {
+      "case": "named-pun",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(x: ARG)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:f(x:)\nfixture.xsh:3:f(x: x)\n2 matches\n",
+      "stderr": "",
+      "out_sha": "06a68196a787f9978085f8637b831ba29b3265118f7136b177650142f736bf61",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let x = 1\nf(x:)\nf(x: x)\n",
+      "after_sha": "d61b1d825dde2f0250564b3f1344fb73a4f1855f08da3c76fd676ae4862d9059"
+    },
+    {
+      "case": "named-pun",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(x: ARG)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:2:f(x:)\nfixture.xsh:3:f(x: x)\n2 matches\n",
+      "stderr": "",
+      "out_sha": "06a68196a787f9978085f8637b831ba29b3265118f7136b177650142f736bf61",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let x = 1\nf(x:)\nf(x: x)\n",
+      "after_sha": "d61b1d825dde2f0250564b3f1344fb73a4f1855f08da3c76fd676ae4862d9059"
+    },
+    {
+      "case": "named-pun",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(x: ARG)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let x = 1\nf(x:)\nf(x: x)\n",
+      "after_sha": "d61b1d825dde2f0250564b3f1344fb73a4f1855f08da3c76fd676ae4862d9059"
+    },
+    {
+      "case": "named-spread-order",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(EXPR, ...OPTIONS)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:f(1, ...options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "47b3caba91df8f0f30aa758519bce8e2180c7cf7991e5292811cd091c4a05e79",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "f(1, ...options)\nf(...options, 1)\nf(1, name: options)\n",
+      "after_sha": "61246caf234a0bd48eaa9d2a1aec28f315857c0ec72adb60569898daa60ad401"
+    },
+    {
+      "case": "named-spread-order",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(EXPR, ...OPTIONS)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:f(1, ...options)\n1 match\n",
+      "stderr": "",
+      "out_sha": "47b3caba91df8f0f30aa758519bce8e2180c7cf7991e5292811cd091c4a05e79",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "f(1, ...options)\nf(...options, 1)\nf(1, name: options)\n",
+      "after_sha": "61246caf234a0bd48eaa9d2a1aec28f315857c0ec72adb60569898daa60ad401"
+    },
+    {
+      "case": "named-spread-order",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(EXPR, ...OPTIONS)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "f(1, ...options)\nf(...options, 1)\nf(1, name: options)\n",
+      "after_sha": "61246caf234a0bd48eaa9d2a1aec28f315857c0ec72adb60569898daa60ad401"
+    },
+    {
+      "case": "typed-cause",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 match\n",
+      "stderr": "",
+      "out_sha": "b10281f6ac73cd4e23ffe33acf260119c92f62477d8e48dbe0b76e48410e9823",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "Err(OUTER, cause: CAUSE)",
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "32116a9c0075f2b2d2865fe9afbd89a90a778dc71e54590938365945da6916d6",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "Err(OUTER, cause: CAUSE)",
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 change\n",
+      "stderr": "",
+      "out_sha": "875c439a19102bcbc80d558a910c61a68643af1187f1d6031b6bc4cc01016cd4",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 match\n",
+      "stderr": "",
+      "out_sha": "b10281f6ac73cd4e23ffe33acf260119c92f62477d8e48dbe0b76e48410e9823",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "Err(OUTER, cause: CAUSE)",
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "32116a9c0075f2b2d2865fe9afbd89a90a778dc71e54590938365945da6916d6",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "Err(OUTER, cause: CAUSE)",
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 change\n",
+      "stderr": "",
+      "out_sha": "875c439a19102bcbc80d558a910c61a68643af1187f1d6031b6bc4cc01016cd4",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "Err(OUTER, cause: CAUSE)",
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "typed-cause",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "Err(OUTER, cause: CAUSE)",
+        "Err(OUTER, cause: CAUSE)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 match\n",
+      "stderr": "",
+      "out_sha": "b10281f6ac73cd4e23ffe33acf260119c92f62477d8e48dbe0b76e48410e9823",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "Inner.Failed(message: VALUE)",
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Inner.Failed(message: \"inner\")\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "a7cf7cae1bb7ce479a1f6e50b1df19bb6805f9392e5dc202f605e1f1cfa274c7",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "Inner.Failed(message: VALUE)",
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Inner.Failed(message: \"inner\")\n1 change\n",
+      "stderr": "",
+      "out_sha": "ff6085c030e35f798366f558bf538fe6e251972199ac2945b2fb129b9c30fa5c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3:let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n1 match\n",
+      "stderr": "",
+      "out_sha": "b10281f6ac73cd4e23ffe33acf260119c92f62477d8e48dbe0b76e48410e9823",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "Inner.Failed(message: VALUE)",
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Inner.Failed(message: \"inner\")\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "a7cf7cae1bb7ce479a1f6e50b1df19bb6805f9392e5dc202f605e1f1cfa274c7",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "Inner.Failed(message: VALUE)",
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:3: let value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n      -> Inner.Failed(message: \"inner\")\n1 change\n",
+      "stderr": "",
+      "out_sha": "ff6085c030e35f798366f558bf538fe6e251972199ac2945b2fb129b9c30fa5c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "Inner.Failed(message: VALUE)",
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "nested-typed-cause",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "Inner.Failed(message: VALUE)",
+        "Inner.Failed(message: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n",
+      "after_sha": "4f7967916ff78b4fbe9e62a5c7e9a3be90eff356511df776bf8a031d3df59b37"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "options()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4:print ${sum(...options())}\n1 match\n",
+      "stderr": "",
+      "out_sha": "e0ed3f29d632fbf99d1d7387af1af3a3e27d45651f151c81bc91d326de58bf31",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "after_sha": "21d662f0b467e954941aa5742222e36afdc42bdc4fa8bd3a7b55160696c1c0d1"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "options()",
+        "Pair(first: 4, second: 5)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: print ${sum(...options())}\n      -> Pair(first: 4, second: 5)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "bb3625529e4065e39dce164f0e8e3d43b692f47ababe263a3317f5fa1416e934",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "after_sha": "21d662f0b467e954941aa5742222e36afdc42bdc4fa8bd3a7b55160696c1c0d1"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "options()",
+        "Pair(first: 4, second: 5)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: print ${sum(...options())}\n      -> Pair(first: 4, second: 5)\n1 change\n",
+      "stderr": "",
+      "out_sha": "6b502051684479b493883d493ac126c3c1942ebf88099884365f492fdf0ca63e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...Pair(first: 4, second: 5))}\n",
+      "after_sha": "44c31a3fe0aba35a0f5875e0fabfdb46a0942a92eb1cca4ae670e8e09c02aa30"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "options()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4:print ${sum(...options())}\n1 match\n",
+      "stderr": "",
+      "out_sha": "e0ed3f29d632fbf99d1d7387af1af3a3e27d45651f151c81bc91d326de58bf31",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "after_sha": "21d662f0b467e954941aa5742222e36afdc42bdc4fa8bd3a7b55160696c1c0d1"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "options()",
+        "Pair(first: 4, second: 5)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: print ${sum(...options())}\n      -> Pair(first: 4, second: 5)\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "bb3625529e4065e39dce164f0e8e3d43b692f47ababe263a3317f5fa1416e934",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "after_sha": "21d662f0b467e954941aa5742222e36afdc42bdc4fa8bd3a7b55160696c1c0d1"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "options()",
+        "Pair(first: 4, second: 5)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4: print ${sum(...options())}\n      -> Pair(first: 4, second: 5)\n1 change\n",
+      "stderr": "",
+      "out_sha": "6b502051684479b493883d493ac126c3c1942ebf88099884365f492fdf0ca63e",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...Pair(first: 4, second: 5))}\n",
+      "after_sha": "44c31a3fe0aba35a0f5875e0fabfdb46a0942a92eb1cca4ae670e8e09c02aa30"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "options()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:4:print ${sum(...options())}\n1 match\n",
+      "stderr": "",
+      "out_sha": "e0ed3f29d632fbf99d1d7387af1af3a3e27d45651f151c81bc91d326de58bf31",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "after_sha": "21d662f0b467e954941aa5742222e36afdc42bdc4fa8bd3a7b55160696c1c0d1"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "options()",
+        "Pair(first: 4, second: 5)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` replacement is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b3bf7353bb4362dc2e8adebbe745324d53dacae06cd51c7f110270e2c5fc1f58",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "after_sha": "21d662f0b467e954941aa5742222e36afdc42bdc4fa8bd3a7b55160696c1c0d1"
+    },
+    {
+      "case": "named-spread-operand",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "options()",
+        "Pair(first: 4, second: 5)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` replacement is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b3bf7353bb4362dc2e8adebbe745324d53dacae06cd51c7f110270e2c5fc1f58",
+      "after": "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n",
+      "after_sha": "21d662f0b467e954941aa5742222e36afdc42bdc4fa8bd3a7b55160696c1c0d1"
+    },
+    {
+      "case": "try-capture",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "try { EXPR }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let result = try { load(\"α\")? }\n1 match\n",
+      "stderr": "",
+      "out_sha": "68a8fd5aa46cbb7119bc5a0ec90674f7afba4b80ffc4d0f6b55a409b06e9a250",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "007d7539d60e4f0b0f411bd88be761a491d35c5c138c61912de9f480a88447c8"
+    },
+    {
+      "case": "try-capture",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "try { EXPR }",
+        "try { new(EXPR) }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let result = try { load(\"α\")? }\n      -> try { new(EXPR) }\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "c3e991562507c3cd392d3e58f53eeb22ab4229f4dfdf17f57584d633197e6f74",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "007d7539d60e4f0b0f411bd88be761a491d35c5c138c61912de9f480a88447c8"
+    },
+    {
+      "case": "try-capture",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "try { EXPR }",
+        "try { new(EXPR) }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let result = try { load(\"α\")? }\n      -> try { new(EXPR) }\n1 change\n",
+      "stderr": "",
+      "out_sha": "4e120c4c0f58db73fe0a289206c466b6e39682705cd4edc2bea4d49590b21125",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let result = try { new(EXPR) }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "2af5b6eb32d4c82d740a4521d3cf6bf76a3287a2a388c4731d181d15225c656a"
+    },
+    {
+      "case": "try-capture",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "try { EXPR }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let result = try { load(\"α\")? }\n1 match\n",
+      "stderr": "",
+      "out_sha": "68a8fd5aa46cbb7119bc5a0ec90674f7afba4b80ffc4d0f6b55a409b06e9a250",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "007d7539d60e4f0b0f411bd88be761a491d35c5c138c61912de9f480a88447c8"
+    },
+    {
+      "case": "try-capture",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "try { EXPR }",
+        "try { new(EXPR) }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let result = try { load(\"α\")? }\n      -> try { new(EXPR) }\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "c3e991562507c3cd392d3e58f53eeb22ab4229f4dfdf17f57584d633197e6f74",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "007d7539d60e4f0b0f411bd88be761a491d35c5c138c61912de9f480a88447c8"
+    },
+    {
+      "case": "try-capture",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "try { EXPR }",
+        "try { new(EXPR) }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let result = try { load(\"α\")? }\n      -> try { new(EXPR) }\n1 change\n",
+      "stderr": "",
+      "out_sha": "4e120c4c0f58db73fe0a289206c466b6e39682705cd4edc2bea4d49590b21125",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let result = try { new(EXPR) }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "2af5b6eb32d4c82d740a4521d3cf6bf76a3287a2a388c4731d181d15225c656a"
+    },
+    {
+      "case": "try-capture",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "try { EXPR }",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "007d7539d60e4f0b0f411bd88be761a491d35c5c138c61912de9f480a88447c8"
+    },
+    {
+      "case": "try-capture",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "try { EXPR }",
+        "try { new(EXPR) }",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "007d7539d60e4f0b0f411bd88be761a491d35c5c138c61912de9f480a88447c8"
+    },
+    {
+      "case": "try-capture",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "try { EXPR }",
+        "try { new(EXPR) }",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n",
+      "after_sha": "007d7539d60e4f0b0f411bd88be761a491d35c5c138c61912de9f480a88447c8"
+    },
+    {
+      "case": "ctx",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "ctx \"café\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let selected = ctx \"café\" { 7 }\n1 match\n",
+      "stderr": "",
+      "out_sha": "69578dddf738faa083334a899760772780c9686978fbbe27dfffcd86fc96ea0c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "24c84a4cc2b0cef72ea505f9d2d006ebd8701b8286ba7f2954e50c168bb7a8e0"
+    },
+    {
+      "case": "ctx",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "ctx \"café\" { BODY }",
+        "ctx \"café updated\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let selected = ctx \"café\" { 7 }\n      -> ctx \"café updated\" { 7 }\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "2e0088bdd092cba20b0363b81b5ed2b8970cabffbdcce7d434614b169246cacb",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "24c84a4cc2b0cef72ea505f9d2d006ebd8701b8286ba7f2954e50c168bb7a8e0"
+    },
+    {
+      "case": "ctx",
+      "product": "b293",
+      "op": "refactor",
+      "args": [
+        "ctx \"café\" { BODY }",
+        "ctx \"café updated\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let selected = ctx \"café\" { 7 }\n      -> ctx \"café updated\" { 7 }\n1 change\n",
+      "stderr": "",
+      "out_sha": "70b5ee25f2052664c00ff17ed6d4f52ce083456dc3e373061f1b62fc22278972",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let selected = ctx \"café updated\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "14eeea3030d2de5ec5bb185a3b0a3c8e63a7f2d62dce85a1a70c739a5508f389"
+    },
+    {
+      "case": "ctx",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "ctx \"café\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let selected = ctx \"café\" { 7 }\n1 match\n",
+      "stderr": "",
+      "out_sha": "69578dddf738faa083334a899760772780c9686978fbbe27dfffcd86fc96ea0c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "24c84a4cc2b0cef72ea505f9d2d006ebd8701b8286ba7f2954e50c168bb7a8e0"
+    },
+    {
+      "case": "ctx",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "ctx \"café\" { BODY }",
+        "ctx \"café updated\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let selected = ctx \"café\" { 7 }\n      -> ctx \"café updated\" { 7 }\n1 change (dry run)\n",
+      "stderr": "",
+      "out_sha": "2e0088bdd092cba20b0363b81b5ed2b8970cabffbdcce7d434614b169246cacb",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "24c84a4cc2b0cef72ea505f9d2d006ebd8701b8286ba7f2954e50c168bb7a8e0"
+    },
+    {
+      "case": "ctx",
+      "product": "6aa5",
+      "op": "refactor",
+      "args": [
+        "ctx \"café\" { BODY }",
+        "ctx \"café updated\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1: let selected = ctx \"café\" { 7 }\n      -> ctx \"café updated\" { 7 }\n1 change\n",
+      "stderr": "",
+      "out_sha": "70b5ee25f2052664c00ff17ed6d4f52ce083456dc3e373061f1b62fc22278972",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let selected = ctx \"café updated\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "14eeea3030d2de5ec5bb185a3b0a3c8e63a7f2d62dce85a1a70c739a5508f389"
+    },
+    {
+      "case": "ctx",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "ctx \"café\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "24c84a4cc2b0cef72ea505f9d2d006ebd8701b8286ba7f2954e50c168bb7a8e0"
+    },
+    {
+      "case": "ctx",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "--dry-run",
+        "ctx \"café\" { BODY }",
+        "ctx \"café updated\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "24c84a4cc2b0cef72ea505f9d2d006ebd8701b8286ba7f2954e50c168bb7a8e0"
+    },
+    {
+      "case": "ctx",
+      "product": "candidate",
+      "op": "refactor",
+      "args": [
+        "ctx \"café\" { BODY }",
+        "ctx \"café updated\" { BODY }",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht refactor` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1e34825b9dd11cc67b63e994e0dcaa1ff3cd385417848ab0c3433ae320853fae",
+      "after": "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n",
+      "after_sha": "24c84a4cc2b0cef72ea505f9d2d006ebd8701b8286ba7f2954e50c168bb7a8e0"
+    },
+    {
+      "case": "record-repeat",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "{x: VALUE, y: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = {x: 1, y: 1}\n1 match\n",
+      "stderr": "",
+      "out_sha": "180c66abd86d870f455b1bb40774086a092872c02a492651a308132f38c43a2c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = {x: 1, y: 1}\nlet b = {x: 1, y: 2}\n",
+      "after_sha": "7103d501fd2273e1851805e8eca05f2ff3c27f06e1c249fc19ecc2648f096f66"
+    },
+    {
+      "case": "record-repeat",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "{x: VALUE, y: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = {x: 1, y: 1}\n1 match\n",
+      "stderr": "",
+      "out_sha": "180c66abd86d870f455b1bb40774086a092872c02a492651a308132f38c43a2c",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = {x: 1, y: 1}\nlet b = {x: 1, y: 2}\n",
+      "after_sha": "7103d501fd2273e1851805e8eca05f2ff3c27f06e1c249fc19ecc2648f096f66"
+    },
+    {
+      "case": "record-repeat",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "{x: VALUE, y: VALUE}",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let a = {x: 1, y: 1}\nlet b = {x: 1, y: 2}\n",
+      "after_sha": "7103d501fd2273e1851805e8eca05f2ff3c27f06e1c249fc19ecc2648f096f66"
+    },
+    {
+      "case": "call-repeat",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "f(name: VALUE, other: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = f(name: 1, other: 1)\n1 match\n",
+      "stderr": "",
+      "out_sha": "dcf679c206bf83b77759232f4add58faf2f8093aa8c8405f0d047aea2a98cb3f",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = f(name: 1, other: 1)\nlet b = f(name: 1, other: 2)\n",
+      "after_sha": "9cb89053d554fc165c27ed88cc60f411f33cd65c43b4c4b51a0d7cd66951a7f0"
+    },
+    {
+      "case": "call-repeat",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "f(name: VALUE, other: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = f(name: 1, other: 1)\n1 match\n",
+      "stderr": "",
+      "out_sha": "dcf679c206bf83b77759232f4add58faf2f8093aa8c8405f0d047aea2a98cb3f",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = f(name: 1, other: 1)\nlet b = f(name: 1, other: 2)\n",
+      "after_sha": "9cb89053d554fc165c27ed88cc60f411f33cd65c43b4c4b51a0d7cd66951a7f0"
+    },
+    {
+      "case": "call-repeat",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "f(name: VALUE, other: VALUE)",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let a = f(name: 1, other: 1)\nlet b = f(name: 1, other: 2)\n",
+      "after_sha": "9cb89053d554fc165c27ed88cc60f411f33cd65c43b4c4b51a0d7cd66951a7f0"
+    },
+    {
+      "case": "guard-nested",
+      "product": "b293",
+      "op": "grep",
+      "args": [
+        "EXPR?[0]?.trim()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?[0]?.trim()\n1 match\n",
+      "stderr": "",
+      "out_sha": "ce0f2d6e971ccf43165981a7e0f1a3f72950b40f431ff498b226659f290a8a94",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]?.trim()\nlet b = value[0]?.trim()\n",
+      "after_sha": "88ee399067b79878126bc15ad8a20de6367930c14eced8bad4904111ef21de19"
+    },
+    {
+      "case": "guard-nested",
+      "product": "6aa5",
+      "op": "grep",
+      "args": [
+        "EXPR?[0]?.trim()",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "fixture.xsh:1:let a = value?[0]?.trim()\n1 match\n",
+      "stderr": "",
+      "out_sha": "ce0f2d6e971ccf43165981a7e0f1a3f72950b40f431ff498b226659f290a8a94",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "let a = value?[0]?.trim()\nlet b = value[0]?.trim()\n",
+      "after_sha": "88ee399067b79878126bc15ad8a20de6367930c14eced8bad4904111ef21de19"
+    },
+    {
+      "case": "guard-nested",
+      "product": "candidate",
+      "op": "grep",
+      "args": [
+        "EXPR?[0]?.trim()",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this `xsht grep` pattern is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3adcfe63c5347190c7455fefd852867e77cf2ceb438235f34cdda80332b24c90",
+      "after": "let a = value?[0]?.trim()\nlet b = value[0]?.trim()\n",
+      "after_sha": "88ee399067b79878126bc15ad8a20de6367930c14eced8bad4904111ef21de19"
+    }
+  ]
+}
