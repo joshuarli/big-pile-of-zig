@@ -1,0 +1,42 @@
+base-1727 23904 f268af3950afbe900c0919cf8326607be72a4c54886121490afdeb2402fd456e
+counted-1727 23904 f268af3950afbe900c0919cf8326607be72a4c54886121490afdeb2402fd456e
+combined-1727 23904 f4c8a615e400e0e75ba9c67186347032c02b0875892dfc5f5bf3c487f9534822
+input 23904 88e9d61a1b8e61f83d87a7d803b65f2e7cf11e14107348bc23f839862fbd034f
+gnu 7d7d31867f0fa3bff8fdf33d3213a58f9c07059d33dc034bb67bd4a7a5503b12
+boundary {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+nonboundary {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+beginword {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+endword {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+optional-before {'rows': 1327, 'old_gnu_diff': 129, 'counted_gnu_diff': 129, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 129, 'counted_model_diff': 129, 'combined_model_diff': 0, 'combined_model_regression': 0}
+optional-after {'rows': 1327, 'old_gnu_diff': 103, 'counted_gnu_diff': 103, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 103, 'counted_model_diff': 103, 'combined_model_diff': 0, 'combined_model_regression': 0}
+mandatory-after {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+nonboundary-before {'rows': 1327, 'old_gnu_diff': 270, 'counted_gnu_diff': 270, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 270, 'counted_model_diff': 270, 'combined_model_diff': 0, 'combined_model_regression': 0}
+beginword-after {'rows': 1327, 'old_gnu_diff': 409, 'counted_gnu_diff': 409, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 409, 'counted_model_diff': 409, 'combined_model_diff': 0, 'combined_model_regression': 0}
+wordend-after {'rows': 1327, 'old_gnu_diff': 103, 'counted_gnu_diff': 103, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 103, 'counted_model_diff': 103, 'combined_model_diff': 0, 'combined_model_regression': 0}
+nullable-or-before {'rows': 1327, 'old_gnu_diff': 7, 'counted_gnu_diff': 7, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 7, 'counted_model_diff': 7, 'combined_model_diff': 0, 'combined_model_regression': 0}
+nullable-or-after {'rows': 1327, 'old_gnu_diff': 294, 'counted_gnu_diff': 294, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 294, 'counted_model_diff': 294, 'combined_model_diff': 0, 'combined_model_regression': 0}
+nested-counted-word {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+counted-word-holes {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+nested-mixed {'rows': 1327, 'old_gnu_diff': 299, 'counted_gnu_diff': 299, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 299, 'counted_model_diff': 299, 'combined_model_diff': 0, 'combined_model_regression': 0}
+newline-bol-wb {'rows': 1327, 'old_gnu_diff': 299, 'counted_gnu_diff': 299, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 299, 'counted_model_diff': 299, 'combined_model_diff': 0, 'combined_model_regression': 0}
+newline-eol-wb {'rows': 1327, 'old_gnu_diff': 244, 'counted_gnu_diff': 244, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 244, 'counted_model_diff': 244, 'combined_model_diff': 0, 'combined_model_regression': 0}
+unanchored-counted {'rows': 1327, 'old_gnu_diff': 0, 'counted_gnu_diff': 0, 'combined_gnu_diff': 0, 'model_gnu_disputed': 0, 'old_model_diff': 0, 'counted_model_diff': 0, 'combined_model_diff': 0, 'combined_model_regression': 0}
+directed-capture-bre {'rows': 18, 'old_gnu_diff': 7, 'counted_gnu_diff': 7, 'combined_gnu_diff': 2, 'model_gnu_disputed': 2, 'old_model_diff': 5, 'counted_model_diff': 5, 'combined_model_diff': 0, 'combined_model_regression': 0}
+('directed-capture-bre', '(\\b)?a', '2061', 1, 0, 1, 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1')
+('directed-capture-bre', '(\\b)?a', '7861', 1, 0, 1, 'r0 1:2 -1:-1 -1:-1 -1:-1', 'r0 1:2 -1:-1 -1:-1 -1:-1', 'r1', 'r1', 'r0 1:2 -1:-1 -1:-1 -1:-1')
+('directed-capture-bre', '(\\B)?a', '7861', 1, 0, 1, 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1')
+('directed-capture-bre', '(\\B)?a', '2061', 1, 0, 1, 'r0 1:2 -1:-1 -1:-1 -1:-1', 'r0 1:2 -1:-1 -1:-1 -1:-1', 'r1', 'r1', 'r0 1:2 -1:-1 -1:-1 -1:-1')
+('directed-capture-bre', '(\\<)?a', '2061', 1, 0, 1, 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1')
+('directed-capture-bre', '(\\<)?a', '7861', 1, 0, 1, 'r0 1:2 -1:-1 -1:-1 -1:-1', 'r0 1:2 -1:-1 -1:-1 -1:-1', 'r1', 'r1', 'r0 1:2 -1:-1 -1:-1 -1:-1')
+('directed-capture-bre', 'a(\\>)?', '6120', 1, 0, 0, 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 -1:-1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1')
+('directed-capture-bre', 'a(\\>)?', '6162', 1, 0, 0, 'r0 0:1 -1:-1 -1:-1 -1:-1', 'r0 0:1 -1:-1 -1:-1 -1:-1', 'r1', 'r1', 'r0 0:1 -1:-1 -1:-1 -1:-1')
+('directed-capture-bre', 'a(\\b)?', '6120', 1, 0, 0, 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 -1:-1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1')
+('directed-capture-bre', 'a(\\b)?', '6162', 1, 0, 0, 'r0 0:1 -1:-1 -1:-1 -1:-1', 'r0 0:1 -1:-1 -1:-1 -1:-1', 'r1', 'r1', 'r0 0:1 -1:-1 -1:-1 -1:-1')
+('directed-capture-bre', 'a(\\b)+', '6162', 1, 0, 0, 'r1', 'r1', 'r1', 'r1', 'r1')
+('directed-capture-bre', 'a(\\b)+', '6120', 1, 0, 0, 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1', 'r0 0:1 1:1 -1:-1 -1:-1')
+('directed-capture-bre', '\\(\\b\\)\\{0,1\\}a\\1', '2061', 0, 0, 1, 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1', 'r0 1:2 1:1 -1:-1 -1:-1')
+('directed-capture-bre', '\\(\\b\\)\\{0,1\\}a\\1', '7861', 0, 0, 1, 'r1', 'r1', 'r1', 'r1', 'r1')
+('directed-capture-bre', '\\b\\(b*\\)\\1', '206f6e6520615f622e2e63', 0, 0, 7, None, 'r0 8:8 8:8 -1:-1 -1:-1', 'r0 8:8 8:8 -1:-1 -1:-1', 'r0 8:8 8:8 -1:-1 -1:-1', 'r0 8:8 8:8 -1:-1 -1:-1')
+('directed-capture-bre', '\\b\\(b*\\)\\1', '206f6e6520615f622e2e63', 0, 0, 10, None, 'r0 10:10 10:10 -1:-1 -1:-1', 'r0 10:10 10:10 -1:-1 -1:-1', 'r0 10:10 10:10 -1:-1 -1:-1', 'r0 10:10 10:10 -1:-1 -1:-1')
+('directed-capture-bre', '\\b\\(a\\{2\\}\\)\\1\\b', '206161616120', 0, 0, 1, None, 'r0 1:5 1:3 -1:-1 -1:-1', 'r0 1:5 1:3 -1:-1 -1:-1', 'r0 1:5 1:3 -1:-1 -1:-1', 'r0 1:5 1:3 -1:-1 -1:-1')
+('directed-capture-bre', '\\B\\(a\\{2\\}\\)\\1\\b', '786161616120', 0, 0, 1, None, 'r0 1:5 1:3 -1:-1 -1:-1', 'r0 1:5 1:3 -1:-1 -1:-1', 'r0 1:5 1:3 -1:-1 -1:-1', 'r0 1:5 1:3 -1:-1 -1:-1')

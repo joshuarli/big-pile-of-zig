@@ -1,0 +1,18 @@
+input_sha256 2682ce6d070d8883897787d6f07c9360a0497a1f2bc1492bc68b0c551a5965bc
+total 15488 oracle_vs_gnu 557 donor_vs_independent 0
+optional-after-byte {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+star-after-byte {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+strict-plus-after-byte {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+optional-before-byte {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+star-before-byte {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+mandatory-prefix {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+mandatory-suffix {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+alternative-before-anchor {"total": 968, "independent_disagrees_gnu": 270, "donor_disagrees_independent": 0, "samples": [["($|(.)*)^", "\n", 1, 0, "r0 0:0", "r0 0:1", "r0 0:0"], ["($|(.)*)^", "\n", 1, 1, "r1", "r0 0:1", "r1"], ["($|(.)*)^", "\n", 1, 2, "r0 0:0", "r0 0:1", "r0 0:0"]]}
+alternative-after-anchor {"total": 968, "independent_disagrees_gnu": 270, "donor_disagrees_independent": 0, "samples": [["$(^|(.)*)", "\n", 1, 0, "r0 1:1", "r0 0:1", "r0 1:1"], ["$(^|(.)*)", "\n", 1, 1, "r0 1:1", "r0 0:1", "r0 1:1"], ["$(^|(.)*)", "\n", 1, 2, "r1", "r0 0:1", "r1"]]}
+anchor-conjunction {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+competing-empty-alternatives {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+nested-star {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+counted-anchor-branch {"total": 968, "independent_disagrees_gnu": 17, "donor_disagrees_independent": 0, "samples": [["((^|a)){2}b", "ab", 13, 3, "r1", "r0", "r1"], ["((^|a)){2}b", "aba", 13, 3, "r1", "r0", "r1"], ["((^|a)){2}b", "abb", 13, 3, "r1", "r0", "r1"]]}
+counted-anchor-skipped {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+disjoint-contexts {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
+no-anchor-control {"total": 968, "independent_disagrees_gnu": 0, "donor_disagrees_independent": 0, "samples": []}
