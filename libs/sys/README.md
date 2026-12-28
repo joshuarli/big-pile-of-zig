@@ -47,6 +47,9 @@ test reference; no source from it is imported.
 - `linux.device_signatures` scans caller-supplied bounded reads, returning
   sorted offset/type/kind/magic records; validates primary and backup GPT
   header and entry-array CRCs independently without opening a device.
+- `linux.swap_layout` validates page geometry and plans the three Linux swap
+  metadata spans using caller-provided UUID bytes. Applying to caller memory
+  preserves all other bytes; no file access, allocation or swap activation.
 - `unix.poll` validates at most 64 distinct descriptors with only `readable`
   and `writable` interests and reports ready, hangup and invalid entries.
   `unix.daemon` validates signal names and classifies wait statuses;
@@ -76,10 +79,12 @@ fallback for the portable subset rather than an untested mechanism.
 - `linux_test.zig` replays proc, capability, namespace and read-only sysfs
   discovery fixtures (symlinks, malformed/missing attributes, partition order,
   saturating size).
-- Standalone `pid1`, `partition`, `device` and `device_signatures` tests exercise
-  owned-child observations, subreaper query, independent full-image golden
-  digests and error-before-mutation controls, safe truncated input handling,
-  all observed regular-file signature fixtures and malformed GPT bounds.
+- `src/linux/storage_tests.zig` collects the PID1, partition, device,
+  device-signatures and swap-layout tests in one root (21 actual focused tests).
+  `tests/device_storage_contract.zig` separately exercises the exported modules
+  together on GPT corruption, DOS replacement, 4 KiB geometry and swap-signature
+  recognition. Actual pinned Rust `mkswap` regular-file oracle checks preserve
+  untouched regions with UUID normalization; no real device operation.
 - `unix_test.zig` builds a byte-exact utmp fixture and decodes both address
   families.
 - `privileged_test.zig` performs a real tmpfs mount and module lookup when
