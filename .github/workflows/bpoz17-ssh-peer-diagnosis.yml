@@ -106,6 +106,7 @@ jobs:
           docker rm "$tools_container" >/dev/null
           trap - EXIT
           export PATH="$RUNNER_TEMP/peer-tools:$PATH"
+          export SSH_DIAG_REUSE_DROPBEAR=""
           for arm in baseline candidate; do
             work="$GITHUB_WORKSPACE/$arm"
             result="$RESULT_DIR/$arm"
@@ -117,8 +118,9 @@ jobs:
             test "$(git hash-object tests/peers/ssh/entry-dropbear.sh)" = e9b674472ea6aec0f0c4615e505975655eda2a86
             cp "$GITHUB_WORKSPACE/image-inputs/tests/peers/ssh/Dockerfile.openssh" tests/peers/ssh/Dockerfile.openssh
             test "$(git hash-object tests/peers/ssh/Dockerfile.openssh)" = 5b1d125c106688faec861091af4b16d1de122b05
-            # Add only observation at original release() cleanup. No change
-            # to server arguments, keys, account state, inputs, or verdicts.
+            # Add observation at cleanup and single immutable image reuse.
+            # Baseline builds unchanged; candidate reuses its exact Dropbear
+            # image. No server argument, key, account or verdict change.
             python3 - <<'PY'
           from pathlib import Path
           p = Path("scripts/verify-ssh-peers.sh")
@@ -131,7 +133,26 @@ jobs:
                   docker exec "$dropbear_container" awk -F: '$1 == "root" { if ($2 ~ /^[!*]/) print "root-password-field=locked"; else if ($2 == "") print "root-password-field=empty"; else print "root-password-field=nonempty"; found=1 } END { if (!found) print "root-password-field=unavailable" }' /etc/shadow > "$SSH_DIAG_RESULT/dropbear-account-status.txt" 2>/dev/null || true
               fi
           '''
-          p.write_text(source.replace(marker, observe + marker))
+          build_marker = '    note "building pinned $label image"\n'
+          assert source.count(build_marker) == 1
+          reuse = r'''    if [ "$label" = Dropbear ] && [ -n "$SSH_DIAG_REUSE_DROPBEAR" ]; then
+                  actual_image=$(docker image inspect "$image" --format '{{.Id}}')
+                  if [ "$actual_image" != "$SSH_DIAG_REUSE_DROPBEAR" ]; then
+                      note "FAIL baseline Dropbear image identity changed"
+                      finish 1
+                  fi
+                  note "reusing exact baseline-built Dropbear image"
+                  return 0
+              fi
+          '''
+          run_marker = 'note "building ssh peer consumer"\n'
+          assert source.count(run_marker) == 1
+          before = r'''docker image inspect "$dropbear_image" --format '{{.Id}}' > "$SSH_DIAG_RESULT/dropbear-before-run.txt"
+          if [ -n "$SSH_DIAG_REUSE_DROPBEAR" ]; then
+              test "$(cat "$SSH_DIAG_RESULT/dropbear-before-run.txt")" = "$SSH_DIAG_REUSE_DROPBEAR"
+          fi
+          '''
+          p.write_text(source.replace(marker, observe + marker).replace(build_marker, reuse + build_marker).replace(run_marker, before + run_marker))
           PY
             git diff -- scripts/verify-ssh-peers.sh > "$result/observation.patch"
             test "$(git diff --name-only | grep -v '^tests/peers/ssh/Dockerfile.openssh$')" = scripts/verify-ssh-peers.sh
@@ -139,11 +160,17 @@ jobs:
             ./scripts/verify-ssh-peers.sh 2>&1 | sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g' | tee "$result/console.log" || status=$?
             printf '%s\n' "$status" > "$result/exit-code.txt"
             cp .work/tmp/ssh-peers/results.json "$result/results.json"
+            test -s "$result/dropbear-before-run.txt"
+            if [ "$arm" = baseline ]; then
+              SSH_DIAG_REUSE_DROPBEAR=$(cat "$result/dropbear-before-run.txt")
+              test "$(docker image inspect "$SSH_DIAG_REUSE_DROPBEAR" --format '{{.Id}}')" = "$SSH_DIAG_REUSE_DROPBEAR"
+            fi
           done
           for arm in baseline candidate; do
             test -s "$RESULT_DIR/$arm/dropbear-image-id.txt"
             test -s "$RESULT_DIR/$arm/dropbear-daemon.log"
             test -s "$RESULT_DIR/$arm/dropbear-account-status.txt"
+            cmp "$RESULT_DIR/$arm/dropbear-before-run.txt" "$RESULT_DIR/$arm/dropbear-image-id.txt"
           done
           # Require same actual server image, not merely equal tags.
           cmp "$RESULT_DIR/baseline/dropbear-image-id.txt" "$RESULT_DIR/candidate/dropbear-image-id.txt"
@@ -170,7 +197,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: bpoz17-ssh-peer-diagnosis-a07d7a84-a8be2eda
+          name: bpoz17-ssh-peer-same-image-a07d7a84-a8be2eda
           path: ${{ env.RESULT_DIR }}/
           if-no-files-found: error
           compression-level: 6

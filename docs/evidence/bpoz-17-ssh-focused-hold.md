@@ -41,3 +41,35 @@ It does not modify accounts or auth policy, skip failed cases, or qualify
 the candidate on a matching baseline failure. The next action depends on
 the actual daemon error and both result records. M4 and the native unit
 results remain genuine passes; SSH-specific debt promotion stays held.
+
+## First baseline reproduction
+
+[Run 52238417803](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52238417803),
+job 161542061419, exact diagnostic workflow `501607e1aee807e73d22c68e15ad047146533882`.
+The [result ZIP](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52238417803/artifacts/18027705589)
+is 5182 bytes, SHA-256
+`44f01514270b53af494ede213e20b85b40992446c8648e1133d8233919a98aa8`; downloaded
+and verified independently. Both pristine baseline and candidate exited 1,
+with equal parsed results JSON (all nine rows identical; pass6/fail3/skip0).
+The same Dropbear trio returned AccessDenied. Both daemon records contain
+startup, a child connection and "Exit before auth ... Exited normally";
+both root password fields classified locked. This is an observation, not
+proof that account state caused the rejection.
+
+The workflow correctly failed an additional identity check: the identical
+pinned Dropbear recipe was independently built twice and produced different
+actual IDs, baseline
+`sha256:263b60643c16d2c43096504b12b5431a016032e36c5c099d9a5810af57d50aa2`,
+candidate
+`sha256:8215cd3c4e241a7b687736c8c531385ff5d34342d5dcafabac23c7eac6a6895f`.
+Thus it reproduces the preexisting failure, but is not a same-image proof.
+
+The corrected diagnostic builds the baseline Dropbear image once and
+asserts its actual immutable identity before and after both arms; the
+candidate reuses that existing exact image rather than rebuilding it.
+The existing source harness receives three additive hunks only: image
+reuse; pre-run identity receipt; pre-cleanup observations. The actual
+client cases and verdicts remain unchanged; image reuse does not alter
+accounts, server arguments or tests. If both arms fail identically on the
+same image, the supplemental fixture remains explicitly failed and separate
+from native package/M4 qualification. No Docker peer or rekey pass claim.
