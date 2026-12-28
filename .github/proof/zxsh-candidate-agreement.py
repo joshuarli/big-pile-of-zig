@@ -60,8 +60,15 @@ def gate_statuses(run, wanted):
     return statuses
 
 
-def products(run, expected_revision, expected_tree, mode, statuses):
-    meta = read(run / 'product.json')
+def products(run, early, expected_revision, expected_tree, mode, statuses):
+    # Hash actual executable bytes from the early artifact, then bind the
+    # later gate report and every per-gate hash snapshot to that artifact.
+    for name in ("product.json","products.sha256","product-abi.log","bpoz","fixture","host",
+                 "reference-receipt.json","reference.archive.sha256"):
+        require((early/name).read_bytes() == (run/name).read_bytes(), f"{run}: early product receipt differs: {name}")
+    require((early/"product-abi.log").read_text().strip() == "static Linux x86-64; zxsh and zxsht musl verified",
+            f"{run}: early native ABI admission missing")
+    meta = read(early / 'product.json')
     require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
             and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
             and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode,
@@ -74,7 +81,7 @@ def products(run, expected_revision, expected_tree, mode, statuses):
     hashes = {name: value for value,name in entries}
     require(hashes.keys() == set(names), f'{run}: missing product hashes')
     for name in names:
-        product = run / 'products' / name
+        product = early / 'products' / name
         require(product.is_file() and not product.is_symlink() and re.fullmatch('[0-9a-f]{64}', hashes[name])
                 and hashes[name] == sha(product), f'{run}: actual product digest differs: {name}')
     bindings = run / "gate-products"
@@ -165,17 +172,18 @@ def passing(compat, revision):
     return {row for row in p.read_text().splitlines() if row and not row.startswith("#")}
 
 
-root, first, second, output = map(Path, sys.argv[1:])
+root, first, second, first_products, second_products, output = map(Path, sys.argv[1:])
 expected_revision = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
 expected_tree = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD^{tree}"],text=True).strip()
 BPOZ328 = "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home"
 old_open_counts = {"unsupported":1072,"differ":87,"spurious":4}
 base_statuses = {"build","native","frontier"}
-extra_statuses = {"controls","paired","sweep","buildlib","repomod","archive","zxsh-archive","endings"}
-first_status = gate_statuses(first, base_statuses | extra_statuses)
-second_status = gate_statuses(second, base_statuses)
-a_meta,a_bins = products(first,expected_revision,expected_tree,"first",first_status)
-b_meta,b_bins = products(second,expected_revision,expected_tree,"second",second_status)
+first_extras = {"controls","paired","sweep","archive","zxsh-archive","endings"}
+second_extras = {"workflow-lint","buildlib","repomod"}
+first_status = gate_statuses(first, base_statuses | first_extras)
+second_status = gate_statuses(second, base_statuses | second_extras)
+a_meta,a_bins = products(first,first_products,expected_revision,expected_tree,"first",first_status)
+b_meta,b_bins = products(second,second_products,expected_revision,expected_tree,"second",second_status)
 require(a_bins == b_bins and (a_meta["runner"] != b_meta["runner"]) and
         (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent product provenance mismatch")
 compat = root / "apps" / "zxsh" / "compat"
@@ -245,11 +253,11 @@ require(sc["files"] == 2208 and sc["unmeasured"] == 7 and sc["differ"] == 0 and 
         and sc["unsupported"] <= 114 and sc["executed"]+sc["rejected"]+sc["native_test_files_as_scripts"] >= 2087
         and sc["executed"]+sc["rejected"]+sc["native_test_files_as_scripts"]+sc["unsupported"]+sc["unmeasured"] == sc["files"],
         f"unexpected sweep totals {sc}")
-require("579 of 579 native test cases and 10 of 10 commands match." in (first / "buildlib.log").read_text(),
+require("579 of 579 native test cases and 10 of 10 commands match." in (second / "buildlib.log").read_text(),
         "missing exact Buildlib summary")
-require("Repomod: all 1396 pinned cases passed" in (first / "repomod.log").read_text(), "missing exact Repomod summary")
+require("Repomod: all 1396 pinned cases passed" in (second / "repomod.log").read_text(), "missing exact Repomod summary")
 for consumer in ("buildlib", "repomod"):
-    digests = list(first.glob(f".work/tmp/zxsh-{consumer}.*/binaries.sha256"))
+    digests = list(second.glob(f".work/tmp/zxsh-{consumer}.*/binaries.sha256"))
     require(len(digests) == 1, f"missing {consumer} product receipt")
     files = {Path(line.split(None, 1)[1]).name: line.split()[0] for line in digests[0].read_text().splitlines()}
     require(tuple(files.get(name) for name in ("zxsh", "zxsht", "xsh-test-helper")) == artifacts(a),

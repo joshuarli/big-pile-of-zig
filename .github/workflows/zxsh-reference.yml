@@ -191,19 +191,47 @@ jobs:
             *) exit 2 ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
-      - name: Collect independent native proof reports (preserve gate failures)
+      - name: Prepare and build the exact experimental candidate
+        id: prepare
         env:
           RUN: ${{ matrix.run }}
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
-          bash driver/.github/proof/zxsh-candidate.sh "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
+          bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
+      - name: Retain the build triplet immediately (not a release)
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-proof-products-${{ matrix.run }}
+          path: |
+            /srv/bpoz-q/evidence/products
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+          if-no-files-found: error
+      - name: Collect independent gates from the same runner and products
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          RUN: ${{ matrix.run }}
+        run: bash driver/.github/proof/zxsh-candidate.sh gates "$RUN"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: zxsh-candidate-${{ matrix.run }}
-          path: /srv/bpoz-q/evidence/
+          path: |
+            /srv/bpoz-q/evidence/
+            !/srv/bpoz-q/evidence/products/**
           include-hidden-files: true
           if-no-files-found: error
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        env:
+          RUN: ${{ matrix.run }}
+        run: bash driver/.github/proof/zxsh-candidate.sh cleanup "$RUN"
 
   candidate-agreement:
     needs: candidate
@@ -229,13 +257,17 @@ jobs:
         with:
           pattern: zxsh-candidate-*
           path: runs
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: zxsh-proof-products-*
+          path: products
       - name: Independently compare candidate results and reference inventories
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           first=runs/zxsh-candidate-first
           second=runs/zxsh-candidate-second
           candidate/scripts/zxsh-reference.sh compare "$first/reference.jsonl" "$second/reference.jsonl"
-          python3 -I driver/.github/proof/zxsh-candidate-agreement.py candidate "$first" "$second" observed-native-gaps.json
+          python3 -I driver/.github/proof/zxsh-candidate-agreement.py candidate "$first" "$second" products/zxsh-proof-products-first products/zxsh-proof-products-second observed-native-gaps.json
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:

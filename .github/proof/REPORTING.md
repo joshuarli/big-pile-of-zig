@@ -22,9 +22,8 @@ triplet with the source revision forwarded. Actual non-release executables
 and digests are archived before any gate, bound to the BPOZ tree, frozen Rust
 target, target triple, mode, runner, run and attempt. They are not published
 release products. The original native and frontier gates run independently
-on that same triplet in both fixtures. The first fixture additionally runs
-controls, paired selection, sweep, pinned Buildlib, pinned Stuff Repomod,
-archive and endings gates. Every original status is retained (including
+on that same triplet in both fixtures. The first fixture additionally runs controls, paired selection, sweep,
+archive and endings; the second runs pinned Buildlib and Stuff Repomod. Every original status is retained (including
 native exit 1); a nonzero original exit leaves the job failed. The aggregate
 can still inspect the artifacts with an explicit always-run condition.
 
@@ -72,3 +71,33 @@ gate rather than executed, with explicit status and log. Archive, ZXSH archive
 and endings are separate same-source build/test targets; their receipts
 confirm the archived trio did not mutate, not that the unit tests themselves
 execute that trio. These checks are source-only pending native execution.
+
+## Early experimental executable artifact and balanced runners
+
+The prepare step builds each exact native-feature ReleaseSafe triplet only
+once, checks its exact source version and runs the same native static ELF/musl
+admission checks before immediately uploading `zxsh-proof-products-first`
+and `zxsh-proof-products-second`. These are **unqualified experimental
+binary artifacts**, not release, promotion or native semantic success.
+The gates step resumes the same labelled container ID, runner/run/attempt,
+clean source checkout, immutable reference and installed triplet after
+rechecking all provenance and hashes. No rebuild or fallback is allowed
+between the two steps. An explicit always-run cleanup removes only that
+proof's exact labelled fixture ID. A hard hosted job teardown remains the
+runner's responsibility.
+
+Both runners independently run native and frontier. First runs
+controls/paired/sweep/archive/ZXSH-archive/endings; second runs the pinned
+workflow-lint cache control, Buildlib and Repomod. The two early archives
+retain actual product bytes and metadata; later evidence archives omit
+duplicate product bytes. The aggregate independently binds early and late
+metadata and exact bytes, checks the strict gate assignment and each
+before/after hash, and keeps the job's original failure status. Early
+artifacts enable exact local reproductions while long native tests run,
+without waiting for an unrelated gate or adding another build. The
+workflow's source pin is still a draft value pending coordinator review.
+
+Validation is source-only: the full outer shell and inner heredoc parse,
+Python aggregate AST parses, and workflow YAML parses with the prepare /
+early-upload / gates / report-upload / always-cleanup steps. No activation
+or native results claimed.

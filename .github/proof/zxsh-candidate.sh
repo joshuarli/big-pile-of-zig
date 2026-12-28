@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mode=$1
-source=$2
-archive=$3
+phase=$1
+mode=$2
+case "$phase" in
+    prepare) test "$#" -eq 4; source=$3; archive=$4 ;;
+    gates|cleanup) test "$#" -eq 2 ;;
+    *) exit 2 ;;
+esac
 root=/srv/bpoz-q
 fixture=bpoz-linux-fixtures
 target=b29303014216eda9e3ec3625f37d1b89d9003c34
@@ -17,6 +21,27 @@ case "$mode" in
     second) digest=07b94450ef87c6b143ec04d696c772ac580420223a00113c1df58467af32f754 ;;
     *) exit 2 ;;
 esac
+label="${GITHUB_RUN_ID:?}.${GITHUB_RUN_ATTEMPT:?}.$mode"
+fixture_id_file="$root/evidence/fixture.id"
+fixture_identity() {
+    local id
+    id=$(cat "$fixture_id_file")
+    [[ "$id" =~ ^[0-9a-f]{64}$ ]] || return 1
+    test "$(docker inspect --format '{{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "/$fixture $label"
+}
+if [[ "$phase" == cleanup ]]; then
+    [[ -s "$fixture_id_file" ]] || exit 0
+    fixture_id=$(cat "$fixture_id_file")
+    [[ "$fixture_id" =~ ^[0-9a-f]{64}$ ]] || exit 1
+    if docker inspect "$fixture_id" >/dev/null 2>&1; then
+        fixture_identity
+        docker rm -f "$fixture_id" >/dev/null
+    fi
+    exit 0
+fi
+
+if [[ "$phase" == prepare ]]; then
+    test ! -e "$root"
 printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 sudo install -d -o "$(id -u)" "$root"
 mv "$source" "$root/bpoz"
@@ -71,7 +96,7 @@ get_locked() {
     rm "$root/$asset"
 }
 
-if [[ "$mode" == first ]]; then
+if [[ "$mode" == second ]]; then
     clone_exact laputa-systems/stuff "$stuff" "$root/stuff"
     clone_exact laputa-systems/buildlib "$buildlib" "$root/buildlib"
     clone_exact joshuarli/usr "$usr" "$root/usr"
@@ -92,11 +117,11 @@ fi
 if [[ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
     sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 fi
-trap 'docker rm -f "$fixture" >/dev/null' EXIT
-docker run -d --init --platform linux/amd64 --name "$fixture" -v "$root:$root" -w "$PWD" \
+docker run -d --init --platform linux/amd64 --name "$fixture" --label "org.laputa.zxsh-proof=$label" -v "$root:$root" -w "$PWD" \
     --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 \
     --security-opt apparmor=unconfined "$image" \
-    sh -ec 'apk add --no-cache openssl=3.5.10-r0; touch /ready; exec tail -f /dev/null'
+    sh -ec 'apk add --no-cache openssl=3.5.10-r0; touch /ready; exec tail -f /dev/null' >"$fixture_id_file"
+fixture_identity
 for ((i=0; i<90; i++)); do
     if docker exec "$fixture" test -e /ready; then break; fi
     sleep 1
@@ -106,16 +131,37 @@ docker inspect --format '{{.Id}} {{.Config.Image}} {{.Image}} {{.HostConfig.Secu
 uname -a >"$root/evidence/host"
 printf '%s\n' "$revision" >"$root/evidence/bpoz"
 sudo chown -R 1000:1000 "$root"
+else
+    # Resume the *same* exact runner/container/worktree. Never recreate,
+    # rebuild, or substitute a product in the gate phase.
+    cd "$root/bpoz"
+    fixture_identity
+    test "$(docker inspect --format '{{.State.Running}}' "$fixture")" = true
+    revision=$(git -c "safe.directory=$PWD" rev-parse HEAD)
+    test "$revision" = "$(cat "$root/evidence/bpoz")"
+    reference=apps/zxsh/compat/inventory/linux-x86-64-musl/$target/reference.json
+    test "$(jq -r .target apps/zxsh/compat/pins.json)" = "$target"
+    oracle="$PWD/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+    test "$(git -c "safe.directory=$oracle" -C "$oracle" rev-parse HEAD)" = "$target"
+    cmp "$reference" "$root/evidence/reference-receipt.json"
+    test "$(cat "$root/evidence/reference.archive.sha256")" = "$digest"
+    sudo chown -R 1000:1000 "$root/evidence"
+fi
+phase_status=0
 sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
     env "HOME=$root/home" "PATH=$root/tools:$PATH" "XSH_REPO=$oracle" "ZXSH_PARITY_FIXTURE_CONTAINER=$fixture" \
        "RUNNER_NAME=${RUNNER_NAME:-unknown}" "GITHUB_RUN_ID=${GITHUB_RUN_ID:-unknown}" "GITHUB_RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT:-unknown}" \
-    bash -euo pipefail -s -- "$mode" "$root" "$revision" <<'RUN'
-mode=$1 root=$2 revision=$3
+    bash -euo pipefail -s -- "$mode" "$root" "$revision" "$phase" <<'RUN' || phase_status=$?
+mode=$1 root=$2 revision=$3 phase=$4
 test -z "$(git status --porcelain --untracked-files=all)"
 options=(-Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision")
 evidence="$root/evidence"
-: >"$evidence/gates.tsv"
-mkdir "$evidence/gate-receipts" "$evidence/gate-products"
+if [[ "$phase" == prepare ]]; then
+    : >"$evidence/gates.tsv"
+    mkdir "$evidence/gate-receipts" "$evidence/gate-products"
+else
+    test "$(cat "$evidence/gates.tsv")" = $'build\t0'
+fi
 product_failure=0
 
 # Each gate writes its genuine status once. A native gap must not prevent
@@ -167,6 +213,7 @@ gate() {
     fi
     return 0
 }
+if [[ "$phase" == prepare ]]; then
 gate build ./zig build zxsh-build -Dzxsh-native-tests=true "${options[@]}"
 if ! grep -qx $'build\t0' "$evidence/gates.tsv"; then
     exit 1
@@ -192,6 +239,25 @@ jq -n --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     '{revision:$revision,tree:$tree,reference:$pin,install_path:$install_path,target:"x86_64-linux-musl",
       optimize:"ReleaseSafe",native_tests:true,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
     >"$evidence/product.json"
+    (cd "$bin"; sha256sum -c "$evidence/products.sha256")
+    # Early artifact has actually passed the same ELF/musl checks used by
+    # the native fixture gate, even before native semantic qualification.
+    docker exec --user 1000:1000 --workdir "$PWD" "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+        python3.15 -I -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from zxsh_native import require_musl, require_static_linux; require_musl(Path(sys.argv[1])); require_musl(Path(sys.argv[2])); require_static_linux(Path(sys.argv[3])); print("static Linux x86-64; zxsh and zxsht musl verified")' \
+        "$bin/zxsh" "$bin/zxsht" "$bin/xsh-test-helper" >"$evidence/product-abi.log" 2>&1
+    exit 0
+fi
+
+bin="$(realpath zig-out/bin)"
+jq -e --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
+    --arg pin "$(jq -er .target apps/zxsh/compat/pins.json)" --arg install_path "$bin" \
+    --arg runner "$RUNNER_NAME" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg mode "$mode" \
+    '.revision == $revision and .tree == $tree and .reference == $pin and .install_path == $install_path and
+     .runner == $runner and .run == $run and .attempt == $attempt and .mode == $mode and
+     .target == "x86_64-linux-musl" and .optimize == "ReleaseSafe" and .native_tests == true' \
+    "$evidence/product.json" >/dev/null
+(cd "$bin"; sha256sum -c "$evidence/products.sha256")
+(cd "$evidence/products"; sha256sum -c "$evidence/products.sha256")
 
 # The same original fixture gate and strict flags; no update, drop, waiver or
 # replacement of any committed protection. Native rc1 stays visible.
@@ -201,6 +267,17 @@ if [[ "$mode" == first ]]; then
     gate controls sh ./scripts/zxsh-parity-gate.sh --self-test --candidate-from-build --native "$bin/zxsht"
     gate paired sh ./scripts/zxsh-parity-gate.sh --candidate-from-build --candidate "$bin/zxsh" --trace-tool "$bin/zxsht"
     gate sweep sh ./scripts/zxsh-parity-gate.sh --sweep --candidate-from-build --candidate "$bin/zxsh" --trace-tool "$bin/zxsht"
+    gate archive docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+        ./zig build test-unit -Dmodule=extract -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
+    gate zxsh-archive docker exec --user 1000:1000 --workdir "$PWD/apps/zxsh" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+        ../../zig build test -Dnative-tests=true -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$revision"
+    gate endings docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+        ./zig build zxsh-endings -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision"
+else
+    # The second runner owns only the pinned consumer gates beyond its own
+    # native/frontier checks. Prime the existing pinned workflow-lint cache.
+    gate workflow-lint docker exec --user 1000:1000 --env HOME=/home/compat --env "SYNC_XSH_CACHE=$root/tools/cache" \
+        "$ZXSH_PARITY_FIXTURE_CONTAINER" "$root/tools/workflow-lint" --help
     gate buildlib sh ./scripts/zxsh-buildlib-gate.sh "$root/buildlib" "$bin/zxsh" "$bin/zxsht"
     gate repomod sh ./scripts/zxsh-repomod-gate.sh "$root/stuff" "$root/tools" "$bin/zxsht"
     for kind in buildlib repomod; do
@@ -208,12 +285,7 @@ if [[ "$mode" == first ]]; then
             \( -name '*.log' -o -name '*.sha256' -o -name '*.jsonl' -o -name 'status' -o -name 'revision' -o -name 'rust.json' -o -name 'stdout' -o -name 'stderr' \) \
             -exec cp --parents '{}' "$evidence/" \;
     done
-    gate archive docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
-        ./zig build test-unit -Dmodule=extract -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
-    gate zxsh-archive docker exec --user 1000:1000 --workdir "$PWD/apps/zxsh" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
-        ../../zig build test -Dnative-tests=true -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$revision"
-    gate endings docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
-        ./zig build zxsh-endings -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision"
+
 fi
 
 test -z "$(git status --porcelain --untracked-files=all)"
@@ -226,3 +298,8 @@ cat "$evidence/gates.tsv"
 awk -F '\t' '$2 != 0 { bad=1 } END { exit bad }' "$evidence/gates.tsv"
 
 RUN
+
+# Make read-only evidence accessible to the Actions artifact uploader after
+# each phase, including failure. The next phase restores only evidence owner.
+sudo chown -R "$(id -u):$(id -g)" "$root/evidence"
+exit "$phase_status"
