@@ -6059,3 +6059,12 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+
+local/bpoz287/loop-assignment	local:cases/bpoz287-loop/assignment.xsh	[]	{}	xsht-check
+local/bpoz287/loop-arithmetic	local:cases/bpoz287-loop/arithmetic.xsh	[]	{}	xsht-check
+local/bpoz287/loop-print	local:cases/bpoz287-loop/print.xsh	[]	{}	xsht-check
+local/bpoz287/loop-nested	local:cases/bpoz287-loop/nested.xsh	[]	{}	xsht-check
+local/bpoz287/loop-for	local:cases/bpoz287-loop/for.xsh	[]	{}	xsht-check
+local/bpoz287/loop-value	local:cases/bpoz287-loop/value.xsh	[]	{}	xsht-check
+local/bpoz287/loop-positive	local:cases/bpoz287-loop/positive.xsh	[]	{}	xsht-check
+local/bpoz287/loop-empty-equality	local:cases/bpoz287-loop/empty-equality.xsh	[]
