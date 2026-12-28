@@ -28,6 +28,13 @@ test reference; no source from it is imported.
 - `linux.capabilities`, `linux.ipc`, `linux.namespace`, `linux.cgroup`,
   `linux.landlock` and `linux.pid1` expose the prctl/semctl/`/proc` surfaces
   XSH observes, with argument validation before any handle is opened.
+- `linux.pid1.isSubreaper` observes the caller's subreaper flag through the
+  kernel's output-pointer contract. `OwnedChild` reduces successful
+  PID-specific `waitid` observations to running, stopped or terminated state;
+  a zero PID means no event. Foreign, malformed and unsupported events do not
+  change state. The caller exclusively owns the child and the consumptive
+  wait source; the reducer never spawns, signals or reaps. PID reuse requires
+  a new registration after termination.
 - `linux.sampling` decodes a `/proc`-style root, including processes with
   parenthesised names containing spaces and disks with optional counters.
   `linux.device` provides `ifreq`, block geometry and signature offsets, and
@@ -59,6 +66,9 @@ fallback for the portable subset rather than an untested mechanism.
   point as an external consumer and is compiled for both supported Linux
   targets in addition to the host.
 - `linux_test.zig` replays proc, capability and namespace fixtures.
+- `src/linux/pid1.zig` tests the subreaper output-pointer contract, a read-only
+  Linux self-query, and mock owned-child observations across all exit codes,
+  signal numbers, no-event observations and invalid/foreign statuses.
 - `unix_test.zig` builds a byte-exact utmp fixture and decodes both address
   families.
 - `privileged_test.zig` performs a real tmpfs mount and module lookup when
