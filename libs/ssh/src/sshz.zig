@@ -1000,7 +1000,8 @@ pub fn SshzImpl(role: Role) type {
             return self.session.setSigner(from);
         }
 
-        pub fn deinit(self: *Self) void {
+        /// Leave the endpoint terminal and scrubbed, including on repeated deinit.
+        pub fn deinit(self: *Self) void { // ziglint-ignore: Z030 -- the scrub and repeat-deinit tests require defined terminal state
             self.terminated = true;
             self.iostate_rd = .Idle;
             self.iostate_wr = .Idle;

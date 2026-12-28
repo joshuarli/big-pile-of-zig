@@ -4865,6 +4865,33 @@ test "Z030: detect missing self.* = undefined in deinit" {
     );
 }
 
+test "Z030: declaration-line contract leaves unrelated diagnostics active" {
+    try expectFindings(.{ .Z030 = 3, .Z031 = 1 },
+        \\const std = @import("std");
+        \\const Terminal = struct {
+        \\    terminated: bool,
+        \\    fn deinit(self: *Terminal) void { self.terminated = true; } fn _adjacent() void {} // ziglint-ignore: Z030 -- terminal state fixture
+        \\};
+        \\const NotAnnotated = struct {
+        \\    fn deinit(self: *NotAnnotated) void {
+        \\        _ = self;
+        \\    }
+        \\};
+        \\const AfterDestroy = struct {
+        \\    fn deinit(self: *AfterDestroy, a: std.mem.Allocator) void {
+        \\        a.destroy(self);
+        \\        self.* = undefined;
+        \\    }
+        \\};
+        \\const DeferredAfterDestroy = struct {
+        \\    fn deinit(self: *DeferredAfterDestroy, a: std.mem.Allocator) void {
+        \\        defer self.* = undefined;
+        \\        a.destroy(self);
+        \\    }
+        \\};
+    );
+}
+
 test "Z030: allow deinit with self.* = undefined at end" {
     try expectFindings(.{ .Z030 = 0 },
         \\const Foo = struct {
