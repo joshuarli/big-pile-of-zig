@@ -1,0 +1,66 @@
+{
+  "schema": "zxsh.reference-observed-native-partial.v1",
+  "scope": "job log only; full native receipt unavailable because artifact upload failed; not qualification or a canonical ratchet",
+  "run": 52219971823,
+  "job": 161483351697,
+  "source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "tree": "d5a3d6c3f37fd27343eae4118609bed160ac7480",
+  "driver": "73d84751dc088212b7cc47837b55ad0b6cc3b3fa",
+  "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "native_receipt_path": "receipts/20261228T041029Z-native-10363.json",
+  "native_exit": 1,
+  "native_tests": 18939,
+  "native_files": 1338,
+  "passed": 17421,
+  "skipped": 354,
+  "unsupported": 1072,
+  "differ": 87,
+  "spurious": 4,
+  "needs_environment": 1,
+  "unmeasured_id": "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home",
+  "protected": 17774,
+  "protected_lost": 0,
+  "ratchet_new": 1,
+  "logged_differ_spurious_ids_equal_second": true,
+  "unsupported_identities_available": false,
+  "actual_native_artifact_available": false,
+  "artifact_upload_error": "EACCES: permission denied, scandir '/srv/bpoz-q/evidence/.work/tmp/zxsh-buildlib.CwoOprMh'",
+  "buildlib": {
+    "revision": "27b1edeac487e88a971552f7f458ea6c3d38c63a",
+    "native_cases": 579,
+    "matching": 579,
+    "commands": 10,
+    "matching_commands": 10,
+    "stale_list_resolved": 16
+  },
+  "repomod": {
+    "cases": 1396,
+    "matching": 1396
+  },
+  "controls": {
+    "cases": 597,
+    "matching": 597
+  },
+  "paired": {
+    "cases": 6042,
+    "matching": 6041,
+    "differ": 0,
+    "invalid": 0,
+    "needs_environment": 1,
+    "reason": "this witness must run on Darwin"
+  },
+  "sweep": false,
+  "frontier_full": false,
+  "endings": {
+    "scripts": 7177,
+    "signal_cases": 1595,
+    "hang": 0,
+    "differ": 0,
+    "unexpected_success": 0,
+    "unexpected_continuation": 0,
+    "refused": 32,
+    "known": 30,
+    "historical_known": 28
+  },
+  "notes": "Original first raw logs show every 87 differ and 4 spurious test ID exact equal to second artifact. Unsupported IDs not printed, no full independent per-ID agreement claimed. Buildlib/Repomod/control/paired gate logs succeeded. Full frontier/sweep did not run because native original gate exited nonzero. Archive/extract and ZXSH archive commands reached subsequent endings under strict shell; raw artifact absent. Endings known count30 vs historical28; retain observed count for review. New split driver changes only evidence ownership/upload mechanics, not default gate."
+}
