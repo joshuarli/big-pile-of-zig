@@ -1,0 +1,73 @@
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -32,6 +32,7 @@
+ const archive_extract = @import("archive_extract.zig");
+ const host_process = @import("host_process.zig");
+ const host_partitions = @import("host_partitions.zig");
++const host_block_observe = @import("host_block_observe.zig");
+ const host_user_dirs = @import("host_user_dirs.zig");
+ const host_namespace = @import("host_namespace.zig");
+ const host_tree = @import("host_tree.zig");
+@@ -14053,6 +14054,46 @@
+         };
+     }
+ 
++    fn blockObserveFailure(self: *Machine, kind: []const u8, failure: host_block_observe.Failure, span: u32) Error!Slot {
++        return switch (failure) {
++            .message => |message| self.failureValue(message, kind, span),
++            .errno => |code| self.hostFailure(kind, null, code, span),
++        };
++    }
++
++    fn linuxBlockSignatures(self: *Machine, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
++        const kind = "linux-block-signatures";
++        const found = switch (host_block_observe.scan(path)) {
++            .matches => |matches| matches,
++            .failure => |failure| return self.blockObserveFailure(kind, failure, span),
++        };
++        const view: ir.types.View = .{ .descs = self.p.types };
++        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
++        const list: Slot = .{ .list = try self.newList(&.{}, found.items().len) };
++        defer self.release(list);
++        for (found.items()) |item| {
++            const offset = std.math.cast(i64, item.offset) orelse return self.failureValue("kernel value exceeds the UInt range", kind, span);
++            const magic = try self.storageBytes(item.magic);
++            defer self.release(magic);
++            list.list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{
++                staticText(item.kind.name()), magic, .{ .int = offset }, staticText(@tagName(item.format)),
++            }) });
++        }
++        return self.successValue(share(list));
++    }
++
++    fn linuxBlockdevInfo(self: *Machine, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
++        const kind = "linux-blockdev";
++        const observed = switch (host_block_observe.info(path)) {
++            .info => |value| value,
++            .failure => |failure| return self.blockObserveFailure(kind, failure, span),
++        };
++        return self.rootObservationRecord(result_type, &.{
++            .{ .int = observed.logical_sector_bytes }, .{ .int = observed.physical_sector_bytes },
++            .{ .boolean = observed.read_only }, .{ .int = observed.size_bytes },
++        });
++    }
++
+     fn partitionFieldFailure(self: *Machine, scratch: std.mem.Allocator, field: []const u8, kind: []const u8, span: u32) Error!Slot {
+         return self.failureValue(try std.fmt.allocPrint(scratch, "missing {s} field `{s}`", .{ kind, field }), "record-field", span);
+     }
+@@ -19391,8 +19432,13 @@
+                 const code = std.os.linux.errno(std.os.linux.umount2(try self.hostPath(scratch, args.path(0)), flags));
+                 return if (code == .SUCCESS) self.successValue(.unit) else self.hostFailure("linux-umount", null, code, span);
+             },
+-            .linux_blockdev_info, .linux_blockdev_set_read_only, .linux_blockdev_flush,
+-            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_block_signatures, .linux_wipe_block_signatures,
++            .linux_block_signatures, .linux_blockdev_info => {
++                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
++                const path = try self.hostPath(scratch, args.path(0));
++                return if (call == .linux_block_signatures) self.linuxBlockSignatures(path, result_type, span) else self.linuxBlockdevInfo(path, result_type, span);
++            },
++            .linux_blockdev_set_read_only, .linux_blockdev_flush,
++            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_wipe_block_signatures,
+             .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
+             .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
+             .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
