@@ -1014,6 +1014,8 @@ fn checksClean(io: std.Io, env: *const std.process.Environ.Map, path: []const u8
 const FormatEdit = struct { path: []const u8, original: []const u8, formatted: []const u8 };
 
 fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
+    const cancellation = @import("edit_cancel.zig").Scope.begin();
+    defer cancellation.end();
     var paths: std.ArrayList([]const u8) = .empty;
     var check_only = false;
     for (args) |arg| {
@@ -1222,6 +1224,8 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
 /// `xsht lint --fix`: each script is judged with the others as they are on
 /// disk, and the fixed texts are written at the end.
 fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, deny_notes: bool) !u8 {
+    const cancellation = @import("edit_cancel.zig").Scope.begin();
+    defer cancellation.end();
     var discovery = try Discovery.init(arena, io, err);
     const discovered = discovery.scripts(paths, .scripts) catch |failure| switch (failure) {
         error.DiscoveryFailed => return 2,

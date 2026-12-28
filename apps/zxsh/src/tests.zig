@@ -2346,6 +2346,7 @@ test {
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
     _ = @import("test_identity.zig");
+    _ = @import("edit_cancel.zig");
     _ = @import("coverage_report.zig");
     _ = @import("coverage_sites.zig");
     _ = @import("coverage_child_wire.zig");
