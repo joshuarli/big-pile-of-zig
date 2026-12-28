@@ -2,7 +2,7 @@
 
 ## Status
 
-**Stopped by the owner on 2026-12-27.** The correctness and qualification campaign was wound down on 2026-12-25; the [handoff](#handoff-2026-12-27) below says what is left. ZXSH targets `6aa5a740` on native Linux x86-64 musl first; Rust XSH remains the production default. Z5–Z7 remain open, the Zig ownership consumer lane stays paused, and BPOZ-328 tracks the remaining reference sandbox failure.
+**Resumed by the owner on 2026-12-27.** The [December 27 handoff](#handoff-2026-12-27) remains the historical starting point. Both BPOZ modernization and ZXSH Z5–Z7 are now active through independently qualified completion. The owner conditionally authorized the `b29303014216eda9e3ec3625f37d1b89d9003c34` reference refresh under its documented gates; retain the current reference until two independent complete agreeing candidate runs and atomic pin/ratchet promotion. Rust stays the production default and native crypto production signoff remains an owner decision. Experimental revision-addressed ZXSH deployment is authorized after qualification. The separate Zig ownership consumer lane remains paused, and `baskingspot/bs` remains excluded. ZXSH targets `6aa5a740` on native Linux x86-64 musl first; Rust XSH remains the production default. Z5–Z7 remain open, the Zig ownership consumer lane stays paused, and BPOZ-328 tracks the remaining reference sandbox failure.
 
 Two results are tracked separately. Neither implies the other.
 
@@ -11,9 +11,9 @@ Two results are tracked separately. Neither implies the other.
 
 **On `main` since `d319a678`, and not in the qualified artifact:** signal hooks that run beside the pipeline they interrupt (#167), and `par-map` jobs that end the expression they began, comprehensions in `defer` and comprehensions whose item has no value (#169), among others. `git log --first-parent d319a678..main` lists the rest. The trial stays at `d319a678` and is not moved for each improvement. Caching stays opt-in, and every prepared-cache hit is still verified independently.
 
-**Next, once the owner resumes the work:**
+**Immediate integration and parallel work:**
 
-1. Use `d319a678` on real fleet work, in isolated copies. Buildlib is the first steady user: its pull requests compare ZXSH with the pinned Rust XSH, which stays the default there.
+1. Independently reconcile #207 (ziglint/alloc-test gate), #208 (POSIX regex), and #198 (frozen reference refresh). Recover finished, unsuperseded semantic patches from the handoff, not scratch experiments. Do not publish the known defective `d319a678` artifact; qualify the exact current integrated tree first. Buildlib remains the first steady experimental consumer.
 2. Choose the next performance target from a fresh profile. In the [comparison at `803c911d`](zxsh-fleet.md#cache-modes-on-main-with-the-shipped-rust-binary-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 0.28 times the CPU of warm Rust over the four operations, and 1.01 times at `a181c6c5`.
 3. Continue semantic closure on the check-blocked files, highest fan-out first.
 4. Prepare the next reference. [The proposal](zxsh-reference-refresh.md) measures the drift to XSH `b2930301` and lists the steps. The target above stays canonical until the owner approves the move.
