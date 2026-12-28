@@ -34,6 +34,7 @@ pub fn main(init: std.process.Init) !void {
 # Same lengths deliberately exercise source-content invalidation, not file size.
 VALUES = ("alpha", "bravo", "gamma", None, "alpha")
 TIMEOUT = 120
+BOOTSTRAP_TIMEOUT = 300
 
 def digest(path):
     with path.open("rb") as f:
@@ -83,12 +84,12 @@ def stop(process):
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
 
-def checked_run(argv, cwd, log):
+def checked_run(argv, cwd, log, timeout):
     start = time.monotonic_ns()
     with log.open("wb") as out:
         proc = subprocess.Popen(argv, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            status = proc.wait(timeout=TIMEOUT)
+            status = proc.wait(timeout=timeout)
         finally:
             stop(proc)
     return status, time.monotonic_ns()-start
@@ -125,9 +126,9 @@ def compiler_children(root_pid):
             continue
     return sorted(found)
 
-def wait_summary(proc, log, offset, expected):
+def wait_summary(proc, log, offset, expected, timeout):
     began = time.monotonic()
-    while time.monotonic()-began < TIMEOUT:
+    while time.monotonic()-began < timeout:
         text = log.read_bytes()[offset:].decode(errors="replace")
         if "Build Summary:" in text:
             match = re.search(r"(?m)^install (success|transitive failure|failure)(?:\s|$)",text)
@@ -150,6 +151,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--zig",type=Path,required=True,help="pinned BPOZ Zig launcher or verified exact native executable")
     p.add_argument("--compiler-sha256",required=True,help="expected SHA-256 of the owned native compiler from verified toolchain receipt")
+    p.add_argument("--cache-root",type=Path,help="new private cache root; default below output, may be another filesystem")
     p.add_argument("--output",type=Path,required=True,help="new disposable directory on intended worktree filesystem")
     p.add_argument("--isolated",action="store_true",help="coordinator granted idle build slot")
     a=p.parse_args()
@@ -157,6 +159,13 @@ def main():
         p.error("run only in an explicitly granted isolated build slot")
     a.zig=a.zig.resolve(); a.output=a.output.resolve()
     a.output.mkdir(parents=False, mode=0o700)
+    cache_root=(a.cache_root if a.cache_root else a.output/"cache").resolve()
+    cache_root.mkdir(parents=False,mode=0o700,exist_ok=False)
+    # The outer compiler-tool bootstrap is private too. The explicit
+    # ordinary/watch caches below remain distinct; no shared app artifacts.
+    os.environ["ZIG_GLOBAL_CACHE_DIR"]=str(cache_root/"bootstrap-global")
+    os.environ.pop("ZIG_LOCAL_CACHE_DIR",None)
+    os.environ.pop("ZIG_LOCAL_PKG_DIR",None)
     source=a.output/"source"; source.mkdir()
     (source/"build.zig").write_text(BUILD); (source/"main.zig").write_text(MAIN)
     payload=source/"payload.zig"; mutate(payload,VALUES[0])
@@ -176,6 +185,7 @@ def main():
           "compiler_env":compiler_env,"compiler_sha256":a.compiler_sha256,
           "provenance_sha256":digest(Path(provenance.group(1))),"owned_build_id":build_id.group(1),
           "fixture_sha256":{p.name:digest(p) for p in [source/"build.zig",source/"main.zig",payload]},
+          "cache_root":str(cache_root),"bootstrap_timeout_s":BOOTSTRAP_TIMEOUT,"edit_timeout_s":TIMEOUT,
           "qualification":"development-loop probe only; never a qualification artifact"}
     try:
         meta["watch_preflight"]=preflight(source)
@@ -187,7 +197,7 @@ def main():
     (a.output/"inputs.json").write_text(json.dumps(meta,indent=2)+"\n")
     def command(kind,inc):
         return [str(a.zig),"build","-Dtarget=x86_64-linux-musl","-j1","--summary","all","--color","off",
-                "--cache-dir",str(a.output/(kind+"-local")),"--global-cache-dir",str(a.output/(kind+"-global")),
+                "--cache-dir",str(cache_root/(kind+"-local")),"--global-cache-dir",str(cache_root/(kind+"-global")),
                 "--prefix",str(a.output/(kind+"-install")),*inc]
     with (a.output/"observations.jsonl").open("w") as record:
         def row(**kwargs):
@@ -195,7 +205,7 @@ def main():
         # Ordinary fresh invocation baseline in the exact same source path.
         for i,value in enumerate(VALUES):
             if i: mutate(payload,value)
-            status,elapsed=checked_run(command("ordinary",["-fno-incremental"]),source,a.output/f"ordinary-{i}.log")
+            status,elapsed=checked_run(command("ordinary",["-fno-incremental"]),source,a.output/f"ordinary-{i}.log",BOOTSTRAP_TIMEOUT if i==0 else TIMEOUT)
             if (status == 0) != (value is not None):
                 raise ValueError(f"ordinary build had wrong status at edit {i}: {status}")
             result=check_output(a.output/"ordinary-install/bin/watch-probe",value) if value is not None else None
@@ -212,7 +222,7 @@ def main():
                 for i,value in enumerate(VALUES):
                     if i:
                         began=time.monotonic_ns(); mutate(payload,value)
-                    offset, observed_ns=wait_summary(proc,log,offset,value is not None)
+                    offset, observed_ns=wait_summary(proc,log,offset,value is not None,BOOTSTRAP_TIMEOUT if i==0 else TIMEOUT)
                     result=check_output(a.output/"watch-install/bin/watch-probe",value) if value is not None else None
                     children=compiler_children(proc.pid)
                     row(mode="watch",edit=i,value=value,status="success" if value is not None else "failure",
