@@ -1,0 +1,107 @@
+name: ZXSH future diagnostic graph and targeted parity
+# Exactly one source-derived graph-built native candidate; no native or
+# consumer gate or pin promotion is claimed by this job.
+on:
+  push:
+    branches: [proof/zxsh-future-diagnostic]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-future-diagnostic
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: 4874d0894f0ccd8f36e209575541c275896757c2
+  CANDIDATE_TREE: 610ed4ad497d0b77aa5cc72d1e017f5f3a1b5d4d
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Authenticate exact future post-218 experimental candidate
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+      - name: Download independently authenticated source reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
+      - name: Build actual revision-bound native graph product once
+        id: prepare
+        run: |
+          bash driver/.github/proof/zxsh-candidate.sh prepare first "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
+      - name: Verify actual new product identity and honest build status
+        run: |
+          evidence=/srv/bpoz-q/evidence
+          test "$(cat "$evidence/gates.tsv")" = $'build\t0'
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .revision == $rev and .tree == $tree and
+            .reference == "b29303014216eda9e3ec3625f37d1b89d9003c34" and
+            .install_path == "/srv/bpoz-q/bpoz/zig-out/bin" and
+            .target == "x86_64-linux-musl" and .native_tests == true and .optimize == "ReleaseSafe"
+          ' "$evidence/product.json" >/dev/null
+          test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
+          (cd "$evidence/products"; sha256sum -c ../products.sha256)
+          printf '%s\n' 'GRAPH BUILD ONLY: future experimental source; no native, consumer or promotion result inherited' >"$evidence/build-only.txt"
+      - name: Retain actual immutable graph-built product and source receipt
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-future-diagnostic-products
+          path: |
+            /srv/bpoz-q/evidence/products
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/build.log
+            /srv/bpoz-q/evidence/gates.tsv
+            /srv/bpoz-q/evidence/build-only.txt
+          if-no-files-found: error
+      - name: Run immutable original corpus and all added paired cases
+        id: focused
+        run: bash driver/.github/proof/zxsh-future-focused.sh
+      - name: Retain actual diagnostic results without altering original paths
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          test -d /srv/bpoz-q/evidence/focused
+          tar -C /srv/bpoz-q/evidence -cf "$RUNNER_TEMP/focused.tar" focused
+          (cd "$RUNNER_TEMP"; sha256sum focused.tar > focused.sha256)
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        with:
+          name: zxsh-future-focused-results
+          path: |
+            ${{ runner.temp }}/focused.tar
+            ${{ runner.temp }}/focused.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure() && steps.prepare.outcome != 'success'
+        with:
+          name: zxsh-future-diagnostic-build-refusal
+          path: /srv/bpoz-q/evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: bash driver/.github/proof/zxsh-candidate.sh cleanup first
