@@ -128,7 +128,7 @@ pub const OwnedChild = struct {
         if (pid < 0) return error.InvalidPid;
         if (pid != self.pid) return error.UnownedChild;
         if (self.state == .terminated) return error.AlreadyTerminated;
-        self.state = switch (code) {
+        const next: ChildState = switch (code) {
             .exited => blk: {
                 if (status < 0 or status > 255) return error.InvalidStatus;
                 break :blk .{ .terminated = .{ .exited = @intCast(status) } };
@@ -145,6 +145,7 @@ pub const OwnedChild = struct {
             },
             else => return error.UnsupportedEvent,
         };
+        self.state = next;
         return true;
     }
 };
@@ -228,11 +229,11 @@ test "owned child reducer rejects foreign and invalid observations atomically" {
     try std.testing.expect(try child.observe(71, .continued, 18));
     try std.testing.expect(try child.observe(71, .stopped, 19));
     const before = child.state;
-    try std.testing.expect(!try child.observe(0, @enumFromInt(-999), -999));
+    try std.testing.expect(!try child.observe(0, @fromBackingInt(@intCast(-999)), -999));
     try std.testing.expectError(error.InvalidPid, child.observe(-1, .exited, 0));
     try std.testing.expectError(error.UnownedChild, child.observe(72, .exited, 0));
     try std.testing.expectError(error.UnsupportedEvent, child.observe(71, .trapped, 5));
-    try std.testing.expectError(error.UnsupportedEvent, child.observe(71, @enumFromInt(999), 0));
+    try std.testing.expectError(error.UnsupportedEvent, child.observe(71, @fromBackingInt(@intCast(999)), 0));
     try std.testing.expectError(error.InvalidStatus, child.observe(71, .continued, 19));
     for ([_]i32{ -1, 256 }) |status| {
         try std.testing.expectError(error.InvalidStatus, child.observe(71, .exited, status));
