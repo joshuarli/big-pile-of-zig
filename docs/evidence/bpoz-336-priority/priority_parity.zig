@@ -58,6 +58,17 @@ fn Shape(comptime size: usize, comptime reverse: bool) type {
                 try testing.expectEqual(@offsetOf(A, field), @offsetOf(B, field));
             }
 
+            // The incumbent cannot instantiate zero-capacity mutating
+            // methods (notably pushSlice). Preserve that API boundary:
+            // check its representation here, and qualify actual mutation
+            // only for the four supported nonzero capacities.
+            if (comptime size == 0) {
+                const a: A = .empty;
+                const b: B = .empty;
+                try testing.expectEqual(a.count(), b.count());
+                return;
+            }
+
             var ta: Trace = .{};
             var tb: Trace = .{};
             var a: A = .empty;

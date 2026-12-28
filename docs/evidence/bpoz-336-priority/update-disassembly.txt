@@ -1,0 +1,461 @@
+
+heap-bench:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+000000000106cfb0 <heap_bench.run__func_25>:
+ 106cfb0:	push   %rbp
+ 106cfb1:	mov    %rsp,%rbp
+ 106cfb4:	push   %r15
+ 106cfb6:	push   %r14
+ 106cfb8:	push   %r13
+ 106cfba:	push   %r12
+ 106cfbc:	push   %rbx
+ 106cfbd:	sub    $0x408,%rsp
+ 106cfc4:	mov    %rdi,%rbx
+ 106cfc7:	lea    -0x428(%rbp),%rdi
+ 106cfce:	xor    %r14d,%r14d
+ 106cfd1:	mov    $0x3fc,%edx
+ 106cfd6:	xor    %esi,%esi
+ 106cfd8:	call   10741d0 <compiler_rt.fastMemset>
+ 106cfdd:	movabs $0x698cc55b09fa131d,%rcx
+ 106cfe7:	movabs $0x8004002001001,%r9
+ 106cff1:	jmp    106d018 <heap_bench.run__func_25+0x68>
+ 106cff3:	cs nopw 0x0(%rax,%rax,1)
+ 106cffd:	nopl   (%rax)
+ 106d000:	xor    %eax,%eax
+ 106d002:	mov    %rdx,-0x428(%rbp,%rax,8)
+ 106d00a:	add    $0x1,%r14
+ 106d00e:	cmp    $0x3f,%r14
+ 106d012:	je     106d0bc <heap_bench.run__func_25+0x10c>
+ 106d018:	mov    %rcx,%rax
+ 106d01b:	shl    $0xd,%rax
+ 106d01f:	xor    %rcx,%rax
+ 106d022:	mov    %rax,%rdx
+ 106d025:	shr    $0x7,%rdx
+ 106d029:	xor    %rax,%rdx
+ 106d02c:	mov    %rdx,%rcx
+ 106d02f:	shl    $0x11,%rcx
+ 106d033:	xor    %rdx,%rcx
+ 106d036:	mov    %rcx,%rax
+ 106d039:	mul    %r9
+ 106d03c:	mov    %rcx,%rax
+ 106d03f:	sub    %rdx,%rax
+ 106d042:	shr    $1,%rax
+ 106d045:	add    %rdx,%rax
+ 106d048:	shr    $0xc,%rax
+ 106d04c:	mov    %rax,%rdx
+ 106d04f:	shl    $0xd,%rdx
+ 106d053:	sub    %rdx,%rax
+ 106d056:	add    %rcx,%rax
+ 106d059:	mov    %r14,%rdx
+ 106d05c:	shl    $0x20,%rdx
+ 106d060:	or     %rax,%rdx
+ 106d063:	movzbl -0x30(%rbp),%eax
+ 106d067:	mov    %rdx,-0x428(%rbp,%rax,8)
+ 106d06f:	lea    0x1(%rax),%edx
+ 106d072:	and    $0x7f,%dl
+ 106d075:	mov    %dl,-0x30(%rbp)
+ 106d078:	mov    %eax,%edx
+ 106d07a:	and    $0x7f,%edx
+ 106d07d:	mov    -0x428(%rbp,%rdx,8),%rdx
+ 106d085:	test   %eax,%eax
+ 106d087:	je     106d000 <heap_bench.run__func_25+0x50>
+ 106d08d:	nopl   (%rax)
+ 106d090:	lea    -0x1(%rax),%rsi
+ 106d094:	shr    $1,%rsi
+ 106d097:	mov    -0x428(%rbp,%rsi,8),%rdi
+ 106d09f:	cmp    %edi,%edx
+ 106d0a1:	jae    106d002 <heap_bench.run__func_25+0x52>
+ 106d0a7:	mov    %rdi,-0x428(%rbp,%rax,8)
+ 106d0af:	mov    %rsi,%rax
+ 106d0b2:	test   %rsi,%rsi
+ 106d0b5:	jne    106d090 <heap_bench.run__func_25+0xe0>
+ 106d0b7:	jmp    106d000 <heap_bench.run__func_25+0x50>
+ 106d0bc:	movzbl -0x30(%rbp),%r14d
+ 106d0c1:	test   %rbx,%rbx
+ 106d0c4:	je     106d2b3 <heap_bench.run__func_25+0x303>
+ 106d0ca:	movabs $0xf0e833042b1ee6c,%rsi
+ 106d0d4:	xor    %ecx,%ecx
+ 106d0d6:	mov    $0x2,%r10d
+ 106d0dc:	xor    %r11d,%r11d
+ 106d0df:	jmp    106d122 <heap_bench.run__func_25+0x172>
+ 106d0e1:	cs nopw 0x0(%rax,%rax,1)
+ 106d0eb:	nopl   0x0(%rax,%rax,1)
+ 106d0f0:	mov    %r14,%rdi
+ 106d0f3:	mov    %rax,-0x428(%rbp,%rdi,8)
+ 106d0fb:	movzbl -0x30(%rbp),%r14d
+ 106d100:	test   %r14b,%r14b
+ 106d103:	mov    -0x424(%rbp),%eax
+ 106d109:	mov    $0x0,%edx
+ 106d10e:	cmovne %rax,%rdx
+ 106d112:	add    %rdx,%rcx
+ 106d115:	add    $0x1,%r11
+ 106d119:	cmp    %rbx,%r11
+ 106d11c:	je     106d2b5 <heap_bench.run__func_25+0x305>
+ 106d122:	mov    %rsi,%rax
+ 106d125:	shl    $0xd,%rax
+ 106d129:	xor    %rsi,%rax
+ 106d12c:	mov    %rax,%rdx
+ 106d12f:	shr    $0x7,%rdx
+ 106d133:	xor    %rax,%rdx
+ 106d136:	mov    %rdx,%rdi
+ 106d139:	shl    $0x11,%rdi
+ 106d13d:	xor    %rdx,%rdi
+ 106d140:	mov    %rdi,%rax
+ 106d143:	mul    %r9
+ 106d146:	mov    %rdx,%r8
+ 106d149:	mov    %rdi,%rax
+ 106d14c:	shl    $0xd,%rax
+ 106d150:	xor    %rdi,%rax
+ 106d153:	mov    %rax,%rdx
+ 106d156:	shr    $0x7,%rdx
+ 106d15a:	xor    %rax,%rdx
+ 106d15d:	mov    %rdx,%rsi
+ 106d160:	shl    $0x11,%rsi
+ 106d164:	xor    %rdx,%rsi
+ 106d167:	movzbl %r14b,%r14d
+ 106d16b:	mov    %rsi,%rax
+ 106d16e:	xor    %edx,%edx
+ 106d170:	div    %r14
+ 106d173:	mov    %edx,%eax
+ 106d175:	mov    -0x428(%rbp,%rax,8),%r15d
+ 106d17d:	mov    $0x0,%r14d
+ 106d183:	cmp    -0x428(%rbp),%r15d
+ 106d18a:	je     106d19e <heap_bench.run__func_25+0x1ee>
+ 106d18c:	xor    %r14d,%r14d
+ 106d18f:	nop
+ 106d190:	cmp    -0x420(%rbp,%r14,8),%r15d
+ 106d198:	lea    0x1(%r14),%r14
+ 106d19c:	jne    106d190 <heap_bench.run__func_25+0x1e0>
+ 106d19e:	mov    %rdi,%rdx
+ 106d1a1:	sub    %r8,%rdx
+ 106d1a4:	shr    $1,%rdx
+ 106d1a7:	add    %r8,%rdx
+ 106d1aa:	shr    $0xc,%rdx
+ 106d1ae:	mov    %rdx,%rax
+ 106d1b1:	shl    $0xd,%rax
+ 106d1b5:	sub    %rax,%rdx
+ 106d1b8:	add    %rdi,%rdx
+ 106d1bb:	mov    %r11,%rax
+ 106d1be:	shl    $0x20,%rax
+ 106d1c2:	or     %rdx,%rax
+ 106d1c5:	mov    %rax,-0x428(%rbp,%r14,8)
+ 106d1cd:	xor    %edi,%edi
+ 106d1cf:	cmp    %r15d,%edx
+ 106d1d2:	setb   %dil
+ 106d1d6:	cmove  %r10d,%edi
+ 106d1da:	test   %dil,%dil
+ 106d1dd:	je     106d230 <heap_bench.run__func_25+0x280>
+ 106d1df:	movzbl %dil,%edi
+ 106d1e3:	cmp    $0x1,%edi
+ 106d1e6:	jne    106d0fb <heap_bench.run__func_25+0x14b>
+ 106d1ec:	test   %r14,%r14
+ 106d1ef:	je     106d228 <heap_bench.run__func_25+0x278>
+ 106d1f1:	and    $0x7f,%r14d
+ 106d1f5:	mov    %r14,%rdi
+ 106d1f8:	nopl   0x0(%rax,%rax,1)
+ 106d200:	lea    -0x1(%rdi),%r8
+ 106d204:	shr    $1,%r8
+ 106d207:	mov    -0x428(%rbp,%r8,8),%r14
+ 106d20f:	cmp    %r14d,%edx
+ 106d212:	jae    106d0f3 <heap_bench.run__func_25+0x143>
+ 106d218:	mov    %r14,-0x428(%rbp,%rdi,8)
+ 106d220:	mov    %r8,%rdi
+ 106d223:	test   %r8,%r8
+ 106d226:	jne    106d200 <heap_bench.run__func_25+0x250>
+ 106d228:	xor    %edi,%edi
+ 106d22a:	jmp    106d0f3 <heap_bench.run__func_25+0x143>
+ 106d22f:	nop
+ 106d230:	movzbl -0x30(%rbp),%r8d
+ 106d235:	lea    0x1(,%r14,2),%r15
+ 106d23d:	cmp    %r8,%r15
+ 106d240:	jae    106d0f0 <heap_bench.run__func_25+0x140>
+ 106d246:	lea    (%r14,%r14,1),%r12
+ 106d24a:	jmp    106d284 <heap_bench.run__func_25+0x2d4>
+ 106d24c:	nopl   0x0(%rax)
+ 106d250:	mov    -0x428(%rbp,%r15,8),%r12
+ 106d258:	mov    %r15,%rdi
+ 106d25b:	cmp    %r12d,%edx
+ 106d25e:	jb     106d0f0 <heap_bench.run__func_25+0x140>
+ 106d264:	mov    %r12,-0x428(%rbp,%r14,8)
+ 106d26c:	lea    (%rdi,%rdi,1),%r12
+ 106d270:	lea    0x1(,%rdi,2),%r15
+ 106d278:	mov    %rdi,%r14
+ 106d27b:	cmp    %r8,%r15
+ 106d27e:	jae    106d0f3 <heap_bench.run__func_25+0x143>
+ 106d284:	lea    0x2(%r12),%rdi
+ 106d289:	cmp    %r8,%rdi
+ 106d28c:	jae    106d250 <heap_bench.run__func_25+0x2a0>
+ 106d28e:	mov    -0x418(%rbp,%r12,8),%r13
+ 106d296:	mov    -0x428(%rbp,%r15,8),%r12
+ 106d29e:	cmp    %r12d,%r13d
+ 106d2a1:	cmovae %r15,%rdi
+ 106d2a5:	cmovb  %r13,%r12
+ 106d2a9:	cmp    %r12d,%edx
+ 106d2ac:	jae    106d264 <heap_bench.run__func_25+0x2b4>
+ 106d2ae:	jmp    106d0f0 <heap_bench.run__func_25+0x140>
+ 106d2b3:	xor    %ecx,%ecx
+ 106d2b5:	test   %r14b,%r14b
+ 106d2b8:	je     106d3a0 <heap_bench.run__func_25+0x3f0>
+ 106d2be:	movabs $0x100000001b3,%rax
+ 106d2c8:	jmp    106d2ed <heap_bench.run__func_25+0x33d>
+ 106d2ca:	mov    %r10,%r9
+ 106d2cd:	mov    %rdi,-0x428(%rbp,%r9,8)
+ 106d2d5:	imul   %rax,%rcx
+ 106d2d9:	add    %rsi,%rcx
+ 106d2dc:	add    %rdx,%rcx
+ 106d2df:	movzbl -0x30(%rbp),%r14d
+ 106d2e4:	test   %r14b,%r14b
+ 106d2e7:	je     106d3a0 <heap_bench.run__func_25+0x3f0>
+ 106d2ed:	lea    -0x1(%r14),%edx
+ 106d2f1:	and    $0x7f,%dl
+ 106d2f4:	movzbl %dl,%edx
+ 106d2f7:	mov    -0x428(%rbp,%rdx,8),%rdi
+ 106d2ff:	mov    -0x428(%rbp),%esi
+ 106d305:	mov    -0x424(%rbp),%edx
+ 106d30b:	mov    %rdi,-0x428(%rbp)
+ 106d312:	add    $0x7f,%r14b
+ 106d316:	mov    %r14d,%r8d
+ 106d319:	and    $0x7f,%r8b
+ 106d31d:	mov    %r8b,-0x30(%rbp)
+ 106d321:	je     106d2d5 <heap_bench.run__func_25+0x325>
+ 106d323:	movzbl %r14b,%r8d
+ 106d327:	and    $0x7f,%r8d
+ 106d32b:	cmp    $0x1,%r8d
+ 106d32f:	je     106d2d5 <heap_bench.run__func_25+0x325>
+ 106d331:	mov    $0x1,%r11d
+ 106d337:	xor    %ebx,%ebx
+ 106d339:	xor    %r10d,%r10d
+CANDIDATE
+
+heap-bench:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+000000000106cbd0 <heap_bench.run__func_26>:
+ 106cbd0:	push   %rbp
+ 106cbd1:	mov    %rsp,%rbp
+ 106cbd4:	push   %r15
+ 106cbd6:	push   %r14
+ 106cbd8:	push   %r13
+ 106cbda:	push   %r12
+ 106cbdc:	push   %rbx
+ 106cbdd:	sub    $0x408,%rsp
+ 106cbe4:	mov    %rdi,%rbx
+ 106cbe7:	lea    -0x428(%rbp),%rdi
+ 106cbee:	xor    %r14d,%r14d
+ 106cbf1:	mov    $0x3fc,%edx
+ 106cbf6:	xor    %esi,%esi
+ 106cbf8:	call   10741d0 <compiler_rt.fastMemset>
+ 106cbfd:	movabs $0x698cc55b09fa131d,%rcx
+ 106cc07:	movabs $0x8004002001001,%r9
+ 106cc11:	jmp    106cc38 <heap_bench.run__func_26+0x68>
+ 106cc13:	cs nopw 0x0(%rax,%rax,1)
+ 106cc1d:	nopl   (%rax)
+ 106cc20:	xor    %esi,%esi
+ 106cc22:	mov    %rdx,-0x428(%rbp,%rsi,8)
+ 106cc2a:	add    $0x1,%r14
+ 106cc2e:	cmp    $0x3f,%r14
+ 106cc32:	je     106cccd <heap_bench.run__func_26+0xfd>
+ 106cc38:	mov    %rcx,%rax
+ 106cc3b:	shl    $0xd,%rax
+ 106cc3f:	xor    %rcx,%rax
+ 106cc42:	mov    %rax,%rdx
+ 106cc45:	shr    $0x7,%rdx
+ 106cc49:	xor    %rax,%rdx
+ 106cc4c:	mov    %rdx,%rcx
+ 106cc4f:	shl    $0x11,%rcx
+ 106cc53:	xor    %rdx,%rcx
+ 106cc56:	mov    %rcx,%rax
+ 106cc59:	mul    %r9
+ 106cc5c:	mov    %rcx,%rax
+ 106cc5f:	sub    %rdx,%rax
+ 106cc62:	shr    $1,%rax
+ 106cc65:	add    %rdx,%rax
+ 106cc68:	shr    $0xc,%rax
+ 106cc6c:	mov    %rax,%rdx
+ 106cc6f:	shl    $0xd,%rdx
+ 106cc73:	sub    %rdx,%rax
+ 106cc76:	add    %rcx,%rax
+ 106cc79:	mov    %r14,%rdx
+ 106cc7c:	shl    $0x20,%rdx
+ 106cc80:	or     %rax,%rdx
+ 106cc83:	movzbl -0x30(%rbp),%esi
+ 106cc87:	lea    0x1(%rsi),%edi
+ 106cc8a:	and    $0x7f,%dil
+ 106cc8e:	mov    %dil,-0x30(%rbp)
+ 106cc92:	mov    %rdx,-0x428(%rbp,%rsi,8)
+ 106cc9a:	test   %esi,%esi
+ 106cc9c:	je     106cc20 <heap_bench.run__func_26+0x50>
+ 106cc9e:	xchg   %ax,%ax
+ 106cca0:	lea    -0x1(%rsi),%rdi
+ 106cca4:	shr    $1,%rdi
+ 106cca7:	mov    -0x428(%rbp,%rdi,8),%r8
+ 106ccaf:	cmp    %r8d,%eax
+ 106ccb2:	jae    106cc22 <heap_bench.run__func_26+0x52>
+ 106ccb8:	mov    %r8,-0x428(%rbp,%rsi,8)
+ 106ccc0:	mov    %rdi,%rsi
+ 106ccc3:	test   %rdi,%rdi
+ 106ccc6:	jne    106cca0 <heap_bench.run__func_26+0xd0>
+ 106ccc8:	jmp    106cc20 <heap_bench.run__func_26+0x50>
+ 106cccd:	movzbl -0x30(%rbp),%r14d
+ 106ccd2:	test   %rbx,%rbx
+ 106ccd5:	je     106ceb3 <heap_bench.run__func_26+0x2e3>
+ 106ccdb:	movabs $0xf0e833042b1ee6c,%rsi
+ 106cce5:	xor    %ecx,%ecx
+ 106cce7:	mov    $0x2,%r10d
+ 106cced:	xor    %r11d,%r11d
+ 106ccf0:	jmp    106cd31 <heap_bench.run__func_26+0x161>
+ 106ccf2:	cs nopw 0x0(%rax,%rax,1)
+ 106ccfc:	nopl   0x0(%rax)
+ 106cd00:	xor    %eax,%eax
+ 106cd02:	mov    %rdx,-0x428(%rbp,%rax,8)
+ 106cd0a:	movzbl -0x30(%rbp),%r14d
+ 106cd0f:	test   %r14b,%r14b
+ 106cd12:	mov    -0x424(%rbp),%eax
+ 106cd18:	mov    $0x0,%edx
+ 106cd1d:	cmovne %rax,%rdx
+ 106cd21:	add    %rdx,%rcx
+ 106cd24:	add    $0x1,%r11
+ 106cd28:	cmp    %rbx,%r11
+ 106cd2b:	je     106ceb5 <heap_bench.run__func_26+0x2e5>
+ 106cd31:	mov    %rsi,%rax
+ 106cd34:	shl    $0xd,%rax
+ 106cd38:	xor    %rsi,%rax
+ 106cd3b:	mov    %rax,%rdx
+ 106cd3e:	shr    $0x7,%rdx
+ 106cd42:	xor    %rax,%rdx
+ 106cd45:	mov    %rdx,%rdi
+ 106cd48:	shl    $0x11,%rdi
+ 106cd4c:	xor    %rdx,%rdi
+ 106cd4f:	mov    %rdi,%rax
+ 106cd52:	mul    %r9
+ 106cd55:	mov    %rdx,%r8
+ 106cd58:	mov    %rdi,%rax
+ 106cd5b:	shl    $0xd,%rax
+ 106cd5f:	xor    %rdi,%rax
+ 106cd62:	mov    %rax,%rdx
+ 106cd65:	shr    $0x7,%rdx
+ 106cd69:	xor    %rax,%rdx
+ 106cd6c:	mov    %rdx,%rsi
+ 106cd6f:	shl    $0x11,%rsi
+ 106cd73:	xor    %rdx,%rsi
+ 106cd76:	movzbl %r14b,%r14d
+ 106cd7a:	mov    %rsi,%rax
+ 106cd7d:	xor    %edx,%edx
+ 106cd7f:	div    %r14
+ 106cd82:	mov    %edx,%eax
+ 106cd84:	mov    -0x428(%rbp,%rax,8),%r12d
+ 106cd8c:	mov    $0x0,%eax
+ 106cd91:	cmp    -0x428(%rbp),%r12d
+ 106cd98:	je     106cdae <heap_bench.run__func_26+0x1de>
+ 106cd9a:	xor    %eax,%eax
+ 106cd9c:	nopl   0x0(%rax)
+ 106cda0:	cmp    -0x420(%rbp,%rax,8),%r12d
+ 106cda8:	lea    0x1(%rax),%rax
+ 106cdac:	jne    106cda0 <heap_bench.run__func_26+0x1d0>
+ 106cdae:	mov    %rdi,%r15
+ 106cdb1:	sub    %r8,%r15
+ 106cdb4:	shr    $1,%r15
+ 106cdb7:	add    %r8,%r15
+ 106cdba:	shr    $0xc,%r15
+ 106cdbe:	mov    %r15,%rdx
+ 106cdc1:	shl    $0xd,%rdx
+ 106cdc5:	sub    %rdx,%r15
+ 106cdc8:	add    %rdi,%r15
+ 106cdcb:	mov    %r11,%rdx
+ 106cdce:	shl    $0x20,%rdx
+ 106cdd2:	or     %r15,%rdx
+ 106cdd5:	mov    %rdx,-0x428(%rbp,%rax,8)
+ 106cddd:	xor    %edi,%edi
+ 106cddf:	cmp    %r12d,%r15d
+ 106cde2:	setb   %dil
+ 106cde6:	cmove  %r10d,%edi
+ 106cdea:	cmp    $0x2,%dil
+ 106cdee:	je     106cd0a <heap_bench.run__func_26+0x13a>
+ 106cdf4:	movzbl %dil,%edi
+ 106cdf8:	cmp    $0x1,%edi
+ 106cdfb:	jne    106ce40 <heap_bench.run__func_26+0x270>
+ 106cdfd:	test   %rax,%rax
+ 106ce00:	je     106cd00 <heap_bench.run__func_26+0x130>
+ 106ce06:	cs nopw 0x0(%rax,%rax,1)
+ 106ce10:	lea    -0x1(%rax),%rdi
+ 106ce14:	shr    $1,%rdi
+ 106ce17:	mov    -0x428(%rbp,%rdi,8),%r8
+ 106ce1f:	cmp    %r8d,%r15d
+ 106ce22:	jae    106cd02 <heap_bench.run__func_26+0x132>
+ 106ce28:	mov    %r8,-0x428(%rbp,%rax,8)
+ 106ce30:	mov    %rdi,%rax
+ 106ce33:	test   %rdi,%rdi
+ 106ce36:	jne    106ce10 <heap_bench.run__func_26+0x240>
+ 106ce38:	jmp    106cd00 <heap_bench.run__func_26+0x130>
+ 106ce3d:	nopl   (%rax)
+ 106ce40:	mov    %rax,%rdi
+ 106ce43:	jmp    106ce71 <heap_bench.run__func_26+0x2a1>
+ 106ce45:	cs nopw 0x0(%rax,%rax,1)
+ 106ce4f:	nop
+ 106ce50:	mov    -0x428(%rbp,%rax,8),%r8
+ 106ce58:	cmp    %r8d,%r15d
+ 106ce5b:	jb     106ceab <heap_bench.run__func_26+0x2db>
+ 106ce5d:	mov    %r8,-0x428(%rbp,%rdi,8)
+ 106ce65:	mov    %rax,%rdi
+ 106ce68:	test   %rax,%rax
+ 106ce6b:	js     106cd02 <heap_bench.run__func_26+0x132>
+ 106ce71:	lea    0x1(,%rdi,2),%rax
+ 106ce79:	cmp    %r14,%rax
+ 106ce7c:	jae    106ceab <heap_bench.run__func_26+0x2db>
+ 106ce7e:	lea    (%rdi,%rdi,1),%r8
+ 106ce82:	lea    0x2(%r8),%r12
+ 106ce86:	cmp    %r14,%r12
+ 106ce89:	jae    106ce50 <heap_bench.run__func_26+0x280>
+ 106ce8b:	mov    -0x418(%rbp,%r8,8),%r13
+ 106ce93:	mov    -0x428(%rbp,%rax,8),%r8
+ 106ce9b:	cmp    %r8d,%r13d
+ 106ce9e:	cmovb  %r12,%rax
+ 106cea2:	cmovb  %r13,%r8
+ 106cea6:	cmp    %r8d,%r15d
+ 106cea9:	jae    106ce5d <heap_bench.run__func_26+0x28d>
+ 106ceab:	mov    %rdi,%rax
+ 106ceae:	jmp    106cd02 <heap_bench.run__func_26+0x132>
+ 106ceb3:	xor    %ecx,%ecx
+ 106ceb5:	test   %r14b,%r14b
+ 106ceb8:	je     106cf90 <heap_bench.run__func_26+0x3c0>
+ 106cebe:	movabs $0x100000001b3,%rax
+ 106cec8:	jmp    106cef3 <heap_bench.run__func_26+0x323>
+ 106ceca:	nopw   0x0(%rax,%rax,1)
+ 106ced0:	mov    %r10,%r9
+ 106ced3:	mov    %rdi,-0x428(%rbp,%r9,8)
+ 106cedb:	imul   %rax,%rcx
+ 106cedf:	add    %rsi,%rcx
+ 106cee2:	add    %rdx,%rcx
+ 106cee5:	movzbl -0x30(%rbp),%r14d
+ 106ceea:	test   %r14b,%r14b
+ 106ceed:	je     106cf90 <heap_bench.run__func_26+0x3c0>
+ 106cef3:	movzbl %r14b,%r8d
+ 106cef7:	mov    %r8d,%edx
+ 106cefa:	add    $0xff,%dl
+ 106cefd:	and    $0x7f,%dl
+ 106cf00:	mov    %dl,-0x30(%rbp)
+ 106cf03:	mov    -0x430(%rbp,%r8,8),%rdi
+ 106cf0b:	mov    -0x428(%rbp),%esi
+ 106cf11:	mov    -0x424(%rbp),%edx
+ 106cf17:	mov    %rdi,-0x428(%rbp)
+ 106cf1e:	add    $0xffffffffffffffff,%r8
+ 106cf22:	je     106cedb <heap_bench.run__func_26+0x30b>
+ 106cf24:	xor    %r10d,%r10d
+ 106cf27:	jmp    106cf4d <heap_bench.run__func_26+0x37d>
+ 106cf29:	nopl   0x0(%rax)
+ 106cf30:	mov    -0x428(%rbp,%r9,8),%r11
+ 106cf38:	cmp    %r11d,%edi
+ 106cf3b:	jb     106ced0 <heap_bench.run__func_26+0x300>
+ 106cf3d:	mov    %r11,-0x428(%rbp,%r10,8)
+ 106cf45:	mov    %r9,%r10
+ 106cf48:	test   %r9,%r9
+ 106cf4b:	js     106ced3 <heap_bench.run__func_26+0x303>
+ 106cf4d:	lea    0x1(,%r10,2),%r9
+ 106cf55:	cmp    %r8,%r9
+ 106cf58:	jae    106ced0 <heap_bench.run__func_26+0x300>
+ 106cf5e:	lea    (%r10,%r10,1),%r11

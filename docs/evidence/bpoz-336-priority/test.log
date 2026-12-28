@@ -1,0 +1,21 @@
+1/19 priority_parity.test.embedded heap parity: exact storage, comparator trace and layout...OK
+2/19 baseline.priority_queue.decltest.Custom...OK
+3/19 baseline.priority_queue.test.capacity boundaries...OK
+4/19 baseline.priority_queue.test.matches std.PriorityQueue...OK
+5/19 baseline.priority_queue.test.popIndex...OK
+6/19 baseline.priority_queue.test.update...OK
+7/19 baseline.priority_queue.test.update with context...OK
+8/19 baseline.priority_queue.test.iterator...OK
+9/19 baseline.priority_queue.test.struct elements...OK
+10/19 baseline.priority_queue.test.equal comparator...OK
+11/19 candidate.priority_queue.decltest.Custom...OK
+12/19 candidate.priority_queue.test.capacity boundaries...OK
+13/19 candidate.priority_queue.test.matches std.PriorityQueue...OK
+14/19 candidate.priority_queue.test.popIndex...OK
+15/19 candidate.priority_queue.test.update...OK
+16/19 candidate.priority_queue.test.update with context...OK
+17/19 candidate.priority_queue.test.iterator...OK
+18/19 candidate.priority_queue.test.struct elements...OK
+19/19 candidate.priority_queue.test.equal comparator...OK
+All 19 tests passed.
+elapsed=33.610 user=29.317 sys=3.645

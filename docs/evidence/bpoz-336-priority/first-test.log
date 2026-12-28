@@ -1,0 +1,17 @@
+baseline/priority_queue.zig:67:24: error: cannot index into empty array
+            self.buffer[self.len] = elem;
+            ~~~~~~~~~~~^~~~~~~~~~
+referenced by:
+    pushSliceAssumeCapacity: baseline/priority_queue.zig:85:55
+    pushSlice: baseline/priority_queue.zig:79:41
+    2 reference(s) hidden; use '-freference-trace=4' to see all references
+baseline/priority_queue.zig:67:24: error: cannot index into empty array
+            self.buffer[self.len] = elem;
+            ~~~~~~~~~~~^~~~~~~~~~
+candidate/priority_queue.zig:69:25: error: type 'u0' cannot represent integer value '1'
+            self.len += 1;
+                        ^
+candidate/priority_queue.zig:69:25: error: type 'u0' cannot represent integer value '1'
+            self.len += 1;
+                        ^
+elapsed=4.048 user=2.269 sys=1.621

@@ -1,4 +1,4 @@
-# BPOZ-336 priority heap source candidate (UNQUALIFIED)
+# BPOZ-336 priority heap source candidate (HOLD: performance)
 
 - Baseline source: `7abd9d1b394a548e29559d563f3f44bd406c757c`.
 - Candidate code: `4789de92adea70ceeb54779aaed5488b1210a2c7`.
@@ -15,10 +15,11 @@ allocator. No external dependency or persistent self-pointer is added.
 The comparator adapter reads the original live context and the original
 compact count is changed before the comparator can observe it.
 
-This is source-only pending actual execution. No performance acceptance is
-claimed. Do not merge until the pinned native Linux/musl targeted tests and
-the independently matched operation traces and ReleaseFast workload
-economics pass. The integration gate should retain existing platform
+Native Linux/musl ReleaseSafe parity passed. ReleaseFast matched timing did
+not qualify performance because same-product noise overlaps the candidate
+effects and update/legacy workload trend slower. No promotion. See
+`qualification.md` for the exact test, codegen and timing evidence. Do not
+merge until dedicated quiet-host performance qualification passes. The integration gate should retain existing platform
 qualification; the prototype itself does not change exported APIs.
 
 ## Reproduction
@@ -34,12 +35,13 @@ directories. Run using the exact repository launcher and pinned payload:
 ./zig build-exe -OReleaseFast -target x86_64-linux-musl heap_bench.zig
 ```
 
-The parity harness checks 40,960 deterministic mixed-operation rows across
-five capacities (including zero), min and max ordering, exact element and
+The corrected parity harness checks 32,768 deterministic mixed-operation
+rows across four nonzero capacities, two zero-capacity representation checks,
+min and max ordering, exact element and
 heap storage order (including priorities with distinct tied IDs),
 comparator invocation trace including live count, iteration, layout and
 move semantics. It also checks the actual heap invariant independently.
-For the benchmark executable, compare baseline/candidate digest for each
-of `push_pop`, `update`, and `mixed`. Calibrate the operation count so
-each arm runs long enough for CPU measurements, and alternate baseline /
-candidate and baseline / baseline controls on an exclusive host slot.
+For the benchmark executable, run `measure.py <absolute-binary> receipt.json`
+on an exclusive, quiet host. It compares baseline/candidate digest for
+`push_pop`, `update`, `mixed`, and `existing_push_pop`, calibrates operation
+counts, and alternates baseline/candidate and baseline/baseline controls.
