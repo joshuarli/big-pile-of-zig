@@ -32,7 +32,7 @@ pub fn normalize(alloc: std.mem.Allocator, name: []const u8) Error![][]const u8 
     var parts = std.mem.splitScalar(u8, name, '/');
     while (parts.next()) |part| {
         if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
-        if (std.mem.eql(u8, part, "..") or std.mem.indexOfScalar(u8, part, 0) != null) {
+        if (std.mem.eql(u8, part, "..") or std.mem.findScalar(u8, part, 0) != null) {
             return error.UnsafeEntry;
         }
         try components.append(alloc, part);
@@ -64,7 +64,7 @@ pub fn selected(policy: Policy, components: []const []const u8) bool {
 /// A link under `contained` must not leave the extraction root.
 pub fn contained(link_components: []const []const u8, target: []const u8) Error!void {
     if (target.len != 0 and target[0] == '/') return error.UnsafeEntry;
-    if (std.mem.indexOfScalar(u8, target, 0) != null) return error.UnsafeEntry;
+    if (std.mem.findScalar(u8, target, 0) != null) return error.UnsafeEntry;
     var depth: usize = link_components.len -| 1;
     var parts = std.mem.splitScalar(u8, target, '/');
     while (parts.next()) |part| {

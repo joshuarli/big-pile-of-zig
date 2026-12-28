@@ -189,6 +189,43 @@ test "borrowed row bytes are invalidated by the next step while owned copies sur
     try testing.expect(null_copy.value == .text);
 }
 
+/// The wrapper's supplied allocator is only used by Row.dupe. SQLite's own
+/// allocator is independent and is not part of this failure sweep.
+fn copyEveryColumn(gpa: std.mem.Allocator) !void {
+    var db = try Connection.openMemory(.{});
+    defer db.close() catch unreachable;
+    var select = try db.prepare("SELECT CAST(X'610062' AS TEXT), X'00FF80', '', X'', 42, 1.5, NULL");
+    defer select.finalize();
+    const row = (try select.step()).?;
+    var text = try row.dupe(gpa, 0);
+    defer text.deinit(gpa);
+    var blob = try row.dupe(gpa, 1);
+    defer blob.deinit(gpa);
+    var empty_text = try row.dupe(gpa, 2);
+    defer empty_text.deinit(gpa);
+    var empty_blob = try row.dupe(gpa, 3);
+    defer empty_blob.deinit(gpa);
+    var integer = try row.dupe(gpa, 4);
+    defer integer.deinit(gpa);
+    var real = try row.dupe(gpa, 5);
+    defer real.deinit(gpa);
+    var nothing = try row.dupe(gpa, 6);
+    defer nothing.deinit(gpa);
+
+    try testing.expectEqual(@as(?sqlite.Row, null), try select.step());
+    try testing.expectEqualSlices(u8, "a\x00b", text.value.text);
+    try testing.expectEqualSlices(u8, "\x00\xff\x80", blob.value.blob);
+    try testing.expectEqualSlices(u8, "", empty_text.value.text);
+    try testing.expectEqualSlices(u8, "", empty_blob.value.blob);
+    try testing.expectEqual(@as(i64, 42), integer.value.integer);
+    try testing.expectEqual(@as(f64, 1.5), real.value.real);
+    try testing.expect(nothing.value == .null);
+}
+
+test "owned row values release every successful copy after an allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, copyEveryColumn, .{});
+}
+
 test "reset keeps bindings, clearBindings makes them NULL, and bindAll checks the count" {
     var db = try Connection.openMemory(.{});
     defer db.close() catch unreachable;

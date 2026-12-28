@@ -136,6 +136,31 @@ def copy_fixture(source: Path, destination: Path) -> None:
     shutil.copytree(source, destination)
 
 
+def change_lane(root: Path, lane_name: str, operation: str) -> None:
+    for path in sorted(root.glob("*/execution/*.json")):
+        data = json.loads(path.read_text())
+        found = next((lane for lane in data["lanes"] if lane["name"] == lane_name), None)
+        if found is None:
+            continue
+        if operation == "duplicate":
+            data["lanes"].append({**found, "runs": found["runs"].copy()})
+        elif operation == "remove":
+            data["lanes"].remove(found)
+            used = sorted({index for lane in data["lanes"] for index in lane["runs"]})
+            remap = {old: new for new, old in enumerate(used)}
+            data["runs"] = [{**data["runs"][old], "id": remap[old]} for old in used]
+            for lane in data["lanes"]:
+                lane["runs"] = [remap[index] for index in lane["runs"]]
+        elif operation == "no-test":
+            for index in found["runs"]:
+                data["runs"][index]["kind"] = "command"
+        else:
+            raise AssertionError("unknown mutation")
+        path.write_text(json.dumps(data))
+        return
+    raise AssertionError("fixture has no lane " + lane_name)
+
+
 def verify_inventory_without_logs() -> None:
     # The structured graph inventory is checked independently of human output.
     from check_sharded_record import validate_lane_counts
@@ -166,27 +191,12 @@ def main() -> None:
         module = required_modules()[0]
         duplicate_module = temporary_path / "duplicate-module"
         copy_fixture(valid, duplicate_module)
-        with (duplicate_module / "tests-compress/logs/tests-compress.log").open("a") as handle:
-            handle.write("test-unit-" + module + " success\n+- run test success 1ms\n")
-        expect_fail(duplicate_module, "test-unit-" + module + " succeeded 2 times")
+        change_lane(duplicate_module, "test-unit-" + module, "duplicate")
+        expect_fail(duplicate_module, "duplicate or empty lane")
 
         missing_module = temporary_path / "missing-module"
         copy_fixture(valid, missing_module)
-        for log in missing_module.glob("tests-*/logs/tests-*.log"):
-            lines = log.read_text().splitlines(keepends=True)
-            if any(line.startswith("test-unit-" + module + " success") for line in lines):
-                kept: list[str] = []
-                skip_next = False
-                for index, line in enumerate(lines):
-                    if line.startswith("test-unit-" + module + " success"):
-                        skip_next = index + 1 < len(lines) and lines[index + 1].startswith("+- run test")
-                        continue
-                    if skip_next:
-                        skip_next = False
-                        continue
-                    kept.append(line)
-                log.write_text("".join(kept))
-                break
+        change_lane(missing_module, "test-unit-" + module, "remove")
         expect_fail(missing_module, "test-unit-" + module + " succeeded 0 times")
 
         duplicate_profile = temporary_path / "duplicate-profile"
@@ -201,18 +211,13 @@ def main() -> None:
 
         missing_fixed = temporary_path / "missing-fixed"
         copy_fixture(valid, missing_fixed)
-        log = missing_fixed / "tests-compress/logs/tests-compress.log"
-        log.write_text("".join(line for line in log.read_text().splitlines(keepends=True) if not line.startswith("test-component success")))
+        change_lane(missing_fixed, "test-component", "remove")
         expect_fail(missing_fixed, "test-component succeeded 0 times")
 
         empty_lane = temporary_path / "empty-lane"
         copy_fixture(valid, empty_lane)
-        log = empty_lane / "tests-compress/logs/tests-compress.log"
-        lines = log.read_text().splitlines(keepends=True)
-        first = lines.index("test-component success\n")
-        del lines[first + 1]
-        log.write_text("".join(lines))
-        expect_fail(empty_lane, "test-component succeeded without a nested run test step")
+        change_lane(empty_lane, "test-component", "no-test")
+        expect_fail(empty_lane, "lane lacks a test execution")
 
         missing_profile = temporary_path / "missing-profile"
         copy_fixture(valid, missing_profile)
@@ -258,7 +263,7 @@ def main() -> None:
             ("duplicate-run", lambda d: d["runs"].append(d["runs"][0]), "unexecuted or malformed run"),
             ("missing-run", lambda d: d["lanes"][0]["runs"].append(999), "missing or duplicate run reference"),
             ("duplicate-reference", lambda d: d["lanes"][0]["runs"].append(0), "missing or duplicate run reference"),
-            ("unexpected-lane", lambda d: d["lanes"][0].update(name="fake"), "structured and legacy lane coverage disagree"),
+            ("unexpected-lane", lambda d: d["lanes"][0].update(name="fake"), "test-component succeeded 0 times"),
             ("unreferenced-run", lambda d: d["runs"].append({**d["runs"][0], "id": len(d["runs"])}), "unreferenced run"),
         ]:
             destination = temporary_path / name
@@ -314,8 +319,11 @@ def main() -> None:
 
         presentation = temporary_path / "presentation-only"
         copy_fixture(valid, presentation)
-        with (presentation / "tests-compress/logs/tests-compress.log").open("a") as handle:
-            handle.write("arbitrary changed build-summary presentation\n")
+        (presentation / "tests-compress/logs/tests-compress.log").write_text(
+            "arbitrary presentation replacement\n"
+            "test-unit-false success\n"
+            "test-unit-false success\n"
+        )
         expect_pass(presentation)
 
         wrong_architecture = temporary_path / "wrong-architecture"

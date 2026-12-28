@@ -255,6 +255,7 @@ pub const Growing = struct {
             /// new value.
             pub fn deinit(self: *Self, gpa: Allocator) void {
                 self.map.deinit(gpa);
+                self.* = undefined;
             }
 
             /// A walk over the keys. The order follows the slots, so it is

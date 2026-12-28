@@ -58,7 +58,7 @@ pub const Regex = struct {
     /// Compiles `pattern` using `alloc` for the temporary C string. On success
     /// the returned regex owns C-allocated state; call `deinit` exactly once.
     pub fn compile(alloc: std.mem.Allocator, pattern: []const u8, flags: Flags) CompileError!Regex {
-        if (std.mem.indexOfScalar(u8, pattern, 0) != null) return error.NulInPattern;
+        if (std.mem.findScalar(u8, pattern, 0) != null) return error.NulInPattern;
         var index: usize = 0;
         while (!flags.host_dialect and index < pattern.len) : (index += 1) {
             if (pattern[index] != '\\') continue;
@@ -110,7 +110,7 @@ pub const Regex = struct {
     ) MatchError!?Captures {
         if (offset > text.len) return error.OffsetOutOfRange;
         const tail = text[offset..];
-        if (std.mem.indexOfScalar(u8, tail, 0) != null) return error.NulInInput;
+        if (std.mem.findScalar(u8, tail, 0) != null) return error.NulInInput;
         const terminated = alloc.dupeSentinel(u8, tail, 0) catch return error.OutOfMemory;
         defer alloc.free(terminated);
 

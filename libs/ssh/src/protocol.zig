@@ -152,7 +152,7 @@ pub fn isValidIdentification(identification: []const u8) bool {
         return false;
 
     const remainder = identification[prefix.len..];
-    const comments_separator = std.mem.indexOfScalar(u8, remainder, ' ');
+    const comments_separator = std.mem.findScalar(u8, remainder, ' ');
     const software_version = if (comments_separator) |index| remainder[0..index] else remainder;
     if (software_version.len == 0) return false;
     for (software_version) |byte| {
@@ -1552,7 +1552,7 @@ pub fn wrapPayload(rand: *std.Random, encrypted: bool, keysuni: *KeyDataUni, pay
         var plain: [MaxSSHPacket]u8 = undefined;
         defer std.crypto.secureZero(u8, &plain);
         writePktHdr(plain[0..sizeof_PktHdr], hdr);
-        std.mem.copyForwards(u8, plain[sizeof_PktHdr .. sizeof_PktHdr + packet_payload.len], packet_payload);
+        @memmove(plain[sizeof_PktHdr .. sizeof_PktHdr + packet_payload.len], packet_payload);
         @memcpy(plain[sizeof_PktHdr + packet_payload.len .. packet_len], rndbuf[0..padding_length]);
 
         var out: [MaxSSHPacket]u8 = undefined;
@@ -1640,7 +1640,7 @@ pub fn wrapPayload(rand: *std.Random, encrypted: bool, keysuni: *KeyDataUni, pay
         return iobuf[0..out_len];
     } else {
         writePktHdr(iobuf[0..sizeof_PktHdr], hdr);
-        std.mem.copyForwards(u8, iobuf[sizeof_PktHdr .. sizeof_PktHdr + packet_payload.len], packet_payload);
+        @memmove(iobuf[sizeof_PktHdr .. sizeof_PktHdr + packet_payload.len], packet_payload);
         @memcpy(iobuf[sizeof_PktHdr + packet_payload.len .. packet_len], rndbuf[0..padding_length]);
         keysuni.seq += 1;
         return iobuf[0..packet_len];

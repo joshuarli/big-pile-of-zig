@@ -276,7 +276,7 @@ fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !
     const arena_alloc = arena.allocator();
 
     try rootfs.confine.validate(options.destination);
-    const slash = std.mem.lastIndexOfScalar(u8, options.destination, '/');
+    const slash = std.mem.findScalarLast(u8, options.destination, '/');
     const parent_path = if (slash) |at| if (at == 0) "" else options.destination[0..at] else "";
 
     var target_root = options.root;
@@ -284,7 +284,7 @@ fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !
     var owns_target = false;
     var stage_name_buffer: [64]u8 = undefined;
     const stage_name = try makeStageName(io, &stage_name_buffer);
-    const stage_rel = try std.fs.path.join(arena_alloc, &.{ parent_path, stage_name });
+    const stage_rel = try std.Io.Dir.path.join(arena_alloc, &.{ parent_path, stage_name });
     var stage_rel_from_anchor: []const u8 = stage_rel;
     var created: std.ArrayList([]const u8) = .empty;
     var published = false;
@@ -313,7 +313,7 @@ fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !
         error.FileNotFound => {
             if (parent_path.len != 0) {
                 var parts = std.mem.splitScalar(u8, parent_path, '/');
-                var buffer: [std.fs.max_path_bytes]u8 = undefined;
+                var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
                 var used: usize = 0;
                 while (parts.next()) |part| {
                     if (part.len == 0) continue;
@@ -382,7 +382,7 @@ fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !
     try state.stageLinks();
     try state.finishDirectories();
     if (existing) {
-        const old_name = try std.fmt.allocPrint(arena_alloc, "{s}.old", .{stage_name});
+        const old_name = try arena_alloc.print("{s}.old", .{stage_name});
         var merge: Merge = .{ .io = io, .gpa = arena_alloc, .budget = options.budget, .collision = options.policy.collision, .stage = stage_root, .target = target_root, .old = old_name };
         try merge.checkConflicts("", 0);
         merge.directory("") catch |err| {
@@ -447,7 +447,7 @@ const State = struct {
         try self.budget.chargeIndex(entry.name.len +| entry.link.len +| 64);
         self.report.entries += 1;
 
-        const path = try std.fs.path.join(self.gpa, components);
+        const path = try std.Io.Dir.path.join(self.gpa, components);
         switch (entry.kind) {
             .directory => try self.directory(path, entry),
             .file => try self.file(path, entry, contents),
@@ -465,10 +465,10 @@ const State = struct {
     }
 
     fn ensureParents(self: *State, path: []const u8) !void {
-        const slash = std.mem.lastIndexOfScalar(u8, path, '/') orelse return;
+        const slash = std.mem.findScalarLast(u8, path, '/') orelse return;
         if (slash == 0) return;
         var parts = std.mem.splitScalar(u8, path[0..slash], '/');
-        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         var used: usize = 0;
         while (parts.next()) |part| {
             if (part.len == 0) continue;
@@ -571,7 +571,7 @@ const State = struct {
             },
             .verbatim => {},
         }
-        if (std.mem.indexOfScalar(u8, entry.link, 0) != null) return error.UnsafeEntry;
+        if (std.mem.findScalar(u8, entry.link, 0) != null) return error.UnsafeEntry;
         try self.prepareLeaf(path);
         try self.links.put(self.gpa, path, try self.gpa.dupe(u8, entry.link));
     }
@@ -580,7 +580,7 @@ const State = struct {
         if (self.policy.links == .refuse) return error.UnsafeEntry;
         const full_target = try policy_mod.normalize(self.gpa, entry.link);
         if (full_target.len <= self.policy.strip_components) return error.UnsafeEntry;
-        const target = try std.fs.path.join(self.gpa, full_target[self.policy.strip_components..]);
+        const target = try std.Io.Dir.path.join(self.gpa, full_target[self.policy.strip_components..]);
         if (!self.files.contains(target)) return error.UnsafeEntry;
         const info = self.root.statNoFollow(self.io, target) catch return error.UnsafeEntry;
         if (info.kind != .file) return error.UnsafeEntry;
@@ -692,7 +692,7 @@ const State = struct {
             const parent = reached.items.len;
             if (std.mem.eql(u8, part, "..")) {
                 if (parent == 0) return .outside;
-                reached.shrinkRetainingCapacity(std.mem.lastIndexOfScalar(u8, reached.items, '/') orelse 0);
+                reached.shrinkRetainingCapacity(std.mem.findScalarLast(u8, reached.items, '/') orelse 0);
                 continue;
             }
             try self.budget.checkpoint();
@@ -753,7 +753,7 @@ const State = struct {
     }
 
     fn linkTarget(self: *State, gpa: Allocator, root: Root, path: []const u8) ![]const u8 {
-        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         return gpa.dupe(u8, try root.readLink(self.io, path, &buffer));
     }
 

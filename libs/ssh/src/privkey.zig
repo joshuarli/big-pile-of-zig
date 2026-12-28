@@ -478,12 +478,12 @@ test "decodepriv" {
     try std.testing.expectError(PrivKeyError.BadPrivKey, decodePrivKey(testkey_invalid_missing_footer, null, &blob, &pubblob));
     try std.testing.expectError(PrivKeyError.BadPrivKey, decodePrivKey(testkey_invalid_bad_base64, null, &blob, &pubblob));
     try decodePrivKey(testkey_encrypted_valid_passworded, testkey_encrypted_valid_password, &blob, &pubblob);
-    try std.testing.expect(std.mem.eql(u8, &blob, &[_]u8{ 168, 158, 23, 77, 212, 94, 57, 255, 157, 6, 173, 128, 17, 109, 67, 232, 3, 126, 106, 1, 93, 9, 70, 135, 50, 35, 207, 108, 76, 128, 251, 24, 189, 27, 142, 8, 84, 46, 86, 64, 66, 99, 249, 172, 207, 208, 211, 134, 21, 193, 250, 85, 48, 57, 251, 81, 133, 110, 66, 16, 244, 86, 130, 249 }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 168, 158, 23, 77, 212, 94, 57, 255, 157, 6, 173, 128, 17, 109, 67, 232, 3, 126, 106, 1, 93, 9, 70, 135, 50, 35, 207, 108, 76, 128, 251, 24, 189, 27, 142, 8, 84, 46, 86, 64, 66, 99, 249, 172, 207, 208, 211, 134, 21, 193, 250, 85, 48, 57, 251, 81, 133, 110, 66, 16, 244, 86, 130, 249 }, &blob);
     try std.testing.expectError(PrivKeyError.InvalidKeyDecrypt, decodePrivKey(testkey_encrypted_valid_passworded, "notpassword", &blob, &pubblob));
     try std.testing.expectEqualSlices(u8, &@as([blob.len]u8, @splat(0)), &blob);
     try std.testing.expectEqualSlices(u8, &@as([pubblob.len]u8, @splat(0)), &pubblob);
     try decodePrivKey(testkey_valid, null, &blob, &pubblob);
-    try std.testing.expect(std.mem.eql(u8, &blob, &[_]u8{ 166, 119, 186, 89, 114, 101, 152, 133, 196, 14, 211, 238, 206, 143, 73, 223, 41, 101, 45, 196, 132, 150, 240, 240, 41, 82, 229, 54, 152, 193, 40, 220, 232, 131, 168, 235, 233, 3, 218, 50, 159, 159, 165, 94, 166, 155, 49, 203, 223, 47, 9, 101, 69, 137, 215, 186, 3, 175, 96, 21, 112, 247, 116, 245 }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 166, 119, 186, 89, 114, 101, 152, 133, 196, 14, 211, 238, 206, 143, 73, 223, 41, 101, 45, 196, 132, 150, 240, 240, 41, 82, 229, 54, 152, 193, 40, 220, 232, 131, 168, 235, 233, 3, 218, 50, 159, 159, 165, 94, 166, 155, 49, 203, 223, 47, 9, 101, 69, 137, 215, 186, 3, 175, 96, 21, 112, 247, 116, 245 }, &blob);
 }
 
 test "a private key with CRLF line endings decodes the same as one with LF" {
@@ -679,7 +679,7 @@ pub fn encodeTestOpenSshPrivateKeyPem(
 
     var b64_buf: [16384]u8 = undefined;
     const b64 = std.base64.standard.Encoder.encode(&b64_buf, bin_w.active());
-    return std.fmt.bufPrint(
+    return std.mem.print(
         out_pem,
         "-----BEGIN OPENSSH PRIVATE KEY-----\n{s}\n-----END OPENSSH PRIVATE KEY-----\n",
         .{b64},
@@ -770,7 +770,7 @@ test "decodeOpenSshPrivateKey bounds bcrypt rounds and validates unencrypted KDF
 
     // Locate the 4-byte rounds field inside kdfoptions (16-byte salt length + 16-byte salt = offset after "bcrypt" string)
     const bcrypt_needle = "\x00\x00\x00\x06bcrypt\x00\x00\x00\x18\x00\x00\x00\x10";
-    const idx = std.mem.indexOf(u8, bin, bcrypt_needle) orelse return error.TestUnexpectedResult;
+    const idx = std.mem.find(u8, bin, bcrypt_needle) orelse return error.TestUnexpectedResult;
     const rounds_off = idx + bcrypt_needle.len + 16;
 
     for ([_]u32{ 0, MaxBcryptRounds + 1 }) |bad_rounds| {
@@ -781,7 +781,7 @@ test "decodeOpenSshPrivateKey bounds bcrypt rounds and validates unencrypted KDF
         var b64_buf: [4096]u8 = undefined;
         const b64 = std.base64.standard.Encoder.encode(&b64_buf, mutated_bin[0..bin.len]);
         var pem_buf: [4096]u8 = undefined;
-        const pem = try std.fmt.bufPrint(
+        const pem = try std.mem.print(
             &pem_buf,
             "-----BEGIN OPENSSH PRIVATE KEY-----\n{s}\n-----END OPENSSH PRIVATE KEY-----\n",
             .{b64},
@@ -795,14 +795,14 @@ test "decodeOpenSshPrivateKey bounds bcrypt rounds and validates unencrypted KDF
     // ciphername == "none" with kdfname != "none" must fail with BadPrivKey
     const unenc_bin = try decodeAsciiToBinary(testkey_valid, &raw_buf);
     const none_kdf_needle = "\x00\x00\x00\x04none\x00\x00\x00\x04none";
-    const none_idx = std.mem.indexOf(u8, unenc_bin, none_kdf_needle) orelse return error.TestUnexpectedResult;
+    const none_idx = std.mem.find(u8, unenc_bin, none_kdf_needle) orelse return error.TestUnexpectedResult;
     var bad_unenc: [2048]u8 = undefined;
     @memcpy(bad_unenc[0..unenc_bin.len], unenc_bin);
     @memcpy(bad_unenc[none_idx + 12 ..][0..4], "fake");
     var b64_unenc_buf: [4096]u8 = undefined;
     const b64_unenc = std.base64.standard.Encoder.encode(&b64_unenc_buf, bad_unenc[0..unenc_bin.len]);
     var pem_unenc_buf: [4096]u8 = undefined;
-    const pem_unenc = try std.fmt.bufPrint(
+    const pem_unenc = try std.mem.print(
         &pem_unenc_buf,
         "-----BEGIN OPENSSH PRIVATE KEY-----\n{s}\n-----END OPENSSH PRIVATE KEY-----\n",
         .{b64_unenc},
@@ -814,7 +814,7 @@ test "decodeOpenSshPrivateKey bounds bcrypt rounds and validates unencrypted KDF
     @memcpy(bad_pad_bin[0..unenc_bin.len], unenc_bin);
     bad_pad_bin[unenc_bin.len - 1] ^= 0xff;
     const b64_bad_pad = std.base64.standard.Encoder.encode(&b64_unenc_buf, bad_pad_bin[0..unenc_bin.len]);
-    const pem_bad_pad = try std.fmt.bufPrint(
+    const pem_bad_pad = try std.mem.print(
         &pem_unenc_buf,
         "-----BEGIN OPENSSH PRIVATE KEY-----\n{s}\n-----END OPENSSH PRIVATE KEY-----\n",
         .{b64_bad_pad},

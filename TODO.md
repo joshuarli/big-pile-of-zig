@@ -21,15 +21,6 @@ Next: 337
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-330 · P1 · Consume structured Linux qualification execution evidence
-
-- **Area:** Linux qualification CI
-- **Where:** build.zig; scripts/gate-linux.sh; tests/gates/linux/check_sharded_record.py
-- **Problem:** Coverage validation parses human-readable Zig build summaries with regular expressions. Output meant for people is not a stable execution contract, so formatting changes can weaken or break the evidence gate without any test lane changing behavior.
-- **Recommendation:** Emit machine-readable qualification execution records from the build/test runner boundary, validate their schema and exact lane coverage, and keep human-readable summaries as presentation rather than evidence.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
@@ -137,15 +128,6 @@ Next: 337
 - **Recommendation:** Once ZXSH supports the required filesystem, process, archive and JSON behavior with qualified Linux evidence, port the helpers to XSH, keep behavioral fixtures, and remove the Python entry points when no caller needs them.
 - **Fix with:** reference-parity
 - **Effort:** L
-
-### BPOZ-332 · P2 · Make Linux qualification image external inputs reproducible
-
-- **Area:** Linux qualification CI
-- **Where:** tests/peers/ssh/Dockerfile.openssh; tests/gates/linux/qualification_image.py
-- **Problem:** The qualification image cache key covers owned Dockerfile and script inputs. The base and tool images and the downloaded archives are pinned by digest, but `apk add` still resolves packages from a mutable Alpine repository. A cache miss can therefore build a different tool environment at the same key inputs.
-- **Recommendation:** Pin the package repository snapshot or package versions in a lock-owned input, include that input in the cache key, and prove a clean rebuild produces the expected package set.
-- **Fix with:** reference-parity
-- **Effort:** M
 
 ### BPOZ-335 · P2 · posix-regex misses matches with an anchor or a counted repeat inside a repeat
 

@@ -973,7 +973,7 @@ pub fn SshzImpl(role: Role) type {
             limits: ResourceLimits,
         ) !Self {
             try limits.validate();
-            return Self{
+            return .{
                 .session = try SessionType(role).initWithLimits(rand, username, allocator, limits),
                 .rd_nbytes = 0,
                 .rd_off = 0,
@@ -1000,7 +1000,8 @@ pub fn SshzImpl(role: Role) type {
             return self.session.setSigner(from);
         }
 
-        pub fn deinit(self: *Self) void {
+        /// Leave the endpoint terminal and scrubbed, including on repeated deinit.
+        pub fn deinit(self: *Self) void { // ziglint-ignore: Z030 -- the scrub and repeat-deinit tests require defined terminal state
             self.terminated = true;
             self.iostate_rd = .Idle;
             self.iostate_wr = .Idle;
@@ -1524,7 +1525,7 @@ pub fn SshzImpl(role: Role) type {
                 .Active => |iotype| {
                     switch (iotype.action) {
                         .Eventing => |eventCode| {
-                            return SshzEvent(role){ .Event = eventCode };
+                            return .{ .Event = eventCode };
                         },
                         else => {},
                     }
@@ -1539,11 +1540,11 @@ pub fn SshzImpl(role: Role) type {
             try self.getIoReq(&can_consume_nbytes, &can_produce_nbytes);
 
             if (can_consume_nbytes > 0 and can_produce_nbytes > 0) {
-                return SshzEvent(role){ .ReadyToConsumeAndProduce = .{ .consume = can_consume_nbytes, .produce = can_produce_nbytes } };
+                return .{ .ReadyToConsumeAndProduce = .{ .consume = can_consume_nbytes, .produce = can_produce_nbytes } };
             } else if (can_consume_nbytes > 0) {
-                return SshzEvent(role){ .ReadyToConsume = can_consume_nbytes };
+                return .{ .ReadyToConsume = can_consume_nbytes };
             } else if (can_produce_nbytes > 0) {
-                return SshzEvent(role){ .ReadyToProduce = can_produce_nbytes };
+                return .{ .ReadyToProduce = can_produce_nbytes };
             } else {
                 return IoError.NotReady;
             }
@@ -3805,7 +3806,7 @@ test "client-server full handshake round-trip" {
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -3817,7 +3818,7 @@ test "client-server full handshake round-trip" {
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -3868,7 +3869,7 @@ test "client-server full handshake round-trip" {
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -3880,7 +3881,7 @@ test "client-server full handshake round-trip" {
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -4559,7 +4560,7 @@ test "full handshake handles large channel packets and keepalive queued through 
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -4623,7 +4624,7 @@ test "full handshake handles large channel packets and keepalive queued through 
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -4742,7 +4743,7 @@ test "client channelWriteComplete uses direct write when read is active" {
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -4755,7 +4756,7 @@ test "client channelWriteComplete uses direct write when read is active" {
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -4789,7 +4790,7 @@ test "client channelWriteComplete uses direct write when read is active" {
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -4853,7 +4854,7 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -4865,7 +4866,7 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -4902,7 +4903,7 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -4914,7 +4915,7 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -5024,7 +5025,7 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -5036,7 +5037,7 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
                             client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -5081,7 +5082,7 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -5093,7 +5094,7 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
                             server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },

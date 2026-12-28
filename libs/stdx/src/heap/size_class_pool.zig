@@ -79,7 +79,7 @@ pub fn SizeClassPool(comptime classes: []const comptime_int) type {
         ///
         /// The check is a `std.debug.assert`: it runs in debug and safe
         /// builds and compiles out in fast mode.
-        pub fn deinit(self: *Self) void {
+        pub fn deinit(self: *Self) void { // ziglint-ignore: Z030 -- the SizeClassPool test creates blocks after this reset
             assert(self.live_bytes == 0);
             inline for (&self.pools) |*pool| {
                 pool.deinit(self.fixed.allocator());
