@@ -93,10 +93,40 @@ def normalize_generated(image):
     return bytes(b)
 
 
+def emit_fixture(rows, path):
+    def quote(value):
+        return json.dumps(value,ensure_ascii=False).replace("\\u0000","\\x00")
+    lines=["//! Generated from the exact published b293 owned regular-file partition oracle.",
+           "pub fn Cases(comptime Table: type) type {",
+           "    return struct {",
+           "        pub const Case = struct { name: []const u8, size: usize, fill: u8, previous_gpt: bool, table: Table, status: []const u8, input_sha256: []const u8, output_sha256: []const u8 };",
+           "        pub const rows = [_]Case{"]
+    for r in rows:
+        t=r["table"]
+        previous=r["name"] in ("invalid-dos-after-gpt","valid-dos-after-gpt")
+        fill=0x73 if r["name"]=="generated-disk-and-part-uuid" else 0xa5
+        lines.append("            .{ .name = "+quote(r["name"])+", .size = "+str(r["size"])+
+                     ", .fill = "+str(fill)+", .previous_gpt = "+str(previous).lower()+
+                     ", .table = .{ .label = "+quote(t["label"])+", .id = "+quote(t["id"])+
+                     ", .sector_size = "+str(t["sector_size"])+", .partitions = &.{")
+        for part in t["partitions"]:
+            fields=[]
+            for name,value in part.items():
+                name="kind" if name=="type" else name
+                fields.append("."+name+" = "+(quote(value) if isinstance(value,str) else str(value)))
+            lines.append("                .{ "+", ".join(fields)+" },")
+        lines.append("            } }, .status = "+quote(r["status"])+
+                     ", .input_sha256 = "+quote(r["input_sha256"])+
+                     ", .output_sha256 = "+quote(r["output_sha256"])+" },")
+    lines += ["        };","    };","}"]
+    path.write_text("\n".join(lines)+"\n")
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference",type=Path)
     parser.add_argument("receipt",type=Path)
+    parser.add_argument("--fixture", type=Path)
     args=parser.parse_args()
     with args.reference.open("rb") as binary:
         assert hashlib.file_digest(binary,"sha256").hexdigest()==PIN
@@ -172,6 +202,8 @@ def main():
             invoke(name,description,message,size=size)
 
     args.receipt.write_text(json.dumps({"schema":1,"pin":PIN,"rows":rows},indent=2)+"\n")
+    if args.fixture:
+        emit_fixture(rows,args.fixture)
     print(f"{len(rows)}/{len(rows)} actual owned regular-file partition byte/diagnostic rows")
 
 
