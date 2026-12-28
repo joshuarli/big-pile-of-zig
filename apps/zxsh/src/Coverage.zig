@@ -37,12 +37,13 @@ const Plan = struct {
     sites: []const Site,
     bytes: usize,
     fingerprint: [64]u8,
+    mask: []const u8,
 };
 
 const File = struct {
     source: zxsh.Source,
     procedures: std.StringHashMapUnmanaged(u32) = .empty,
-    definitions: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    definitions: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     procedure_hits: std.AutoHashMapUnmanaged(u32, void) = .empty,
     executable: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
     lines: std.AutoArrayHashMapUnmanaged(u32, std.ArrayList(Id)) = .empty,
@@ -138,8 +139,12 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
         const line = file.source.position(local.start).line;
         if (file.procedures.contains(func.name)) return error.UnsupportedCoverage;
         try file.procedures.put(self.arena, try self.arena.dupe(u8, func.name), line);
-        try file.definitions.put(self.arena, line, {});
+        var required: std.ArrayList(u32) = .empty;
+        var reachable = true;
         for (func.body.stmts) |stmt| {
+            const span = if (stmt.kind == .assert) stmt.kind.assert.cond.span else stmt.span;
+            if (reachable) try required.append(self.arena, (try localSpan(file, origin, span)).start);
+            if (stmt.kind == .@"return" or stmt.kind == .@"fail") reachable = false;
             switch (stmt.kind) {
                 .assert => |a| {
                     if (!simple(a.cond) or a.message != null) return error.UnsupportedCoverage;
@@ -154,6 +159,7 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
             }
             try addSpan(self.arena, file, origin, stmt.span, true);
         }
+        try file.definitions.put(self.arena, local.start, required.items);
     }
     try self.files.put(self.arena, stored_path, file);
     return file;
@@ -187,6 +193,10 @@ pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map
         for (loaded.files, loaded.source.files, loaded.parsed) |file, source, parsed| {
             if (file.invalid_utf8_offset != null or file.embedded_template or parsed.diagnostics.len != 0)
                 return error.UnsupportedCoverage;
+            for (file.imports) |target| switch (target) {
+                .module, .standard => {},
+                else => return error.UnsupportedCoverage,
+            };
             _ = try self.register(self.display(file.absolute), file.text, source.start, parsed.program orelse return error.UnsupportedCoverage);
         }
     }
@@ -210,14 +220,26 @@ pub fn identity(arena: Allocator, plan: zxsh.coverage_sites.Plan, loaded: zxsh.l
     return std.fmt.bytesToHex(plan.fingerprint(inputs), .lower);
 }
 
+fn usesOtherImage(op: zxsh.ir.Op) bool {
+    return switch (op) {
+        .test_script, .test_script_io, .run, .run_stream,
+        .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable,
+        => true,
+        else => false,
+    };
+}
+
+test "unmeasured child and dynamic module dispatch both refuse coverage" {
+    for ([_]zxsh.ir.Op{ .test_script, .test_script_io, .run, .run_stream, .module_call })
+        |op| try std.testing.expect(usesOtherImage(op));
+    try std.testing.expect(!usesOtherImage(.call));
+}
+
 pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program: zxsh.ir.Program, selected: anytype) !bool {
     if (selected.len == 0 or self.plans.contains(relative(path))) return false;
     // A dynamic module or child uses another code image; its activity must
     // not be presented as uncovered source or as a complete coverage trace.
-    for (program.code) |instruction| switch (instruction.op) {
-        .test_script_io, .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => return false,
-        else => {},
-    };
+    for (program.code) |instruction| if (usesOtherImage(instruction.op)) return false;
     const loaded = prep.loaded orelse return false;
     const raw = prep.recorder.finish(program.code.len) catch return false;
     const bytes = raw.traceSize();
@@ -231,6 +253,10 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
         target.* = file;
     }
     const sites = try self.arena.alloc(Site, raw.sites.len);
+    var statement_offsets: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    defer statement_offsets.deinit(std.heap.page_allocator);
+    for (raw.sites) |site| if (site.kind == .statement)
+        try statement_offsets.put(std.heap.page_allocator, site.span.start, {});
     for (raw.sites, sites) |site, *target| {
         const index = fileOf(loaded.source.files, site.span.start);
         const range = loaded.source.files[index];
@@ -238,11 +264,13 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
         if (site.span.start >= range.end) return false;
         const local = localSpan(file, range.start, site.span) catch return false;
         const line = file.source.position(local.start).line;
-        const known = switch (site.kind) {
-            .statement => file.executable.contains(line),
-            .procedure => file.definitions.contains(line),
-        };
-        if (!known) return false;
+        switch (site.kind) {
+            .statement => if (!file.executable.contains(line)) return false,
+            .procedure => {
+                const required = file.definitions.get(local.start) orelse return false;
+                for (required) |start| if (!statement_offsets.contains(range.start + start)) return false;
+            },
+        }
         target.* = .{ .pc = site.pc, .file = file, .line = line, .kind = site.kind };
     }
     for (selected) |selection| try self.collection.map.put(self.arena, selection.id, .missing);
@@ -251,6 +279,7 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
         .sites = sites,
         .bytes = bytes,
         .fingerprint = try identity(self.arena, raw, loaded),
+        .mask = try raw.pcMask(self.arena),
     });
     return true;
 }
@@ -284,6 +313,10 @@ pub fn observe(self: *Coverage, id: Id, bits: []const u8) !void {
         self.incomplete = true;
         return;
     }
+    for (bits, plan.mask) |reported, measured| if (reported & ~measured != 0) {
+        self.incomplete = true;
+        return;
+    };
     for (plan.files) |file| file.observed = true;
     for (plan.sites) |site| {
         if (bits[site.pc / 8] & (@as(u8, 1) << @as(u3, @truncate(site.pc))) == 0) continue;
@@ -327,6 +360,10 @@ const Order = struct {
     }
 };
 
+fn idLessThan(_: void, a: Id, b: Id) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
 fn render(self: *Coverage) ![]const u8 {
     self.files.sort(Order{ .keys = self.files.keys() });
     self.collection.map.sort(Order{ .keys = self.collection.map.keys() });
@@ -335,15 +372,18 @@ fn render(self: *Coverage) ![]const u8 {
     const reports = try self.arena.alloc(FileReport, self.files.count());
     for (self.files.keys(), self.files.values(), reports) |path, file, *report| {
         const counts = file.counts();
+        const executable_lines = try self.arena.dupe(u32, file.executable.keys());
+        std.mem.sort(u32, executable_lines, {}, std.sort.asc(u32));
         report.* = .{
             .file = path,
-            .executable_line_numbers = file.executable.keys(),
+            .executable_line_numbers = executable_lines,
             .executable_lines = counts.executable_lines,
             .covered_lines = counts.covered_lines,
             .total_procs = counts.total_procs,
             .covered_procs = counts.covered_procs,
         };
         for (file.lines.keys(), file.lines.values()) |line, tests| {
+            std.mem.sort(Id, tests.items, {}, idLessThan);
             try report.line_tests.map.put(self.arena, try std.fmt.allocPrint(self.arena, "{d}", .{line}), tests.items);
         }
         report.line_tests.map.sort(Order{ .keys = report.line_tests.map.keys() });
