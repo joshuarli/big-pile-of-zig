@@ -341,7 +341,7 @@ pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map
             .project_error => return error.UnsupportedCoverage,
         };
         for (loaded.files, loaded.source.files, loaded.parsed) |file, source, parsed| {
-            if (file.invalid_utf8_offset != null or file.embedded_template or parsed.diagnostics.len != 0)
+            if (file.invalid_utf8_offset != null or file.embedded != null or parsed.diagnostics.len != 0)
                 return error.UnsupportedCoverage;
             for (file.imports) |target| switch (target) {
                 .module, .standard => {},

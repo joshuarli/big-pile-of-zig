@@ -67,7 +67,7 @@ fn registerStatement(arena: Allocator, source: source_mod.Source, facts: *Facts,
 }
 
 pub fn sourceFacts(arena: Allocator, loaded: loader.Loaded) !Facts {
-    if (loaded.files.len != 1 or loaded.source.files.len != 1 or loaded.files[0].imports.len != 0 or loaded.files[0].invalid_utf8_offset != null or loaded.files[0].embedded_template or loaded.parsed[0].diagnostics.len != 0)
+    if (loaded.files.len != 1 or loaded.source.files.len != 1 or loaded.files[0].imports.len != 0 or loaded.files[0].invalid_utf8_offset != null or loaded.files[0].embedded != null or loaded.parsed[0].diagnostics.len != 0)
         return error.UnsupportedCoverage;
     const parsed = loaded.parsed[0].program orelse return error.UnsupportedCoverage;
     const source = loaded.source;
