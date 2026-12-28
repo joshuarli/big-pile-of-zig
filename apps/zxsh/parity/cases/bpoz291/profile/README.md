@@ -80,3 +80,13 @@ native implementation. These are independent unresolved command contracts.
 
 The CLI wrapper includes a focused file-I/O/qualification test, which can run
 with just the two profile modules rather than the full native app.
+
+## Focused native CLI receipt
+
+Pinned fleet launcher with verified Zig 0.17.1 x86-64 Linux musl payload
+SHA-256 `aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`;
+`zig test profile_compare_cli.zig -O ReleaseSafe -target x86_64-linux-musl`
+passed 4/4, including the actual file I/O/exit adapter control and three
+comparator tests. Exact leaves `be97ec361f7dc4dd9251d639fd8510f63ded8001`
+and `f86c084e23d6cc13996d38ace8e443bf46621f09`; CLI formatter check clean.
+No whole zxsht app compilation or paired-case qualification was performed.
