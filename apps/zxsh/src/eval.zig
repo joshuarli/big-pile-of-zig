@@ -396,6 +396,9 @@ pub const TestCoverage = struct {
     bits: []u8,
     /// When set, only real source observation PCs are recorded.
     source_pc_mask: ?[]const u8 = null,
+    /// Only observed child scripts need counted dispatches, separate from the
+    /// native test runner's boolean hit map.
+    source_counts: ?[]u64 = null,
 
     pub fn size(code: []const ir.Inst) usize {
         return (code.len + 7) / 8;
@@ -411,8 +414,11 @@ pub const TestCoverage = struct {
         const source_mask = self.source_pc_mask orelse return;
         if (code.ptr != self.code.ptr or code.len != self.code.len) return;
         const mask = @as(u8, 1) << @as(u3, @truncate(pc));
-        if (source_mask[pc / 8] & mask != 0)
+        if (source_mask[pc / 8] & mask != 0) {
             _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+            if (self.source_counts) |counts|
+                _ = @atomicRmw(u64, &counts[pc], .Add, 1, .monotonic);
+        }
     }
 };
 

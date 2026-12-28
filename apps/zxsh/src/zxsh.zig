@@ -133,7 +133,7 @@ fn prepareInvocation(options: Options, text: []const u8) error{ OutOfMemory, Sou
 }
 
 fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8, coverage: ?*CoveragePreparation) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    const cache_key = if (purpose == .run and analysis == null)
+    const cache_key = if (purpose == .run and analysis == null and coverage == null)
         prepared_cache.buildKey(arena, io, env, path, text)
     else
         null;
@@ -598,7 +598,18 @@ fn prepareEntry(options: Options, text: []const u8) error{ OutOfMemory, SourceTo
     return prepareInvocation(options, text);
 }
 
-pub fn runScript(options: Options) !u8 {
+pub fn runScript(initial: Options) !u8 {
+    var options = initial;
+    const child_coverage = @import("coverage_child_run.zig");
+    const coverage_dir = initial.env.get(@import("coverage_child_wire.zig").env_name);
+    var coverage_environment: ?std.process.Environ.Map = null;
+    defer if (coverage_environment) |*env| env.deinit();
+    if (coverage_dir != null) {
+        coverage_environment = try initial.env.clone(initial.gpa);
+        _ = coverage_environment.?.orderedRemove(@import("coverage_child_wire.zig").env_name);
+        options.env = &coverage_environment.?;
+    }
+    var coverage_preparation: CoveragePreparation = .{};
     prep_profile.begin(options.env);
     const run_cpu_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     const run_wall_start = if (prep_profile.current.active) prep_profile.wallNs() else 0;
@@ -615,7 +626,11 @@ pub fn runScript(options: Options) !u8 {
         try w.flush();
         return 2;
     };
-    const prepared = prepareEntry(options, text) catch |err| switch (err) {
+    const preparation = if (coverage_dir != null)
+        prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, null, &coverage_preparation)
+    else
+        prepareEntry(options, text);
+    const prepared = preparation catch |err| switch (err) {
         error.VerificationFailed => {
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");
             try w.flush();
@@ -663,6 +678,22 @@ pub fn runScript(options: Options) !u8 {
                     return 2;
                 }
             }
+            const captured = if (coverage_dir) |dir| blk: {
+                if (dir.len == 0) {
+                    try w.writeAll("err[zxsh.unsupported]: empty child coverage trace directory\n");
+                    try w.flush();
+                    return 2;
+                }
+                const loaded = coverage_preparation.loaded orelse return error.UnsupportedCoverage;
+                break :blk child_coverage.Capture.init(options.arena, loaded, p.ir, &coverage_preparation.recorder) catch |failure| switch (failure) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => {
+                        try w.writeAll("err[zxsh.unsupported]: child coverage requires verified branch-free source sites\n");
+                        try w.flush();
+                        return 2;
+                    },
+                };
+            } else null;
             const executable = std.process.executablePathAlloc(options.io, options.arena) catch "zxsh";
             const eval_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
             const status = try eval.run(options.arena, .{
@@ -670,6 +701,12 @@ pub fn runScript(options: Options) !u8 {
                 .io = options.io,
                 .out = options.out,
                 .err = options.err,
+                .test_coverage = if (captured) |coverage| .{
+                    .code = p.ir.code,
+                    .bits = coverage.bits,
+                    .source_pc_mask = coverage.mask,
+                    .source_counts = coverage.counts,
+                } else null,
                 .executable = executable,
                 .script_path = options.path,
                 .args = options.args,
@@ -689,6 +726,11 @@ pub fn runScript(options: Options) !u8 {
                 prep_profile.current.eval_cpu_ns += prep_profile.cpuNs() -| eval_start;
                 prep_profile.current.rss_after_eval_kib = prep_profile.currentRssKib();
             }
+            if (captured) |coverage| coverage.publish(options.arena, options.io, coverage_dir.?) catch |failure| {
+                try w.print("err: failed to publish child coverage: {s}\n", .{@errorName(failure)});
+                try w.flush();
+                return 4;
+            };
             return status;
         },
     }

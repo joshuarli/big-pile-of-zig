@@ -544,6 +544,7 @@ const Lowerer = struct {
             });
             const last = i + 1 == stmts.len;
             if (last and self.facts.exit_value) {
+                try self.sourceSite(self.here(), s.span, .statement);
                 const slot = try self.statementValue(s.kind.expr);
                 // XSH locates an out-of-range final status at the script's
                 // first statement, through the end of its line.

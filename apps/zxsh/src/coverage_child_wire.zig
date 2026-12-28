@@ -35,6 +35,9 @@ pub const Row = struct {
     kind: Kind,
     line_count: ?u32 = null,
     name: ?[]const u8 = null,
+    /// Native receipts bind hits to the loaded bytes. The pinned Rust wire
+    /// lacks this optional extension; native parents must require it.
+    source_digest: ?[]const u8 = null,
     source_span: ?Span = null,
 };
 
@@ -69,6 +72,7 @@ pub fn decode(arena: std.mem.Allocator, payload: []const u8) ![]const Row {
         if (rows.items.len == max_rows or line.len > max_row_bytes) return error.TraceBudget;
         if (line.len == 0) return error.InvalidTrace;
         const row = try std.json.parseFromSliceLeaky(Row, arena, line, .{ .allocate = .alloc_always });
+        if (row.kind != .@"source.file" and row.source_digest != null) return error.InvalidTrace;
         switch (row.kind) {
             .@"source.file" => {
                 if (!source_header or row.count != null or row.definition_span != null or row.name != null or row.source_span != null)
@@ -76,6 +80,10 @@ pub fn decode(arena: std.mem.Allocator, payload: []const u8) ![]const Row {
                 const file = row.file orelse return error.InvalidTrace;
                 const line_count = row.line_count orelse return error.InvalidTrace;
                 if (!validText(file) or line_count == 0) return error.InvalidTrace;
+                if (row.source_digest) |digest| {
+                    if (digest.len != 64) return error.InvalidTrace;
+                    for (digest) |byte| if (std.mem.indexOfScalar(u8, "0123456789abcdef", byte) == null) return error.InvalidTrace;
+                }
                 if (files.contains(file)) return error.DuplicateSource;
                 try files.put(arena, file, line_count);
             },
