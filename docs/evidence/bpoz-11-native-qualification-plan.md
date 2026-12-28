@@ -8,7 +8,7 @@ monorepo gate. The owner decision remains explicit (BPOZ #37).
 Historical `libs/tls/QUALIFICATION_EVIDENCE.md` binds its Wycheproof/CAVP,
 graviola comparisons and macOS arm64 timing to BPOZ commit
 59e031226bd021488ec99487442137202521415e. It recorded 4,742 vector passes,
-zero failures and 294 skips (5,036 total), 3,611 differential agreements,
+zero failures and 294 skips (5,036 total), 3,611 differential rows with *reported* agreements (invalidated below),
 and an in-memory Ed25519 CertificateVerify test and primitive benchmarks.
 The historical donor unfiltered suite had missing CAVP fixtures and failed
 eight tests; its filtered suite was 167 pass, nine filtered. These are not
@@ -35,6 +35,20 @@ also changed. The current standalone crypto readiness document still
 treats native as a development/iteration backend without independent
 security review, while the monorepo's release profile mandates native.
 Reconcile those distinct claims before unconditional approval.
+
+### Differential erratum
+
+The prior comparator omitted the actual value. Both the native Zig
+`processFile` and Rust oracle `main` emit `index result` with two fields.
+The prior `compare.py` checked only the ID and an optional third field.
+For example, native `1 accept` and oracle `1 reject` were reported as
+agreeing. The 3,611 historical rows establish the expected input
+denominator, not independent agreement. Their values must be rerun
+with the corrected comparator, which requires exact canonical values,
+sequential IDs, and the complete input-bound denominator. It also
+refuses invented passing/skipping vector rows. Keep the original
+report as historical with this explicit erratum, and do not cite its
+agreement as a correctness claim.
 
 ### Timing screen erratum
 
@@ -99,8 +113,9 @@ run is counted as native.
    lengths), do not upgrade skipped cases to passes; if a consciously
    changed test contract alters totals, review each row first.
 3. Run the graviola differential on its exact imported/adapted source:
-   require exactly 3,611 agreements and 0 disagreements from the
-   historical unchanged input corpus. RSA is not in that oracle's
+   require all 3,611 exact results to agree, zero disagreements, and
+   sequential IDs from the unchanged input corpus. This is a new gate,
+   not an already established historical agreement. RSA is not in that oracle's
    differential surface; its known-answer and production-mode TLS tests
    remain separate. New ML-KEM and ML-DSA paths require their actual
    current ACVP/native contract tests; historical ML-KEM-768 seed keygen
@@ -150,9 +165,10 @@ CARGO_TARGET_DIR="$PWD/.work/tmp/qualification/cargo-target" \
 QUALIFY_OPTIMIZE=ReleaseFast ./zig build qualification-timing
 ```
 
-The existing compare.py rejects mismatches and zero useful work but does
-not enforce exact historical totals on its own. Check those summaries,
-all result-row counts, and input digests against the actual frozen corpus;
+The updated compare.py rejects malformed, mismatching, missing,
+reordered and duplicate records, including jointly truncated outputs.
+It binds the exact result count to the generated input. Check the exact
+historical input denominator and input digests against the frozen corpus;
 archive the generated protocol files and per-row result files. Timing
 output must explicitly distinguish the three secret-class rows from the
 SHA repeatability row, and a degenerate distribution is a failed screen,
