@@ -6425,3 +6425,16 @@ local/bpoz301-call-aggregate-authority/qualified-main-known	local:cases/bpoz301/
 local/bpoz301-call-aggregate-authority/qualified-main-alias	local:cases/bpoz301/call-aggregate-authority/qualified-main-alias/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz301-call-aggregate-authority/qualified-main-rest	local:cases/bpoz301/call-aggregate-authority/qualified-main-rest/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz301-call-aggregate-authority/ordinary-nested-spread	local:cases/bpoz301/call-aggregate-authority/ordinary-nested-spread.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+# Recovered checked compatibility repairs (#212), exact paired witnesses.
+local/command-question-words	local:cases/command-question-words.xsh	[]
+local/status-equality	local:cases/status-equality.xsh	[]
+local/bpoz212-cli-dash	local:cases/bpoz212/cli-options.xsh	["--max-items=4","--run-n=5"]
+local/bpoz212-cli-underscore	local:cases/bpoz212/cli-options.xsh	["--max_items=4","--run_n=5"]
+local/bpoz212-cli-short	local:cases/bpoz212/cli-options.xsh	["-n4"]
+local/bpoz212-cli-unknown	local:cases/bpoz212/cli-options.xsh	["--run=4"]
+local/bpoz212-cli-help	local:cases/bpoz212/cli-options.xsh	["--help"]
+local/bpoz212-cli-fallback-arg	local:cases/bpoz212/cli-route.xsh	["todo","--nosuch"]
+local/bpoz212-cli-fallback-word	local:cases/bpoz212/cli-route.xsh	["todo"]
+local/bpoz212-cli-subcommand	local:cases/bpoz212/cli-route.xsh	["todo","sync"]
+local/bpoz212-cli-empty	local:cases/bpoz212/cli-route.xsh	[]
+local/bpoz212-cli-subcommand-help	local:cases/bpoz212/cli-route.xsh	["todo","--help"]
