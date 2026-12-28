@@ -31,7 +31,9 @@ test reference; no source from it is imported.
 - `linux.sampling` decodes a `/proc`-style root, including processes with
   parenthesised names containing spaces and disks with optional counters.
   `linux.device` provides `ifreq`, block geometry and signature offsets, and
-  the fixed sg_io/NVMe command envelopes.
+  the fixed sg_io/NVMe command envelopes. `linux.block_discovery.discover`
+  reads a caller-supplied sysfs block root into an owned path-sorted snapshot;
+  derived `/dev` paths are names only and no block device is opened.
 - `unix.poll` validates at most 64 distinct descriptors with only `readable`
   and `writable` interests and reports ready, hangup and invalid entries.
   `unix.daemon` validates signal names and classifies wait statuses;
@@ -58,7 +60,9 @@ fallback for the portable subset rather than an untested mechanism.
   classification. `consumer_check.zig` instantiates every public netlink entry
   point as an external consumer and is compiled for both supported Linux
   targets in addition to the host.
-- `linux_test.zig` replays proc, capability and namespace fixtures.
+- `linux_test.zig` replays proc, capability, namespace and read-only sysfs
+  block-discovery fixtures, including ordinary class symlinks, missing and
+  malformed attributes, partition-marker ordering and saturating size.
 - `unix_test.zig` builds a byte-exact utmp fixture and decodes both address
   families.
 - `privileged_test.zig` performs a real tmpfs mount and module lookup when
@@ -81,8 +85,19 @@ fallback for the portable subset rather than an untested mechanism.
 - `Socket.requestWithTimeout` bounds each receive with a caller-supplied
   deadline, but the kernel dump-interruption retry is not implemented: a
   NLMSG_DONE carrying an error is reported rather than the dump restarted.
-- Device storage commands carry wire layouts and argument validation but do
-  not implement XSH's fake-fixture replay, partition writers or block-device
-  discovery.
+- Device storage commands carry wire layouts and argument validation.
+  Read-only block-device discovery now has an explicit caller-root fixture
+  interface corresponding to XSH's `block_device_record` at
+  `88c37ad65c5261e6b0ca11ace62347496119a425`. It preserves the
+  pinned XSH signed saturating formula `size = sectors * logical block size`
+  even though Linux's sysfs size counter uses 512-byte units. Do not use the
+  reported size as physical geometry when logical sectors differ. Discovery
+  is an eager owned snapshot rather than XSH's lazy stream; the caller
+  releases it with `freeDevices`. Sysfs attributes are bounded (4 KiB)
+  and parsed as ASCII counters; cancellation and allocation failures escape
+  instead of being silently mapped to defaults. Kernel device names are
+  kept as raw bytes. Full ZXSH command integration, fake block-device
+  fixture replay, partition writers and privileged product verification
+  remain open.
 - Landlock/PID1 helpers build rulesets and set flags; they do not fork, exec
   or own the supervisor's wait loop.

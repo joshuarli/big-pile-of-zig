@@ -14,3 +14,4 @@ pub const namespace = @import("linux/namespace.zig");
 pub const cgroup = @import("linux/cgroup.zig");
 pub const landlock = @import("linux/landlock.zig");
 pub const pid1 = @import("linux/pid1.zig");
+pub const block_discovery = @import("linux/block_discovery.zig");

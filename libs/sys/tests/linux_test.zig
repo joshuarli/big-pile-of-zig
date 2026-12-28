@@ -129,3 +129,88 @@ test "a stopped subreaper classifies exit and signal statuses" {
     const signaled = sys.linux.pid1.statusFromWait(15, 992);
     try testing.expectEqual(@as(u8, 15), signaled.signal);
 }
+
+test "block discovery replays sorted sysfs devices and partition markers" {
+    const alloc = testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "sys-block");
+    try tmp.dir.createDirPath(testing.io, "devices/vda/queue");
+    try tmp.dir.createDirPath(testing.io, "devices/vda/vda2");
+    try tmp.dir.createDirPath(testing.io, "devices/vda/vda10");
+    try tmp.dir.createDirPath(testing.io, "devices/vda/not-a-partition");
+    try tmp.dir.createDirPath(testing.io, "devices/loop0/queue");
+    try tmp.dir.createDirPath(testing.io, "devices/huge/queue");
+    try tmp.dir.symLink(testing.io, "../devices/vda", "sys-block/vda", .{ .is_directory = true });
+    try tmp.dir.symLink(testing.io, "../devices/missing", "sys-block/zbroken", .{ .is_directory = true });
+    try tmp.dir.symLink(testing.io, "../devices/loop0", "sys-block/loop0", .{ .is_directory = true });
+    try tmp.dir.symLink(testing.io, "../devices/huge", "sys-block/huge", .{ .is_directory = true });
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/vda/size", .data = "8\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/vda/queue/logical_block_size", .data = "4096\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/vda/removable", .data = "1\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/vda/queue/rotational", .data = "0\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/vda/vda2/partition", .data = "2\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/vda/vda10/partition", .data = "10\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/loop0/size", .data = "+7\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/loop0/queue/logical_block_size", .data = "4_096\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/loop0/queue/rotational", .data = "-1\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/huge/size", .data = "9223372036854775807\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "devices/huge/queue/logical_block_size", .data = "4096\n" });
+
+    const fixture = try realPath(alloc, &tmp);
+    defer alloc.free(fixture);
+    const root = try std.fs.path.join(alloc, &.{ fixture, "sys-block" });
+    defer alloc.free(root);
+    const devices = try sys.linux.block_discovery.discover(alloc, testing.io, root);
+    defer sys.linux.block_discovery.freeDevices(alloc, devices);
+
+    try testing.expectEqual(@as(usize, 4), devices.len);
+    try testing.expectEqualStrings("huge", devices[0].name);
+    try testing.expectEqual(@as(i64, std.math.maxInt(i64)), devices[0].size);
+    try testing.expectEqualStrings("loop0", devices[1].name);
+    try testing.expectEqual(@as(i64, 7), devices[1].sectors);
+    try testing.expectEqual(@as(i64, 0), devices[1].sector_size);
+    try testing.expectEqual(@as(i64, 0), devices[1].size);
+    try testing.expect(devices[1].rotational);
+
+    const device = devices[2];
+    try testing.expectEqualStrings("vda", device.name);
+    try testing.expectEqualStrings("/dev/vda", device.path);
+    try testing.expectEqual(@as(i64, 8), device.sectors);
+    try testing.expectEqual(@as(i64, 4096), device.sector_size);
+    // Recorded XSH uses logical sector size for its reported byte count.
+    try testing.expectEqual(@as(i64, 32768), device.size);
+    try testing.expect(device.removable);
+    try testing.expect(!device.rotational);
+    try testing.expect(device.partitioned);
+    try testing.expectEqual(@as(usize, 2), device.partitions.len);
+    try testing.expectEqualStrings("/dev/vda10", device.partitions[0]);
+    try testing.expectEqualStrings("/dev/vda2", device.partitions[1]);
+
+    const broken = devices[3];
+    try testing.expectEqualStrings("zbroken", broken.name);
+    try testing.expectEqualStrings("/dev/zbroken", broken.path);
+    try testing.expectEqual(@as(i64, 0), broken.sectors);
+    try testing.expectEqual(@as(i64, 512), broken.sector_size);
+    try testing.expectEqual(@as(i64, 0), broken.size);
+    try testing.expect(!broken.removable);
+    try testing.expect(!broken.rotational);
+    try testing.expect(!broken.partitioned);
+    try testing.expectEqual(@as(usize, 0), broken.partitions.len);
+}
+
+test "block discovery handles empty roots and reports a missing root" {
+    const alloc = testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try realPath(alloc, &tmp);
+    defer alloc.free(root);
+    const devices = try sys.linux.block_discovery.discover(alloc, testing.io, root);
+    defer sys.linux.block_discovery.freeDevices(alloc, devices);
+    try testing.expectEqual(@as(usize, 0), devices.len);
+
+    const missing = try std.fs.path.join(alloc, &.{ root, "missing" });
+    defer alloc.free(missing);
+    try testing.expectError(error.UnexpectedIo, sys.linux.block_discovery.discover(alloc, testing.io, missing));
+}
