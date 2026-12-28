@@ -77,7 +77,12 @@ rust-acquire)
     -e RUST_TARGET -e EXPECTED_UNAME -e TC="$tc" \
     -v "$repo:/src-ro:ro" -v "$state:/state" "$rust" sh -ec '
       test "$(uname -m)" = "$EXPECTED_UNAME"
-      command -v rustup; command -v cc; command -v verify-static-elf
+      command -v rustup; command -v verify-static-elf
+      compiler=/opt/llvm-musl/bin/clang
+      test "$(command -v clang)" = "$compiler"
+      test "$CC" = "$compiler"
+      "$compiler" --version; "$compiler" -dumpmachine | grep -F linux-musl
+      cat "$compiler.cfg"
       rustup toolchain install "$TC" --profile minimal --no-self-update --component rust-src --component llvm-tools
       rustup run "$TC" rustc -vV | tee /state/rustc.txt
       grep -Fx "commit-hash: 5b7b37aefcb5b2fba3c2392bc9065b9e4602d494" /state/rustc.txt
@@ -100,7 +105,20 @@ oracle)
     -v "$repo:/src-ro:ro" -v "$state:/state" -v "$out:/out" \
     "$rust" sh -ec '
       unset RUSTC RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_ENCODED_RUSTFLAGS
-      export RUSTFLAGS="-C target-feature=+crt-static"
+      compiler=/opt/llvm-musl/bin/clang
+      crt="/usr/lib/musl-crt/$RUST_TARGET"
+      linker=/opt/mold/bin/mold
+      test "$(command -v clang)" = "$compiler"
+      test "$CC" = "$compiler"
+      test -x "$linker" && test -f "$crt/crtbeginS.o" && test -f /usr/lib/Scrt1.o && test -f /usr/lib/libc.a
+      "$compiler" --version; "$compiler" -dumpmachine | grep -F linux-musl
+      cat "$compiler.cfg"; "$linker" --version
+      sha256sum "$compiler" "$linker" "$crt/crtbeginS.o" /usr/lib/Scrt1.o /usr/lib/libc.a
+      printf "%s\n" "int main(void) { return 0; }" > /tmp/musl-link-probe.c
+      "$compiler" --target="$RUST_TARGET" "-B$crt" "-L$crt" --ld-path="$linker" -static /tmp/musl-link-probe.c -o /tmp/musl-link-probe
+      verify-static-elf /tmp/musl-link-probe
+      /tmp/musl-link-probe
+      export RUSTFLAGS="-L native=$crt -L native=/usr/lib -C linker=$compiler -C link-arg=-B$crt -C link-arg=--ld-path=$linker -C target-feature=+crt-static"
       rustup run "$TC" rustc -vV
       rustup run "$TC" cargo build --locked --offline --release --target "$RUST_TARGET" \
         --manifest-path /src-ro/tools/qualification/oracle/Cargo.toml
@@ -139,16 +157,29 @@ peer)
   # network access in the disposable peer build. Signature or package
   # admission failure is an explicit TLS peer blocker.
   docker run --rm --pull never --platform "$platform" --network none \
-    -e ARCH -e EXPECTED_UNAME \
+    -e ARCH -e EXPECTED_UNAME -e RUST_TARGET \
     -v "$state/inputs:/inputs:ro" -v "$out:/out" "$rust" sh -ec '
       test "$(uname -m)" = "$EXPECTED_UNAME"
       apk add --no-network /inputs/perl-5.42.3-r0.apk /inputs/libbz2-1.0.8-r6.apk /inputs/zlib-1.4-r0.apk
-      command -v perl; perl -v; command -v cc; command -v make
+      command -v perl; perl -v; command -v make
+      compiler=/opt/llvm-musl/bin/clang
+      crt="/usr/lib/musl-crt/$RUST_TARGET"
+      linker=/opt/mold/bin/mold
+      test "$(command -v clang)" = "$compiler"
+      test "$CC" = "$compiler"
+      test -x "$linker" && test -f "$crt/crtbeginS.o" && test -f /usr/lib/Scrt1.o && test -f /usr/lib/libc.a
+      "$compiler" --version; "$compiler" -dumpmachine | grep -F linux-musl
+      cat "$compiler.cfg"; "$linker" --version
+      sha256sum "$compiler" "$linker" "$crt/crtbeginS.o" /usr/lib/Scrt1.o /usr/lib/libc.a
+      printf "%s\n" "int main(void) { return 0; }" > /tmp/musl-link-probe.c
+      "$compiler" --target="$RUST_TARGET" "-B$crt" "-L$crt" --ld-path="$linker" -static /tmp/musl-link-probe.c -o /tmp/musl-link-probe
+      verify-static-elf /tmp/musl-link-probe
+      /tmp/musl-link-probe
       mkdir /workpeer; cd /workpeer
       tar -xzf /inputs/openssl-3.6.5.tar.gz
       cd openssl-3.6.5
       if [ "$ARCH" = amd64 ]; then target=linux-x86_64; else target=linux-aarch64; fi
-      CC=cc ./Configure "$target" no-shared no-tests no-docs no-dso no-module no-legacy -static \
+      CC="$compiler" AR=/opt/llvm-musl/bin/llvm-ar RANLIB=/opt/llvm-musl/bin/llvm-ranlib LDFLAGS="-B$crt -L$crt --ld-path=$linker" ./Configure "$target" no-shared no-tests no-docs no-dso no-module no-legacy -static \
         --prefix=/opt/bpoz-peer
       make -j4 build_sw
       verify-static-elf apps/openssl

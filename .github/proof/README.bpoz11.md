@@ -49,3 +49,19 @@ The hosted runner's co-tenancy is unknown. Timing qualification is held,
 not claimed: the exact artifact and commands are retained for a quiet
 native host, with separate owner review and formal timing/security policy.
 A green correctness proof is not blanket production approval.
+
+## First AMD64 run and wrapper-only repair
+
+Run 52232455871, AMD64 job 161523149524, artifact 18024273006: exact
+source/toolchain setup, native crypto/ACVP/CAVP and ReleaseFast vector/raw
+native differential lanes passed. Rust acquisition and OpenSSL peer
+both stopped at `command -v cc` (exit 127 after pinned rustup/Perl
+observation). Actual independent comparison and TLS were not run.
+The existing pinned musl image's authenticated public config history
+shows CC=/opt/llvm-musl/bin/clang, native CARGO_TARGET linker env,
+/usr/lib/musl-crt/<native-musl-target>, /usr/lib/libc.a and native CRT
+objects copied from pinned musl source, clang.cfg with -B/-L, and
+/opt/mold/bin/mold. Retry uses those exact paths, verifies version,
+configuration, hashes, musl host, static ELF compile/link execution,
+and Rust native linker flags. It preserves exact sources, all original
+input pins, checks and timing hold; no ambient cc/GNU fallback.
