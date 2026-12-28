@@ -6058,3 +6058,25 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+local/bpoz301-module-collections/map-return	local:cases/bpoz301/module-collections/map-return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-param	local:cases/bpoz301/module-collections/map-param/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/set-return	local:cases/bpoz301/module-collections/set-return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/set-param	local:cases/bpoz301/module-collections/set-param/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/nested-map	local:cases/bpoz301/module-collections/nested-map/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/nested-map/frames	local:cases/bpoz301/module-collections/nested-map/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/wrong-map-value	local:cases/bpoz301/module-collections/wrong-map-value/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/wrong-map-key	local:cases/bpoz301/module-collections/wrong-map-key/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/wrong-map-return	local:cases/bpoz301/module-collections/wrong-map-return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/wrong-set	local:cases/bpoz301/module-collections/wrong-set/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-return-width	local:cases/bpoz301/module-collections/map-return-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-return-width/frames	local:cases/bpoz301/module-collections/map-return-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-param-width	local:cases/bpoz301/module-collections/map-param-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-param-width/frames	local:cases/bpoz301/module-collections/map-param-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-uint-param	local:cases/bpoz301/module-collections/map-uint-param/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-result	local:cases/bpoz301/module-collections/map-result/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-result/frames	local:cases/bpoz301/module-collections/map-result/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-error	local:cases/bpoz301/module-collections/map-error/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-error/frames	local:cases/bpoz301/module-collections/map-error/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-mutation	local:cases/bpoz301/module-collections/map-mutation/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-mutation/frames	local:cases/bpoz301/module-collections/map-mutation/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-optionals	local:cases/bpoz301/module-collections/map-optionals/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
