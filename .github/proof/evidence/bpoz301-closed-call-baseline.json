@@ -1,0 +1,714 @@
+{
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "kind": "published Rust xsh semantic comparator (not fresh qualification reference)"
+  },
+  "candidate": {
+    "revision": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+    "sha256": "85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8",
+    "run": 52228230093,
+    "kind": "old exact-source diagnostic candidate, not proposed source"
+  },
+  "env": {
+    "XSH_PREPARED_CACHE": "off"
+  },
+  "rows": [
+    {
+      "name": "original",
+      "frames": false,
+      "source_sha256": "71fbb4550b15dc88d0324fc0e473d2acc00ee7e183059a361b284033a98c582d",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "a215 5\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 5, instruction 4: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "original",
+      "frames": true,
+      "source_sha256": "71fbb4550b15dc88d0324fc0e473d2acc00ee7e183059a361b284033a98c582d",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "a215 5\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 5, instruction 4: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "local",
+      "frames": false,
+      "source_sha256": "ea0579eb050cc4ff7c0c5ed0aecdada1b6a47462d8bb9fa0fb0de640038f47cd",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 7: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "neg",
+      "frames": false,
+      "source_sha256": "f82dd06b5b81b76fe50383c1fb54a4e9ad3c6607fe85decc1fa685d1f0edda73",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print part(x)\n        ^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:14\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "named",
+      "frames": false,
+      "source_sha256": "e900bc874434d18fb2d2cacc4690f0a6c33d2ee5f1a26b86c962e49d365f80dc",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 7: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "named-neg",
+      "frames": false,
+      "source_sha256": "26c224e5f9769ff6fc6168fade1146d2b5775ad2e0e084aa5fbbd8ce83dd02c4",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print part(v: x)\n        ^^^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:17\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "record",
+      "frames": false,
+      "source_sha256": "50a1127cec9726bb2c9eea7a65dad256a4f109911c7d7084eb9223b5cec3eb2c",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "list",
+      "frames": false,
+      "source_sha256": "af2d47c4eeb81506b39d310e818696f7787d5f34ef59fc0ac4c8dc65d04cb587",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 10: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "optional",
+      "frames": false,
+      "source_sha256": "16380b729d4e296e38900bb1e8d4f975eba74f1d3066725b47dae9b62b9c4c81",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "6\n1\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 7: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "optional-neg",
+      "frames": false,
+      "source_sha256": "f944e10d104320b7a63122d6abcfe3e6ddfaa31e1c185d2b284643384700fed5",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt?, found Int\n  $TMP/case.xsh:4:7\n  print f(x)\n        ^^^^\nerr: type-error: lowered call expected UInt?, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:11\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "effects",
+      "frames": false,
+      "source_sha256": "e4632e27b96b86b9026848512f64e62ddf7900bb390fd0f9d0c73f79b96112dd",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "b\na\n",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print f(b: note(\"b\", 2), a: note(\"a\", -1))\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:43\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 11: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "effects",
+      "frames": true,
+      "source_sha256": "e4632e27b96b86b9026848512f64e62ddf7900bb390fd0f9d0c73f79b96112dd",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "b\na\n",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print f(b: note(\"b\", 2), a: note(\"a\", -1))\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:43\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 11: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "spread",
+      "frames": false,
+      "source_sha256": "7e3e6618c7a86d851dd4258212702b348dc2cbac2e790ef2f75916351961c46c",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "7\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 12: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "spread",
+      "frames": true,
+      "source_sha256": "7e3e6618c7a86d851dd4258212702b348dc2cbac2e790ef2f75916351961c46c",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "7\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 12: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "contra",
+      "frames": false,
+      "source_sha256": "ac7ee8a4567acde399b5e170d72ffb3c3d261956d0b4fc75e14e0058b2a6572d",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: `invoke_value` does not fit `pure(n: Int) [] -> UInt`: parameter `n` has type UInt, expected Int\n  $TMP/case.xsh:2:31\n  let f: pure(n: Int) -> UInt = invoke_value\n                                ^^^^^^^^^^^^ `invoke_value` does not fit `pure(n: Int) [] -> UInt`: parameter `n` has type UInt, expected Int\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: `invoke_value` does not fit `pure(n: Int) [] -> UInt`: parameter `n` has type UInt, expected Int\n  $TMP/case.xsh:2:31\n  let f: pure(n: Int) -> UInt = invoke_value\n                                ^^^^^^^^^^^^ `invoke_value` does not fit `pure(n: Int) [] -> UInt`: parameter `n` has type UInt, expected Int\n"
+        }
+      ]
+    },
+    {
+      "name": "str",
+      "frames": false,
+      "source_sha256": "34099894198fd4d071de109b1557a44b831090da25df200c1e7e3a3a55c3a05d",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $TMP/case.xsh:3:12\n  print part(\"2\")\n             ^^^ expected UInt, found Str\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $TMP/case.xsh:3:12\n  print part(\"2\")\n             ^^^ expected UInt, found Str\n"
+        }
+      ]
+    },
+    {
+      "name": "optional-held",
+      "frames": false,
+      "source_sha256": "3cafac5abed7b77f1752866556c5457915baa35a893b3fe9618a49a1292d1fe2",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $TMP/case.xsh:4:9\n  print f(x)\n          ^ expected UInt?, found Int?\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $TMP/case.xsh:4:9\n  print f(x)\n          ^ expected UInt?, found Int?\n"
+        }
+      ]
+    },
+    {
+      "name": "direct-neg",
+      "frames": false,
+      "source_sha256": "d7ba87cdf82c0c37e4d88323b297037659028a52fee18a286f786d2eef1d190b",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:3:7\n  print half(x)\n        ^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:3:7-3:14\n"
+        },
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:3:7\n  print half(x)\n        ^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:3:7-3:14\n"
+        }
+      ]
+    },
+    {
+      "name": "nominal-width",
+      "frames": false,
+      "source_sha256": "510f604c9bada0177cea4c3d7b8749f1a2e8d006a14b80b97e941784bff160bd",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "4\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 9: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "nominal-width",
+      "frames": true,
+      "source_sha256": "510f604c9bada0177cea4c3d7b8749f1a2e8d006a14b80b97e941784bff160bd",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "4\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 9: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "mutated-first",
+      "frames": false,
+      "source_sha256": "ad1079742adf05bf6e4b82b3256831b9b5e4c8f2e0ab46e338838ddcacfeb29c",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "5\n7\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "record-neg",
+      "frames": false,
+      "source_sha256": "33b200a1e8508de23e16042c73a142c960e4a660b9e6022701d4299701e0334b",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:5:7\n  print p.run(x)\n        ^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:5:7-5:15\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 9: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "record-neg",
+      "frames": true,
+      "source_sha256": "33b200a1e8508de23e16042c73a142c960e4a660b9e6022701d4299701e0334b",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:5:7\n  print p.run(x)\n        ^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:5:7-5:15\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 9: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "list-neg",
+      "frames": false,
+      "source_sha256": "53b72f083f089c09497f7bf9734a00fb1772c42c2c2bdb7c9d24ea0bb5206981",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print p[0](x)\n        ^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:14\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 11: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "list-neg",
+      "frames": true,
+      "source_sha256": "53b72f083f089c09497f7bf9734a00fb1772c42c2c2bdb7c9d24ea0bb5206981",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print p[0](x)\n        ^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:14\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 11: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "optional-callback",
+      "frames": false,
+      "source_sha256": "7260496badf9eb6c87eb4fcc9fb6c1489d8567648afb53c2c7b860243e0f1884",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 13: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "optional-callback",
+      "frames": true,
+      "source_sha256": "7260496badf9eb6c87eb4fcc9fb6c1489d8567648afb53c2c7b860243e0f1884",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 13: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "uint-proc",
+      "frames": false,
+      "source_sha256": "a8533186a13b37a2f6e07808cab98c744f307e9acc0f7d0863485f54a48f9849",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "body\n6\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 7: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "uint-proc-neg",
+      "frames": false,
+      "source_sha256": "8dda8e4156e7b5b501adc359d8bd8b0b67303d44ca044ef0f230244315891904",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print f(x)\n        ^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:11\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "uint-proc-neg",
+      "frames": true,
+      "source_sha256": "8dda8e4156e7b5b501adc359d8bd8b0b67303d44ca044ef0f230244315891904",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print f(x)\n        ^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:11\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "positive-named-order",
+      "frames": false,
+      "source_sha256": "a7751365c2b68005a26114338c6a3889fa327f09111a04396c220596e2cc6ab9",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "b\na\n12\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 10: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "typed-control",
+      "frames": false,
+      "source_sha256": "67c67a5a808abd9a8f61569fde63ce66c93da25b6d409075b90a6f2a47891285",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "receiver-snapshot",
+      "frames": false,
+      "source_sha256": "acbc0f1422d62c206a79b7264080681658fc64e90c7ef0439214c73d766fec3a",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "12\n21\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "receiver-snapshot",
+      "frames": true,
+      "source_sha256": "acbc0f1422d62c206a79b7264080681658fc64e90c7ef0439214c73d766fec3a",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "12\n21\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "local-mutation",
+      "frames": false,
+      "source_sha256": "da91b284cfeebd9f614dac0fb437a52fc4c8578a56c31650a66d13d295f65455",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "5\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 2, instruction 11: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "local-mutation",
+      "frames": true,
+      "source_sha256": "da91b284cfeebd9f614dac0fb437a52fc4c8578a56c31650a66d13d295f65455",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "5\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 2, instruction 11: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "optional-callback-none",
+      "frames": false,
+      "source_sha256": "0e1871ad5c94957ee93cc147c6c17f32f8162fce6839a3f7f576117d1a4d1491",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "none\n",
+          "stderr": ""
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 13: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    },
+    {
+      "name": "uint-signed-first-fault",
+      "frames": false,
+      "source_sha256": "89c47c10c160d043b0fe17d35018c24ce05cbd08ed5e17feba0f51166c74f21b",
+      "results": [
+        {
+          "status": 3,
+          "stdout": "a\nb\n",
+          "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  $TMP/case.xsh:4:7\n  print f(a: note(\"a\", -1), b: note(\"b\", -2))\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: $PRODUCT\nat $TMP/case.xsh:4:7-4:44\n"
+        },
+        {
+          "status": 70,
+          "stdout": "",
+          "stderr": "error: indexed program failed verification: function 0, instruction 12: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        }
+      ]
+    }
+  ],
+  "residual": [
+    {
+      "source": "type A = {n: UInt}\npure invoke_value(row: A) -> UInt { row.n }\nlet f: pure(row: A) -> UInt = invoke_value\nlet n: Int = 4\nprint f({n: n})\n",
+      "name": "record-convert",
+      "results": [
+        [
+          0,
+          "4\n",
+          ""
+        ],
+        [
+          70,
+          "",
+          "error: indexed program failed verification: function 0, instruction 8: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        ]
+      ]
+    },
+    {
+      "source": "type A = {n: UInt}\npure invoke_value(row: A) -> UInt { row.n }\nlet f: pure(row: A) -> UInt = invoke_value\nlet n: Int = -4\nprint f({n: n})\n",
+      "name": "record-convert-neg",
+      "results": [
+        [
+          3,
+          "",
+          "err[runtime.error]: lowered call expected A, found Record\n  $TMP/case.xsh:5:7\n  print f({n: n})\n        ^^^^^^^^^\nerr: type-error: lowered call expected A, found Record\nexecutable: /workspace/scratch/6e35abd95a32/singularity-b-qual/xts-bin/xsh\nat $TMP/case.xsh:5:7-5:16\n"
+        ],
+        [
+          70,
+          "",
+          "error: indexed program failed verification: function 0, instruction 9: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        ]
+      ]
+    },
+    {
+      "source": "nominal type Wide = {n: Str, label: Str}\ntype Narrow = {n: Int}\npure invoke_value(row: Narrow) -> Int { row.n }\nlet f: pure(row: Narrow) -> Int = invoke_value\nlet x = Wide(n: \"4\", label: \"z\")\nprint f(x)\n",
+      "name": "nominal-wrong",
+      "results": [
+        [
+          2,
+          "",
+          "err[check.type-mismatch]: type mismatch\n  $TMP/case.xsh:6:9\n  print f(x)\n          ^ expected Record, found Wide\n"
+        ],
+        [
+          2,
+          "",
+          "err[zxsh.unsupported]: a record of a different shape here is not supported by zxsh yet\n  $TMP/case.xsh:6:9\n  print f(x)\n          ^ unsupported\n"
+        ]
+      ]
+    }
+  ]
+}

@@ -5074,6 +5074,33 @@ const Lowerer = struct {
         return self.facts.eager_result_uses.contains(operand.id);
     }
 
+    // Closed callable slots carry the exact selected signature. Evaluate and
+    // snapshot every explicit operand first, then materialize the signature's
+    // guarded scalar/nominal argument types in parameter order, just as a
+    // direct call does. The verifier continues to require typed input slots.
+    fn closedCallArguments(self: *Lowerer, receiver: u32, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource, at: Span) Error![]u32 {
+        const view = self.facts.table.view();
+        const signature = view.desc(self.slots.items[receiver]).callable;
+        const args = try self.arena.dupe(u32, try self.argumentsWithMode(positional, named, plan, .snapshot));
+        std.debug.assert(args.len == signature.params.len);
+        for (args, signature.params) |*arg, parameter| {
+            const held = self.slots.items[arg.*];
+            const want = parameter.ty;
+            if (view.nominal(held) != null and view.recordWidthFits(held, view.present(want))) {
+                const converted = try self.temp(want);
+                try self.emit(.{ .op = .record_view, .a = converted, .b = arg.* });
+                arg.* = converted;
+            } else if (view.present(want) == .uint and held == .int) {
+                const expected = if (want == .uint) "UInt" else "UInt?";
+                const message = try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found Int", .{expected}));
+                const converted = try self.temp(.uint);
+                try self.emit(.{ .op = .require_uint, .a = converted, .b = arg.*, .c = message + 2, .span = try self.span(at) });
+                arg.* = converted;
+            }
+        }
+        return args;
+    }
+
     fn closedCall(self: *Lowerer, e: *const ast.Expr, receiver_ref: check.Ref, plan: ?[]const check.ArgSource) Error!u32 {
         const receiver = try self.read(receiver_ref, e.span);
         const narrowed_type = self.facts.table.view().present(self.slots.items[receiver]);
@@ -5087,7 +5114,7 @@ const Lowerer = struct {
             break :snapshot slot;
         };
         const call = e.patternArguments().?;
-        const args = try self.arguments(call.args, call.named, plan);
+        const args = try self.closedCallArguments(value, call.args, call.named, plan, e.span);
         var operands: std.ArrayList(u32) = .empty;
         try operands.append(self.arena, value);
         try operands.appendSlice(self.arena, args);
@@ -6016,8 +6043,8 @@ const Lowerer = struct {
                         const callable = try self.temp(view.desc(record_type).record[index].ty);
                         try self.emit(.{ .op = .field_get, .a = callable, .b = record, .c = index, .span = try self.span(e.span) });
                         break :field callable;
-                    } else try self.expr(m.receiver);
-                    const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
+                    } else try self.lowerGivenArgument(m.receiver, .snapshot);
+                    const args = try self.closedCallArguments(receiver, m.args, m.named, self.facts.call_plans.get(e.id).?, e.span);
                     var operands: std.ArrayList(u32) = .empty;
                     try operands.append(self.arena, receiver);
                     try operands.appendSlice(self.arena, args);
