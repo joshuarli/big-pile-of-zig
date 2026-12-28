@@ -1,0 +1,9 @@
+# BPOZ-11 native primitive proof: successful peers, oracle-boundary defect
+
+Source `1eff127617f1861dfbb416c9098407befc218a6e`; workflow `1fb143c57221eca6f3a7f27c16cc7bb1812b310c`; run 52235728414.
+
+AMD64 original ZIP artifact 18026741599 (7,666,963 bytes; SHA-256 `59fea20c2de93d4b2691fd65c7616c6d3ed261c298dee8bbd0f4262ae0640e38`) and all 32 manifest files were independently verified. The native provider/ACVP/CAVP suite passed (65 passed, 11 skipped); native vector suite passed (4742 passed, 294 explicit skips). The exact pinned static-musl Rust oracle built and ran offline. Its corrected strict result comparator reported 3605/3611 exact values, six mismatches. All six were maximal HKDF lengths (three SHA256 8160 and three SHA512 16320 bytes). The independently implemented RFC 5869 HMAC expansion in `hkdf_independent.py` reproduces all 163 native HKDF values, including these six, and rejects lengths above 255 blocks. The pinned Graviola test wrapper incorrectly rejects block255 because it increments its u8 counter after the last block even when complete; that is not a provider defect. The separately staged correction is `0990320b6df3eaca5c725616cfce1813b7347541`, **not yet compiled**. A new actual dual-native proof with exact source is required.
+
+Static-musl pinned OpenSSL3.6.5 peer built via pinned LLVM/mold and bundled Zig UAPI, verified without bypass, and provides mldsa65. Actual AMD64 TLS suite passed 1087/1102 (15 skips), interoperability 28/29 (one skip), fixture suite 10/10, including all six explicit Ed25519/ML-DSA mutual client/server tests. Timing HELD, no production owner sign-off.
+
+ARM64 is still running; its independent receipt will be added. Reproduce HKDF attribution with `python3 hkdf_independent.py amd64.zip` (test-only host Python stdlib; no product dependency).
