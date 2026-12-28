@@ -42,7 +42,7 @@ fn failure(kind: []const u8, message: []const u8) Table {
 }
 
 fn widthFailure(arena: std.mem.Allocator, found: usize, expected: usize) error{OutOfMemory}!Table {
-    return failure("CodecError.Syntax", try std.fmt.allocPrint(arena, "record has {d} field{s}, expected {d}", .{ found, if (found == 1) "" else "s", expected }));
+    return failure("CodecError.Syntax", try arena.print("record has {d} field{s}, expected {d}", .{ found, if (found == 1) "" else "s", expected }));
 }
 
 /// Decode a whole table. With headers the first row names each record's
@@ -70,7 +70,7 @@ pub fn decode(arena: std.mem.Allocator, text: []const u8, format: Format, delimi
     for (header, columns, 0..) |field, *column, index| {
         column.* = field orelse "\\N";
         for (columns[0..index]) |previous| {
-            if (std.mem.eql(u8, previous, column.*)) return failure("CodecError.DuplicateKey", try std.fmt.allocPrint(arena, "duplicate header `{s}`", .{column.*}));
+            if (std.mem.eql(u8, previous, column.*)) return failure("CodecError.DuplicateKey", try arena.print("duplicate header `{s}`", .{column.*}));
         }
     }
     return .{ .records = .{ .columns = columns, .rows = rows.items[1..] } };
@@ -109,7 +109,7 @@ fn unsupported(message: []const u8) Encoded {
 fn cellFailure(arena: std.mem.Allocator, cell: Cell, format: Format) error{OutOfMemory}!?Encoded {
     return switch (cell) {
         .nested => unsupported("CSV fields cannot hold maps or sequences"),
-        .bytes => unsupported(try std.fmt.allocPrint(arena, "Bytes is not representable in {s}", .{@tagName(format)})),
+        .bytes => unsupported(try arena.print("Bytes is not representable in {s}", .{@tagName(format)})),
         .text, .null => null,
     };
 }
@@ -127,7 +127,7 @@ const Writer = struct {
     options: EncodeOptions,
 
     fn line(self: *Writer, cells: []const Cell) error{OutOfMemory}!?Encoded {
-        if (cells.len == 1 and (cells[0] == .null and self.options.format == .csv or cells[0] == .text and cells[0].text.len == 0)) {
+        if (cells.len == 1 and ((cells[0] == .null and self.options.format == .csv) or (cells[0] == .text and cells[0].text.len == 0))) {
             if (self.options.format == .tsv) return unsupported("a record with a single empty field needs quotes");
             try self.out.appendSlice(self.arena, "\"\"\n");
             return null;
@@ -156,7 +156,7 @@ const Writer = struct {
             return;
         }
         const escaped = self.options.escape_formulas and formula(text);
-        const quoted = escaped or std.mem.indexOfAny(u8, text, &.{ self.options.delimiter, '"', '\n', '\r' }) != null;
+        const quoted = escaped or std.mem.findAny(u8, text, &.{ self.options.delimiter, '"', '\n', '\r' }) != null;
         if (!quoted) return self.out.appendSlice(self.arena, text);
         try self.out.append(self.arena, '"');
         if (escaped) try self.out.append(self.arena, '\'');
@@ -174,7 +174,7 @@ pub fn encode(arena: std.mem.Allocator, rows: ?[]const Row, options: EncodeOptio
     if (options.columns) |columns| {
         for (columns, 0..) |column, index| {
             for (columns[0..index]) |previous| {
-                if (std.mem.eql(u8, previous, column)) return .{ .failed = .{ .kind = "CodecError.Options", .message = try std.fmt.allocPrint(arena, "duplicate column `{s}`", .{column}) } };
+                if (std.mem.eql(u8, previous, column)) return .{ .failed = .{ .kind = "CodecError.Options", .message = try arena.print("duplicate column `{s}`", .{column}) } };
             }
         }
     }
@@ -194,7 +194,7 @@ pub fn encode(arena: std.mem.Allocator, rows: ?[]const Row, options: EncodeOptio
             if (options.columns != null) return unsupported("explicit CSV columns require record rows");
             for (cells) |cell| if (try cellFailure(arena, cell, options.format)) |refused| return refused;
             if (list_width) |width| {
-                if (cells.len != width) return unsupported(try std.fmt.allocPrint(arena, "record has {d} fields, expected {d}", .{ cells.len, width }));
+                if (cells.len != width) return unsupported(try arena.print("record has {d} fields, expected {d}", .{ cells.len, width }));
             } else list_width = cells.len;
             if (try writer.line(cells)) |refused| return refused;
         },
@@ -202,7 +202,7 @@ pub fn encode(arena: std.mem.Allocator, rows: ?[]const Row, options: EncodeOptio
             const known = columns orelse blk: {
                 for (record.names, 0..) |name, index| {
                     for (record.names[0..index]) |previous| {
-                        if (std.mem.eql(u8, previous, name)) return .{ .failed = .{ .kind = "CodecError.DuplicateKey", .message = try std.fmt.allocPrint(arena, "duplicate field `{s}`", .{name}) } };
+                        if (std.mem.eql(u8, previous, name)) return .{ .failed = .{ .kind = "CodecError.DuplicateKey", .message = try arena.print("duplicate field `{s}`", .{name}) } };
                     }
                 }
                 for (record.cells) |cell| if (try cellFailure(arena, cell, options.format)) |refused| return refused;
@@ -221,14 +221,14 @@ pub fn encode(arena: std.mem.Allocator, rows: ?[]const Row, options: EncodeOptio
             for (record.names, record.cells) |name, cell| {
                 const index = for (known, 0..) |column, at| {
                     if (std.mem.eql(u8, column, name)) break at;
-                } else return unsupported(try std.fmt.allocPrint(arena, "field `{s}` is not a column", .{name}));
-                if (seen[index]) return .{ .failed = .{ .kind = "CodecError.DuplicateKey", .message = try std.fmt.allocPrint(arena, "duplicate field `{s}`", .{name}) } };
+                } else return unsupported(try arena.print("field `{s}` is not a column", .{name}));
+                if (seen[index]) return .{ .failed = .{ .kind = "CodecError.DuplicateKey", .message = try arena.print("duplicate field `{s}`", .{name}) } };
                 seen[index] = true;
                 if (try cellFailure(arena, cell, options.format)) |refused| return refused;
                 ordered.items[index] = cell;
             }
             for (seen, known) |present, name| {
-                if (!present) return unsupported(try std.fmt.allocPrint(arena, "record is missing column `{s}`", .{name}));
+                if (!present) return unsupported(try arena.print("record is missing column `{s}`", .{name}));
             }
             if (try writer.line(ordered.items)) |refused| return refused;
         },
@@ -246,4 +246,18 @@ test "csv decodes quoted fields and reports the reference's failures" {
     try std.testing.expectEqualStrings("record has 1 field, expected 2", width.failed.message);
     const encoded = try encode(arena, &.{.{ .list = &.{ .{ .text = "=1" }, .null } }}, .{ .format = .csv, .delimiter = ',', .escape_formulas = true });
     try std.testing.expectEqualStrings("\"'=1\",\n", encoded.text);
+}
+
+test "single null and empty text have distinct CSV and TSV record encodings" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const csv: EncodeOptions = .{ .format = .csv, .delimiter = ',' };
+    const tsv: EncodeOptions = .{ .format = .tsv, .delimiter = '\t' };
+    const null_row: []const Row = &.{.{ .list = &.{.null} }};
+    const empty_row: []const Row = &.{.{ .list = &.{.{ .text = "" }} }};
+    try std.testing.expectEqualStrings("\"\"\n", (try encode(arena, null_row, csv)).text);
+    try std.testing.expectEqualStrings("\"\"\n", (try encode(arena, empty_row, csv)).text);
+    try std.testing.expectEqualStrings("\\N\n", (try encode(arena, null_row, tsv)).text);
+    try std.testing.expectEqualStrings("a record with a single empty field needs quotes", (try encode(arena, empty_row, tsv)).failed.message);
 }
