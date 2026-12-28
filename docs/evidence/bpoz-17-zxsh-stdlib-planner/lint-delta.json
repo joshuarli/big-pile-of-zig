@@ -1,0 +1,249 @@
+{
+  "baseline": 2383,
+  "candidate": 2189,
+  "removed": [
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'StringArrayHashMapUnmanaged' is deprecated: Deprecated; use `array_hash_map.String`.",
+      "n": 3
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+      "n": 16
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'allocPrintSentinel' is deprecated: Deprecated in favor of `Allocator.printSentinel`.",
+      "n": 8
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+      "n": 11
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'bufPrintSentinel' is deprecated: Deprecated in favor of `mem.printSentinel`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'indexOf' is deprecated: Deprecated in favor of `find`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+      "n": 2
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+      "n": 3
+    },
+    {
+      "rule": "Z011",
+      "path": "archive_extract.zig",
+      "message": "'max_path_bytes' is deprecated: Deprecated, use `std.Io.Dir.max_path_bytes`.",
+      "n": 2
+    },
+    {
+      "rule": "Z011",
+      "path": "host_http.zig",
+      "message": "'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+      "n": 24
+    },
+    {
+      "rule": "Z011",
+      "path": "host_http.zig",
+      "message": "'allocPrintSentinel' is deprecated: Deprecated in favor of `Allocator.printSentinel`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "host_http.zig",
+      "message": "'indexOf' is deprecated: Deprecated in favor of `find`.",
+      "n": 3
+    },
+    {
+      "rule": "Z011",
+      "path": "host_http.zig",
+      "message": "'indexOfAny' is deprecated: Deprecated in favor of `findAny`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "host_http.zig",
+      "message": "'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+      "n": 4
+    },
+    {
+      "rule": "Z011",
+      "path": "host_http.zig",
+      "message": "'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+      "n": 2
+    },
+    {
+      "rule": "Z011",
+      "path": "host_http.zig",
+      "message": "'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+      "n": 9
+    },
+    {
+      "rule": "Z011",
+      "path": "host_process.zig",
+      "message": "'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+      "n": 8
+    },
+    {
+      "rule": "Z011",
+      "path": "host_process.zig",
+      "message": "'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+      "n": 9
+    },
+    {
+      "rule": "Z011",
+      "path": "host_process.zig",
+      "message": "'bufPrintSentinel' is deprecated: Deprecated in favor of `mem.printSentinel`.",
+      "n": 4
+    },
+    {
+      "rule": "Z011",
+      "path": "host_process.zig",
+      "message": "'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+      "n": 3
+    },
+    {
+      "rule": "Z011",
+      "path": "host_process.zig",
+      "message": "'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "host_process.zig",
+      "message": "'lastIndexOf' is deprecated: Deprecated in favor of `find`.",
+      "n": 2
+    },
+    {
+      "rule": "Z011",
+      "path": "host_process.zig",
+      "message": "'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+      "n": 2
+    },
+    {
+      "rule": "Z011",
+      "path": "linux_storage_candidates.zig",
+      "message": "'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "linux_storage_candidates.zig",
+      "message": "'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "linux_storage_candidates.zig",
+      "message": "'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+      "n": 6
+    },
+    {
+      "rule": "Z011",
+      "path": "loader.zig",
+      "message": "'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+      "n": 8
+    },
+    {
+      "rule": "Z011",
+      "path": "loader.zig",
+      "message": "'indexOf' is deprecated: Deprecated in favor of `find`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "loader.zig",
+      "message": "'indexOfAny' is deprecated: Deprecated in favor of `findAny`.",
+      "n": 2
+    },
+    {
+      "rule": "Z011",
+      "path": "loader.zig",
+      "message": "'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+      "n": 3
+    },
+    {
+      "rule": "Z011",
+      "path": "loader.zig",
+      "message": "'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+      "n": 15
+    },
+    {
+      "rule": "Z011",
+      "path": "prepared_cache.zig",
+      "message": "'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+      "n": 8
+    },
+    {
+      "rule": "Z011",
+      "path": "prepared_cache.zig",
+      "message": "'bufPrintSentinel' is deprecated: Deprecated in favor of `mem.printSentinel`.",
+      "n": 1
+    },
+    {
+      "rule": "Z011",
+      "path": "prepared_cache.zig",
+      "message": "'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+      "n": 28
+    }
+  ],
+  "added": [],
+  "after_source_manifest": {
+    "archive_extract.zig": {
+      "before_git_blob": "4af18ea51fa08cdcc2afbb88abad1cb69c4e333b",
+      "after_git_blob": "80af2cb1a81a99f00a5a14ce6839f82c8c13614a",
+      "before_sha256": "19228b1dcc043b2477312e65bd13c203728a8176f2c0b3672acf40c14a7e9479",
+      "after_sha256": "ab161212ced480ba9c239118179ce9c562d576e78dba05b187b0365bb8fa49e2"
+    },
+    "host_http.zig": {
+      "before_git_blob": "cde44c7b4f4386f9a564abd547341a199587b3c3",
+      "after_git_blob": "ddd2c783d114e33934630e37ce7a161bc85a7310",
+      "before_sha256": "d368c4f0e5165e027421a4197a3a8d05ea3f15055fbb913f4d5371ecaf5686c7",
+      "after_sha256": "426ff4adf984cbc563f0f204f6b1aab22c882a56d7e2bbd7a973840f7e0add26"
+    },
+    "prepared_cache.zig": {
+      "before_git_blob": "9ddabcde230edddab03988b29ffaee1e6a98bdcf",
+      "after_git_blob": "d9c63e59b264da6bdbfdc61fbaa773dd9ff271de",
+      "before_sha256": "3786612afa7fecfab720198787b1d4773e30f5196ed1688469584cae0246cd4b",
+      "after_sha256": "aa64051f1214580f1925193e730449053a93a2edf2c2e3173193e4ca3eb09a02"
+    },
+    "loader.zig": {
+      "before_git_blob": "719355091929c73de936a89a33de40b5a74cacc0",
+      "after_git_blob": "630031066d927c58584f90a219220e8ec1fa8ea1",
+      "before_sha256": "8cada4c6a6ebd0fc5b00404864678de113d81b3d308f0ee595760c4ddc371b89",
+      "after_sha256": "818a30c31bcf602be0d09c6d3f6b24696f94eda670b346f4fc9fe4071bff61c3"
+    },
+    "host_process.zig": {
+      "before_git_blob": "dbe1c6302bcdccd015fc6f2e0910c03384854822",
+      "after_git_blob": "f7f36d85b9156aa214ecc32cfcf1306bcbb76e87",
+      "before_sha256": "a9f836a7f0f13820a55f6fc18384442f77766e9395fc62355f11d97b67749664",
+      "after_sha256": "7e5b80dac3e5a09675ff7afc4fd3068d7f5a7f763a07206a16073118be46d0ff"
+    },
+    "linux_storage_candidates.zig": {
+      "before_git_blob": "5cf230a11248e9f00c2e66ec5eebb9fa504a6f6b",
+      "after_git_blob": "ee8d457e680d1aab64bd70fc59908468b54c85d7",
+      "before_sha256": "d7dbb7fdf0849c44a856697f2dd148f80d758743f7253669af92d8c9eafafe11",
+      "after_sha256": "a76202474c2e173e095fd835d5e35634211a3709d0596c75a4fe0f6a585524f7"
+    }
+  }
+}

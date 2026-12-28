@@ -79,7 +79,7 @@ pub const Key = struct {
         const hex = std.fmt.bytesToHex(digest, .lower);
         var key = self;
         key.config_digest = digest;
-        key.file_path = try std.fmt.allocPrint(arena, "{s}/{s}.zxshprep", .{ self.dir, hex });
+        key.file_path = try arena.print("{s}/{s}.zxshprep", .{ self.dir, hex });
         return key;
     }
 };
@@ -95,19 +95,19 @@ pub fn resolveCacheDir(arena: std.mem.Allocator, env: *const std.process.Environ
     if (!std.mem.eql(u8, mode, "on") and !std.mem.eql(u8, mode, "1") and !std.mem.eql(u8, mode, "true")) return null;
     if (env.get("XSH_PREPARED_CACHE_RECEIPT") != null) return null;
     if (env.get("XSH_PREPARED_CACHE_DIR")) |explicit| {
-        if (explicit.len > 0 and std.fs.path.isAbsolute(explicit)) {
+        if (explicit.len > 0 and std.Io.Dir.path.isAbsolute(explicit)) {
             return arena.dupe(u8, explicit) catch null;
         }
         return null;
     }
     if (env.get("XDG_CACHE_HOME")) |xdg| {
-        if (xdg.len > 0 and std.fs.path.isAbsolute(xdg)) {
-            return std.fs.path.join(arena, &.{ xdg, "zxsh", "prepared" }) catch null;
+        if (xdg.len > 0 and std.Io.Dir.path.isAbsolute(xdg)) {
+            return std.Io.Dir.path.join(arena, &.{ xdg, "zxsh", "prepared" }) catch null;
         }
     }
     if (env.get("HOME")) |home| {
-        if (home.len > 0 and std.fs.path.isAbsolute(home)) {
-            return std.fs.path.join(arena, &.{ home, ".cache", "zxsh", "prepared" }) catch null;
+        if (home.len > 0 and std.Io.Dir.path.isAbsolute(home)) {
+            return std.Io.Dir.path.join(arena, &.{ home, ".cache", "zxsh", "prepared" }) catch null;
         }
     }
     return null;
@@ -155,7 +155,7 @@ fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8)
 /// The digest of the executable at `exe_path`, taken from the record in
 /// `cache_dir` while the file's identity, size and times still match it.
 fn recordedDigest(arena: std.mem.Allocator, cache_dir: []const u8, exe_path: [:0]const u8) ?[Hash.digest_length]u8 {
-    const id_path = std.fs.path.join(arena, &.{ cache_dir, ".exe-id-v1" }) catch null;
+    const id_path = std.Io.Dir.path.join(arena, &.{ cache_dir, ".exe-id-v1" }) catch null;
     const stat_key = readExeStatKey(exe_path);
     if (id_path) |path| if (stat_key) |sk| {
         if (verifyPrivateDir(cache_dir)) {
@@ -266,7 +266,7 @@ fn inputUnchanged(item: ManifestEntry, into: ?[]u8) bool {
     defer _ = std.c.close(fd);
 
     var link_buf: [32]u8 = undefined;
-    const link = std.fmt.bufPrintSentinel(&link_buf, "/proc/self/fd/{d}", .{fd}, 0) catch return false;
+    const link = std.mem.printSentinel(&link_buf, "/proc/self/fd/{d}", .{fd}, 0) catch return false;
     var canonical: [4096]u8 = undefined;
     const len = std.c.readlink(link.ptr, &canonical, canonical.len);
     if (len < 0 or !std.mem.eql(u8, canonical[0..@intCast(len)], item.canonical)) return false;
@@ -344,10 +344,10 @@ pub fn buildKey(
     const dir = resolveCacheDir(arena, env) orelse return null;
     const exe_digest = executableDigest(io, arena, dir) orelse return null;
     const cwd = std.process.currentPathAlloc(io, arena) catch return null;
-    const entry_abs = if (std.fs.path.isAbsolute(entry_path))
+    const entry_abs = if (std.Io.Dir.path.isAbsolute(entry_path))
         entry_path
     else
-        std.fs.path.resolve(arena, &.{ cwd, entry_path }) catch return null;
+        std.Io.Dir.path.resolve(arena, &.{ cwd, entry_path }) catch return null;
     const entry_canonical = std.Io.Dir.cwd().realPathFileAlloc(io, entry_abs, arena) catch entry_abs;
 
     var entry_text_digest: [Hash.digest_length]u8 = undefined;
@@ -375,8 +375,8 @@ pub fn buildKey(
     key_hash.final(&key_digest);
 
     const hex = std.fmt.bytesToHex(key_digest, .lower);
-    const filename = std.fmt.allocPrint(arena, "{s}.zxshprep", .{hex}) catch return null;
-    const file_path = std.fs.path.join(arena, &.{ dir, filename }) catch return null;
+    const filename = arena.print("{s}.zxshprep", .{hex}) catch return null;
+    const file_path = std.Io.Dir.path.join(arena, &.{ dir, filename }) catch return null;
 
     return .{
         .dir = dir,
@@ -1124,7 +1124,7 @@ fn loadEntry(arena: std.mem.Allocator, key: Key, validate_files: bool) ?CachedEn
 fn writeFileAtomic(arena: std.mem.Allocator, dst_path: []const u8, bytes: []const u8) void {
     const seq = tmp_counter.fetchAdd(1, .monotonic);
     const pid = std.c.getpid();
-    const tmp_path = std.fmt.allocPrint(arena, "{s}.tmp.{d}.{d}", .{ dst_path, pid, seq }) catch return;
+    const tmp_path = arena.print("{s}.tmp.{d}.{d}", .{ dst_path, pid, seq }) catch return;
     if (tmp_path.len >= 4096 or dst_path.len >= 4096) return;
 
     var tmp_z: [4096]u8 = undefined;
@@ -1266,11 +1266,11 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/helper.xsh", .data = dep_text });
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = entry_text });
     const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const main_path = try std.fs.path.join(arena, &.{ cwd, "main.xsh" });
-    const shadow_dir = try std.fs.path.join(arena, &.{ cwd, "shadow" });
-    const lib_dir = try std.fs.path.join(arena, &.{ cwd, "lib" });
-    const mod_path = try std.fmt.allocPrint(arena, "{s}:{s}", .{ shadow_dir, lib_dir });
-    const cache_dir = try std.fs.path.join(arena, &.{ cwd, "cache" });
+    const main_path = try std.Io.Dir.path.join(arena, &.{ cwd, "main.xsh" });
+    const shadow_dir = try std.Io.Dir.path.join(arena, &.{ cwd, "shadow" });
+    const lib_dir = try std.Io.Dir.path.join(arena, &.{ cwd, "lib" });
+    const mod_path = try arena.print("{s}:{s}", .{ shadow_dir, lib_dir });
+    const cache_dir = try std.Io.Dir.path.join(arena, &.{ cwd, "cache" });
 
     const loaded = (try loader.load(arena, testing.io, cwd, main_path, entry_text, mod_path)).loaded;
     const prepared = try zxsh.prepareLoaded(arena, loaded, .run);
@@ -1281,7 +1281,7 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     var text_digest: [Hash.digest_length]u8 = undefined;
     Hash.hash(entry_text, &text_digest, .{});
 
-    const cache_file = try std.fs.path.join(arena, &.{ cache_dir, "entry.zxshprep" });
+    const cache_file = try std.Io.Dir.path.join(arena, &.{ cache_dir, "entry.zxshprep" });
     const key: Key = .{
         .dir = cache_dir,
         .file_path = cache_file,
@@ -1378,7 +1378,7 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     try testing.expect(load(arena, key) != null);
 
     // Symlinked cache file fails closed (O_NOFOLLOW).
-    const link_path = try std.fs.path.join(arena, &.{ cache_dir, "symlink.zxshprep" });
+    const link_path = try std.Io.Dir.path.join(arena, &.{ cache_dir, "symlink.zxshprep" });
     var link_z: [4096]u8 = undefined;
     @memcpy(link_z[0..link_path.len], link_path);
     link_z[link_path.len] = 0;
@@ -1423,15 +1423,15 @@ test "prepared_cache follows redirected module, directory and config links" {
     // v3 repeats v1's bytes: a module is identified by its file, not its text.
     for ([_][]const u8{ "v1", "v2", "v3" }, [_]u8{ 1, 2, 1 }) |dir, version| {
         try tmp.dir.createDirPath(testing.io, dir);
-        const text = try std.fmt.allocPrint(arena, "##! Helper.\n## Version.\nexport pure version() -> Int {{ {d} }}\n", .{version});
-        try tmp.dir.writeFile(testing.io, .{ .sub_path = try std.fs.path.join(arena, &.{ dir, "helper.xsh" }), .data = text });
-        try tmp.dir.writeFile(testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}.ini", .{dir}), .data = try std.fmt.allocPrint(arena, "module_path = {s}\n", .{dir}) });
+        const text = try arena.print("##! Helper.\n## Version.\nexport pure version() -> Int {{ {d} }}\n", .{version});
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = try std.Io.Dir.path.join(arena, &.{ dir, "helper.xsh" }), .data = text });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = try arena.print("{s}.ini", .{dir}), .data = try arena.print("module_path = {s}\n", .{dir}) });
     }
     try tmp.dir.createDirPath(testing.io, "lib");
     try tmp.dir.createDirPath(testing.io, "empty");
 
-    const main_path = try std.fs.path.join(arena, &.{ cwd, "app", "main.xsh" });
-    const cache_dir = try std.fs.path.join(arena, &.{ cwd, "cache" });
+    const main_path = try std.Io.Dir.path.join(arena, &.{ cwd, "app", "main.xsh" });
+    const cache_dir = try std.Io.Dir.path.join(arena, &.{ cwd, "cache" });
     const Case = struct { link: []const u8, first: []const u8, redirects: []const []const u8, search: ?[]const u8 };
     for ([_]Case{
         .{ .link = "lib/helper.xsh", .first = "../v1/helper.xsh", .redirects = &.{ "../v2/helper.xsh", "../v3/helper.xsh", "missing" }, .search = "lib" },
@@ -1444,14 +1444,14 @@ test "prepared_cache follows redirected module, directory and config links" {
         const search = if (case.search) |list| search: {
             var dirs: std.ArrayList([]const u8) = .empty;
             var names = std.mem.splitScalar(u8, list, ':');
-            while (names.next()) |name| try dirs.append(arena, try std.fs.path.join(arena, &.{ cwd, name }));
+            while (names.next()) |name| try dirs.append(arena, try std.Io.Dir.path.join(arena, &.{ cwd, name }));
             break :search try std.mem.join(arena, ":", dirs.items);
         } else null;
         const loaded = (try loader.load(arena, testing.io, cwd, main_path, entry_text, search)).loaded;
         const program = (try zxsh.prepareLoaded(arena, loaded, .run)).program;
         const key: Key = .{
             .dir = cache_dir,
-            .file_path = try std.fmt.allocPrint(arena, "{s}/{d}.zxshprep", .{ cache_dir, i }),
+            .file_path = try arena.print("{s}/{d}.zxshprep", .{ cache_dir, i }),
             .exe_digest = @splat(0x11),
             .config_digest = @splat(0x22),
             .entry_text = entry_text,
@@ -1700,18 +1700,18 @@ test "prepared_cache takes source text from the inputs it checks" {
     try tmp.dir.createDirPath(testing.io, "lib");
     for ([_][]const u8{ "lib/first.xsh", "lib/second.xsh" }) |name| try tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = module });
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = text });
-    const main_path = try std.fs.path.join(arena, &.{ cwd, "main.xsh" });
-    const cache_dir = try std.fs.path.join(arena, &.{ cwd, "cache" });
+    const main_path = try std.Io.Dir.path.join(arena, &.{ cwd, "main.xsh" });
+    const cache_dir = try std.Io.Dir.path.join(arena, &.{ cwd, "cache" });
     const key: Key = .{
         .dir = cache_dir,
-        .file_path = try std.fs.path.join(arena, &.{ cache_dir, "entry.zxshprep" }),
+        .file_path = try std.Io.Dir.path.join(arena, &.{ cache_dir, "entry.zxshprep" }),
         .exe_digest = @splat(0x11),
         .config_digest = @splat(0x22),
         .entry_text = text,
         .entry_text_digest = @splat(0x33),
         .entry_canonical = main_path,
     };
-    const loaded = (try loader.load(arena, testing.io, cwd, main_path, text, try std.fs.path.join(arena, &.{ cwd, "lib" }))).loaded;
+    const loaded = (try loader.load(arena, testing.io, cwd, main_path, text, try std.Io.Dir.path.join(arena, &.{ cwd, "lib" }))).loaded;
     const program = (try zxsh.prepareLoaded(arena, loaded, .run)).program;
     store(arena, key, loaded, program.source, program.ir, program.notes);
 
@@ -1772,7 +1772,7 @@ test "prepared_cache refuses inputs replaced by a FIFO or an oversized file" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const path = try std.fs.path.joinZ(arena, &.{ cwd, "input" });
+    const path = try std.Io.Dir.path.joinZ(arena, &.{ cwd, "input" });
     var item: ManifestEntry = .{ .path = path, .canonical = path, .size = 3, .digest = undefined };
     Hash.hash("abc", &item.digest, .{});
 
@@ -1818,7 +1818,7 @@ test "prepared_cache stores nothing when the loader and the key name different e
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "other/main.xsh", .data = text });
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_PREPARED_CACHE", "on");
-    try env.put("XSH_PREPARED_CACHE_DIR", try std.fs.path.join(arena, &.{ cwd, "cache" }));
+    try env.put("XSH_PREPARED_CACHE_DIR", try std.Io.Dir.path.join(arena, &.{ cwd, "cache" }));
     for ([_][]const u8{ "link/../main.xsh", "other/main.xsh" }, [_]bool{ false, true }) |spelling, stored| {
         const path = try std.mem.concat(arena, u8, &.{ cwd, "/", spelling });
         cached_exe_digest = @splat(0x11);
@@ -1839,7 +1839,7 @@ test "prepared_cache identifies an executable by every byte the kernel loads" {
     const arena = state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "exe" });
+    const path = try std.Io.Dir.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "exe" });
 
     // Two loaded segments, out of order, then bytes that are never loaded.
     const Ehdr = std.elf.Elf64.Ehdr;
@@ -1902,8 +1902,8 @@ test "prepared_cache digests the executable again when the file behind it change
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const dir = try std.fs.path.join(arena, &.{ root, "cache" });
-    const exe = try std.fs.path.joinZ(arena, &.{ root, "exe" });
+    const dir = try std.Io.Dir.path.join(arena, &.{ root, "cache" });
+    const exe = try std.Io.Dir.path.joinZ(arena, &.{ root, "exe" });
     const record_path = "cache/.exe-id-v1";
     const planted: [Hash.digest_length]u8 = @splat(0xaa);
 

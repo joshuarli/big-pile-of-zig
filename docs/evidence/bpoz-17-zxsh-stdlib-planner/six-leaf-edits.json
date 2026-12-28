@@ -1,0 +1,1566 @@
+{
+  "archive_extract.zig": [
+    {
+      "start": 4583,
+      "end": 4614,
+      "original": "std.StringArrayHashMapUnmanaged",
+      "replacement": "std.array_hash_map.String",
+      "line": 126,
+      "name": "StringArrayHashMapUnmanaged"
+    },
+    {
+      "start": 4649,
+      "end": 4680,
+      "original": "std.StringArrayHashMapUnmanaged",
+      "replacement": "std.array_hash_map.String",
+      "line": 127,
+      "name": "StringArrayHashMapUnmanaged"
+    },
+    {
+      "start": 4947,
+      "end": 4978,
+      "original": "std.StringArrayHashMapUnmanaged",
+      "replacement": "std.array_hash_map.String",
+      "line": 132,
+      "name": "StringArrayHashMapUnmanaged"
+    },
+    {
+      "start": 5918,
+      "end": 5949,
+      "original": "std.fmt.allocPrint(self.arena, ",
+      "replacement": "self.arena.print(",
+      "line": 157,
+      "name": "allocPrint"
+    },
+    {
+      "start": 6370,
+      "end": 6401,
+      "original": "std.fmt.allocPrint(self.arena, ",
+      "replacement": "self.arena.print(",
+      "line": 167,
+      "name": "allocPrint"
+    },
+    {
+      "start": 8280,
+      "end": 8311,
+      "original": "std.fmt.allocPrint(self.arena, ",
+      "replacement": "self.arena.print(",
+      "line": 204,
+      "name": "allocPrint"
+    },
+    {
+      "start": 9605,
+      "end": 9626,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 233,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 16984,
+      "end": 17025,
+      "original": "std.fmt.allocPrintSentinel(self.state(), ",
+      "replacement": "self.state().printSentinel(",
+      "line": 383,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 28555,
+      "end": 28576,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 615,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 35009,
+      "end": 35034,
+      "original": "std.mem.lastIndexOfScalar",
+      "replacement": "std.mem.findScalarLast",
+      "line": 747,
+      "name": "lastIndexOfScalar"
+    },
+    {
+      "start": 38179,
+      "end": 38200,
+      "original": "std.fs.max_path_bytes",
+      "replacement": "std.Io.Dir.max_path_bytes",
+      "line": 814,
+      "name": "max_path_bytes"
+    },
+    {
+      "start": 56217,
+      "end": 56248,
+      "original": "std.fmt.allocPrint(self.arena, ",
+      "replacement": "self.arena.print(",
+      "line": 1160,
+      "name": "allocPrint"
+    },
+    {
+      "start": 56460,
+      "end": 56491,
+      "original": "std.fmt.allocPrint(self.arena, ",
+      "replacement": "self.arena.print(",
+      "line": 1164,
+      "name": "allocPrint"
+    },
+    {
+      "start": 56622,
+      "end": 56653,
+      "original": "std.fmt.allocPrint(self.arena, ",
+      "replacement": "self.arena.print(",
+      "line": 1165,
+      "name": "allocPrint"
+    },
+    {
+      "start": 61122,
+      "end": 61147,
+      "original": "std.mem.lastIndexOfScalar",
+      "replacement": "std.mem.findScalarLast",
+      "line": 1252,
+      "name": "lastIndexOfScalar"
+    },
+    {
+      "start": 66592,
+      "end": 66617,
+      "original": "std.mem.lastIndexOfScalar",
+      "replacement": "std.mem.findScalarLast",
+      "line": 1380,
+      "name": "lastIndexOfScalar"
+    },
+    {
+      "start": 67467,
+      "end": 67493,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1401,
+      "name": "allocPrint"
+    },
+    {
+      "start": 69848,
+      "end": 69874,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1462,
+      "name": "allocPrint"
+    },
+    {
+      "start": 70269,
+      "end": 70285,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1471,
+      "name": "bufPrint"
+    },
+    {
+      "start": 70385,
+      "end": 70401,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1472,
+      "name": "bufPrint"
+    },
+    {
+      "start": 70454,
+      "end": 70470,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1473,
+      "name": "bufPrint"
+    },
+    {
+      "start": 70523,
+      "end": 70539,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1474,
+      "name": "bufPrint"
+    },
+    {
+      "start": 70605,
+      "end": 70621,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1475,
+      "name": "bufPrint"
+    },
+    {
+      "start": 70965,
+      "end": 70981,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1483,
+      "name": "bufPrint"
+    },
+    {
+      "start": 74147,
+      "end": 74193,
+      "original": "std.fmt.allocPrintSentinel(arena.allocator(), ",
+      "replacement": "arena.allocator().printSentinel(",
+      "line": 1556,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 74892,
+      "end": 74924,
+      "original": "std.fmt.allocPrintSentinel(gpa, ",
+      "replacement": "gpa.printSentinel(",
+      "line": 1570,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 75228,
+      "end": 75252,
+      "original": "std.fmt.allocPrint(gpa, ",
+      "replacement": "gpa.print(",
+      "line": 1577,
+      "name": "allocPrint"
+    },
+    {
+      "start": 75466,
+      "end": 75498,
+      "original": "std.fmt.allocPrintSentinel(gpa, ",
+      "replacement": "gpa.printSentinel(",
+      "line": 1580,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 75649,
+      "end": 75681,
+      "original": "std.fmt.allocPrintSentinel(gpa, ",
+      "replacement": "gpa.printSentinel(",
+      "line": 1583,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 76029,
+      "end": 76053,
+      "original": "std.fmt.allocPrint(gpa, ",
+      "replacement": "gpa.print(",
+      "line": 1592,
+      "name": "allocPrint"
+    },
+    {
+      "start": 76346,
+      "end": 76370,
+      "original": "std.fmt.allocPrint(gpa, ",
+      "replacement": "gpa.print(",
+      "line": 1600,
+      "name": "allocPrint"
+    },
+    {
+      "start": 76606,
+      "end": 76638,
+      "original": "std.fmt.allocPrintSentinel(gpa, ",
+      "replacement": "gpa.printSentinel(",
+      "line": 1603,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 76714,
+      "end": 76746,
+      "original": "std.fmt.allocPrintSentinel(gpa, ",
+      "replacement": "gpa.printSentinel(",
+      "line": 1605,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 77295,
+      "end": 77319,
+      "original": "std.fmt.allocPrint(gpa, ",
+      "replacement": "gpa.print(",
+      "line": 1613,
+      "name": "allocPrint"
+    },
+    {
+      "start": 77573,
+      "end": 77605,
+      "original": "std.fmt.allocPrintSentinel(gpa, ",
+      "replacement": "gpa.printSentinel(",
+      "line": 1616,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 79102,
+      "end": 79128,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1648,
+      "name": "allocPrint"
+    },
+    {
+      "start": 79183,
+      "end": 79209,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1649,
+      "name": "allocPrint"
+    },
+    {
+      "start": 79319,
+      "end": 79345,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1650,
+      "name": "allocPrint"
+    },
+    {
+      "start": 83161,
+      "end": 83177,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1732,
+      "name": "bufPrint"
+    },
+    {
+      "start": 83587,
+      "end": 83608,
+      "original": "std.fs.max_path_bytes",
+      "replacement": "std.Io.Dir.max_path_bytes",
+      "line": 1740,
+      "name": "max_path_bytes"
+    },
+    {
+      "start": 86730,
+      "end": 86746,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1795,
+      "name": "bufPrint"
+    },
+    {
+      "start": 86836,
+      "end": 86852,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1796,
+      "name": "bufPrint"
+    },
+    {
+      "start": 86918,
+      "end": 86934,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1797,
+      "name": "bufPrint"
+    },
+    {
+      "start": 86996,
+      "end": 87012,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 1798,
+      "name": "bufPrint"
+    },
+    {
+      "start": 87700,
+      "end": 87724,
+      "original": "std.fmt.bufPrintSentinel",
+      "replacement": "std.mem.printSentinel",
+      "line": 1807,
+      "name": "bufPrintSentinel"
+    },
+    {
+      "start": 105390,
+      "end": 105405,
+      "original": "std.mem.indexOf",
+      "replacement": "std.mem.find",
+      "line": 2136,
+      "name": "indexOf"
+    },
+    {
+      "start": 105576,
+      "end": 105614,
+      "original": "std.fmt.allocPrint(arena.allocator(), ",
+      "replacement": "arena.allocator().print(",
+      "line": 2138,
+      "name": "allocPrint"
+    }
+  ],
+  "host_http.zig": [
+    {
+      "start": 7607,
+      "end": 7628,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 204,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 7740,
+      "end": 7766,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 205,
+      "name": "allocPrint"
+    },
+    {
+      "start": 7878,
+      "end": 7904,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 207,
+      "name": "allocPrint"
+    },
+    {
+      "start": 8028,
+      "end": 8054,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 211,
+      "name": "allocPrint"
+    },
+    {
+      "start": 9391,
+      "end": 9406,
+      "original": "std.mem.indexOf",
+      "replacement": "std.mem.find",
+      "line": 244,
+      "name": "indexOf"
+    },
+    {
+      "start": 9785,
+      "end": 9803,
+      "original": "std.mem.indexOfAny",
+      "replacement": "std.mem.findAny",
+      "line": 250,
+      "name": "indexOfAny"
+    },
+    {
+      "start": 10130,
+      "end": 10151,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 256,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 10762,
+      "end": 10787,
+      "original": "std.mem.lastIndexOfScalar",
+      "replacement": "std.mem.findScalarLast",
+      "line": 267,
+      "name": "lastIndexOfScalar"
+    },
+    {
+      "start": 10836,
+      "end": 10857,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 268,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 15129,
+      "end": 15155,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 369,
+      "name": "allocPrint"
+    },
+    {
+      "start": 18514,
+      "end": 18540,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 426,
+      "name": "allocPrint"
+    },
+    {
+      "start": 21093,
+      "end": 21119,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 479,
+      "name": "allocPrint"
+    },
+    {
+      "start": 21316,
+      "end": 21342,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 483,
+      "name": "allocPrint"
+    },
+    {
+      "start": 24739,
+      "end": 24760,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 576,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 25388,
+      "end": 25417,
+      "original": "std.fmt.allocPrint(self.gpa, ",
+      "replacement": "self.gpa.print(",
+      "line": 592,
+      "name": "allocPrint"
+    },
+    {
+      "start": 27290,
+      "end": 27319,
+      "original": "std.fmt.allocPrint(self.gpa, ",
+      "replacement": "self.gpa.print(",
+      "line": 628,
+      "name": "allocPrint"
+    },
+    {
+      "start": 31624,
+      "end": 31635,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 717,
+      "name": "path"
+    },
+    {
+      "start": 31883,
+      "end": 31921,
+      "original": "std.fmt.allocPrint(testing.allocator, ",
+      "replacement": "testing.allocator.print(",
+      "line": 721,
+      "name": "allocPrint"
+    },
+    {
+      "start": 32840,
+      "end": 32851,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 740,
+      "name": "path"
+    },
+    {
+      "start": 36676,
+      "end": 36702,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 818,
+      "name": "allocPrint"
+    },
+    {
+      "start": 37080,
+      "end": 37091,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 823,
+      "name": "path"
+    },
+    {
+      "start": 37332,
+      "end": 37358,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 826,
+      "name": "allocPrint"
+    },
+    {
+      "start": 38415,
+      "end": 38441,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 847,
+      "name": "allocPrint"
+    },
+    {
+      "start": 38617,
+      "end": 38643,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 850,
+      "name": "allocPrint"
+    },
+    {
+      "start": 40550,
+      "end": 40585,
+      "original": "std.fmt.allocPrint(exchange.arena, ",
+      "replacement": "exchange.arena.print(",
+      "line": 898,
+      "name": "allocPrint"
+    },
+    {
+      "start": 42769,
+      "end": 42804,
+      "original": "std.fmt.allocPrint(exchange.arena, ",
+      "replacement": "exchange.arena.print(",
+      "line": 942,
+      "name": "allocPrint"
+    },
+    {
+      "start": 47910,
+      "end": 47925,
+      "original": "std.mem.indexOf",
+      "replacement": "std.mem.find",
+      "line": 1051,
+      "name": "indexOf"
+    },
+    {
+      "start": 48081,
+      "end": 48107,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1055,
+      "name": "allocPrint"
+    },
+    {
+      "start": 48125,
+      "end": 48150,
+      "original": "std.mem.lastIndexOfScalar",
+      "replacement": "std.mem.findScalarLast",
+      "line": 1055,
+      "name": "lastIndexOfScalar"
+    },
+    {
+      "start": 48246,
+      "end": 48272,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1056,
+      "name": "allocPrint"
+    },
+    {
+      "start": 51999,
+      "end": 52025,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1136,
+      "name": "allocPrint"
+    },
+    {
+      "start": 56552,
+      "end": 56578,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1235,
+      "name": "allocPrint"
+    },
+    {
+      "start": 56629,
+      "end": 56655,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1237,
+      "name": "allocPrint"
+    },
+    {
+      "start": 63873,
+      "end": 63884,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1406,
+      "name": "path"
+    },
+    {
+      "start": 64650,
+      "end": 64661,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1424,
+      "name": "path"
+    },
+    {
+      "start": 66213,
+      "end": 66224,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1457,
+      "name": "path"
+    },
+    {
+      "start": 66497,
+      "end": 66508,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1461,
+      "name": "path"
+    },
+    {
+      "start": 66770,
+      "end": 66804,
+      "original": "std.fmt.allocPrintSentinel(arena, ",
+      "replacement": "arena.printSentinel(",
+      "line": 1465,
+      "name": "allocPrintSentinel"
+    },
+    {
+      "start": 67970,
+      "end": 67981,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1486,
+      "name": "path"
+    },
+    {
+      "start": 68031,
+      "end": 68057,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1486,
+      "name": "allocPrint"
+    },
+    {
+      "start": 68317,
+      "end": 68343,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1494,
+      "name": "allocPrint"
+    },
+    {
+      "start": 68571,
+      "end": 68582,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1497,
+      "name": "path"
+    },
+    {
+      "start": 68827,
+      "end": 68853,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1500,
+      "name": "allocPrint"
+    },
+    {
+      "start": 68927,
+      "end": 68942,
+      "original": "std.mem.indexOf",
+      "replacement": "std.mem.find",
+      "line": 1501,
+      "name": "indexOf"
+    }
+  ],
+  "host_process.zig": [
+    {
+      "start": 6203,
+      "end": 6245,
+      "original": "std.fmt.allocPrint(std.testing.allocator, ",
+      "replacement": "std.testing.allocator.print(",
+      "line": 124,
+      "name": "allocPrint"
+    },
+    {
+      "start": 8103,
+      "end": 8129,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 173,
+      "name": "allocPrint"
+    },
+    {
+      "start": 11270,
+      "end": 11281,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 258,
+      "name": "path"
+    },
+    {
+      "start": 12073,
+      "end": 12097,
+      "original": "std.mem.indexOfScalarPos",
+      "replacement": "std.mem.findScalarPos",
+      "line": 278,
+      "name": "indexOfScalarPos"
+    },
+    {
+      "start": 14831,
+      "end": 14850,
+      "original": "std.mem.lastIndexOf",
+      "replacement": "std.mem.findLast",
+      "line": 340,
+      "name": "lastIndexOf"
+    },
+    {
+      "start": 14901,
+      "end": 14922,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 341,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 15317,
+      "end": 15338,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 348,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 15392,
+      "end": 15411,
+      "original": "std.mem.lastIndexOf",
+      "replacement": "std.mem.findLast",
+      "line": 349,
+      "name": "lastIndexOf"
+    },
+    {
+      "start": 17240,
+      "end": 17266,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 382,
+      "name": "allocPrint"
+    },
+    {
+      "start": 17291,
+      "end": 17317,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 382,
+      "name": "allocPrint"
+    },
+    {
+      "start": 17390,
+      "end": 17416,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 383,
+      "name": "allocPrint"
+    },
+    {
+      "start": 17565,
+      "end": 17591,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 385,
+      "name": "allocPrint"
+    },
+    {
+      "start": 18694,
+      "end": 18710,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 409,
+      "name": "bufPrint"
+    },
+    {
+      "start": 20007,
+      "end": 20031,
+      "original": "std.fmt.bufPrintSentinel",
+      "replacement": "std.mem.printSentinel",
+      "line": 443,
+      "name": "bufPrintSentinel"
+    },
+    {
+      "start": 21457,
+      "end": 21473,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 466,
+      "name": "bufPrint"
+    },
+    {
+      "start": 22180,
+      "end": 22191,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 479,
+      "name": "path"
+    },
+    {
+      "start": 23105,
+      "end": 23129,
+      "original": "std.fmt.bufPrintSentinel",
+      "replacement": "std.mem.printSentinel",
+      "line": 502,
+      "name": "bufPrintSentinel"
+    },
+    {
+      "start": 27026,
+      "end": 27042,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 582,
+      "name": "bufPrint"
+    },
+    {
+      "start": 27488,
+      "end": 27504,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 590,
+      "name": "bufPrint"
+    },
+    {
+      "start": 27846,
+      "end": 27862,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 594,
+      "name": "bufPrint"
+    },
+    {
+      "start": 28752,
+      "end": 28768,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 614,
+      "name": "bufPrint"
+    },
+    {
+      "start": 29992,
+      "end": 30016,
+      "original": "std.fmt.bufPrintSentinel",
+      "replacement": "std.mem.printSentinel",
+      "line": 640,
+      "name": "bufPrintSentinel"
+    },
+    {
+      "start": 31687,
+      "end": 31708,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 683,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 32502,
+      "end": 32528,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 697,
+      "name": "allocPrint"
+    },
+    {
+      "start": 32635,
+      "end": 32661,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 699,
+      "name": "allocPrint"
+    },
+    {
+      "start": 34463,
+      "end": 34479,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 734,
+      "name": "bufPrint"
+    },
+    {
+      "start": 36633,
+      "end": 36649,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 777,
+      "name": "bufPrint"
+    },
+    {
+      "start": 38681,
+      "end": 38697,
+      "original": "std.fmt.bufPrint",
+      "replacement": "std.mem.print",
+      "line": 819,
+      "name": "bufPrint"
+    },
+    {
+      "start": 39343,
+      "end": 39367,
+      "original": "std.fmt.bufPrintSentinel",
+      "replacement": "std.mem.printSentinel",
+      "line": 834,
+      "name": "bufPrintSentinel"
+    }
+  ],
+  "linux_storage_candidates.zig": [
+    {
+      "start": 1469,
+      "end": 1490,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 42,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 2453,
+      "end": 2464,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 62,
+      "name": "path"
+    },
+    {
+      "start": 3281,
+      "end": 3292,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 78,
+      "name": "path"
+    },
+    {
+      "start": 3410,
+      "end": 3421,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 79,
+      "name": "path"
+    },
+    {
+      "start": 3544,
+      "end": 3555,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 81,
+      "name": "path"
+    },
+    {
+      "start": 3588,
+      "end": 3616,
+      "original": "std.fmt.allocPrint(scratch, ",
+      "replacement": "scratch.print(",
+      "line": 81,
+      "name": "allocPrint"
+    },
+    {
+      "start": 4148,
+      "end": 4159,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 89,
+      "name": "path"
+    },
+    {
+      "start": 5213,
+      "end": 5224,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 108,
+      "name": "path"
+    }
+  ],
+  "loader.zig": [
+    {
+      "start": 9325,
+      "end": 9340,
+      "original": "std.mem.indexOf",
+      "replacement": "std.mem.find",
+      "line": 240,
+      "name": "indexOf"
+    },
+    {
+      "start": 22440,
+      "end": 22451,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 527,
+      "name": "path"
+    },
+    {
+      "start": 22677,
+      "end": 22688,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 531,
+      "name": "path"
+    },
+    {
+      "start": 22751,
+      "end": 22762,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 532,
+      "name": "path"
+    },
+    {
+      "start": 22784,
+      "end": 22795,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 532,
+      "name": "path"
+    },
+    {
+      "start": 23930,
+      "end": 23956,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 551,
+      "name": "allocPrint"
+    },
+    {
+      "start": 25890,
+      "end": 25911,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 587,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 26363,
+      "end": 26374,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 599,
+      "name": "path"
+    },
+    {
+      "start": 26522,
+      "end": 26543,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 603,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 26755,
+      "end": 26766,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 608,
+      "name": "path"
+    },
+    {
+      "start": 26816,
+      "end": 26827,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 609,
+      "name": "path"
+    },
+    {
+      "start": 28011,
+      "end": 28022,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 636,
+      "name": "path"
+    },
+    {
+      "start": 28105,
+      "end": 28116,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 638,
+      "name": "path"
+    },
+    {
+      "start": 28329,
+      "end": 28340,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 641,
+      "name": "path"
+    },
+    {
+      "start": 28489,
+      "end": 28500,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 645,
+      "name": "path"
+    },
+    {
+      "start": 28912,
+      "end": 28923,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 650,
+      "name": "path"
+    },
+    {
+      "start": 29135,
+      "end": 29161,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 655,
+      "name": "allocPrint"
+    },
+    {
+      "start": 29740,
+      "end": 29766,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 665,
+      "name": "allocPrint"
+    },
+    {
+      "start": 30060,
+      "end": 30071,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 670,
+      "name": "path"
+    },
+    {
+      "start": 30109,
+      "end": 30120,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 670,
+      "name": "path"
+    },
+    {
+      "start": 30293,
+      "end": 30319,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 674,
+      "name": "allocPrint"
+    },
+    {
+      "start": 30520,
+      "end": 30546,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 678,
+      "name": "allocPrint"
+    },
+    {
+      "start": 30850,
+      "end": 30861,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 685,
+      "name": "path"
+    },
+    {
+      "start": 31982,
+      "end": 32000,
+      "original": "std.mem.indexOfAny",
+      "replacement": "std.mem.findAny",
+      "line": 716,
+      "name": "indexOfAny"
+    },
+    {
+      "start": 33559,
+      "end": 33580,
+      "original": "std.mem.indexOfScalar",
+      "replacement": "std.mem.findScalar",
+      "line": 753,
+      "name": "indexOfScalar"
+    },
+    {
+      "start": 33885,
+      "end": 33911,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 759,
+      "name": "allocPrint"
+    },
+    {
+      "start": 34233,
+      "end": 34251,
+      "original": "std.mem.indexOfAny",
+      "replacement": "std.mem.findAny",
+      "line": 765,
+      "name": "indexOfAny"
+    },
+    {
+      "start": 34680,
+      "end": 34706,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 770,
+      "name": "allocPrint"
+    },
+    {
+      "start": 37445,
+      "end": 37471,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 836,
+      "name": "allocPrint"
+    }
+  ],
+  "prepared_cache.zig": [
+    {
+      "start": 3377,
+      "end": 3403,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 82,
+      "name": "allocPrint"
+    },
+    {
+      "start": 4233,
+      "end": 4244,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 98,
+      "name": "path"
+    },
+    {
+      "start": 4433,
+      "end": 4444,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 104,
+      "name": "path"
+    },
+    {
+      "start": 4483,
+      "end": 4494,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 105,
+      "name": "path"
+    },
+    {
+      "start": 4629,
+      "end": 4640,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 109,
+      "name": "path"
+    },
+    {
+      "start": 4680,
+      "end": 4691,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 110,
+      "name": "path"
+    },
+    {
+      "start": 6908,
+      "end": 6919,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 158,
+      "name": "path"
+    },
+    {
+      "start": 11995,
+      "end": 12019,
+      "original": "std.fmt.bufPrintSentinel",
+      "replacement": "std.mem.printSentinel",
+      "line": 269,
+      "name": "bufPrintSentinel"
+    },
+    {
+      "start": 15060,
+      "end": 15071,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 347,
+      "name": "path"
+    },
+    {
+      "start": 15132,
+      "end": 15143,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 350,
+      "name": "path"
+    },
+    {
+      "start": 16246,
+      "end": 16272,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 378,
+      "name": "allocPrint"
+    },
+    {
+      "start": 16337,
+      "end": 16348,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 379,
+      "name": "path"
+    },
+    {
+      "start": 48443,
+      "end": 48469,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1127,
+      "name": "allocPrint"
+    },
+    {
+      "start": 54125,
+      "end": 54136,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1269,
+      "name": "path"
+    },
+    {
+      "start": 54200,
+      "end": 54211,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1270,
+      "name": "path"
+    },
+    {
+      "start": 54270,
+      "end": 54281,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1271,
+      "name": "path"
+    },
+    {
+      "start": 54338,
+      "end": 54364,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1272,
+      "name": "allocPrint"
+    },
+    {
+      "start": 54428,
+      "end": 54439,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1273,
+      "name": "path"
+    },
+    {
+      "start": 54931,
+      "end": 54942,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1284,
+      "name": "path"
+    },
+    {
+      "start": 59082,
+      "end": 59093,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1381,
+      "name": "path"
+    },
+    {
+      "start": 61443,
+      "end": 61469,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1426,
+      "name": "allocPrint"
+    },
+    {
+      "start": 61613,
+      "end": 61624,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1427,
+      "name": "path"
+    },
+    {
+      "start": 61741,
+      "end": 61767,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1428,
+      "name": "allocPrint"
+    },
+    {
+      "start": 61799,
+      "end": 61825,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1428,
+      "name": "allocPrint"
+    },
+    {
+      "start": 61995,
+      "end": 62006,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1433,
+      "name": "path"
+    },
+    {
+      "start": 62076,
+      "end": 62087,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1434,
+      "name": "path"
+    },
+    {
+      "start": 63119,
+      "end": 63130,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1447,
+      "name": "path"
+    },
+    {
+      "start": 63521,
+      "end": 63547,
+      "original": "std.fmt.allocPrint(arena, ",
+      "replacement": "arena.print(",
+      "line": 1454,
+      "name": "allocPrint"
+    },
+    {
+      "start": 76265,
+      "end": 76276,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1703,
+      "name": "path"
+    },
+    {
+      "start": 76339,
+      "end": 76350,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1704,
+      "name": "path"
+    },
+    {
+      "start": 76459,
+      "end": 76470,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1707,
+      "name": "path"
+    },
+    {
+      "start": 76791,
+      "end": 76802,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1714,
+      "name": "path"
+    },
+    {
+      "start": 80259,
+      "end": 80270,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1775,
+      "name": "path"
+    },
+    {
+      "start": 82715,
+      "end": 82726,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1821,
+      "name": "path"
+    },
+    {
+      "start": 83846,
+      "end": 83857,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1842,
+      "name": "path"
+    },
+    {
+      "start": 86785,
+      "end": 86796,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1905,
+      "name": "path"
+    },
+    {
+      "start": 86851,
+      "end": 86862,
+      "original": "std.fs.path",
+      "replacement": "std.Io.Dir.path",
+      "line": 1906,
+      "name": "path"
+    }
+  ]
+}

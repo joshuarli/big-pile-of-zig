@@ -1,0 +1,301 @@
+//! Diagnostic-only AST planner for pinned Zig 0.17.1 direct std aliases.
+//! No filesystem mutation. Caller supplies the exact resolved Z011 line/name
+//! multiset for a single exact source blob. Ambiguity and overlaps fail closed.
+const std = @import("std");
+const Ast = std.zig.Ast;
+const Allocator = std.mem.Allocator;
+
+pub const Site = struct { line: usize, name: []const u8 };
+pub const Edit = struct {
+    start: usize,
+    end: usize,
+    original: []const u8,
+    replacement: []const u8,
+    site: Site,
+};
+pub const Plan = struct {
+    edits: []const Edit,
+    unresolved_sites: usize,
+};
+
+const Alias = struct { old: []const u8, new: []const u8, name: []const u8 };
+const aliases = [_]Alias{
+    .{ .old = "std.mem.indexOf", .new = "std.mem.find", .name = "indexOf" },
+    .{ .old = "std.mem.indexOfScalar", .new = "std.mem.findScalar", .name = "indexOfScalar" },
+    .{ .old = "std.mem.indexOfScalarPos", .new = "std.mem.findScalarPos", .name = "indexOfScalarPos" },
+    .{ .old = "std.mem.indexOfPos", .new = "std.mem.findPos", .name = "indexOfPos" },
+    .{ .old = "std.mem.indexOfAny", .new = "std.mem.findAny", .name = "indexOfAny" },
+    .{ .old = "std.mem.indexOfNone", .new = "std.mem.findNone", .name = "indexOfNone" },
+    .{ .old = "std.mem.indexOfDiff", .new = "std.mem.findDiff", .name = "indexOfDiff" },
+    .{ .old = "std.mem.lastIndexOf", .new = "std.mem.findLast", .name = "lastIndexOf" },
+    .{ .old = "std.mem.lastIndexOfScalar", .new = "std.mem.findScalarLast", .name = "lastIndexOfScalar" },
+    .{ .old = "std.mem.lastIndexOfAny", .new = "std.mem.findLastAny", .name = "lastIndexOfAny" },
+    .{ .old = "std.fs.path", .new = "std.Io.Dir.path", .name = "path" },
+    .{ .old = "std.fs.max_path_bytes", .new = "std.Io.Dir.max_path_bytes", .name = "max_path_bytes" },
+    .{ .old = "std.fmt.bufPrint", .new = "std.mem.print", .name = "bufPrint" },
+    .{ .old = "std.fmt.bufPrintSentinel", .new = "std.mem.printSentinel", .name = "bufPrintSentinel" },
+    .{ .old = "std.builtin", .new = "std.lang", .name = "builtin" },
+    .{ .old = "std.ArrayListUnmanaged", .new = "std.ArrayList", .name = "ArrayListUnmanaged" },
+    .{ .old = "std.StringArrayHashMapUnmanaged", .new = "std.array_hash_map.String", .name = "StringArrayHashMapUnmanaged" },
+    .{ .old = "std.AutoArrayHashMapUnmanaged", .new = "std.array_hash_map.Auto", .name = "AutoArrayHashMapUnmanaged" },
+    .{ .old = "std.StaticBitSet", .new = "std.bit_set.StaticBitSet", .name = "StaticBitSet" },
+    .{ .old = "std.DynamicBitSetUnmanaged", .new = "std.bit_set.DynamicBitSetUnmanaged", .name = "DynamicBitSetUnmanaged" },
+};
+
+const Span = struct {
+    start: usize,
+    end: usize,
+    fn text(self: Span, source: []const u8) []const u8 {
+        return source[self.start..self.end];
+    }
+};
+
+fn tokenEnd(tree: Ast, token: Ast.TokenIndex) usize {
+    return @as(usize, tree.tokenStart(token)) + tree.tokenSlice(token).len;
+}
+
+fn span(tree: Ast, node: Ast.Node.Index) Span {
+    return .{ .start = tree.tokenStart(tree.firstToken(node)), .end = tokenEnd(tree, tree.lastToken(node)) };
+}
+
+fn rootStd(tree: Ast) bool {
+    for (tree.rootDecls()) |node| {
+        const decl = tree.fullVarDecl(node) orelse continue;
+        const token = decl.ast.mut_token;
+        if (tree.tokenTag(token) != .keyword_const or !std.mem.eql(u8, tree.tokenSlice(token + 1), "std")) continue;
+        const init = decl.ast.init_node.unwrap() orelse return false;
+        return std.mem.eql(u8, span(tree, init).text(tree.source), "@import(\"std\")");
+    }
+    return false;
+}
+
+fn whitespaceOnly(bytes: []const u8) bool {
+    for (bytes) |b| if (!std.ascii.isWhitespace(b)) return false;
+    return true;
+}
+
+fn lineAt(starts: []const usize, offset: usize) usize {
+    var lo: usize = 0;
+    var hi = starts.len;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        if (starts[mid] <= offset) lo = mid + 1 else hi = mid;
+    }
+    return lo;
+}
+
+fn eligibleReceiver(tree: Ast, node: Ast.Node.Index) bool {
+    return switch (tree.nodeTag(node)) {
+        .identifier, .field_access, .call, .call_comma, .call_one, .call_one_comma => true,
+        else => false,
+    };
+}
+
+fn callEdit(arena: Allocator, tree: Ast, call: Ast.full.Call, starts: []const usize) Allocator.Error!?Edit {
+    const callee = span(tree, call.ast.fn_expr);
+    const old = callee.text(tree.source);
+    const method: []const u8, const name: []const u8, const arity: usize = if (std.mem.eql(u8, old, "std.fmt.allocPrint"))
+        .{ "print", "allocPrint", 3 }
+    else if (std.mem.eql(u8, old, "std.fmt.allocPrintSentinel"))
+        .{ "printSentinel", "allocPrintSentinel", 4 }
+    else
+        return null;
+    if (call.ast.params.len != arity) return null;
+    const first = call.ast.params[0];
+    const arg = span(tree, first);
+    const comma = tree.lastToken(first) + 1;
+    if (tree.tokenTag(comma) != .comma) return null;
+    const open = tree.tokenStart(call.ast.lparen);
+    const comma_start = tree.tokenStart(comma);
+    // Discard only whitespace outside the first argument; comments are
+    // never stripped. The first argument itself is preserved verbatim.
+    if (!whitespaceOnly(tree.source[callee.end..open]) or
+        !whitespaceOnly(tree.source[tokenEnd(tree, call.ast.lparen)..arg.start]) or
+        !whitespaceOnly(tree.source[arg.end..comma_start])) return null;
+    const receiver = arg.text(tree.source);
+    const replacement = if (eligibleReceiver(tree, first))
+        try arena.print("{s}.{s}(", .{ receiver, method })
+    else
+        try arena.print("({s}).{s}(", .{ receiver, method });
+    var end = tokenEnd(tree, comma);
+    while (end < tree.source.len and (tree.source[end] == ' ' or tree.source[end] == '\t')) end += 1;
+    return .{
+        .start = callee.start,
+        .end = end,
+        .original = tree.source[callee.start..end],
+        .replacement = replacement,
+        .site = .{ .line = lineAt(starts, callee.start), .name = name },
+    };
+}
+
+fn sameSite(a: Site, b: Site) bool {
+    return a.line == b.line and std.mem.eql(u8, a.name, b.name);
+}
+
+fn before(_: void, a: Edit, b: Edit) bool {
+    return a.start < b.start;
+}
+
+fn overlaps(a: Edit, b: Edit) bool {
+    return a.start < b.end and b.start < a.end;
+}
+
+/// All allocated plan data belongs to arena; source must stay alive.
+pub fn plan(arena: Allocator, source: [:0]const u8, authorized: []const Site) (Allocator.Error || error{InvalidSyntax})!Plan {
+    var tree = try Ast.parse(arena, source, .{ .recover = false });
+    defer tree.deinit(arena);
+    if (tree.errors.len != 0) return error.InvalidSyntax;
+    if (!rootStd(tree)) return .{ .edits = &.{}, .unresolved_sites = authorized.len };
+
+    var starts: std.ArrayList(usize) = .empty;
+    try starts.append(arena, 0);
+    for (source, 0..) |b, i| if (b == '\n') try starts.append(arena, i + 1);
+
+    var candidates: std.ArrayList(Edit) = .empty;
+    for (0..tree.nodes.len) |i| {
+        const node: Ast.Node.Index = @fromBackingInt(@intCast(@as(u32, @intCast(i))));
+        if (tree.nodeTag(node) == .field_access) {
+            const at = span(tree, node);
+            const text = at.text(source);
+            for (aliases) |a| {
+                if (!std.mem.eql(u8, text, a.old)) continue;
+                try candidates.append(arena, .{
+                    .start = at.start,
+                    .end = at.end,
+                    .original = text,
+                    .replacement = a.new,
+                    .site = .{ .line = lineAt(starts.items, at.start), .name = a.name },
+                });
+                break;
+            }
+        }
+        var buffer: [1]Ast.Node.Index = undefined;
+        if (tree.fullCall(&buffer, node)) |call| {
+            if (try callEdit(arena, tree, call, starts.items)) |edit| try candidates.append(arena, edit);
+        }
+    }
+
+    var selected: std.ArrayList(Edit) = .empty;
+    for (candidates.items, 0..) |candidate, i| {
+        var expected: usize = 0;
+        for (authorized) |site| if (sameSite(site, candidate.site)) {
+            expected += 1;
+        };
+        if (expected == 0) continue;
+        var actual: usize = 0;
+        var conflict = false;
+        for (candidates.items, 0..) |other, j| {
+            if (sameSite(other.site, candidate.site)) actual += 1;
+            if (i != j and overlaps(candidate, other)) conflict = true;
+        }
+        // A partially authorized line, or overlapping nested edits, is
+        // refused as a whole. Re-run linter after safe independent edits.
+        if (actual != expected or conflict) continue;
+        try selected.append(arena, candidate);
+    }
+    std.mem.sort(Edit, selected.items, {}, before);
+    const unresolved = authorized.len - selected.items.len;
+    return .{ .edits = try selected.toOwnedSlice(arena), .unresolved_sites = unresolved };
+}
+
+/// Apply only authenticated, sorted, nonoverlapping original bytes, then
+/// independently parse the result. No type-check or native qualification
+/// is implied by this planning utility.
+pub fn apply(arena: Allocator, source: [:0]const u8, edits: []const Edit) (Allocator.Error || error{ InvalidEdit, InvalidSyntax })![:0]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var at: usize = 0;
+    for (edits) |edit| {
+        if (edit.start < at or edit.end <= edit.start or edit.end > source.len) return error.InvalidEdit;
+        if (!std.mem.eql(u8, source[edit.start..edit.end], edit.original)) return error.InvalidEdit;
+        try out.appendSlice(arena, source[at..edit.start]);
+        try out.appendSlice(arena, edit.replacement);
+        at = edit.end;
+    }
+    try out.appendSlice(arena, source[at..]);
+    const result = try arena.dupeSentinel(u8, out.items, 0);
+    var tree = try Ast.parse(arena, result, .{ .recover = false });
+    defer tree.deinit(arena);
+    if (tree.errors.len != 0) return error.InvalidSyntax;
+    return result;
+}
+
+test "resolved aliases and allocation receivers preserve remaining bytes" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const a = state.allocator();
+    const src: [:0]const u8 =
+        \\const std = @import("std");
+        \\fn f() void {
+        \\    const x = std.mem.indexOf(u8, "std.mem.indexOf", "a"); // std.mem.indexOf
+        \\    const y = std.fmt.allocPrint(getAllocator(.{ .x = 1, .y = 2 }), "{d}", .{2});
+        \\    const z = std.fmt.allocPrintSentinel(if (flag) first else second, "{d}", .{2}, 0);
+        \\    const q = std.fs.path.join(arena, &.{ "a", "b" });
+        \\    const t = std.StringArrayHashMapUnmanaged;
+        \\}
+    ;
+    const expected: [:0]const u8 =
+        \\const std = @import("std");
+        \\fn f() void {
+        \\    const x = std.mem.find(u8, "std.mem.indexOf", "a"); // std.mem.indexOf
+        \\    const y = getAllocator(.{ .x = 1, .y = 2 }).print("{d}", .{2});
+        \\    const z = (if (flag) first else second).printSentinel("{d}", .{2}, 0);
+        \\    const q = std.Io.Dir.path.join(arena, &.{ "a", "b" });
+        \\    const t = std.array_hash_map.String;
+        \\}
+    ;
+    const p = try plan(a, src, &.{
+        .{ .line = 3, .name = "indexOf" },
+        .{ .line = 4, .name = "allocPrint" },
+        .{ .line = 5, .name = "allocPrintSentinel" },
+        .{ .line = 6, .name = "path" },
+        .{ .line = 7, .name = "StringArrayHashMapUnmanaged" },
+    });
+    try std.testing.expectEqual(@as(usize, 5), p.edits.len);
+    try std.testing.expectEqual(@as(usize, 0), p.unresolved_sites);
+    try std.testing.expectEqualStrings(expected, try apply(a, src, p.edits));
+}
+
+test "partially authorized line, nesting, comments and non-call use refuse" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const a = state.allocator();
+    const src: [:0]const u8 =
+        \\const std = @import("std");
+        \\fn f() void {
+        \\    const x = std.mem.indexOf(u8, "a", "a"); const y = std.mem.indexOf(u8, "b", "b");
+        \\    const nested = std.fmt.allocPrint(select(std.mem.indexOf(u8, "a", "a")), "x", .{});
+        \\    const commented = std.fmt.allocPrint( // retain this comment
+        \\        arena, "x", .{});
+        \\    const captured = std.fmt.allocPrint;
+        \\    const unrelated = other.std.mem.indexOf;
+        \\}
+    ;
+    const p = try plan(a, src, &.{
+        .{ .line = 3, .name = "indexOf" },
+        .{ .line = 4, .name = "allocPrint" },
+        .{ .line = 4, .name = "indexOf" },
+        .{ .line = 5, .name = "allocPrint" },
+        .{ .line = 7, .name = "allocPrint" },
+        .{ .line = 8, .name = "indexOf" },
+    });
+    try std.testing.expectEqual(@as(usize, 0), p.edits.len);
+    try std.testing.expectEqual(@as(usize, 6), p.unresolved_sites);
+    try std.testing.expectEqualStrings(src, try apply(a, src, p.edits));
+    const both = try plan(a, src, &.{ .{ .line = 3, .name = "indexOf" }, .{ .line = 3, .name = "indexOf" } });
+    try std.testing.expectEqual(@as(usize, 2), both.edits.len);
+}
+
+test "missing std binding and altered source refuse" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const a = state.allocator();
+    const unrelated: [:0]const u8 = "const std = other; const x = std.mem.indexOf;";
+    const p = try plan(a, unrelated, &.{.{ .line = 1, .name = "indexOf" }});
+    try std.testing.expectEqual(@as(usize, 0), p.edits.len);
+    try std.testing.expectEqual(@as(usize, 1), p.unresolved_sites);
+    const genuine: [:0]const u8 = "const std = @import(\"std\"); const x = std.mem.indexOf;";
+    const good = try plan(a, genuine, &.{.{ .line = 1, .name = "indexOf" }});
+    try std.testing.expectEqual(@as(usize, 1), good.edits.len);
+    try std.testing.expectError(error.InvalidEdit, apply(a, "const std = @import(\"std\"); const x = std.mem.lastIdx;", good.edits));
+    try std.testing.expectError(error.InvalidSyntax, plan(a, "const std = @import(\"std\"); const x =", &.{}));
+}

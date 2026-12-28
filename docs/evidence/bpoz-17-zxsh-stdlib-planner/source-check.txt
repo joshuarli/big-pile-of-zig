@@ -1,0 +1,6 @@
+archive_extract AST-pass baseline-fmt=1 candidate-fmt=1
+host_http AST-pass baseline-fmt=1 candidate-fmt=1
+prepared_cache AST-pass baseline-fmt=1 candidate-fmt=1
+loader AST-pass baseline-fmt=0 candidate-fmt=0
+host_process AST-pass baseline-fmt=1 candidate-fmt=1
+linux_storage_candidates AST-pass baseline-fmt=0 candidate-fmt=0
