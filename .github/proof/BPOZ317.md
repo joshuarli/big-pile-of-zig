@@ -89,3 +89,23 @@ restored. Mac foundation implicit debug and nonfoundation verification paths
 stay unchanged. Require exact source checkout, exact native debug binary at
 `target/x86_64-unknown-linux-musl/debug/xsh`, actual CLI version, ELF static
 native check and actual cold/recheck Cargo logs. No retry without review.
+
+## Genuine recorded observation, final replay pending
+
+Explicit-target run52239192365/job161544513917 compiled pinned native Rust
+foundation and actual source oracle record/check both 1/1. Artifact
+18026989332 (10730 bytes SHA90844a654be699fbcfd68b6334d6625544050bc020eff8ce951eb3cecc03c2f7)
+contains exact generated expected.zon SHA20858a3d8345effa6fc5eb0895411a80e71ca87616ef9970d92b76fa4387a4c1,
+status0, empty stderr, exact five true lines in stdout and effect. Source
+preflight/Zig gap confirmed. Durable evidence branch a55955ea retains
+actual generated expected.zon; not hand-authored, not yet qualified. The
+wrapper stopped on old source CLI's legitimate `--version` unsupported rc2,
+before static ELF/replay/registry. Existing literal not-run-marker guard used
+rg absent from historical image; actual check logged warning though known
+bytes had no marker. Approved minimal source change uses grep -Fq for the
+same literal guard (43ae88ba686bba38241a977a529f476b1ac2cc10 tree 0dfc854d2bfb08a0ff4efbccde2100c82fbe30c8).
+Successor requires fresh exact source-generated expected bytes match original
+actual observation digest, guard active, actual source compiler/Cargo/debug
+product and static ELF, records exact old CLI unsupported status and stderr
+rather than asserting a version it cannot emit, full Zig replay and registry,
+Mac receipt preserved. No source reference or probe/test change.

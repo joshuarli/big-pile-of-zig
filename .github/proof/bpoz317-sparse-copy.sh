@@ -4,8 +4,8 @@ test "$#" -eq 3
 root=$(realpath "$1")
 candidate=$(realpath "$2")
 reference=$(realpath "$3")
-source=fefd25f37f2c9f11fe947a8984f938696b216d54
-tree=507f1d5b38d2153963973de9ef0a142b919e4765
+source=43ae88ba686bba38241a977a529f476b1ac2cc10
+tree=0dfc854d2bfb08a0ff4efbccde2100c82fbe30c8
 foundation=88c37ad65c5261e6b0ca11ace62347496119a425
 foundation_tree=242997071139fae3340b1355adf6f1d22286a8fc
 image=oci.17166969.xyz/xsh/test@sha256:fed05abfa97c947798fd88621278a2ecd9c7334a840ac638a2c7719b461bb0c6
@@ -123,6 +123,7 @@ scripts/xsh-oracle.sh record "$case_path" >"$evidence/oracle-record.log" 2>&1 ||
 test -f "$case_path/expected.zon"
 grep -F 'record: 1 case(s) recorded at 88c37ad65c5261e6b0ca11ace62347496119a425' "$evidence/oracle-record.log"
 cp "$case_path/expected.zon" "$evidence/expected.zon"
+printf '%s  %s\n' 20858a3d8345effa6fc5eb0895411a80e71ca87616ef9970d92b76fa4387a4c1 "$evidence/expected.zon" | sha256sum -c -
 cp .work/tmp/xsh-oracle/build.log "$evidence/foundation-build.log"
 scripts/xsh-oracle.sh check "$case_path" >"$evidence/oracle-check.log" 2>&1 || {
     cat "$evidence/oracle-check.log"; exit 1;
@@ -135,7 +136,14 @@ test "$(git -C "$oracle" rev-parse HEAD)" = 88c37ad65c5261e6b0ca11ace62347496119
 test "$(git -C "$oracle" rev-parse HEAD^{tree})" = 242997071139fae3340b1355adf6f1d22286a8fc
 product="$oracle/target/x86_64-unknown-linux-musl/debug/xsh"
 test -x "$product"
-"$product" --version >"$evidence/foundation-product-version"
+version_status=0
+"$product" --version >"$evidence/foundation-product-version.stdout" 2>"$evidence/foundation-product-version.stderr" || version_status=$?
+printf '%s\n' "$version_status" >"$evidence/foundation-product-version.status"
+# This older exact foundation source does not implement --version.
+# Source/tree and actual Cargo build, compiler and static ELF are the identity.
+test "$version_status" -eq 2
+test ! -s "$evidence/foundation-product-version.stdout"
+grep -Fx "xsh: unknown xsh option '--version'" "$evidence/foundation-product-version.stderr"
 sha256sum "$product" >"$evidence/foundation-product.sha256"
 readelf -h -l -d "$product" >"$evidence/foundation-product-elf.txt"
 grep -F 'Advanced Micro Devices X86-64' "$evidence/foundation-product-elf.txt"
@@ -161,7 +169,8 @@ if [[ "$status" == 0 ]]; then
     # actual source record, check, independent native replay and preserved
     # old fixture. The first attempt omitted -i and returned false green.
     for file in expected.zon gate.complete sparse-preflight.json rustc rust-sysroot \
-        foundation-product.sha256 foundation-product-elf.txt foundation-product-version \
+        foundation-product.sha256 foundation-product-elf.txt foundation-product-version.status \
+        foundation-product-version.stderr \
         foundation-build.log foundation-recheck-build.log oracle-record.log \
         oracle-check.log zig-before.log zig-after.log registry.status \
         generated.sha256 mac-before.sha256 mac-after.sha256; do
@@ -173,6 +182,7 @@ if [[ "$status" == 0 ]]; then
     if [[ "$status" == 0 ]]; then
         test "$(cat "$root/evidence/gate.complete")" = record-check-rootfs-registry-mac-preserved || status=1
         test -f "$root/evidence/registry.log" && test "$(cat "$root/evidence/registry.status")" = 0 || status=1
+        test -f "$root/evidence/foundation-product-version.stdout" && test "$(cat "$root/evidence/foundation-product-version.status")" = 2 || status=1
         cmp "$root/evidence/mac-before.sha256" "$root/evidence/mac-after.sha256" || status=1
         cmp "$root/evidence/expected.zon" "$candidate/tests/xsh-contract/rootfs/metadata-sparse-copy-linux/expected.zon" || status=1
         grep -F 'xsh-contract: case rootfs/metadata-sparse-copy-linux passed' "$root/evidence/zig-after.log" || status=1

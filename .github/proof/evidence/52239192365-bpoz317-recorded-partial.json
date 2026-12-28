@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "run": 52239192365,
+  "job": 161544513917,
+  "driver": "c7a5e8ffb656ac58a97b423f4e5dcbdfbaa50aee",
+  "artifact": {
+    "id": 18026989332,
+    "size": 10730,
+    "sha256": "90844a654be699fbcfd68b6334d6625544050bc020eff8ce951eb3cecc03c2f7"
+  },
+  "generated_expected_sha256": "20858a3d8345effa6fc5eb0895411a80e71ca87616ef9970d92b76fa4387a4c1",
+  "source": "fefd25f37f2c9f11fe947a8984f938696b216d54",
+  "extent": {
+    "size": 4194304,
+    "device": 66305,
+    "hole": 4096,
+    "data": 4190208,
+    "capable": true
+  },
+  "oracle_record": "recorded rootfs/metadata-sparse-copy-linux (status 0)\nxsh-oracle: record: 1 case(s) recorded at 88c37ad65c5261e6b0ca11ace62347496119a425\nxsh-oracle: fixture-validation cases=11; behavior-runner cases=146; registry=/proof/bpoz/tests/xsh-contract/registry.tsv\n",
+  "oracle_check": "scripts/xsh-oracle.sh: line 185: rg: command not found\nok rootfs/metadata-sparse-copy-linux\nxsh-oracle: check: 1 case(s) verified at 88c37ad65c5261e6b0ca11ace62347496119a425\nxsh-oracle: fixture-validation cases=11; behavior-runner cases=146; registry=/proof/bpoz/tests/xsh-contract/registry.tsv\n",
+  "container_status": 2,
+  "first_failure": "xsh: unknown xsh option '--version'",
+  "evidence_branch": "a55955eab260e755ff64b85fe8e9cd78eb7b9cea"
+}
