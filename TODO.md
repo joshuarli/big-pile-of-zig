@@ -75,15 +75,6 @@ Next: 338
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-317 · P2 · Qualify sparse-copy observation by filesystem
-
-- **Area:** zxsh parity
-- **Where:** tests/xsh-contract/rootfs/metadata-sparse-copy
-- **Problem:** The committed foundation observation was recorded on a filesystem that reports no holes. Linux filesystems report them, so the exact-pin Rust replay still lists this case as different. The library replay now prints `skipped-target` off the recording host, and the sparse-copy tests in `tests/xsh/stdlib/fs_prims.xsh` pass on Linux. What is missing is a recorded observation for hole-reporting filesystems.
-- **Recommendation:** Record that observation next to the foundation one, without counting an environment that was not exercised as a pass.
-- **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
-- **Effort:** S
-
 ### BPOZ-320 · P2 · Qualify Linux cgroup CPU limit enforcement on a delegated cgroup
 
 - **Area:** zxsh parity
