@@ -1,0 +1,176 @@
+name: bpoz17-ssh-peer-diagnosis
+
+# Inert on the staging branch. The coordinator creates this separate ref
+# only after the runner-capacity check. No PR/default-wide trigger.
+on:
+  push:
+    branches: [dot/bpoz17-ssh-peer-diagnosis-activate]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz17-ssh-peer-diagnosis
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  SOURCE_REVISION: a8be2edafd47d6449b2a18888e4b7bc79d82c398
+  BASELINE_REVISION: a07d7a84c503e6099de165be6060439abe3bd890
+  IMAGE_INPUT_REVISION: 7ec953cf5a9b95266318bf4b1534c1fd266b77a6
+  QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
+
+jobs:
+  ssh-linux-amd64:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.IMAGE_INPUT_REVISION }}
+          path: image-inputs
+          persist-credentials: false
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.BASELINE_REVISION }}
+          path: baseline
+          persist-credentials: false
+
+      - name: Require exact native source and image inputs
+        run: |
+          RESULT_DIR="$RUNNER_TEMP/ssh-focus-result"
+          mkdir -p "$RESULT_DIR"
+          echo "RESULT_DIR=$RESULT_DIR" >> "$GITHUB_ENV"
+          test "$(uname -m)" = x86_64
+          test "$(git -C candidate rev-parse HEAD)" = "$SOURCE_REVISION"
+          test "$(git -C image-inputs rev-parse HEAD)" = "$IMAGE_INPUT_REVISION"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASELINE_REVISION"
+          test -z "$(git -C baseline status --porcelain)"
+          test -z "$(git -C candidate status --porcelain)"
+          test -z "$(git -C image-inputs status --porcelain)"
+          test "$(git -C image-inputs hash-object tests/peers/ssh/Dockerfile.openssh)" = 5b1d125c106688faec861091af4b16d1de122b05
+          docker info >/dev/null
+          {
+            git -C baseline rev-parse HEAD 'HEAD^{tree}'
+            git -C candidate rev-parse HEAD 'HEAD^{tree}'
+            git -C image-inputs rev-parse HEAD 'HEAD^{tree}'
+            sha256sum image-inputs/tests/peers/ssh/Dockerfile.openssh
+            uname -sm
+          } > "$RESULT_DIR/revisions.txt"
+
+      - name: Restore current locked qualification image
+        id: qualification-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-amd64.tar
+          key: linux-qualification-image-amd64-${{ hashFiles('image-inputs/tests/peers/ssh/Dockerfile.openssh', 'image-inputs/tests/peers/ssh/entry-openssh.sh', 'image-inputs/tests/peers/ssh/licenses/**') }}
+
+      - name: Load or build the current locked native image
+        id: image
+        env:
+          CACHE_HIT: ${{ steps.qualification-cache.outputs.cache-hit }}
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-amd64.tar
+        run: |
+          if [ "$CACHE_HIT" = true ]; then
+            python3 image-inputs/tests/gates/linux/qualification_image.py load
+          else
+            docker build --quiet --platform linux/amd64 --target qualification \
+              -t "$QUALIFICATION_IMAGE" \
+              -f image-inputs/tests/peers/ssh/Dockerfile.openssh image-inputs/tests/peers/ssh
+          fi
+          image_id=$(docker image inspect "$QUALIFICATION_IMAGE" --format '{{.Id}}')
+          test "$(docker image inspect "$image_id" --format '{{.Architecture}}')" = amd64
+          printf '%s\n' "$image_id" > "$RESULT_DIR/image-id.txt"
+          echo "id=$image_id" >> "$GITHUB_OUTPUT"
+          docker run --rm --platform linux/amd64 "$image_id" sh -ec \
+            'test "$(uname -m)" = x86_64; test -x /usr/sbin/sshd; test -x /usr/bin/ssh-keygen'
+
+      - name: Compare untouched baseline and lint candidate host peer behavior
+        timeout-minutes: 30
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/peer-tools"
+          tools_container=$(docker create "$IMAGE_ID")
+          trap 'docker rm -f "$tools_container" >/dev/null 2>&1 || true' EXIT
+          docker cp "$tools_container:/usr/bin/jaq" "$RUNNER_TEMP/peer-tools/jaq"
+          docker rm "$tools_container" >/dev/null
+          trap - EXIT
+          export PATH="$RUNNER_TEMP/peer-tools:$PATH"
+          for arm in baseline candidate; do
+            work="$GITHUB_WORKSPACE/$arm"
+            result="$RESULT_DIR/$arm"
+            mkdir -p "$result"
+            export SSH_DIAG_RESULT="$result"
+            cd "$work"
+            test "$(git hash-object scripts/verify-ssh-peers.sh)" = 0aa77af8c2d8e099b63763b2d030cf71eab6ad03
+            test "$(git hash-object tests/peers/ssh/Dockerfile.dropbear)" = eb7cd556f72282111b977f428c6d60abbc1f3c06
+            test "$(git hash-object tests/peers/ssh/entry-dropbear.sh)" = e9b674472ea6aec0f0c4615e505975655eda2a86
+            cp "$GITHUB_WORKSPACE/image-inputs/tests/peers/ssh/Dockerfile.openssh" tests/peers/ssh/Dockerfile.openssh
+            test "$(git hash-object tests/peers/ssh/Dockerfile.openssh)" = 5b1d125c106688faec861091af4b16d1de122b05
+            # Add only observation at original release() cleanup. No change
+            # to server arguments, keys, account state, inputs, or verdicts.
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("scripts/verify-ssh-peers.sh")
+          source = p.read_text()
+          marker = '    docker rm -f "$openssh_container" "$dropbear_container" >/dev/null 2>&1 || true\n'
+          assert source.count(marker) == 1
+          observe = r'''    if docker inspect "$dropbear_container" >/dev/null 2>&1; then
+                  docker inspect --format '{{.Image}}' "$dropbear_container" > "$SSH_DIAG_RESULT/dropbear-image-id.txt" 2>/dev/null || true
+                  docker logs "$dropbear_container" 2>&1 | sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g' > "$SSH_DIAG_RESULT/dropbear-daemon.log" || true
+                  docker exec "$dropbear_container" awk -F: '$1 == "root" { if ($2 ~ /^[!*]/) print "root-password-field=locked"; else if ($2 == "") print "root-password-field=empty"; else print "root-password-field=nonempty"; found=1 } END { if (!found) print "root-password-field=unavailable" }' /etc/shadow > "$SSH_DIAG_RESULT/dropbear-account-status.txt" 2>/dev/null || true
+              fi
+          '''
+          p.write_text(source.replace(marker, observe + marker))
+          PY
+            git diff -- scripts/verify-ssh-peers.sh > "$result/observation.patch"
+            test "$(git diff --name-only | grep -v '^tests/peers/ssh/Dockerfile.openssh$')" = scripts/verify-ssh-peers.sh
+            status=0
+            ./scripts/verify-ssh-peers.sh 2>&1 | sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g' | tee "$result/console.log" || status=$?
+            printf '%s\n' "$status" > "$result/exit-code.txt"
+            cp .work/tmp/ssh-peers/results.json "$result/results.json"
+          done
+          for arm in baseline candidate; do
+            test -s "$RESULT_DIR/$arm/dropbear-image-id.txt"
+            test -s "$RESULT_DIR/$arm/dropbear-daemon.log"
+            test -s "$RESULT_DIR/$arm/dropbear-account-status.txt"
+          done
+          # Require same actual server image, not merely equal tags.
+          cmp "$RESULT_DIR/baseline/dropbear-image-id.txt" "$RESULT_DIR/candidate/dropbear-image-id.txt"
+          python3 - "$RESULT_DIR" <<'PY'
+          import json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          expected = {(p, s) for p in ("openssh", "dropbear") for s in ("handshake", "host-key-reject", "exec", "cancel")}
+          expected.add(("malformed", "kexinit-reject"))
+          arms = {}
+          for arm in ("baseline", "candidate"):
+              data = json.loads((root / arm / "results.json").read_text())
+              cases = data["cases"]
+              assert len(cases) == len(expected) and {(r["peer"],r["scenario"]) for r in cases} == expected
+              arms[arm] = {(r["peer"],r["scenario"]):(r["status"],r["exit_code"]) for r in cases}
+              print(arm, data["pass"],data["skip"],data["fail"])
+          print("same-verdicts", arms["baseline"] == arms["candidate"])
+          PY
+          # Diagnostic failure remains a failed workflow, not qualification.
+          test "$(cat "$RESULT_DIR/baseline/exit-code.txt")" = 0
+          test "$(cat "$RESULT_DIR/candidate/exit-code.txt")" = 0
+
+      - name: Upload diagnostic evidence (no fixture keys)
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz17-ssh-peer-diagnosis-a07d7a84-a8be2eda
+          path: ${{ env.RESULT_DIR }}/
+          if-no-files-found: error
+          compression-level: 6
