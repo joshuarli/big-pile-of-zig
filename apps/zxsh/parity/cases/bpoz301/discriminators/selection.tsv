@@ -1,0 +1,25 @@
+# Proof-only discriminators. Do not append to canonical selection before qualification.
+proof/module-match/pure-control/import	local:cases/bpoz301/discriminators/pure-control/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/pure-control/call	local:cases/bpoz301/discriminators/pure-control/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/explicit-result/import	local:cases/bpoz301/discriminators/explicit-result/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/explicit-result/call	local:cases/bpoz301/discriminators/explicit-result/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/inferred-statement/import	local:cases/bpoz301/discriminators/inferred-statement/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/inferred-statement/call	local:cases/bpoz301/discriminators/inferred-statement/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/inferred-bound/import	local:cases/bpoz301/discriminators/inferred-bound/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/inferred-bound/call	local:cases/bpoz301/discriminators/inferred-bound/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/loop-return/import	local:cases/bpoz301/discriminators/loop-return/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/loop-return/call	local:cases/bpoz301/discriminators/loop-return/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/nested/import	local:cases/bpoz301/discriminators/nested/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/nested/call	local:cases/bpoz301/discriminators/nested/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/generic/import	local:cases/bpoz301/discriminators/generic/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/generic/call	local:cases/bpoz301/discriminators/generic/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/negative-fallthrough/import	local:cases/bpoz301/discriminators/negative-fallthrough/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/negative-fallthrough/call	local:cases/bpoz301/discriminators/negative-fallthrough/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/qualified/import	local:cases/bpoz301/discriminators/qualified/import-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+proof/module-match/qualified/call	local:cases/bpoz301/discriminators/qualified/call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/direct	local:cases/bpoz301/discriminators/inferred-statement/direct.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/declared-result	local:cases/bpoz301/discriminators/inferred-statement/declared-result.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/qualified-caller	local:cases/bpoz301/discriminators/pure-control/qualified-caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/inferred-local	local:cases/bpoz301/discriminators/inferred-local.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+proof/module-match/forced-frames	local:cases/bpoz301/discriminators/inferred-statement/call.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+proof/worker-temp	local:cases/bpoz301/discriminators/worker-temp/worker-temp.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-test
