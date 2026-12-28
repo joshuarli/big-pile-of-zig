@@ -99,7 +99,7 @@ pub const Plan = union(enum) {
 
 fn validateExtents(partitions: []const Partition, max_index: i64, first: u64, last: u64) Error!void {
     if (partitions.len > @as(usize, @intCast(max_index))) return error.TooManyPartitions;
-    var indices: std.bit_set.StaticBitSet(gpt_entry_count) = .empty;
+    var indices: std.bit_set.Static(gpt_entry_count) = .empty;
     // Reference checks every slot and individual extent before checking
     // pairwise overlap. Preserve the first diagnostic even on mixed faults.
     for (partitions) |part| {
