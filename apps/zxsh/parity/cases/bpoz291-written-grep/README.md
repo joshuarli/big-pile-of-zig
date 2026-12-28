@@ -57,3 +57,35 @@ the pinned pretty-printer (notably @(...), guarded receiver parentheses).
 This is a frozen future native integration gate, not an executed result.
 The archived report remains the full exact CLI oracle for a real binary
 paired replay.
+
+## Focused actual native evidence
+
+Pinned Zig 0.17.1 Linux x86-64 musl payload SHA-256
+aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051.
+Exact AST-only matcher blob 53aa588210c761cb677d5425bdca4b23c519d928
+passed `zig test xsht_grep_match.zig -O ReleaseSafe -target x86_64-linux-musl`
+with isolated caches. Actual test log SHA-256
+b51555e57ae458c47b5ed1502e8e99471375259ce28babcad0615fdb722249a7:
+
+```
+1/5 xsht_grep_match.test.written argument order and splice identity are distinct...OK
+2/5 xsht_grep_match.test.metavariable repetition uses byte identity, not numeric equivalence...OK
+3/5 xsht_grep_match.test.guarded selector, spliced list and record label identity...OK
+4/5 xsht_grep_match.test.replacement recursively expands record values but preserves selector surface...OK
+5/5 source.test.scalar offsets agree with decoding from either end...OK
+All 5 tests passed.
+```
+
+Exact dependency Git blobs ast d02466868c6cd583533455c98a1efe6ecf7434ce,
+ir d9291f818e9e2ae2e08e9eb478828042a70813b0,
+types 3c0a3dbd8af8b3bb9e9d7121c6e15e1ae8dfca20,
+source 060555f25856acf3a21b6f0733771bf4fb2c5168,
+cli_form 72d966a7f200837192bb3290941de6aa70cb7f7f and
+cli 2541d9118df496b799662b9c3f77c04a0c182685.
+Matcher pinned ast-check/fmt both passed. Adapter exact original
+b87c3ff1cf9d28bfb5fa623e115fb68f97877834 passed pinned ast-check;
+the exact formatter output 34b3549362ec4e43d83c90fffc49687df0e6127a
+is now committed (whitespace only in generated frozen controls).
+No integrated parser or CLI run on the new candidate; the 28/20
+frozen assertions are not yet executed. This is not a ratchet,
+production or full native app qualification.
