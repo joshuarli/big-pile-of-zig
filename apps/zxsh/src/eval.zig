@@ -22040,7 +22040,7 @@ const Machine = struct {
                 // a callable's owning program. A raw direct projection
                 // must not expose an unqualified callable via Any.
                 if (mode == .erased_direct) return self.fail(.{ .dynamic_unsupported = .{ .message = "a callable from an unchecked module is not supported by zxsh yet", .span = span } });
-                return self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
+                return try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
             }
             const ty = exported.value_type orelse .poison;
             const view: ir.types.View = .{ .descs = child.machine.p.types };
