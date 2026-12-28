@@ -1,0 +1,278 @@
+{
+  "schema": 1,
+  "base_main": "9decd4a6cbade1e78235ef3d85b0fccfa15f2ba6",
+  "base_tree": "58cae880248f8901cadfda3ba50c90dcede02c0e",
+  "old_canonical_side": "4d4a7908ff2d62ea9997899af341245d2656a45a",
+  "old_canonical_tree": "23f1a8ae8482178cc9308f9d85420f3a33a76fd6",
+  "actual_main": "0c0ffc27324aa0c93fc170335646b64cdd4d8862",
+  "tested_synthetic": "5fe5850181bfc7519dc1ac8a8e2e5bf7e5995ac5",
+  "actual_tree": "9c68a99459c09dee4df4dbf8cbb76142cdb90eed",
+  "merged": {
+    "commit": "27f70f3a6cb11fd8c2ff73c88cc5fc36fefb8d9c",
+    "tree": "8f0f8fb602c987df844dfb5bb43c70af70cd81a5",
+    "merkle": {
+      "dirs": [
+        {
+          "path": ".github/workflows",
+          "base": "05c3a0e32b78dad2303a3735c7217d5a1003eb21",
+          "ours": "42336349c7a0c3bd9b6f7b2014532db46f3df717",
+          "theirs": "9b1b62fcbda385b3d0dc48d9c9cf4b5dbef9cc4e",
+          "sha": "702178fc5d3b014df8ef673c03299531503c7da8",
+          "entries": 5
+        },
+        {
+          "path": ".github",
+          "base": "ad38d472bbf6107d6e84fd4ef3f75f1babf36304",
+          "ours": "a537a39823a3ec1bde33f25128822779c5ff88ff",
+          "theirs": "053feeaa83519dd5edc375ac1feae27a5acebd75",
+          "sha": "60690c2ae32ac5d52fee34db81056f253f91fa2d",
+          "entries": 2
+        },
+        {
+          "path": "docs",
+          "base": "b736057d2693ab310aee29de6ea13b9e98aa8fc5",
+          "ours": "3e0d4ef136de2c7c7fe633dd0e01209133cf84b8",
+          "theirs": "18925bb344f73eee1f4710f177ff9739fa7d29d8",
+          "sha": "1805a6bdc13f1cb1c813cd4ec15ebb0cebd5f1b0",
+          "entries": 18
+        },
+        {
+          "path": "libs/process/src",
+          "base": "18df0c00dc9fd02f91159fe9629a61dd65bdf461",
+          "ours": "95b620b70058fc65e62740392c1727c14cfc2d0a",
+          "theirs": "5f5faf7e91f9d0976c69045b057d1126457a73c7",
+          "sha": "127da6b3bb017cb4137e5035ec8cf9b7a781a346",
+          "entries": 7
+        },
+        {
+          "path": "libs/process",
+          "base": "8643d597ae7c7771bd98819c3259b55f4d4b4775",
+          "ours": "fa63ba5f5fa680ff5300c9e4d369dffdd7be9717",
+          "theirs": "b0f630a93d5c1b665e2a3425ca8c739154debece",
+          "sha": "bec6c0e5aeed3ff0e6693e7ad0033f39a4b532d4",
+          "entries": 8
+        },
+        {
+          "path": "libs",
+          "base": "de0f8a6cd22f6acb8adf2a2c1bc1031a98be957f",
+          "ours": "1c51246ea2cf7c1ad711d078c719fc8ce7aa6941",
+          "theirs": "b27a5a5915d06df3d378668a0553feed2846adfd",
+          "sha": "6618a9508c199cd695cb012b4db1461789668a19",
+          "entries": 49
+        },
+        {
+          "path": "scripts",
+          "base": "4596c5d6d4eea5817f1c2e3f93327f5b44dff7ff",
+          "ours": "ccc602047d2de9747f726babb13e5562750e0b5e",
+          "theirs": "cb83c8fe3b8d6d4119f32947f80697c2573cf970",
+          "sha": "0999f1bef497516f7f22112395d67b5e2ddfc53c",
+          "entries": 48
+        },
+        {
+          "path": "/",
+          "base": "58cae880248f8901cadfda3ba50c90dcede02c0e",
+          "ours": "23f1a8ae8482178cc9308f9d85420f3a33a76fd6",
+          "theirs": "9c68a99459c09dee4df4dbf8cbb76142cdb90eed",
+          "sha": "8f0f8fb602c987df844dfb5bb43c70af70cd81a5",
+          "entries": 25
+        }
+      ],
+      "entries": 162,
+      "choices": {
+        "equal": 109,
+        "ours": 20,
+        "theirs": 23,
+        "merged": 10
+      },
+      "verified": 162
+    },
+    "overlaps": [
+      {
+        "path": "build.zig",
+        "sha": "41361b0d82922fa0b9eeb7cdb3daaf31100e5516",
+        "sha256": "452b2ce33f73e6a9e944524defd8f9bdff9cfc976e1a34f922f33ce18f865b21",
+        "ours": [
+          [
+            156,
+            162,
+            7
+          ],
+          [
+            166,
+            180,
+            9
+          ]
+        ],
+        "theirs": [
+          [
+            1,
+            6,
+            7
+          ],
+          [
+            398,
+            428,
+            112
+          ],
+          [
+            447,
+            452,
+            7
+          ]
+        ],
+        "versions": [
+          {
+            "sha": "25185551bce98076275ec9e21a2b0de3ec71de39",
+            "ref": "9decd4a6cbade1e78235ef3d85b0fccfa15f2ba6"
+          },
+          {
+            "sha": "662a6d6c90efd9ec867700c0ee97d8c0ef790323",
+            "ref": "4d4a7908ff2d62ea9997899af341245d2656a45a"
+          },
+          {
+            "sha": "34648d87687e8d6ead90a07b9738f1585be6c81d",
+            "ref": "5fe5850181bfc7519dc1ac8a8e2e5bf7e5995ac5"
+          }
+        ]
+      },
+      {
+        "path": "docs/commands.md",
+        "sha": "545d8b6af70a6a4f4c78a2a6fa523643cf738c84",
+        "sha256": "6ad8e2435219d41f0ebcc1d6911eeed11970a09737ee1b51ab887195cfaa93a6",
+        "ours": [
+          [
+            428,
+            433,
+            24
+          ],
+          [
+            549,
+            554,
+            7
+          ],
+          [
+            583,
+            589,
+            8
+          ],
+          [
+            653,
+            674,
+            23
+          ]
+        ],
+        "theirs": [
+          [
+            124,
+            129,
+            51
+          ]
+        ],
+        "versions": [
+          {
+            "sha": "1dca3bae3655ed218779bb9778dc082b996c55b6",
+            "ref": "9decd4a6cbade1e78235ef3d85b0fccfa15f2ba6"
+          },
+          {
+            "sha": "94358d18a6f8a267779c4693a2407bb228c2fd03",
+            "ref": "4d4a7908ff2d62ea9997899af341245d2656a45a"
+          },
+          {
+            "sha": "25b7d0261f6c48c782435f1ef6ffc4b0149a2a80",
+            "ref": "5fe5850181bfc7519dc1ac8a8e2e5bf7e5995ac5"
+          }
+        ]
+      },
+      {
+        "path": "libs/process/src/root.zig",
+        "sha": "8430ecba4286842b06ea085f130ea8daf3040529",
+        "sha256": "dabb7a36a079335ad5f7bdbfbb902a14f58ddc0a5659f07652415434b737d5a5",
+        "ours": [
+          [
+            26,
+            31,
+            7
+          ],
+          [
+            44,
+            49,
+            9
+          ],
+          [
+            59,
+            64,
+            11
+          ],
+          [
+            269,
+            274,
+            7
+          ],
+          [
+            288,
+            293,
+            8
+          ],
+          [
+            313,
+            318,
+            7
+          ]
+        ],
+        "theirs": [
+          [
+            801,
+            812,
+            12
+          ],
+          [
+            820,
+            826,
+            7
+          ]
+        ],
+        "versions": [
+          {
+            "sha": "fd313b57195f07bae7e051106e736ba6ba7994b4",
+            "ref": "9decd4a6cbade1e78235ef3d85b0fccfa15f2ba6"
+          },
+          {
+            "sha": "1b52ec8a05b51330b32578c964bbf1a295d18002",
+            "ref": "4d4a7908ff2d62ea9997899af341245d2656a45a"
+          },
+          {
+            "sha": "08bba8d2247a96a40fc3c82624b0b6ded149e263",
+            "ref": "5fe5850181bfc7519dc1ac8a8e2e5bf7e5995ac5"
+          }
+        ]
+      }
+    ]
+  },
+  "roadmap": {
+    "root_handoff_commit": "92bd29bc4e74aef0322bc4338f76fdac1f17148c",
+    "root_blob": "013b2fb905d78fbe1796d82607a67fa6a90ad750",
+    "original_198_blob": "794b5bef22119cfdf39ce2ad6f188ac40bebcc2e",
+    "combined_blob": "c0c73a975c1e7c62c5ca9c559bf1a853831ba408"
+  },
+  "canonical_side": {
+    "commit": "c1c3526e566fccd387a97046fd60991629a7e348",
+    "tree": "bc9c148505e0f50312813d187726b7f707f3eb8a",
+    "pin_blob": "4d91539a1b9bc30440f2aff3fb53d7dc5c832189"
+  },
+  "isolated_candidate": {
+    "commit": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+    "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+    "pin_blob": "dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f"
+  },
+  "unchanged": {
+    "b293_passing": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae",
+    "old_passing": "311b2cde0a4e3335fe857589c47cc95063021231",
+    "b293_reference": "b5f45051eeedbee20fa6068af67b32e9cb25efe5"
+  },
+  "build": {
+    "driver": "a6bb58b5d8e21afa5e6d8c5df3168ee16765ac59",
+    "run": 52243238517,
+    "disposition": "one graph build only; independent exact artifact execution pair waits old a0989 actual verdicts"
+  },
+  "disposition": "actual main exact tested synthetic; approved source integration staged only. No canonical pin/production promotion or new baseline write."
+}
