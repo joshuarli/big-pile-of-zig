@@ -30657,6 +30657,46 @@ const Checker = struct {
         return self.facts.table.desc(binding.ty) == .nonempty and (binding.mutable or binding.nonempty_from_mutable);
     }
 
+    const NullableListShape = enum { invalid, ordinary, nullable };
+
+    // Only fresh literal lists can acquire a nullable element from a
+    // copied result's context. Stored lists/splices and non-identity
+    // result relations never acquire a different element contract here.
+    fn freshNullableListShape(self: *Checker, expression: *const ast.Expr, expected: Type, depth: u32) NullableListShape {
+        if (depth > types.max_type_depth or expression.kind != .list) return .invalid;
+        const item_type = switch (self.facts.table.desc(expected)) {
+            .list => |item| item,
+            else => return .invalid,
+        };
+        var nullable = false;
+        for (expression.kind.list) |item| {
+            switch (item.kind) {
+                .null => {
+                    if (!self.facts.table.view().isOptional(item_type)) return .invalid;
+                    nullable = true;
+                },
+                .list => switch (self.freshNullableListShape(item, item_type, depth + 1)) {
+                    .invalid => return .invalid,
+                    .ordinary => {},
+                    .nullable => nullable = true,
+                },
+                .int, .uint, .float, .string, .boolean, .path, .bytes, .duration => {},
+                else => return .invalid,
+            }
+        }
+        return if (nullable) .nullable else .ordinary;
+    }
+
+    fn copiedNullableListContext(self: *Checker, info: FuncInfo, argument: *const ast.Expr, want: Type, expected_result: ?Type) ?Type {
+        const expected = expected_result orelse return null;
+        if (info.scheme == null or want != info.ret or self.facts.table.desc(self.solver.resolve(want)) != .variable or
+            self.facts.table.isOpen(expected) or self.freshNullableListShape(argument, expected, 0) != .nullable)
+        {
+            return null;
+        }
+        return expected;
+    }
+
     fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, contract: ?ContractExport, expected_result: ?Type) error{OutOfMemory}!Type {
         // The arguments are read before the call can change a variable.
         defer if (self.facts.funcs[index].decl.kind == .proc) self.invalidateAfterProc(e);
@@ -30773,7 +30813,7 @@ const Checker = struct {
                 } else true;
                 if (grounded and simple) {
                     if (info.decl.kind == .proc) try self.noteProcCall(e, index, info.ret);
-                    _ = try self.checkNamedCall(e, info, info.decl.params, args, named);
+                    _ = try self.checkNamedCall(e, info, info.decl.params, args, named, null);
                     self.facts.calls[e.id] = index;
                     if (caller_defaults) {
                         const owner = &self.facts.funcs[self.ctx.func.?];
@@ -31026,7 +31066,7 @@ const Checker = struct {
         const literals = if (info.scheme != null) &inferred_literals else null;
         const call_diagnostics_start = self.diags.items.items.len;
         if (has_named_spread or named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
-            const result = try self.checkNamedCall(e, info, signature, call.args, named);
+            const result = try self.checkNamedCall(e, info, signature, call.args, named, if (contract == null) expected_result else null);
             if (result == .poison) return result;
         } else {
             if (call.args.len != info.params.len) {
@@ -31060,7 +31100,8 @@ const Checker = struct {
                 const contextual_list = if (want == info.ret and self.facts.table.desc(self.solver.resolve(want)) == .variable)
                     optional_list_result
                 else null;
-                const argument_type = if (contextual_list != null and isNullList(arg)) contextual_list.? else want;
+                const argument_type = self.copiedNullableListContext(info, arg, want, if (contract == null) expected_result else null) orelse
+                    if (contextual_list != null and isNullList(arg)) contextual_list.? else want;
                 const diagnostics_start = self.diags.items.items.len;
                 const resolved = self.solver.resolve(argument_type);
                 const effective = if (self.facts.table.view().isOptional(resolved) and self.isSharedCopiedParameter(info, position))
@@ -33775,8 +33816,8 @@ const Checker = struct {
     /// A call with named arguments or omitted defaulted ones: positional
     /// arguments fill parameters in order, named ones by name, defaults the
     /// rest.
-    fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, signature: []const ast.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        const binding = try self.bindNamedArguments(e, signature, info.params, .{ .caller = .{ .params = info.decl.params, .inference = info } }, args, named);
+    fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, signature: []const ast.Param, args: []const *ast.Expr, named: []const ast.NamedArg, expected_result: ?Type) error{OutOfMemory}!Type {
+        const binding = try self.bindNamedArguments(e, signature, info.params, .{ .caller = .{ .params = info.decl.params, .inference = info, .expected_result = expected_result } }, args, named);
         if (binding == .invalid) return .poison;
         if (info.scheme != null and self.depth_refused) {
             for (args) |arg| if (self.facts.types[arg.id] == .poison) return .poison;
@@ -33840,7 +33881,7 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_list: host.Arg, host_scalars: []const host.Param, runtime_untyped, stream: FuncInfo },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null, expected_result: ?Type = null }, runtime, runtime_list: host.Arg, host_scalars: []const host.Param, runtime_untyped, stream: FuncInfo },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, invalid } {
@@ -33859,6 +33900,7 @@ const Checker = struct {
         const filled = try self.arena.alloc(bool, params.len);
         @memset(filled, false);
         const inference = if (defaults == .caller) defaults.caller.inference else null;
+        const contextual_result = if (defaults == .caller) defaults.caller.expected_result else null;
         var invalid_named = false;
         var pi: usize = 0;
         var ni: usize = 0;
@@ -33940,7 +33982,7 @@ const Checker = struct {
                     try self.checkHostList(args[pi], types_wanted[index], defaults.runtime_list);
                 } else if (defaults == .runtime or defaults == .runtime_list or defaults == .host_scalars) {
                     try self.checkUintArgAs(args[pi], types_wanted[index]);
-                } else if (defaults != .runtime_untyped and !try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
+                } else if (defaults != .runtime_untyped and !try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span, contextual_result)) {
                     return .invalid;
                 }
                 pi += 1;
@@ -33983,7 +34025,7 @@ const Checker = struct {
             } else if (defaults == .runtime or defaults == .runtime_list or defaults == .host_scalars) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
             } else if (defaults != .runtime_untyped) {
-                if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span)) return .invalid;
+                if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span, contextual_result)) return .invalid;
                 const declaration = if (defaults == .caller) defaults.caller.params[index] else params[index];
                 if (declaration.ty == null and declaration.default != null) self.spanNamedArgumentMismatch(diagnostics_start, arg);
             }
@@ -34025,7 +34067,7 @@ const Checker = struct {
         return .checked;
     }
 
-    fn checkBoundParameter(self: *Checker, argument: *const ast.Expr, want: Type, info: ?FuncInfo, position: usize, application: Span) error{OutOfMemory}!bool {
+    fn checkBoundParameter(self: *Checker, argument: *const ast.Expr, want: Type, info: ?FuncInfo, position: usize, application: Span, expected_result: ?Type) error{OutOfMemory}!bool {
         const kind = if (info) |inferred| try self.checkCollectArgument(argument, want, inferred, position, application) else .regular;
         switch (kind) {
             .invalid => return false,
@@ -34033,7 +34075,9 @@ const Checker = struct {
             .regular, .delegated => {},
         }
         const diagnostics_start = self.diags.items.items.len;
-        try self.checkParameterArgAs(argument, want);
+        const contextual = if (info) |inferred| self.copiedNullableListContext(inferred, argument, want, expected_result) else null;
+        try self.checkParameterArgAs(argument, contextual orelse want);
+        if (contextual) |hint| try self.unifyTypes(want, hint, argument.span);
         return kind != .delegated or self.diags.items.items.len == diagnostics_start;
     }
 
