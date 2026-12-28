@@ -1,0 +1,196 @@
+# One-off pinned native image proof; no permanent workflow changes.
+name: one-off BPOZ-332 pinned-image qualification
+on:
+  push:
+    branches: [proof/bpoz-332-image]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  images:
+    name: pinned-image-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: amd64
+            host_arch: x86_64
+            runner: ubuntu-26.04
+          - arch: arm64
+            host_arch: aarch64
+            runner: ubuntu-26.04-arm
+    env:
+      SOURCE_REVISION: 1b7be142dd114465baa9e29bde3decc263135907
+      ARCH: ${{ matrix.arch }}
+      HOST_ARCH: ${{ matrix.host_arch }}
+      ALPINE_BASE: oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4
+      BUILD_BASE: ghcr.io/joshuarli/musl-toolchain@sha256:80d45e1dafb577675f41466c9f29fc10f022b016994e0845639950ec58fdf326
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Clean native qualification image and cached peer runtime build
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          test -z "$(git status --porcelain)"
+          test "$(uname -m)" = "$HOST_ARCH"
+          proof="$RUNNER_TEMP/bpoz332-image"
+          mkdir "$proof"
+          platform="linux/$ARCH"
+          base="bpoz332-$ARCH"
+          recipe=tests/peers/ssh/Dockerfile.openssh
+          context=tests/peers/ssh
+          # First target is a genuine uncached build. All Docker RUN steps
+          # are offline; BuildKit's checksum-locked remote ADDs still fetch.
+          docker build --platform "$platform" --network=none --no-cache \
+            --progress=plain --target qualification -t "$base:qualification" \
+            -f "$recipe" "$context" 2>&1 | tee "$proof/qualification-build.log"
+          # Both subsequent targets reuse the exact build stages on this
+          # native runner, not another architecture or a mutable image cache.
+          docker build --platform "$platform" --network=none --progress=plain \
+            --target runtime -t "$base:runtime" \
+            -f "$recipe" "$context" 2>&1 | tee "$proof/runtime-build.log"
+          docker build --platform "$platform" --network=none --progress=plain \
+            --target build -t "$base:build" \
+            -f "$recipe" "$context" 2>&1 | tee "$proof/build-stage.log"
+          # Independently inspect both digest-pinned base package databases.
+          docker pull --platform "$platform" "$ALPINE_BASE" 2>&1 | tee "$proof/alpine-pull.log"
+          docker pull --platform "$platform" "$BUILD_BASE" 2>&1 | tee "$proof/toolchain-pull.log"
+          for target in qualification runtime build; do
+            docker image inspect "$base:$target" --format '{{.Architecture}} {{.Id}}' > "$proof/$target.image-id"
+          done
+          docker image inspect "$ALPINE_BASE" --format '{{.Architecture}} {{.Id}}' > "$proof/alpine-base.image-id"
+          docker image inspect "$BUILD_BASE" --format '{{.Architecture}} {{.Id}}' > "$proof/toolchain-base.image-id"
+          for entry in "$proof/"*.image-id; do
+            test "$(cut -d ' ' -f 1 "$entry")" = "$ARCH"
+          done
+          # Use the real installed package DB as the comparison authority.
+          # APK itself is deliberately absent from the runtime target.
+          for target in qualification runtime build; do
+            docker run --rm --platform "$platform" --network=none \
+              --entrypoint /bin/sh "$base:$target" -ec 'cat /lib/apk/db/installed' > "$proof/$target.db"
+          done
+          docker run --rm --platform "$platform" --network=none \
+            --entrypoint /bin/sh "$ALPINE_BASE" -ec 'cat /lib/apk/db/installed' > "$proof/alpine-base.db"
+          docker run --rm --platform "$platform" --network=none \
+            --entrypoint /bin/sh "$BUILD_BASE" -ec 'cat /lib/apk/db/installed' > "$proof/toolchain-base.db"
+          docker run --rm --platform "$platform" --network=none \
+            --entrypoint /bin/sh "$ALPINE_BASE" -ec \
+              'apk --no-network --no-cache --repositories-file /dev/null info -v' \
+            > "$proof/alpine-base.apk-info"
+          docker run --rm --platform "$platform" --network=none \
+            --entrypoint /bin/sh "$BUILD_BASE" -ec \
+              'apk --no-network --no-cache --repositories-file /dev/null info -v' \
+            > "$proof/toolchain-base.apk-info"
+          # Independently replay the original peer's offline removal in a
+          # fresh base container and compare the exact final package set.
+          docker run --rm --platform "$platform" --network=none \
+            --entrypoint /bin/sh "$ALPINE_BASE" -ec '
+              apk --no-network --no-cache --repositories-file /dev/null del laputa-apk-tools laputa-wget laputa-libcurl >&2
+              cat /lib/apk/db/installed
+            ' > "$proof/runtime-reference.db" 2> "$proof/runtime-reference.log"
+          docker run --rm --platform "$platform" --network=none \
+            --entrypoint /bin/sh "$base:runtime" -ec '
+              if command -v apk >/dev/null 2>&1; then
+                echo "unexpected apk executable in minimized runtime" >&2
+                exit 1
+              fi
+              test -x /usr/sbin/sshd
+              test -x /usr/lib/ssh/sshd-session
+              test -x /usr/lib/ssh/sshd-auth
+              test -x /usr/lib/ssh/sftp-server
+            '
+          cat > "$proof/check.py" <<'BPOZ332_CHECK'
+          from pathlib import Path
+          import hashlib
+          import json
+          import re
+          import sys
+
+          proof = Path(sys.argv[1])
+          recipe = Path(sys.argv[2])
+          arch = sys.argv[3]
+          revision = sys.argv[4]
+
+          def installed(path):
+              packages = {}
+              for record in path.read_text().split("\n\n"):
+                  if not record.strip():
+                      continue
+                  name = next((line[2:] for line in record.splitlines() if line.startswith("P:")), None)
+                  version = next((line[2:] for line in record.splitlines() if line.startswith("V:")), None)
+                  assert name and version and name not in packages, (path, record[:200])
+                  packages[name] = name + "-" + version
+              assert packages, path
+              return packages
+
+          def identities(packages):
+              return set(packages.values())
+
+          # The selected lock stage must map to the native BuildKit arch.
+          assert "FROM apks-${TARGETARCH} AS apks" in recipe.read_text()
+          selected = None
+          locks = {"qualification": set(), "build": set()}
+          for line in recipe.read_text().splitlines():
+              if line.startswith("FROM "):
+                  selected = line == "FROM scratch AS apks-" + arch
+              elif selected and line.startswith("ADD "):
+                  match = re.fullmatch(r"ADD --checksum=sha256:([0-9a-f]{64}) \S+ /locked/(qualification|build)/([^/ ]+)\.apk", line)
+                  assert match, line
+                  _, kind, identity = match.groups()
+                  assert identity not in locks[kind]
+                  locks[kind].add(identity)
+          assert len(locks["qualification"]) == 41 and len(locks["build"]) == 2
+          pkgconf = {x for x in locks["qualification"] if x.startswith("pkgconf-")}
+          assert len(pkgconf) == 1
+          build_inputs = locks["build"] | pkgconf
+          groups = ("alpine-base", "toolchain-base", "qualification", "build", "runtime", "runtime-reference")
+          sets = {name: installed(proof / (name + ".db")) for name in groups}
+          for name in ("alpine-base", "toolchain-base"):
+              actual_apk = set((proof / (name + ".apk-info")).read_text().splitlines())
+              assert actual_apk == identities(sets[name]), (name, "database parser differs from apk info -v")
+          assert len(sets["alpine-base"]) == 29
+          assert identities(sets["qualification"]) == identities(sets["alpine-base"]) | locks["qualification"]
+          assert len(identities(sets["qualification"]) - identities(sets["alpine-base"])) == 41
+          assert identities(sets["build"]) == identities(sets["toolchain-base"]) | build_inputs
+          assert len(identities(sets["build"]) - identities(sets["toolchain-base"])) == 3
+          assert sets["runtime"] == sets["runtime-reference"]
+          assert identities(sets["runtime"]) < identities(sets["alpine-base"])
+          removed = identities(sets["alpine-base"]) - identities(sets["runtime"])
+          assert len(removed) == 13, removed
+          assert not ({"laputa-apk-tools", "laputa-wget", "laputa-libcurl"} & set(sets["runtime"]))
+          inventory = {}
+          for name, products in sets.items():
+              destination = proof / (name + ".packages")
+              destination.write_text("\n".join(sorted(identities(products))) + "\n")
+              inventory[name] = {
+                  "package_count": len(products),
+                  "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
+              }
+              image = proof / (name + ".image-id")
+              if image.is_file():
+                  architecture, image_id = image.read_text().split()
+                  assert architecture == arch and re.fullmatch(r"sha256:[a-f0-9]{64}", image_id)
+                  inventory[name]["image_id"] = image_id
+          receipt = {"schema": 1, "revision": revision, "arch": arch,
+                     "recipe_sha256": hashlib.sha256(recipe.read_bytes()).hexdigest(),
+                     "qualification_additions": sorted(locks["qualification"]),
+                     "build_additions": sorted(build_inputs),
+                     "runtime_removed": sorted(removed), "inventories": inventory}
+          (proof / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          print(f"{arch}: native exact qualification +41, build +3, runtime -13; actual target inventories match locked independent bases")
+          BPOZ332_CHECK
+          python3 "$proof/check.py" "$proof" "$recipe" "$ARCH" "$SOURCE_REVISION"
+      - name: Upload exact native image qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz332-images-${{ matrix.arch }}-${{ env.SOURCE_REVISION }}
+          path: ${{ runner.temp }}/bpoz332-image/
+          if-no-files-found: warn
