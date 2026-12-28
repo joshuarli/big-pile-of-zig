@@ -1,0 +1,5 @@
+# BPOZ-330 receipt export qualification correction
+
+First combined CI run 52232360765 showed actual `EACCES` upload for newly exported execution JSON (scratch receipt intentionally mode0600, copied preserving restrictive mode) and lint Z011 at `build/qualification_receipt.zig:59` deprecated `std.fs.path`. Fix exports the intended non-secret structured receipt with explicit mode0644, preserving private scratch and exact bytes; uses pinned `std.Io.Dir.path.isAbsolute`. Any copy or mode failure rejects the profile. No change to receipt semantics, graph gates, or legacy shadow.
+
+Focused actual pinned Zig 0.17.1 fixture on native Linux: 9/9 build steps, 2/2 executed tests, two lanes share one executable without duplicate execution. Shell syntax and formatting pass. Under umask077 scratch mode600, copied export mode644, byte-identical SHA256 447c341155ac29b6762e1d71d19fb4bdbc8c0ede326ab77e2f98cdca571be059. Full exact hosted qualification must rerun; earlier red matrix is not inherited. Image proof source Dockerfile unchanged from exact native image run 52233025324.

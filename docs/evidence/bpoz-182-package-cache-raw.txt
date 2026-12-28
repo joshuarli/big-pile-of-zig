@@ -1,0 +1,57 @@
+=== H1 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen success
+   +- compile exe docgen fast native success 37s MaxRSS:534M
+
+wall=41.308 user=38.246 sys=5.232
+d3a03ac473c84c70b98dfe2c7a248a0e1c5bb45d5249f64f14c9088f161b0c82  tools/docgen/zig-out/bin/docgen
+docgen 0.0.0
+=== H2 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen cached
+   +- compile exe docgen fast native cached 5ms MaxRSS:31M
+
+wall=0.733 user=0.461 sys=0.270
+d3a03ac473c84c70b98dfe2c7a248a0e1c5bb45d5249f64f14c9088f161b0c82  tools/docgen/zig-out/bin/docgen
+docgen 0.0.0
+=== H3 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen success
+   +- compile exe docgen fast native cached 8ms MaxRSS:31M
+
+wall=1.083 user=0.621 sys=0.442
+d3a03ac473c84c70b98dfe2c7a248a0e1c5bb45d5249f64f14c9088f161b0c82  tools/docgen/zig-out/bin/docgen
+docgen 0.0.0
+=== H4 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen cached
+   +- compile exe docgen fast native cached 7ms MaxRSS:31M
+
+wall=0.935 user=0.598 sys=0.332
+d3a03ac473c84c70b98dfe2c7a248a0e1c5bb45d5249f64f14c9088f161b0c82  tools/docgen/zig-out/bin/docgen
+docgen 0.0.0
+=== H5 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen success
+   +- compile exe docgen fast native success 35s MaxRSS:502M
+
+wall=36.625 user=33.326 sys=3.160
+377af923f37cb70e9f2376f6186d4fefbe977a4b59dcdd2c1f9ccdbe1649b887  tools/docgen/zig-out/bin/docgen
+docgen 0.0.1
+=== H6 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen success
+   +- compile exe docgen fast native success 35s MaxRSS:499M
+
+wall=36.701 user=32.710 sys=3.520
+d3a03ac473c84c70b98dfe2c7a248a0e1c5bb45d5249f64f14c9088f161b0c82  tools/docgen/zig-out/bin/docgen
+docgen 0.0.0
+=== initial fixture launcher refusal ===
+zig: launcher must be run by path from its repository (no toolchain/SHA256SUMS next to /tmp/bpoz-182-helper-qual/A/zig)
+wall=0.143 user=0.057 sys=0.086

@@ -3,15 +3,6 @@ Next: 337
 
 `baskingspot/bs` stays out of scope.
 
-### BPOZ-182 · P1 · Make the lane build and test loop efficient across worktrees
-
-- **Area:** Campaign tooling
-- **Where:** zig launcher, build.zig, apps/zxsh/build.zig, scripts/zxsh-parity.py
-- **Problem:** Measured 2026-12-05 on a 10-core Mac with a dozen lanes: with a shared ZIG_LOCAL_CACHE_DIR, the first zxsh build in a fresh worktree took 147 s against 5 s for an in-place rebuild, because identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. The installed kache supports Rust and C/C++, not Zig. `scripts/zxsh-build-cache.py` now works around the miss for app builds and focused tests by staging them in a persistent slot (2026-12-20: 4 to 6 s for a switch against 132 s direct on a busy host, though warm returns showed no clear gain). Ordinary `./zig` builds and the gates still miss across worktrees.
-- **Recommendation:** Find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
-- **Fix with:** make-it-fast
-- **Effort:** L
-
 ### BPOZ-287 · P1 · zxsh reports check and parse errors on corpus files that Rust accepts
 
 - **Area:** XSH campaign Z5
@@ -172,15 +163,6 @@ Next: 337
 - **Where:** build/catalog.zig (`lint_debt`); docs/lint.md
 - **Problem:** Lint applies every rule to every package except the ones a package lists as debt. extract, posix-regex, process, regex, ssh, stdx and zxsh list some, mostly deprecated std names (Z011) and unordered operators (Z039).
 - **Recommendation:** Fix one package at a time and delete its `lint_debt`. `ziglint --fix --only Z039` does the parentheses.
-- **Fix with:** none
-- **Effort:** M
-
-### BPOZ-18 · P3 · Documentation covers four of the 48 exported packages
-
-- **Area:** Docs
-- **Where:** build.zig (the docs sources); docs/consumer-export.md
-- **Problem:** The docs step registers stdx, aho-corasick, bencode and http, now with their real source repositories and revisions. It does not document the other exported packages (docs/consumer-export.md counts 48).
-- **Recommendation:** Register the remaining exported packages, and keep docs/consumer-export.md aligned with the generated set.
 - **Fix with:** none
 - **Effort:** M
 

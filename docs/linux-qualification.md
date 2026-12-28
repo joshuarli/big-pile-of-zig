@@ -61,8 +61,8 @@ live probe records `not-run` when the kernel denies access, but a required
 module count still has to be positive and every registered case has to emit its
 `xsh-contract: case <case> pass` marker. A pre-existing null-value failure in
 `walk` (BPOZ-84) must remain visible rather than be removed from coverage. The
-fuzz mutation lane's known zero-exit model mismatch (BPOZ-21) stays a separate
-open finding; the corpus lane's own exit status is recorded here.
+root fuzz mutation lane reports failures independently of the corpus lane
+(BPOZ-21, #178); the corpus lane's own exit status is recorded here.
 
 ## Host capabilities
 
@@ -108,10 +108,53 @@ container.
 
 The qualification image is rebuilt when the Dockerfile or its copied inputs
 change; otherwise the Actions cache supplies the image. The key has no fallback
-key, so a changed owned input cannot silently reuse a stale image. Alpine
-package repository contents are an external input not represented by the key;
-changing the Dockerfile is the deliberate refresh path. Each shard log records
-the loaded image ID, so runs with different image content are not treated as
+key. The Dockerfile contains every external APK archive's exact SHA-256 and
+architecture, including the dependency closure, so the existing cache key
+includes the lock itself. Image bases and non-APK downloads remain digest- or
+checksum-pinned. An unavailable or changed archive fails the build rather than
+allowing a repository to choose another version.
+
+The initial package lock is derived from the two existing digest-pinned fleet
+Alpine 3.24.2 image databases (29 packages each) and the official Alpine v3.24
+main/community indexes read on December 28, 2026 UTC. The original apk-tools
+3.0.8 resolver, using the image's trusted keys and checksum-verified local
+indexes, selected the same 41 additions on AMD64 and ARM64. They include the
+util-linux split packages selected by `install_if`, not just the util-linux
+metapackage. The digest-pinned AMD64 musl-toolchain database selected
+pkgconf 2.5.1-r0 and zlib-dev/zlib-static 1.4-r0, with no upgrades or removals.
+The ARM64 toolchain manifest is present, but its package-database layer was
+unavailable to the metadata-only check (HTTP 404); the actual ARM64 build must
+confirm the same transaction.
+
+The input index archive SHA-256 identities for that resolver receipt are:
+
+| Architecture | Main | Community |
+| --- | --- | --- |
+| x86_64 | `4f88d5dc4a179b598caf9f5e6d98b1d7f913b6f3948b6fa0989f8e5f572b9827` | `df3381ceba4d55761a0190c6077a589958d4a049122541d67887ce4435d1dc0e` |
+| aarch64 | `16dd7d28b49012a53c5c70c0f50ec10485e987069fba811744acf23da19c864e` | `fb6ad5726474cb0fe9e892e35f87b91cf467e2abfe4982c01ae9fa3a1de32f92` |
+
+These index receipts explain package selection; the independent archive hashes
+in the Dockerfile, not a mutable index URL, govern future builds.
+
+A second network-disabled resolver check using all 86 individually signature-
+verified APK archives reproduced the exact selected 41 additions on both
+qualification architectures and the three AMD64 build additions. Withholding
+libsodium failed to satisfy minisign instead of reaching a repository. Offline
+runtime removal selected the same 13 removals on each architecture. The 82
+existing archive checksums match Stuff's append-only mirror manifest
+at `1381fe95b824b2209c8f01868c1e52048cdee31c`; the two remaining packages,
+libsodium and minisign, each have an independently checked official archive for
+both architectures. Prefer the existing content-addressed mirror; where it
+does not yet serve an archive, the exact versioned official URL and checksum
+remain locked. This receipt fetched 30 archives from the mirror and 56 from the
+official versioned URLs. The image installer runs without network, repositories, or
+package cache, requires trusted signatures, and compares the installed
+package set against the original base set plus every locked archive. The
+runtime peer package removal likewise runs offline. A clean rebuild must pass
+this check and all unchanged native qualification profiles on each architecture.
+The previous cold-image logs did not retain package inventories, so this
+metadata-only comparison is not a claim of bit-identical historical images.
+Each shard log records the loaded image ID; different image content is not
 interchangeable.
 
 `tests/gates/linux/check_record.py` requires each shard record's revision to
@@ -142,9 +185,11 @@ shard record directory trees together as `qualification-linux-<sha>`.
   container: the lane passes with executed tests. It remains in the `tests`
   profile, so a recurrence stays visible instead of being removed from
   coverage.
-- The HTTP fuzz mutation lane can report a model mismatch and still exit zero
-  (BPOZ-21). This lane records the corpus lane's own exit status; the mutation
-  defect remains a separate open finding.
+- The root HTTP fuzz mutation lane fails on target errors, crashes, hangs,
+  unavailable execution, and short mutation budgets (BPOZ-21, #178). The
+  qualification lane records corpus replay and deliberately failing mutation
+  controls separately; the pinned compiler's own `--fuzz` flag and standalone
+  package builds retain the upstream limitation described in `docs/commands.md`.
 - Rosetta kills every compiler invocation on an Apple Silicon host, so an
   emulated linux/amd64 run records eight `unavailable` profiles with zero
   executed lanes, never a pass. Native x86_64 runs in CI.
