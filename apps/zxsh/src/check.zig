@@ -11491,12 +11491,12 @@ const Checker = struct {
         try self.collectListPatternCaptures(pattern, subject, item, &captures);
         if (!try self.validateListPatternCaptures(captures.items, pattern_test)) return null;
         var bindings: std.ArrayList(Ref) = .empty;
-        for (captures.items) |capture| {
-            const binding = self.bindingInScope(self.source.slice(capture.name)) orelse break;
+        for (captures.items) |captured| {
+            const binding = self.bindingInScope(self.source.slice(captured.name)) orelse break;
             const known = for (reference) |ref| {
                 if (std.meta.eql(ref, binding.ref)) break true;
             } else false;
-            if (!known or self.solver.resolve(binding.ty) != self.solver.resolve(capture.ty)) break;
+            if (!known or self.solver.resolve(binding.ty) != self.solver.resolve(captured.ty)) break;
             try bindings.append(self.arena, binding.ref);
         }
         if (bindings.items.len != captures.items.len or bindings.items.len != reference.len) {
