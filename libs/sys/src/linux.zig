@@ -10,6 +10,7 @@ pub const ipc = @import("linux/ipc.zig");
 pub const mount = @import("linux/mount.zig");
 pub const module = @import("linux/module.zig");
 pub const device = @import("linux/device.zig");
+pub const partition = @import("linux/partition.zig");
 pub const namespace = @import("linux/namespace.zig");
 pub const cgroup = @import("linux/cgroup.zig");
 pub const landlock = @import("linux/landlock.zig");

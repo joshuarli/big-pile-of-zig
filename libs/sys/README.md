@@ -32,6 +32,12 @@ test reference; no source from it is imported.
   parenthesised names containing spaces and disks with optional counters.
   `linux.device` provides `ifreq`, block geometry and signature offsets, and
   the fixed sg_io/NVMe command envelopes.
+- `linux.partition` constructs bounded DOS/GPT metadata plans against
+  caller-supplied geometry, sector prefixes and UUID entropy. Its in-memory
+  fixture writer validates every extent, identifier and name before mutation;
+  it performs no device I/O or kernel operations. It supports DOS primary
+  slots, GPT 128-entry tables, primary/backup CRCs and DOS retirement of
+  recognized GPT header sectors.
 - `unix.poll` validates at most 64 distinct descriptors with only `readable`
   and `writable` interests and reports ready, hangup and invalid entries.
   `unix.daemon` validates signal names and classifies wait statuses;
@@ -59,6 +65,10 @@ fallback for the portable subset rather than an untested mechanism.
   point as an external consumer and is compiled for both supported Linux
   targets in addition to the host.
 - `linux_test.zig` replays proc, capability and namespace fixtures.
+- `src/linux/partition.zig` qualifies pure metadata/fixture encoding against
+  independent full-image digest goldens, including 512/4096-byte sectors,
+  sparse entries, UTF-16 names, UUID generation, GPT-to-DOS conversion,
+  large geometry and error-before-mutation controls.
 - `unix_test.zig` builds a byte-exact utmp fixture and decodes both address
   families.
 - `privileged_test.zig` performs a real tmpfs mount and module lookup when
@@ -82,7 +92,9 @@ fallback for the portable subset rather than an untested mechanism.
   deadline, but the kernel dump-interruption retry is not implemented: a
   NLMSG_DONE carrying an error is reported rather than the dump restarted.
 - Device storage commands carry wire layouts and argument validation but do
-  not implement XSH's fake-fixture replay, partition writers or block-device
-  discovery.
+  not implement all of XSH's fake-fixture replay or block-device discovery.
+  Partition encoding and in-memory fixture writes are supported; opening and
+  writing real devices, synchronizing them and requesting a kernel reread
+  remain outside this package's writer.
 - Landlock/PID1 helpers build rulesets and set flags; they do not fork, exec
   or own the supervisor's wait loop.
