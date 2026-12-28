@@ -6059,3 +6059,14 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+
+local/bpoz288/records	local:cases/bpoz288-list-pattern/records.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/alternatives	local:cases/bpoz288-list-pattern/alternatives.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/literals	local:cases/bpoz288-list-pattern/literals.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/test-binding	local:cases/bpoz288-list-pattern/test-binding.xsh	[]	{}	xsht-check
+local/bpoz288/test-rest-binding	local:cases/bpoz288-list-pattern/test-rest-binding.xsh	[]	{}	xsht-check
+local/bpoz288/test-record-binding	local:cases/bpoz288-list-pattern/test-record-binding.xsh	[]	{}	xsht-check
+local/bpoz288/alternative-mismatch	local:cases/bpoz288-list-pattern/alternative-mismatch.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-subject	local:cases/bpoz288-list-pattern/invalid-subject.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-nested-subject	local:cases/bpoz288-list-pattern/invalid-nested-subject.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-record-subject	local:cases/bpoz288-list-pattern/invalid-record-subject.xsh	[]	{}	xsht-check

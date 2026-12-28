@@ -8160,6 +8160,34 @@ test "a list pattern's element may have several values" {
     try expectDiagnostic(state.allocator(), "let argv = [\"a\"]\nmatch argv {\n  [\"a\" | 1] => print \"a\"\n  else => print \"b\"\n}\n", "check.type-mismatch");
 }
 
+test "nested list record patterns and alternatives publish only matched values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Entry = {labels: List[Str], result: Result[Int]}
+        \\let values: List[Entry] = [{labels: ["build", "kernel"], result: Ok(7)}]
+        \\let selected = if let [{labels: ["build", target], result: Ok(count)}, ..rest] = values {
+        \\  f"{target}:{count}:{rest.len()}"
+        \\} else { "other" }
+        \\assert selected == "kernel:7:0"
+        \\let result = match [[99], [7, 8]] {
+        \\  ([[value, ..tail], [99]] | [[99], [value, ..tail]]) as original => {
+        \\    assert original == [[99], [7, 8]]
+        \\    value + tail.len()
+        \\  }
+        \\  else => 0
+        \\}
+        \\assert result == 8
+    ;
+    const program = try zxsh.prepare(arena, "patterns.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    try expectDiagnostic(arena, "let selected = [1, 2] is [first, _]\n", "check.pattern-test-binding");
+    try expectDiagnostic(arena, "let selected = [1, 2] is [_, ..tail]\n", "check.pattern-test-binding");
+    try expectDiagnostic(arena, "let selected = match [1] { [left] | [right] => 1, else => 0 }\n", "check.pattern-alternative-binding");
+}
+
 test "a defer reads a list whose item type a later statement gives" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

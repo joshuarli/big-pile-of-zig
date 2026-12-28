@@ -788,6 +788,18 @@ pub const ListPattern = struct {
         result: struct { constructor: ResultConstructor, binding: ?Span },
         discard,
         list: ListPattern,
+        record: RecordPattern,
+    };
+
+    pub const RecordPattern = struct {
+        span: Span,
+        fields: []const Field,
+
+        pub const Field = struct {
+            name: []const u8,
+            span: Span,
+            element: Element,
+        };
     };
 };
 
