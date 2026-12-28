@@ -1,9 +1,9 @@
-# BPOZ-336: fixed multi-array kernels (pending)
+# BPOZ-336: fixed multi-array kernels
 
 - Baseline: `e5cf0eae5a22092e9033cd3f337409a6ecf9b39c`
 - Source-only candidate: `540a2fe7f54fbf0e6f398e589c564a10db1e8c2d`
 - Candidate source blob: `9a6d5b279288cf1f23b9e95062ce14edb98fea3c`
-- **Unqualified.** This snapshot has not been compiled or benchmarked.
+- Native Linux x86-64 musl, pinned Zig 0.17.1, LLVM and ReleaseSafe, exact extracted compiler payload verified through the BPOZ launcher candidate-prefix mode. Focused qualification passed; performance/full product evidence remains separate.
 
 The inline fixed-size Array and inline bounded Buffer keep their same
 storage/return types, field names, element and index shapes, per-operation
@@ -35,7 +35,14 @@ The test compares layout, sizes and alignment at nine capacities for both
 representations and ordinary/tagged rows, then checks 4,096 deterministic
 mixed operations against an independent array-of-structs oracle, including
 stable order, direct column reads and equal-key insertion ordering.
-Neither a passing native run nor a runtime speed result is claimed yet.
+All 30/30 tests passed, including the independent mixed-operation oracle and
+both module suites. Pinned format check passed. The first compile rejected
+`@bitSizeOf` for an automatic-layout container; that oracle assertion was
+removed before rerunning, while size, alignment, offset and compact Index
+bit-size checks remain. Product source never changed. Corrected oracle
+SHA-256 `a8173620d445f6d3c6f2bd3a35e35c92d1df1882c75bf3fd8bcd83e3d9434cc4`.
+End-to-end focused compile/test 26.426s (23.165s user / 2.953s sys).
+No runtime performance or full product claim.
 
 ```zig
 const std = @import("std");
@@ -55,7 +62,6 @@ const Ctx = struct {
 
 fn layoutPair(comptime A: type, comptime B: type) !void {
     try testing.expectEqual(@sizeOf(A), @sizeOf(B));
-    try testing.expectEqual(@bitSizeOf(A), @bitSizeOf(B));
     try testing.expectEqual(@alignOf(A), @alignOf(B));
     try testing.expectEqual(@offsetOf(A, "storage"), @offsetOf(B, "storage"));
     if (@hasField(A, "len")) {
