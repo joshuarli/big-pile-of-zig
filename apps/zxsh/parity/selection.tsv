@@ -5207,6 +5207,9 @@ local/bpoz291-run-xsht-trace	local:cases/bpoz291/run-xsht-trace.xsh	["tests/run-
 local/bpoz291-run-xsht-trace-formats	local:cases/bpoz291/run-xsht-trace-formats.xsh	["tests/run-xsht-trace-formats.xsh"]	{}	xsht-test
 local/bpoz291-trace-zero-top	local:cases/bpoz291/tool.xsh	["trace","--syscalls","--trace-top-syscalls","0","{file}"]	{}	xsht-cli
 local/bpoz291-run-xsht-trace-sqlite	local:cases/bpoz291/run-xsht-trace-sqlite.xsh	["tests/run-xsht-trace-sqlite.xsh"]	{}	xsht-test
+local/bpoz291-source-coverage-text	local:cases/bpoz291/source-coverage.xsh	["--cov","--jobs","1","tests/source-coverage.xsh"]	{}	xsht-test
+local/bpoz291-source-coverage-text-one	local:cases/bpoz291/source-coverage.xsh	["--cov","--jobs","1","--exact-id","tests/source-coverage.xsh::test_measured"]	{}	xsht-test
+local/bpoz291-source-coverage-text-api-without-cov	local:cases/bpoz291/source-coverage.xsh	["--api","--jobs","1","tests/source-coverage.xsh"]	{}	xsht-test
 local/bpoz291-grep-loop	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for NAME in args","{file}"]	{}	xsht-cli
 local/bpoz291-grep-loop-missing	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for absent in ITEMS","{file}"]	{}	xsht-cli
 local/bpoz291-ast-commands	local:cases/bpoz291/ast-commands.xsh	["ast","{file}"]	{}	xsht-cli

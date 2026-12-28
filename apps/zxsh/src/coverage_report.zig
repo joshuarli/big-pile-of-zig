@@ -96,10 +96,9 @@ fn writeTotals(out: *std.Io.Writer, basis: []const u8, counts: Counts) std.Io.Wr
     try out.print(
         "source lines{s}: {d}/{d} ({s})\nproc entries{s}: {d}/{d} ({s})\n",
         .{
-            basis, counts.covered_lines, counts.executable_lines,
-            percent(&lines, counts.covered_lines, counts.executable_lines),
-            basis, counts.covered_procs, counts.total_procs,
-            percent(&procs, counts.covered_procs, counts.total_procs),
+            basis,                                                          counts.covered_lines,                                      counts.executable_lines,
+            percent(&lines, counts.covered_lines, counts.executable_lines), basis,                                                     counts.covered_procs,
+            counts.total_procs,                                             percent(&procs, counts.covered_procs, counts.total_procs),
         },
     );
 }

@@ -1,10 +1,11 @@
-//! Native JSON source coverage for files with a verified one-to-one mapping
+//! Native source coverage for files with a verified one-to-one mapping
 //! between AST statements and interpreter checkpoints. Refuse other programs
 //! before running, so missing instrumentation cannot appear as uncovered code.
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
 const test_select = @import("test_select.zig");
+const coverage_report = @import("coverage_report.zig");
 const Coverage = @This();
 const Allocator = std.mem.Allocator;
 const Id = []const u8;
@@ -12,7 +13,8 @@ const Id = []const u8;
 pub const unsupported = "coverage requires source statements with unambiguous checkpoints and no unmeasured branches or modules";
 
 arena: Allocator,
-path: Id,
+path: ?Id = null,
+show_text: bool = false,
 files: std.StringArrayHashMapUnmanaged(File) = .empty,
 collection: std.json.ArrayHashMap(enum { missing, complete }) = .{},
 remaining_bytes: usize = 16 * 1024 * 1024,
@@ -39,6 +41,17 @@ const File = struct {
     sites: std.ArrayList(Site) = .empty,
     lines: std.AutoArrayHashMapUnmanaged(u32, std.ArrayList(Id)) = .empty,
     bytes: usize = 0,
+
+    fn counts(file: *const File) coverage_report.Counts {
+        var result: coverage_report.Counts = .{
+            .executable_lines = file.executable.count(),
+            .total_procs = file.procedures.count(),
+        };
+        var procedures = file.procedures.valueIterator();
+        while (procedures.next()) |proc| result.covered_procs += @intFromBool(proc.hit);
+        for (file.lines.keys()) |line| result.covered_lines += @intFromBool(file.executable.contains(line));
+        return result;
+    }
 };
 
 fn relative(path: Id) Id {
@@ -122,6 +135,7 @@ pub fn discover(self: *Coverage, io: std.Io, err: *std.Io.Writer) !void {
         if (!std.unicode.utf8ValidateSlice(text)) return error.UnsupportedCoverage;
         source_budget -= text.len;
         const key = relative(path);
+        if (!std.unicode.utf8ValidateSlice(key)) return error.UnsupportedCoverage;
         try self.files.put(self.arena, key, try register(self.arena, key, text));
     }
 }
@@ -238,17 +252,17 @@ fn render(self: *Coverage) ![]const u8 {
     var totals: Totals = .{};
     const reports = try self.arena.alloc(FileReport, self.files.count());
     for (self.files.keys(), self.files.values(), reports) |path, *file, *report| {
+        const counts = file.counts();
         report.* = .{
             .file = path,
             .executable_line_numbers = file.executable.keys(),
-            .executable_lines = file.executable.count(),
-            .total_procs = file.procedures.count(),
+            .executable_lines = counts.executable_lines,
+            .covered_lines = counts.covered_lines,
+            .total_procs = counts.total_procs,
+            .covered_procs = counts.covered_procs,
         };
-        var procedures = file.procedures.valueIterator();
-        while (procedures.next()) |proc| report.covered_procs += @intFromBool(proc.hit);
         for (file.lines.keys(), file.lines.values()) |line, tests| {
             try report.line_tests.map.put(self.arena, try std.fmt.allocPrint(self.arena, "{d}", .{line}), tests.items);
-            report.covered_lines += @intFromBool(file.executable.contains(line));
         }
         report.line_tests.map.sort(Order{ .keys = report.line_tests.map.keys() });
         observed += @intFromBool(file.lines.count() != 0);
@@ -267,6 +281,21 @@ fn render(self: *Coverage) ![]const u8 {
     }, .{ .whitespace = .indent_2 });
 }
 
+/// Text and JSON derive their totals from the same verified collection.
+pub fn writeText(self: *Coverage, out: *std.Io.Writer) !?Id {
+    if (self.incomplete) return "coverage trace missing or too large";
+    var report: coverage_report.Report = .{};
+    for (self.files.keys(), self.files.values()) |path, *file| report.add(.{
+        .file = path,
+        .counts = file.counts(),
+        .observed = file.lines.count() != 0,
+    });
+    var complete: usize = 0;
+    for (self.collection.map.values()) |status| complete += @intFromBool(status == .complete);
+    try report.write(out, complete, self.collection.map.count() - complete);
+    return null;
+}
+
 extern "c" fn strerror(c_int) [*:0]const u8;
 
 fn writeFailure(self: Coverage, path: Id, code: std.posix.E) !?[]const u8 {
@@ -278,7 +307,7 @@ fn writeFailure(self: Coverage, path: Id, code: std.posix.E) !?[]const u8 {
 /// A report failure belongs to the run. Its message lives in the supervisor
 /// arena or static storage, with no change to the recorded case outcomes.
 pub fn write(self: *Coverage, io: std.Io) !?[]const u8 {
-    const path = self.path;
+    const path = self.path orelse return null;
     if (self.incomplete) return "coverage trace missing or too large";
     const report = try self.render();
     if (std.fs.path.dirname(path)) |parent| {

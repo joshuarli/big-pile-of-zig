@@ -364,7 +364,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         try err.interface.writeAll("xsht: `--exact` requires FILTER\n");
         return 2;
     }
-    if (coverage) return refuse(io, env, &err.interface, "`xsht test` text coverage is not supported by zxsh yet");
+    if (coverage_api) return refuse(io, env, &err.interface, "`xsht test --api` coverage is not supported by zxsh yet");
     if (progress) try findingTests(&err.interface);
     const project_filters: ?[]const []const u8 = if (exact_ids.items.len != 0) null else if (exact or files.items.len == 0) files.items else for (files.items) |path| {
         // A name that is no file is a filter, even one such as `_test.xsh`.
@@ -407,7 +407,11 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     if (frontier) _ = env.orderedRemove("ZXSH_FRONTIER_FAILURES");
     const temp_base = env.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
-    var collector: ?Coverage = if (coverage_json) |path| .{ .arena = arena, .path = path } else null;
+    var collector: ?Coverage = if (coverage or coverage_json != null) .{
+        .arena = arena,
+        .path = coverage_json,
+        .show_text = coverage,
+    } else null;
     const run_nanos = std.Io.Timestamp.now(io, .real).toNanoseconds();
     const run: Run = .{
         .gpa = gpa,
@@ -496,11 +500,23 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         if (totals.forced or totals.cleanup_failure != null or (run.fail_fast and totals.failed != 0)) break;
     }
     const case_failed = totals.failed != 0;
-    const coverage_failure = if (run.coverage) |collector| try collector.write(run.io) else null;
-    if (coverage_failure) |message| {
-        totals.failed += 1;
-        try run.out.writeAll("test coverage-json ... FAILED\n");
-        try totals.failures.append(run.arena, .{ .id = "coverage-json", .message = message });
+    var coverage_failure: ?[]const u8 = null;
+    if (run.coverage) |collector| {
+        if (try collector.write(run.io)) |message| {
+            coverage_failure = message;
+            totals.failed += 1;
+            try run.out.writeAll("test coverage-json ... FAILED\n");
+            try totals.failures.append(run.arena, .{ .id = "coverage-json", .message = message });
+        }
+        if (collector.show_text) {
+            try run.out.writeByte('\n');
+            if (try collector.writeText(run.out)) |message| {
+                coverage_failure = coverage_failure orelse message;
+                totals.failed += 1;
+                try run.out.writeAll("test coverage ... FAILED\n");
+                try totals.failures.append(run.arena, .{ .id = "coverage", .message = message });
+            }
+        }
     }
     if (totals.failures.items.len != 0) {
         try run.out.writeAll("\nfailures:\n\n");
