@@ -1,0 +1,186 @@
+{
+  "legacy": {
+    "abi": "x86_64",
+    "filesystem_available_blocks": 24634,
+    "filesystem_block_bytes": 4096,
+    "kernel": "6.18.64",
+    "libc": "glibc",
+    "libc_version": "2.41"
+  },
+  "rows": [
+    {
+      "arm": "reference",
+      "case": "observed-host",
+      "libc": [
+        "glibc",
+        "2.41"
+      ],
+      "result": {
+        "abi": "x86_64",
+        "filesystem_available_blocks": 24634,
+        "filesystem_block_bytes": 4096,
+        "kernel": "6.18.64",
+        "libc": "glibc",
+        "libc_version": "2.41"
+      },
+      "available_before": 24634,
+      "available_after": 24634,
+      "rc": 0,
+      "stderr": "",
+      "passed": true
+    },
+    {
+      "arm": "reference",
+      "case": "explicit-label-only",
+      "libc": [
+        "musl",
+        ""
+      ],
+      "result": {
+        "abi": "x86_64",
+        "filesystem_available_blocks": 24634,
+        "filesystem_block_bytes": 4096,
+        "kernel": "6.18.64",
+        "libc": "musl",
+        "libc_version": ""
+      },
+      "available_before": 24634,
+      "available_after": 24634,
+      "rc": 0,
+      "stderr": "",
+      "passed": true
+    },
+    {
+      "arm": "reference",
+      "case": "usage-refusal",
+      "arguments": [],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    },
+    {
+      "arm": "reference",
+      "case": "usage-refusal",
+      "arguments": [
+        "musl"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    },
+    {
+      "arm": "reference",
+      "case": "usage-refusal",
+      "arguments": [
+        "unknown",
+        ""
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    },
+    {
+      "arm": "reference",
+      "case": "usage-refusal",
+      "arguments": [
+        "musl",
+        "",
+        "extra"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    },
+    {
+      "arm": "zxsh",
+      "case": "observed-host",
+      "libc": [
+        "glibc",
+        "2.41"
+      ],
+      "result": {
+        "abi": "x86_64",
+        "filesystem_available_blocks": 24634,
+        "filesystem_block_bytes": 4096,
+        "kernel": "6.18.64",
+        "libc": "glibc",
+        "libc_version": "2.41"
+      },
+      "available_before": 24634,
+      "available_after": 24634,
+      "rc": 0,
+      "stderr": "",
+      "passed": true
+    },
+    {
+      "arm": "zxsh",
+      "case": "explicit-label-only",
+      "libc": [
+        "musl",
+        ""
+      ],
+      "result": {
+        "abi": "x86_64",
+        "filesystem_available_blocks": 24634,
+        "filesystem_block_bytes": 4096,
+        "kernel": "6.18.64",
+        "libc": "musl",
+        "libc_version": ""
+      },
+      "available_before": 24634,
+      "available_after": 24634,
+      "rc": 0,
+      "stderr": "",
+      "passed": true
+    },
+    {
+      "arm": "zxsh",
+      "case": "usage-refusal",
+      "arguments": [],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    },
+    {
+      "arm": "zxsh",
+      "case": "usage-refusal",
+      "arguments": [
+        "musl"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    },
+    {
+      "arm": "zxsh",
+      "case": "usage-refusal",
+      "arguments": [
+        "unknown",
+        ""
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    },
+    {
+      "arm": "zxsh",
+      "case": "usage-refusal",
+      "arguments": [
+        "musl",
+        "",
+        "extra"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: capabilities.xsh musl|glibc VERSION\n",
+      "passed": true
+    }
+  ]
+}
