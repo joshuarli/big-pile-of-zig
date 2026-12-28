@@ -1486,8 +1486,8 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         return 2;
     }
     if (compare_with != null) {
-        if (annotate != null or summary) {
-            try err.writeAll("xsht: `--compare-with` cannot be combined with `--annotate` or `--summary`\n");
+        if (annotate != null or format != null or summary) {
+            try err.writeAll("xsht: `--compare-with` cannot be combined with `--annotate`, `--format` or `--summary`\n");
             return 2;
         }
         if (paths.items.len == 0) {
@@ -3150,6 +3150,7 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
     var files: std.StringHashMapUnmanaged(void) = .empty;
     var callables: usize = 0;
     var cli_entries: usize = 0;
+    var qualified_changed = false;
     var failures: std.Io.Writer.Allocating = .init(arena);
     for (paths) |path| {
         const absolute = try std.fs.path.resolveAlloc(arena, &.{ working_dir, path });
@@ -3186,6 +3187,16 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
                 },
             };
             try compareExportedTypeNames(arena, &failures, old_relative, original, source, candidate, candidate_source);
+            // Only a single paired physical entry with no imports or other
+            // candidate sources can use this restricted scalar proof.
+            if (paths.len == 1 and candidate_files.items.len == 1) {
+                const scalar_compare = @import("xsht_compare_scalar.zig");
+                if (try scalar_compare.compare(arena, source, candidate_source)) |comparison| {
+                    try scalar_compare.renderFailures(comparison, &failures, old_relative, original_entry);
+                    callables = comparison.callables;
+                    qualified_changed = true;
+                }
+            }
             continue;
         }
         for (source.files) |file| {
@@ -3205,7 +3216,7 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
         }
     }
     if (failures.written().len != 0) return comparisonFailure(err, failures.written());
-    if (changed_sources.count() != 0) return refuse(io, env, err, changed_message);
+    if (changed_sources.count() != 0 and !qualified_changed) return refuse(io, env, err, changed_message);
     if (callables == 0 and cli_entries == 0) return comparisonFailure(err, "selected programs must contain callable declarations on both sides");
     try out.print("xsht check interface qualification: {d} callable, {d} CLI\n", .{ callables, cli_entries });
     return 0;
