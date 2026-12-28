@@ -1,0 +1,7 @@
+1/6 partition.test.DOS 4096-byte sectors preserve boot and trailing data and encode sparse slots...OK
+2/6 partition.test.GPT matches full independent golden images and retires both headers on DOS replacement...OK
+3/6 partition.test.GPT generated identifiers and UTF-16 names match 4096-sector golden...OK
+4/6 partition.test.partition validation is atomic on bad DOS geometry, indices, extents and metadata...OK
+5/6 partition.test.GPT rejects malformed UUIDs, duplicate identifiers, invalid names and ranges without any write...OK
+6/6 partition.test.large and minimal geometry plans stay bounded without allocating a disk image...OK
+All 6 tests passed.

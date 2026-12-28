@@ -1,0 +1,6 @@
+let image = fp"@OWNED_REGULAR_FIXTURE@"
+let r = linux.write_partition_table(image, {label: "gpt", id: "01234567-89ab-cdef-8012-3456789abcde", sector_size: 512, partitions: [
+    {index: 128, start: 200, end: 210, size: 11, type: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", uuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", name: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+    {index: 3, start: 64, end: 127, size: 64, type: "0fc63daf-8483-4772-8e79-3d69d8477de4", uuid: "11223344-5566-7788-99aa-bbccddeeff00", name: "root🚀"},
+]})
+if r is Err(_) { print "ERR" } else { print "OK" }

@@ -1,0 +1,5 @@
+1/4 pid1.test.subreaper query consumes the pointed-to int and checks syscall success...OK
+2/4 pid1.test.subreaper query matches a read-only current-process kernel observation...OK
+3/4 pid1.test.owned child preserves every exit code and signal without confusing stops with death...OK
+4/4 pid1.test.owned child reducer rejects foreign and invalid observations atomically...OK
+All 4 tests passed.
