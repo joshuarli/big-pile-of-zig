@@ -3,7 +3,8 @@
 //! no actual device node is opened.
 const std = @import("std");
 
-pub const Error = error{ OutOfMemory, UnexpectedIo, Canceled };
+pub const PullError = error{ OutOfMemory, Canceled };
+pub const Error = PullError || error{UnexpectedIo};
 pub const Device = struct {
     name: []const u8,
     path: []const u8,
@@ -28,7 +29,7 @@ pub fn freeDevices(alloc: std.mem.Allocator, devices: []Device) void {
     alloc.free(devices);
 }
 
-fn devicePath(alloc: std.mem.Allocator, name: []const u8) Error![]u8 {
+fn devicePath(alloc: std.mem.Allocator, name: []const u8) error{OutOfMemory}![]u8 {
     return alloc.print("/dev/{s}", .{name});
 }
 
@@ -46,12 +47,12 @@ fn counter(bytes: []const u8) ?i64 {
     var first: ?usize = null;
     var end: usize = 0;
     var offset: usize = 0;
-    while (it.nextCodepointSlice()) |piece| {
-        if (!whitespace(std.unicode.utf8Decode(piece) catch unreachable)) {
+    while (it.nextCodepoint()) |point| {
+        if (!whitespace(point)) {
             if (first == null) first = offset;
-            end = offset + piece.len;
+            end = it.i;
         }
-        offset += piece.len;
+        offset = it.i;
     }
     const begin = first orelse return 0;
     const text = bytes[begin..end];
@@ -61,7 +62,7 @@ fn counter(bytes: []const u8) ?i64 {
     return std.fmt.parseInt(i64, text, 10) catch 0;
 }
 
-fn readCounter(alloc: std.mem.Allocator, io: std.Io, sys_path: []const u8, name: []const u8) Error!?i64 {
+fn readCounter(alloc: std.mem.Allocator, io: std.Io, sys_path: []const u8, name: []const u8) PullError!?i64 {
     const path = try std.Io.Dir.path.join(alloc, &.{ sys_path, name });
     defer alloc.free(path);
     // The production inputs are kernel sysfs counters. Match Rust's complete
@@ -79,7 +80,7 @@ fn lessPath(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.order(u8, a, b) == .lt;
 }
 
-fn readPartitions(alloc: std.mem.Allocator, io: std.Io, sys_path: []const u8, comptime nameCodec: anytype) Error![][]const u8 {
+fn readPartitions(alloc: std.mem.Allocator, io: std.Io, sys_path: []const u8, comptime nameCodec: anytype) PullError![][]const u8 {
     var partitions: std.ArrayList([]const u8) = .empty;
     errdefer {
         for (partitions.items) |partition| alloc.free(partition);
@@ -132,7 +133,7 @@ pub const Snapshot = struct {
     entries: std.ArrayList(Entry) = .empty,
     next_index: usize = 0,
 
-    pub fn appendName(self: *Snapshot, alloc: std.mem.Allocator, root: []const u8, raw: []const u8, comptime nameCodec: anytype) Error!void {
+    pub fn appendName(self: *Snapshot, alloc: std.mem.Allocator, root: []const u8, raw: []const u8, comptime nameCodec: anytype) error{OutOfMemory}!void {
         const sys_path = try std.Io.Dir.path.join(alloc, &.{ root, raw });
         errdefer alloc.free(sys_path);
         const name = try nameCodec(alloc, raw);
@@ -151,18 +152,22 @@ pub const Snapshot = struct {
     }
 
     /// No host file or directory descriptors are retained between pulls.
-    pub fn deinit(self: *Snapshot, alloc: std.mem.Allocator) void {
+    pub fn close(self: *Snapshot, alloc: std.mem.Allocator) void {
         for (self.entries.items) |entry| entry.deinit(alloc);
         self.entries.deinit(alloc);
         self.* = .{};
     }
 
+    pub fn deinit(self: *Snapshot, alloc: std.mem.Allocator) void {
+        self.close(alloc);
+        self.* = undefined;
+    }
+
     /// The returned Device belongs to the supplied allocator, independently
     /// of the snapshot. Name/path membership never changes after acquisition.
-    pub fn next(self: *Snapshot, alloc: std.mem.Allocator, io: std.Io, comptime nameCodec: anytype) Error!?Device {
+    pub fn next(self: *Snapshot, alloc: std.mem.Allocator, io: std.Io, comptime nameCodec: anytype) PullError!?Device {
         if (self.next_index == self.entries.items.len) return null;
         const entry = self.entries.items[self.next_index];
-        self.next_index += 1;
         const name = try alloc.dupe(u8, entry.name);
         errdefer alloc.free(name);
         const path = try alloc.dupe(u8, entry.path);
@@ -172,6 +177,8 @@ pub const Snapshot = struct {
         const removable = ((try readCounter(alloc, io, entry.sys_path, "removable")) orelse 0) != 0;
         const rotational = ((try readCounter(alloc, io, entry.sys_path, "queue/rotational")) orelse 0) != 0;
         const partitions = try readPartitions(alloc, io, entry.sys_path, nameCodec);
+        // A canceled or failed read never silently advances past a saved name.
+        self.next_index += 1;
         return .{
             .name = name,
             .path = path,
@@ -228,6 +235,8 @@ test "block counters preserve Rust Unicode trim and malformed/default difference
         .{ .bytes = "\xc2\xa0+17\xe3\x80\x80", .expected = 17 },
         .{ .bytes = "\xe2\x80\xa8-7\xc2\x85", .expected = -7 },
         .{ .bytes = "\xe2\x80\x8b3", .expected = 0 },
+        .{ .bytes = "\x1c17", .expected = 0 },
+        .{ .bytes = "\xef\xbb\xbf17", .expected = 0 },
         .{ .bytes = "4_096", .expected = 0 },
         .{ .bytes = "4\xc2\xa09", .expected = 0 },
         .{ .bytes = "\xff", .expected = null },
