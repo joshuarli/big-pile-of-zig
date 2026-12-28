@@ -10216,6 +10216,7 @@ const Checker = struct {
             }
             if (a.op == .set and self.facts.table.desc(ty) == .map and (unparen(a.value).kind == .map or unparen(a.value).kind == .map_collect)) self.list_expected = ty;
             if (a.op == .set or a.op == .add) self.expectSum(a.value, ty);
+            if (a.op == .add and self.contextualListAppend(a.value, ty)) expected = ty;
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
@@ -14804,10 +14805,11 @@ const Checker = struct {
             else => false,
         };
         const contextual = enum_value or value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty)) or held == .pure_handle or self.facts.table.desc(held) == .callable;
+        const append_context = op == .add and self.contextualListAppend(value, target_ty);
         const value_ty = if (op == .set and value.kind == .record and (self.facts.table.view().isRecord(target_ty) or self.facts.table.desc(target_ty) == .map)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
-        } else try self.checkExprExpected(value, if ((op == .set and contextual) or (!self.facts.table.isOpen(target_ty) and self.storeInfersSchema(value))) target_ty else null);
+        } else try self.checkExprExpected(value, if ((op == .set and contextual) or append_context or (!self.facts.table.isOpen(target_ty) and self.storeInfersSchema(value))) target_ty else null);
         if (target_ty == .poison or value_ty == .poison) return;
         if (try self.rejectPlainTryContext(value, target_ty)) return;
         if (op == .add and self.facts.table.desc(target_ty) == .map) return self.rejectCompoundAssignment(assignment_span, op, target_ty);
@@ -14846,6 +14848,17 @@ const Checker = struct {
         if (try self.projection(target)) |place| self.invalidateProjection(place) else self.invalidate(binding.ref);
         try self.capture(binding.ref);
         try self.facts.bindings.put(self.arena, stmt, binding.ref);
+    }
+
+    /// A compound append constructs a new suffix in the destination's
+    /// list-item context, even when the literal is selected by a value
+    /// branch. It does not coerce an already-typed List of another item.
+    fn contextualListAppend(self: *Checker, value: *const ast.Expr, ty: Type) bool {
+        if (self.facts.table.desc(ty) != .list or self.facts.table.isOpen(ty)) return false;
+        return switch (unparen(value).kind) {
+            .if_expr, .if_let_expr, .scalar_match, .result_match_values, .block => true,
+            else => false,
+        };
     }
 
     fn checkExpr(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
@@ -26412,6 +26425,22 @@ const Checker = struct {
         if (self.isList(list) and self.facts.table.desc(list) != .nonempty and !self.facts.table.isOpen(list)) self.sum_expected = .{ .id = sum.id, .list = list };
     }
 
+    /// An empty literal or splice, possibly nested in other lists, has
+    /// no independently established item type. Compare the structural
+    /// shape to the other operand before allowing it to provide context.
+    fn emptyEqualityListShape(self: *Checker, expression: *const ast.Expr, shape: Type) bool {
+        const value = unparen(expression);
+        if (value.kind != .list or !self.isList(shape)) return false;
+        const item = self.itemOf(shape);
+        for (value.kind.list) |element| {
+            const child = unparen(element);
+            if (child.kind == .spread) {
+                if (!self.emptyEqualityListShape(child.kind.spread, shape)) return false;
+            } else if (!self.emptyEqualityListShape(child, item)) return false;
+        }
+        return true;
+    }
+
     fn checkSummand(self: *Checker, operand: *const ast.Expr, list: Type) error{OutOfMemory}!Type {
         const value = unparen(operand);
         switch (value.kind) {
@@ -26667,7 +26696,10 @@ const Checker = struct {
         } else null;
         if (b.rhs.kind == .list and self.isList(lhs)) {
             const shape = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
-            self.list_expected = if (b.op.isMembership()) try self.facts.table.list(self.arena, shape) else shape;
+            // An equality operand does not acquire the other operand's
+            // item type. Context is only needed when the literal has no
+            // material typed element (including nested empty lists).
+            self.list_expected = if (equality and !self.emptyEqualityListShape(b.rhs, shape)) null else if (b.op.isMembership()) try self.facts.table.list(self.arena, shape) else shape;
             if (b.op == .add) self.added_list = unparen(b.rhs).id;
         } else if (b.op.isEquality() and lhs == .any and b.rhs.kind == .list and b.rhs.kind.list.len == 0) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
