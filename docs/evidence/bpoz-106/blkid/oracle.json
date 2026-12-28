@@ -1,0 +1,1620 @@
+{
+  "pin": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+  "page": 4096,
+  "rows": [
+    {
+      "name": "empty",
+      "size": 0,
+      "patches": [],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "one_byte",
+      "size": 1,
+      "patches": [],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "short_squash",
+      "size": 4,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "68737173"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "squashfs",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "short_xfs",
+      "size": 4,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "xfs",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 108,
+          "hex": "20206c6162202000"
+        }
+      ],
+      "expected": {
+        "label": "  lab",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "xfs",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "xfs_zero_uuid",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "00000000000000000000000000000000"
+        },
+        {
+          "offset": 108,
+          "hex": "20206c6162202000"
+        }
+      ],
+      "expected": {
+        "label": "  lab",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "xfs",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "xfs_lossy_label",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 108,
+          "hex": "ffe28200"
+        }
+      ],
+      "expected": {
+        "label": "\ufffd\ufffd",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "xfs",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "xfs_leading_whitespace",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 108,
+          "hex": "c2a068656c6c6f2000"
+        }
+      ],
+      "expected": {
+        "label": "\u00a0hello",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "xfs",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "xfs_trailing_unicode",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 108,
+          "hex": "6162e3808000"
+        }
+      ],
+      "expected": {
+        "label": "ab",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "xfs",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "xfs_only_magic",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "xfs",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "xfs_negative",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465341"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "ext2",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext2",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext3",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "04000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext3",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext4_extent",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "40000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext4",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext4_64bit",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "80000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext4",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext4_huge",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "08000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext4",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext4_dirnlink",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "20000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext4",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext4_priority",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "04000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "40000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext4",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext_unknown_flags",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "08000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00010000"
+        },
+        {
+          "offset": 1124,
+          "hex": "01000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext2",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext_short",
+      "size": 1200,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "ext_zero_uuid",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "00000000000000000000000000000000"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext2",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "ext_lossy",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "2020ff202000"
+        }
+      ],
+      "expected": {
+        "label": "  \ufffd",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext2",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext_trailing_unicode",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "2020616263c2a000"
+        }
+      ],
+      "expected": {
+        "label": "  abc",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext2",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "fat12",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 54,
+          "hex": "4641543132202020"
+        },
+        {
+          "offset": 39,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 43,
+          "hex": "204641543132204c414220"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "FAT12 LAB",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "ABCD-EF12"
+      }
+    },
+    {
+      "name": "fat16_serial",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 39,
+          "hex": "02000100"
+        },
+        {
+          "offset": 43,
+          "hex": "20204c4142313720202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "LAB17",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "0001-0002"
+      }
+    },
+    {
+      "name": "fat32_zero_serial",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 67,
+          "hex": "00000000"
+        },
+        {
+          "offset": 71,
+          "hex": "4641543332204c41422020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "FAT32 LAB",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "0000-0000"
+      }
+    },
+    {
+      "name": "fat_msdos",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 54,
+          "hex": "4d53444f53"
+        },
+        {
+          "offset": 67,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 71,
+          "hex": "4d53444f53204c41422020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "MSDOS LAB",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "ABCD-EF12"
+      }
+    },
+    {
+      "name": "fat_no_name",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 39,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 43,
+          "hex": "204e4f204e414d45202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "ABCD-EF12"
+      }
+    },
+    {
+      "name": "fat_ntfs",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 67,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 71,
+          "hex": "204e4f204e414d45202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 3,
+          "hex": "4e544653"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "fat_missing_marker",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 39,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 43,
+          "hex": "204e4f204e414d45202020"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "fat_label_lossy",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 39,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 43,
+          "hex": "ff410020420000000000"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "\ufffdA\u0000 B",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "ABCD-EF12"
+      }
+    },
+    {
+      "name": "fat_trim_unicode",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 67,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 71,
+          "hex": "c2a04ce380800000"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "L",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "ABCD-EF12"
+      }
+    },
+    {
+      "name": "btrfs",
+      "size": 66048,
+      "patches": [
+        {
+          "offset": 65568,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 65600,
+          "hex": "5f42485266535f4d"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "btrfs",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "btrfs_short",
+      "size": 65608,
+      "patches": [
+        {
+          "offset": 65568,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 65600,
+          "hex": "5f42485266535f4d"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "btrfs_backup_only",
+      "size": 131584,
+      "patches": [
+        {
+          "offset": 131104,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 131136,
+          "hex": "5f42485266535f4d"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "iso",
+      "size": 34816,
+      "patches": [
+        {
+          "offset": 32768,
+          "hex": "01434430303101"
+        },
+        {
+          "offset": 32808,
+          "hex": "00202049534f204c4142454c2020"
+        }
+      ],
+      "expected": {
+        "label": "ISO LABEL",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "iso9660",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "iso_bad_type",
+      "size": 34816,
+      "patches": [
+        {
+          "offset": 32768,
+          "hex": "00434430303101"
+        },
+        {
+          "offset": 32808,
+          "hex": "00202049534f204c4142454c2020"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "iso_bad_version",
+      "size": 34816,
+      "patches": [
+        {
+          "offset": 32768,
+          "hex": "01434430303100"
+        },
+        {
+          "offset": 32808,
+          "hex": "00202049534f204c4142454c2020"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "iso_short",
+      "size": 32775,
+      "patches": [
+        {
+          "offset": 32768,
+          "hex": "01434430303101"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "iso_lossy",
+      "size": 34816,
+      "patches": [
+        {
+          "offset": 32768,
+          "hex": "01434430303101"
+        },
+        {
+          "offset": 32808,
+          "hex": "c2a0ff0041e3808000"
+        }
+      ],
+      "expected": {
+        "label": "\ufffd\u0000A",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "iso9660",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "swap",
+      "size": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "53574150535041434532"
+        },
+        {
+          "offset": 1036,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1052,
+          "hex": "20737761702000"
+        }
+      ],
+      "expected": {
+        "label": " swap",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "swap",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "swap_zero_uuid",
+      "size": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "53574150535041434532"
+        },
+        {
+          "offset": 1036,
+          "hex": "00000000000000000000000000000000"
+        },
+        {
+          "offset": 1052,
+          "hex": "20737761702000"
+        }
+      ],
+      "expected": {
+        "label": " swap",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "swap",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "swap_old_magic",
+      "size": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "535741502d5350414345"
+        },
+        {
+          "offset": 1036,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1052,
+          "hex": "20737761702000"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "swap_short",
+      "size": 4095,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "535741505350414345"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "swap_label_lossy",
+      "size": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "53574150535041434532"
+        },
+        {
+          "offset": 1036,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1052,
+          "hex": "e28200"
+        }
+      ],
+      "expected": {
+        "label": "\ufffd",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "swap",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "dos_marker_only",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "dos_short",
+      "size": 511,
+      "patches": [
+        {
+          "offset": 510,
+          "hex": "55"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "gpt_bare_header",
+      "size": 1024,
+      "patches": [
+        {
+          "offset": 512,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 568,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "04030201-0605-0807-090a-0b0c0d0e0f10",
+        "part_table_type": "gpt",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "gpt_nil_uuid",
+      "size": 1024,
+      "patches": [
+        {
+          "offset": 512,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 568,
+          "hex": "00000000000000000000000000000000"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "gpt",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "gpt_short",
+      "size": 600,
+      "patches": [
+        {
+          "offset": 512,
+          "hex": "4546492050415254"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "gpt_beats_dos",
+      "size": 1024,
+      "patches": [
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 512,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 568,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "04030201-0605-0807-090a-0b0c0d0e0f10",
+        "part_table_type": "gpt",
+        "type": "",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "swap_over_ext",
+      "size": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        },
+        {
+          "offset": 4086,
+          "hex": "53574150535041434532"
+        },
+        {
+          "offset": 1036,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1052,
+          "hex": "20737761702000"
+        }
+      ],
+      "expected": {
+        "label": " swap",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "swap",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext_over_xfs",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 108,
+          "hex": "20206c6162202000"
+        },
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "ext2",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "xfs_over_fat",
+      "size": 512,
+      "patches": [
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 39,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 43,
+          "hex": "204e4f204e414d45202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 108,
+          "hex": "20206c6162202000"
+        }
+      ],
+      "expected": {
+        "label": "  lab",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "xfs",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "fat_over_btrfs",
+      "size": 66048,
+      "patches": [
+        {
+          "offset": 65568,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 65600,
+          "hex": "5f42485266535f4d"
+        },
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 39,
+          "hex": "12efcdab"
+        },
+        {
+          "offset": 43,
+          "hex": "204e4f204e414d45202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "vfat",
+        "uuid": "ABCD-EF12"
+      }
+    },
+    {
+      "name": "iso_over_squash",
+      "size": 34816,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "68737173"
+        },
+        {
+          "offset": 32768,
+          "hex": "01434430303101"
+        },
+        {
+          "offset": 32808,
+          "hex": "00202049534f204c4142454c2020"
+        }
+      ],
+      "expected": {
+        "label": "ISO LABEL",
+        "part_entry_uuid": "",
+        "part_table_type": "",
+        "type": "iso9660",
+        "uuid": ""
+      }
+    },
+    {
+      "name": "xfs_with_gpt",
+      "size": 1024,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 32,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 108,
+          "hex": "20206c6162202000"
+        },
+        {
+          "offset": 512,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 568,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        }
+      ],
+      "expected": {
+        "label": "  lab",
+        "part_entry_uuid": "04030201-0605-0807-090a-0b0c0d0e0f10",
+        "part_table_type": "gpt",
+        "type": "xfs",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "swap_with_gpt",
+      "size": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "53574150535041434532"
+        },
+        {
+          "offset": 1036,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1052,
+          "hex": "20737761702000"
+        },
+        {
+          "offset": 512,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 568,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        }
+      ],
+      "expected": {
+        "label": " swap",
+        "part_entry_uuid": "04030201-0605-0807-090a-0b0c0d0e0f10",
+        "part_table_type": "gpt",
+        "type": "swap",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    },
+    {
+      "name": "ext_with_dos",
+      "size": 1536,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1120,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1124,
+          "hex": "00000000"
+        },
+        {
+          "offset": 1128,
+          "hex": "0102030405060708090a0b0c0d0e0f10"
+        },
+        {
+          "offset": 1144,
+          "hex": "6578742000"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": {
+        "label": "ext",
+        "part_entry_uuid": "",
+        "part_table_type": "dos",
+        "type": "ext2",
+        "uuid": "01020304-0506-0708-090a-0b0c0d0e0f10"
+      }
+    }
+  ],
+  "private_missing_path": {
+    "errno": 2,
+    "message": "No such file or directory (os error 2)",
+    "not_found": true
+  }
+}
