@@ -1,9 +1,9 @@
-# BPOZ-336: dotenv bounded-storage differential (pending)
+# BPOZ-336: dotenv bounded-storage differential
 
 - Baseline: `e5cf0eae5a22092e9033cd3f337409a6ecf9b39c`
 - Source candidate: `f461fc6f9cec06f5fad74292511ec948fe1c6ca5`
 - Candidate source blob: `0983570841cdeca36e46a0dd3d625e9e0748270c`
-- **Unqualified.** This is the frozen source and oracle, not a passing receipt.
+- Native Linux x86-64, musl, LLVM, ReleaseSafe, exact BPOZ Zig 0.17.1 stable payload verified via the pinned launcher. The extracted stable Zig payload tree digest is `aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`.
 
 Only the storage primitives changed. Both parsers use
 `std.ArrayList(Entry).initBuffer` and `std.ArrayList(u8).initBuffer`
@@ -15,6 +15,20 @@ source cursor, borrowed value locations and error attribution. The pinned
 buffer space first. Ruby quote rewriting retains its up-front capacity check
 and deliberately borrows an unused-capacity slice, then publishes the length
 it wrote. This deletes 54 production lines, 43 net with two refusal tests.
+
+## Result: 75/75 tests passed
+
+- Exact candidate `zig fmt --check`: pass.
+- One unfiltered ReleaseSafe invocation of `parity.zig`: 75/75 passed. That
+  includes the independent differential test and both imported baseline and
+  candidate dotenv/shell/expansion suites. Four fuzz tests were discovered
+  by the default test runner; this receipt is not a timed fuzz campaign.
+- The differential passed all 49,910 exact matched rows. Frozen test-source
+  SHA-256: `dfe823578b7e08130dea2c116607cc71ec0e960b7588da0237f079da399d4bb1`.
+- End-to-end focused compilation and test took 31.490s (28.241s user and
+  3.336s sys), not an individual implementation or throughput benchmark.
+- No cross-architecture, external consumer rebuild, compiler refresh, or
+  hosted full-product qualification is claimed.
 
 The fixture below schedules 49,910 exact matched rows: 27 semantic programs
 and 128 deterministic irregular programs, two dialects, seven entry
@@ -29,9 +43,8 @@ Place `dotenv.zig`, `shell.zig` and `shell/expand.zig` under sibling
 the harness as `parity.zig` alongside them. Use the pinned BPOZ launcher:
 
 ```sh
-./zig test -fllvm -OReleaseSafe -target x86_64-linux-musl parity.zig \
-    --test-filter 'both dotenv dialects preserve diagnostics, storage and expansion'
-./zig test -fllvm -OReleaseSafe -target x86_64-linux-musl candidate/dotenv.zig
+./zig fmt --check candidate/dotenv.zig
+./zig test -fllvm -OReleaseSafe -target x86_64-linux-musl parity.zig
 ```
 
 ```zig
