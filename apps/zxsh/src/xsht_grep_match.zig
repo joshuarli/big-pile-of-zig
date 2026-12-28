@@ -87,8 +87,12 @@ pub fn matchNode(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindi
         const name = pattern.kind.name;
         if (bindings) |map| {
             if (metaName(name)) {
+                const current = textAt(source, target.span) orelse return false;
                 const bound = try map.getOrPut(arena, name);
-                if (bound.found_existing) return std.mem.eql(u8, source[bound.value_ptr.*.span.start..bound.value_ptr.*.span.end], source[target.span.start..target.span.end]);
+                if (bound.found_existing) {
+                    const previous = textAt(source, bound.value_ptr.*.span) orelse return false;
+                    return std.mem.eql(u8, previous, current);
+                }
                 bound.value_ptr.* = target;
                 return true;
             }
@@ -364,6 +368,8 @@ test "metavariable repetition uses byte identity, not numeric equivalence" {
     try std.testing.expect(try matchNode(a, source, &map, &meta, &first));
     try std.testing.expect(!try matchNode(a, source, &map, &meta, &second));
     try std.testing.expect(try matchNode(a, source, &map, &meta, &same));
+    same.span.end = 17;
+    try std.testing.expect(!try matchNode(a, source, &map, &meta, &same));
 }
 
 test "guarded selector, spliced list and record label identity" {
@@ -394,14 +400,18 @@ test "guarded selector, spliced list and record label identity" {
 // arithmetic and captured blocks are copied as written. These are the pinned
 // Rust tool's semantics, not a new language evaluator.
 const Edit = struct { start: u32, end: u32, text: []const u8 };
+fn textAt(text: []const u8, span: @import("source.zig").Span) ?[]const u8 {
+    if (span.start > span.end or span.end > text.len) return null;
+    return text[span.start..span.end];
+}
 
 pub fn renderTemplate(arena: std.mem.Allocator, node: *const ast.Expr, template: []const u8, bindings: *const Bindings, target: []const u8) std.mem.Allocator.Error!?[]const u8 {
-    const original = template[node.span.start..node.span.end];
+    const original = textAt(template, node.span) orelse return null;
     switch (node.kind) {
         .name => |name| {
             if (!metaName(name)) return original;
             const value = bindings.get(name) orelse return null;
-            return target[value.span.start..value.span.end];
+            return textAt(target, value.span);
         },
         .record, .record_spread, .record_update, .map, .error_context => {
             var edits: std.ArrayList(Edit) = .empty;
@@ -483,7 +493,7 @@ fn applyChildren(arena: std.mem.Allocator, node: *const ast.Expr, template: []co
     var result: std.ArrayList(u8) = .empty;
     var end = node.span.start;
     for (edits) |edit| {
-        if (edit.start < end or edit.end > node.span.end) return null;
+        if (edit.start < end or edit.start > edit.end or edit.end > node.span.end) return null;
         try result.appendSlice(arena, template[end..edit.start]);
         try result.appendSlice(arena, edit.text);
         end = edit.end;
