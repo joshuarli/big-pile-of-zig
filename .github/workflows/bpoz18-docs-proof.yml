@@ -1,0 +1,151 @@
+# Copy to .github/workflows/bpoz18-docs-proof.yml only on the disposable
+# proof/bpoz-18-docs branch when the coordinator allocates a hosted slot.
+# Exact combined corrected stdx + docs source. Never merge the proof workflow.
+name: one-off BPOZ-18 docs qualification
+on:
+  push:
+    branches: [proof/bpoz-18-docs]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  docs:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      SOURCE_REVISION: 1d0242bb682fb687d68314ebbffd3d2e331018c6
+      QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Restore existing pinned qualification image
+        id: qualification-image
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-amd64.tar
+          key: linux-qualification-image-amd64-${{ hashFiles('tests/peers/ssh/Dockerfile.openssh', 'tests/peers/ssh/entry-openssh.sh', 'tests/peers/ssh/licenses/**') }}
+      - name: Load qualification image
+        if: steps.qualification-image.outputs.cache-hit == 'true'
+        env:
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-amd64.tar
+        run: python3 tests/gates/linux/qualification_image.py load
+      - name: Native musl generated-reference proof
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          test -z "$(git status --porcelain)"
+          test "$(uname -m)" = x86_64
+          proof="$RUNNER_TEMP/bpoz18-docs-proof"
+          mkdir "$proof"
+          if ! docker image inspect "$QUALIFICATION_IMAGE" >/dev/null 2>&1; then
+            docker build --platform linux/amd64 --target qualification \
+              -t "$QUALIFICATION_IMAGE" -f tests/peers/ssh/Dockerfile.openssh tests/peers/ssh
+          fi
+          docker image inspect "$QUALIFICATION_IMAGE" --format '{{.Id}}' | tee "$proof/image-id.txt"
+          cat > "$proof/check.py" <<'BPOZ18_CHECK'
+          from pathlib import Path
+          import hashlib
+          import json
+          import re
+          import sys
+
+          src = Path("/src").resolve()
+          output = Path("/out/installed/docs")
+          revision = sys.argv[1]
+          repo = "https://github.com/joshuarli/big-pile-of-zig"
+          exporters = {p.parent.name for p in (src / "libs").glob("*/build.zig.zon")}
+          apps = {p.parent.name for p in (src / "apps").glob("*/build.zig.zon")}
+          assert apps == {"zxsh"}, apps
+          assert (src / "vendor/zio/build.zig.zon").is_file()
+          assert (src / "vendor/sqlite3/build.zig.zon").is_file()
+          all_packages = exporters | apps | {"zio", "sqlite3"}
+          rows = re.findall(r'\.\{\s*\.name\s*=\s*"([^"]+)"([\s\S]*?)\},', (src / "build/catalog.zig").read_text())
+          catalog = {n for n, fields in rows if not re.search(r"\.tier\s*=\s*\.(?:app|tool|support_vendor)", fields)}
+          assert catalog == exporters and len(all_packages) == 52, (catalog ^ exporters, all_packages)
+          expected = {
+              f"{n}/api.json": (n, f"libs/{n}/src/{'main.zig' if n == 'tui' else 'root.zig'}")
+              for n in exporters
+          }
+          expected.update({
+              "zxsh/api.json": ("zxsh", "apps/zxsh/src/zxsh.zig"),
+              "zio/api.json": ("zio", "vendor/zio/src/zio.zig"),
+              "dirs/known-folders/api.json": ("known-folders", "libs/dirs/known-folders.zig"),
+              "patch/aegis/api.json": ("aegis", "libs/patch/aegis.zig"),
+              "patch/parallax/api.json": ("parallax", "libs/patch/src/parallax.zig"),
+              "walk/dirent/api.json": ("dirent", "libs/walk/src/walker/dirent.zig"),
+              "walk/walker/api.json": ("walker", "libs/walk/src/walker.zig"),
+              "walk/zlob_flags/api.json": ("zlob_flags", "libs/walk/src/flags.zig"),
+              "walk/zlob_core/api.json": ("zlob_core", "libs/walk/src/zlob.zig"),
+              "walk/zlob/api.json": ("zlob", "libs/walk/src/lib.zig"),
+              "quic/quic-io/api.json": ("quic-io", "libs/quic/src/io.zig"),
+              "quic/quic-tls/api.json": ("quic-tls", "libs/quic/src/tls.zig"),
+              "http/http_tls/api.json": ("http_tls", "libs/http/src/http_tls.zig"),
+              "grpc/grpc_tls/api.json": ("grpc_tls", "libs/grpc/src/tls.zig"),
+              "tls/tls_nonblocking/api.json": ("tls_nonblocking", "libs/tls/integrations/tls-nonblocking/src/root.zig"),
+              "tls/tls_std/api.json": ("tls_std", "libs/tls/integrations/tls-std/src/root.zig"),
+              "tls/tls_ktls/api.json": ("tls_ktls", "libs/tls/integrations/tls-ktls/src/root.zig"),
+          })
+          assert len(expected) == 66
+          assert {p.name for p in output.iterdir() if p.is_dir()} == all_packages
+          sqlite = {
+              "sqlite3/README.md": "vendor/sqlite3/README.md",
+              "sqlite3/sqlite3.h": "vendor/sqlite3/src/sqlite3.h",
+          }
+          actual_files = {p.relative_to(output).as_posix() for p in output.rglob("*") if p.is_file()}
+          assert actual_files == set(expected) | set(sqlite), (actual_files - set(expected) - set(sqlite), (set(expected) | set(sqlite)) - actual_files)
+          records = []
+          source_lines = {}
+          for relative, (name, root) in sorted(expected.items()):
+              data = (output / relative).read_bytes()
+              obj = json.loads(data)
+              assert obj["schema_version"] == 1 and not obj["diagnostics"], relative
+              assert obj["package"] == {"name": name, "root": root, "repo_url": repo, "rev": revision}, (relative, obj["package"])
+              assert obj["symbols"], relative
+              for sym in obj["symbols"]:
+                  file = Path(sym["file"])
+                  assert not file.is_absolute() and ".." not in file.parts
+                  real = (src / file).resolve()
+                  assert real.is_relative_to(src) and real.is_file(), (relative, file)
+                  if real not in source_lines:
+                      source_lines[real] = real.read_bytes().count(b"\n") + 1
+                  assert 1 <= sym["line"] <= source_lines[real], (relative, file, sym["line"])
+              records.append({"file": relative, "root": root, "symbols": len(obj["symbols"]), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+          c_records = []
+          for relative, original in sorted(sqlite.items()):
+              data = (output / relative).read_bytes()
+              assert data == (src / original).read_bytes(), relative
+              c_records.append({"file": relative, "source": original, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+          receipt = {
+              "schema": 1, "revision": revision, "package_dirs": len(all_packages),
+              "api_json_count": len(records), "primary": 51, "secondary": 15,
+              "symbols": sum(r["symbols"] for r in records),
+              "json_bytes": sum(r["bytes"] for r in records), "records": records,
+              "sqlite": c_records,
+          }
+          Path("/out/receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          print(f"verified {receipt['package_dirs']} dirs / {receipt['api_json_count']} API refs / {receipt['symbols']} symbols; all linked sources and SQLite artifacts valid")
+          BPOZ18_CHECK
+          docker run --rm --platform linux/amd64 --network=none \
+            -e "SOURCE_REVISION=$SOURCE_REVISION" \
+            -v "$GITHUB_WORKSPACE:/src-ro:ro" -v "$proof:/out" \
+            "$QUALIFICATION_IMAGE" sh -eu -c '
+              cp -R /src-ro /src
+              cd /src
+              test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+              test -s toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+              test "$(./zig version)" = 0.17.1
+              ./zig version > /out/zig-version.txt
+              ./zig build docs --prefix /out/installed -Ddocs-source-revision="$SOURCE_REVISION" --summary all
+              /opt/laputa/cpython/bin/python3.15 /out/check.py "$SOURCE_REVISION"
+              git diff --exit-code
+            ' 2>&1 | tee "$proof/build.log"
+      - name: Upload one-off qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz18-docs-${{ env.SOURCE_REVISION }}
+          path: ${{ runner.temp }}/bpoz18-docs-proof/
+          if-no-files-found: warn
