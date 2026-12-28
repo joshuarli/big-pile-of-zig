@@ -1,0 +1,3 @@
+# Module collection descriptor compile blocker
+
+Tooling lane independently attempted an actual pinned Zig focused formatter compile of exact semantic-convergence `0c53722a76fd9bc5d78397b1078c2e471a8c9e2d`, `apps/zxsh/src/types.zig` blob `99fd528cc00b87447a05ac219c09c0f5a43de622`. The compiler refused line 1245 capture `field` because it shadows the method `Table.field` (line 1763). This one-hunk correction renames only that loop capture and its two uses to `member` (existing style in adjacent functions). No schema, type admission, recursion, ownership, or equality behavior changes. Awaiting recompile with pinned Zig; no full app, CI, or promotion claim.
