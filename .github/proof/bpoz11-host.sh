@@ -148,7 +148,7 @@ peer)
       tar -xzf /inputs/openssl-3.6.5.tar.gz
       cd openssl-3.6.5
       if [ "$ARCH" = amd64 ]; then target=linux-x86_64; else target=linux-aarch64; fi
-      ./Configure "$target" no-shared no-tests no-docs no-dso no-module no-legacy -static \
+      CC=cc ./Configure "$target" no-shared no-tests no-docs no-dso no-module no-legacy -static \
         --prefix=/opt/bpoz-peer
       make -j4 build_sw
       verify-static-elf apps/openssl
