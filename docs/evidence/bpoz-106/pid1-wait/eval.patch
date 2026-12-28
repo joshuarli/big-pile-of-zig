@@ -1,0 +1,89 @@
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -32,6 +32,7 @@
+ const archive_extract = @import("archive_extract.zig");
+ const host_process = @import("host_process.zig");
+ const host_partitions = @import("host_partitions.zig");
++const pid1_supervisor = @import("sys").linux.pid1;
+ const host_user_dirs = @import("host_user_dirs.zig");
+ const host_namespace = @import("host_namespace.zig");
+ const host_tree = @import("host_tree.zig");
+@@ -17097,7 +17098,38 @@
+         return self.successValue(.unit);
+     }
+ 
+-    const pid1_poll_ms = 100;
++    const pid1_poll_ms = pid1_supervisor.wait_poll_ms;
++
++    /// Adapter for the existing evaluator-owned reap/status and wake sources.
++    /// The pure scheduling kernel owns ordering, deadline and recheck rules.
++    const Pid1WaitDriver = struct {
++        machine: *Machine,
++        started: std.Io.Timestamp,
++        children: *ListObj,
++        event_type: ir.Type,
++        wake: ?std.posix.fd_t,
++
++        pub fn check(self: *Pid1WaitDriver) error{ Failed, WithinExpired, ShutdownPending }!void {
++            return self.machine.checkInputWait();
++        }
++
++        pub fn drain(self: *Pid1WaitDriver) Error!pid1_supervisor.Drain {
++            if (try self.machine.drainChildEvents(self.children, self.event_type)) |code| return .{ .errno = code };
++            return if (self.children.items.items.len != 0) .children else .none;
++        }
++
++        pub fn takeSignal(_: *Pid1WaitDriver) ?[]const u8 {
++            return Pid1Signal.take();
++        }
++
++        pub fn elapsed(self: *Pid1WaitDriver) i96 {
++            return self.started.untilNow(self.machine.host.io, .awake).toNanoseconds();
++        }
++
++        pub fn wait(self: *Pid1WaitDriver, timeout_ms: i64) error{Canceled}!pid1_supervisor.Wake {
++            return self.machine.waitPid1Wake(self.wake, timeout_ms);
++        }
++    };
+ 
+     fn waitPid1Event(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+         const kind = "unix-wait-pid1-event";
+@@ -17112,27 +17144,19 @@
+         const limit: ?i96 = if (args.get(0)) |timeout| @as(i96, timeout.duration) * std.time.ns_per_ms else null;
+         const children = try self.newList(&.{}, 0);
+         defer self.release(.{ .list = children });
+-        var polled = false;
+-        while (true) {
+-            try self.checkInputWait();
+-            if (try self.drainChildEvents(children, event_type)) |code| return self.hostFailure("unix-waitpid", null, code, span);
+-            if (children.items.items.len != 0) return self.pid1Event(result_type, children, "children", "");
+-            if (Pid1Signal.take()) |signal| return self.pid1Event(result_type, children, "signal", signal);
+-            // Without a timeout one poll interval ends the wait.
+-            if (polled) return self.pid1Event(result_type, children, "poll", "");
+-            const left: i96 = if (limit) |value| @max(0, value - started.untilNow(io, .awake).toNanoseconds()) else pid1_poll_ms * std.time.ns_per_ms;
+-            const wait: i64 = @intCast(@min(std.math.divCeil(i96, left, std.time.ns_per_ms) catch unreachable, pid1_poll_ms));
+-            switch (try self.waitPid1Wake(wake, wait)) {
+-                .ready => return self.pid1Event(result_type, children, "poll", ""),
+-                .idle => {},
+-                .closed => return self.failureValue("wake descriptor is closed or has a terminal condition", kind, span),
+-                .errno => |code| return self.hostFailure(kind, null, code, span),
+-            }
+-            if (limit == null) polled = true else if (left == 0) return self.pid1Event(result_type, children, "timeout", "");
+-        }
++        var driver: Pid1WaitDriver = .{ .machine = self, .started = started, .children = children, .event_type = event_type, .wake = wake };
++        return switch (try pid1_supervisor.waitEvent(&driver, limit)) {
++            .children => self.pid1Event(result_type, children, "children", ""),
++            .signal => |signal| self.pid1Event(result_type, children, "signal", signal),
++            .poll => self.pid1Event(result_type, children, "poll", ""),
++            .timeout => self.pid1Event(result_type, children, "timeout", ""),
++            .wake_closed => self.failureValue("wake descriptor is closed or has a terminal condition", kind, span),
++            .wake_errno => |code| self.hostFailure(kind, null, code, span),
++            .child_errno => |code| self.hostFailure("unix-waitpid", null, code, span),
++        };
+     }
+ 
+-    fn waitPid1Wake(self: *Machine, wake: ?std.posix.fd_t, timeout_ms: i64) error{Canceled}!union(enum) { ready, idle, closed, errno: std.posix.E } {
++    fn waitPid1Wake(self: *Machine, wake: ?std.posix.fd_t, timeout_ms: i64) error{Canceled}!pid1_supervisor.Wake {
+         const fd = wake orelse {
+             if (timeout_ms != 0) try self.host.io.sleep(.fromMilliseconds(timeout_ms), .awake);
+             return .idle;
