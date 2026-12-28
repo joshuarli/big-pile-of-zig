@@ -1,0 +1,17 @@
+help: status=0 stdout=557 stderr=0 artifact-sha256=-
+version: status=0 stdout=13 stderr=0 artifact-sha256=-
+missing root: status=2 stdout=0 stderr=585 artifact-sha256=-
+missing root value: status=2 stdout=0 stderr=587 artifact-sha256=-
+unknown option: status=2 stdout=0 stderr=593 artifact-sha256=-
+unexpected argument: status=2 stdout=0 stderr=594 artifact-sha256=-
+unknown format: status=2 stdout=0 stderr=616 artifact-sha256=-
+input absent: status=1 stdout=0 stderr=72 artifact-sha256=-
+parse diagnostics: status=1 stdout=0 stderr=169 artifact-sha256=-
+output unwritable: status=1 stdout=0 stderr=70 artifact-sha256=-
+render html: status=0 stdout=71 stderr=0 artifact-sha256=5dd4e55c0756caee96e097c12514f8cac07d181b79b7d515206ea073e3078fe0
+render json: status=0 stdout=69 stderr=0 artifact-sha256=a25efb25836a39ebc89607b784ddb90cf5ca5adf731e6ca4d30a3bb02f071479
+failed stdout sink: status=0
+failed stderr sink: status=2
+failed stdout version: status=0 artifact-sha256=-
+failed stdout HTML status: status=0 artifact-sha256=5dd4e55c0756caee96e097c12514f8cac07d181b79b7d515206ea073e3078fe0
+failed stdout JSON status: status=0 artifact-sha256=a25efb25836a39ebc89607b784ddb90cf5ca5adf731e6ca4d30a3bb02f071479

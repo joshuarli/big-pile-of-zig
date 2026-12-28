@@ -1,0 +1,10 @@
+2026-12-28T04:40:50.4620815Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/215/merge
+2026-12-28T04:40:51.6693048Z HEAD is now at 04ea3769 Merge 8764fc38c3726429399694f793b573be2a1ba4ca into 7abd9d1b394a548e29559d563f3f44bd406c757c
+2026-12-28T04:40:58.5147110Z ##[group]Run make lint
+2026-12-28T04:41:56.2093525Z Z026: src/main.zig:143: empty catch block suppresses errors: `catch {}`
+2026-12-28T04:41:56.2094134Z Z026: src/main.zig:151: empty catch block suppresses errors: `catch {}`
+2026-12-28T04:41:56.2094792Z Z026: src/main.zig:158: empty catch block suppresses errors: `catch {}`
+2026-12-28T04:41:56.2095468Z Z026: src/main.zig:200: empty catch block suppresses errors: `catch {}`
+2026-12-28T04:42:00.6326054Z Build Summary: 9/11 steps succeeded (1 failed)
+2026-12-28T04:42:00.6365916Z ##[error]Process completed with exit code 2.
+2026-12-28T04:42:00.7704233Z ##[error]No files were found with the provided path: qualification-out/linux-qualification/. No artifacts will be uploaded.

@@ -1,0 +1,14 @@
+testingx: Running 8 tests...
+testingx: 8 passed, 0 failed, 0 skipped (of 8 total) in 0ms (seed: 0x326ca78c)
+ALL TESTS PASSED
+testingx: Running 20 tests...
+testingx: 20 passed, 0 failed, 0 skipped (of 20 total) in 5ms (seed: 0x6a7db615)
+ALL TESTS PASSED
+Build Summary: 5/5 steps succeeded
+test success
++- run test success 8ms
+|  +- compile test fast x86_64-linux-musl success 51s MaxRSS:580M
++- run test success 2ms
+   +- compile test fast x86_64-linux-musl success 24s MaxRSS:474M
+
+elapsed=52.616 user=69.933 sys=6.346

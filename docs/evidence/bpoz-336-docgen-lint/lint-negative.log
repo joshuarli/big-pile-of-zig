@@ -1,0 +1,4 @@
+Z026: STAGE/negative/main.zig:143: empty catch block suppresses errors: `catch {}`
+Z026: STAGE/negative/main.zig:151: empty catch block suppresses errors: `catch {}`
+Z026: STAGE/negative/main.zig:158: empty catch block suppresses errors: `catch {}`
+Z026: STAGE/negative/main.zig:200: empty catch block suppresses errors: `catch {}`
