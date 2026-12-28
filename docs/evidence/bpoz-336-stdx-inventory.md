@@ -101,8 +101,10 @@ real consumers, not a claim that unindexed BPOZ adopters were enumerated.
 2. Remove stdx JSON's separate compile-time escaping implementation by using
    the existing fixed writer at comptime; full public API remains.
 3. Preserve both dotenv grammars and borrowed slices; converge only their
-   duplicated bounded-storage machinery on pinned std. Source candidate is
-   unqualified until exact corpus/capacity/diagnostic comparisons pass.
+   duplicated bounded-storage machinery on pinned std. Native Linux x86-64
+   musl ReleaseSafe candidate passed 75/75 tests, including 49,910 exact
+   differential rows across both dialects, storage and expansion.
+   Hosted/full-product coverage is separate.
 4. Do not change package edges merely to share snippets: the obvious
    cross-package Gregorian conversion repetitions (archive ZIP, protobuf
    WKT, datetime, stdx formatting) and SIMD base64 kernels have different
