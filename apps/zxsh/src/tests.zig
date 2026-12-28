@@ -8160,6 +8160,13 @@ test "a list pattern's element may have several values" {
     try expectDiagnostic(state.allocator(), "let argv = [\"a\"]\nmatch argv {\n  [\"a\" | 1] => print \"a\"\n  else => print \"b\"\n}\n", "check.type-mismatch");
 }
 
+fn prepareListPatternsUnderAllocator(gpa: std.mem.Allocator, source: []const u8) !void {
+    var state: std.heap.ArenaAllocator = .init(gpa);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "patterns.xsh", source, .run);
+    try testing.expect(program == .program);
+}
+
 test "nested list record patterns and alternatives publish only matched values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -8182,6 +8189,7 @@ test "nested list record patterns and alternatives publish only matched values" 
     ;
     const program = try zxsh.prepare(arena, "patterns.xsh", source, .run);
     try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, prepareListPatternsUnderAllocator, .{source});
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
     try expectDiagnostic(arena, "let selected = [1, 2] is [first, _]\n", "check.pattern-test-binding");
     try expectDiagnostic(arena, "let selected = [1, 2] is [_, ..tail]\n", "check.pattern-test-binding");

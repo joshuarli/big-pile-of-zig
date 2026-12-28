@@ -11504,7 +11504,7 @@ const Checker = struct {
             try self.err("check.pattern-alternative-binding", message, pattern.span, message);
             return null;
         }
-        return bindings.toOwnedSlice(self.arena);
+        return try bindings.toOwnedSlice(self.arena);
     }
 
     /// Warns where an error handler builds another error from nothing but the
