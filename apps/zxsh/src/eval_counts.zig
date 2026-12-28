@@ -206,3 +206,34 @@ test "counter arithmetic saturates and off-build hooks are no-ops" {
         finish();
     }
 }
+
+test "observer writes a fresh enabled record and never overwrites one" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = std.testing.allocator;
+    const path = try std.Io.Dir.path.join(allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "counts.json" });
+    defer allocator.free(path);
+    var env: std.process.Environ.Map = .init(allocator);
+    defer env.deinit();
+    try env.put("ZXSH_EVAL_COUNTS_FILE", path);
+
+    begin(&env);
+    dispatch(.list_new);
+    bump(.singleton_list_reuse);
+    slot(.share, .borrowed_text);
+    finish();
+    if (comptime enabled and builtin.os.tag == .linux) {
+        const first = try tmp.dir.readFileAlloc(std.testing.io, "counts.json", allocator, .limited(65536));
+        defer allocator.free(first);
+        try std.testing.expect(std.mem.find(u8, first, "\"dispatch\":1") != null);
+        try std.testing.expect(std.mem.find(u8, first, "\"singleton_list_reuse\":1") != null);
+        begin(&env);
+        dispatch(.bytes_get);
+        finish();
+        const second = try tmp.dir.readFileAlloc(std.testing.io, "counts.json", allocator, .limited(65536));
+        defer allocator.free(second);
+        try std.testing.expectEqualStrings(first, second);
+    } else {
+        try std.testing.expectError(error.FileNotFound, tmp.dir.readFileAlloc(std.testing.io, "counts.json", allocator, .limited(65536)));
+    }
+}
