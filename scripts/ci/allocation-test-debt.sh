@@ -32,7 +32,7 @@ scan() {
     [ -f "$debt" ] && [ ! -L "$debt" ] || fail "missing regular file $debt"
     validate "$debt"
     while IFS= read -r package || [ -n "$package" ]; do
-        [ -f "$package/build.zig.zon" ] || fail "unknown package $package"
+        [ -d "$package" ] && [ ! -L "$package" ] || fail "unknown package $package"
     done < "$debt"
 
     for package in libs/* apps/* tools/*; do

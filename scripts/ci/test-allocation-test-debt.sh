@@ -94,7 +94,6 @@ rm "$debt"
 # Only compare() runs on docs-only changes. Check scan()'s status handling
 # without depending on a host ripgrep installation in this small fixture.
 mkdir -p libs/old bin
-: > libs/old/build.zig.zon
 cat > bin/rg <<'EOF'
 #!/bin/sh
 case "$*:${SCAN_CASE-}" in
