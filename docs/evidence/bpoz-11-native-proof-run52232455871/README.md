@@ -42,5 +42,24 @@ Observed exact native results:
   is staged inertly, source unchanged, and verifies exact compiler/CRT
   versions, hashes and static link execution before independent tests.
 
-ARM64 is in progress at the time of this initial receipt. Do not combine
-these partial results into a successful native crypto qualification.
+## ARM64 verified partial receipt
+
+Job 161523149979 failed at the same confirmed wrapper preflight (exit127).
+Original archive `arm64.zip` is Git blob
+9b2ba808b181f2f1b3bc7f9adf5e47e13a1cb799, artifact 18025161842;
+4,007,307 bytes, SHA256
+cbddf3107ad046ceb76af3af647a575285cb5975ab3a263832d2ec58e620b288
+(matches GitHub metadata); all 22 internal files verified against manifest,
+exact source/workflow/native ARM64 identity, and full raw archive preserved.
+Native crypto: 72 pass, 4 skip, zero fail (76 total), named ACVP/CAVP gates
+pass. ReleaseFast vector results 4,742 pass, 294 skip, zero fail; 3,611 native
+differential cases emitted. Exact SHA256 of vectors.txt, vector-results.txt,
+differential.txt and native-results.txt equals AMD64 in all four cases.
+This demonstrates real current native cross-architecture value parity,
+but **not independent Graviola agreement**.
+
+Rust and peer download/provenance gates did not reach compilation or TLS.
+The first run is closed failed, not waived. Repaired exact-wrapper-only run
+[52233976792](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52233976792)
+uses 5b72939569da5f6c9a45197690303b7781f3b1bc and the same source; raw receipts
+for its actual outcomes are separate. Timing and owner signoff remain held.
