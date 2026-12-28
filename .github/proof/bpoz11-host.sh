@@ -2,7 +2,7 @@
 # One-off proof runner. This file lives only on the inert workflow ref.
 set -euo pipefail
 phase=$1
-test "$SOURCE_SHA" = 0990320b6df3eaca5c725616cfce1813b7347541
+test "$SOURCE_SHA" = 479b395fc1384c5102c60571e0ad18a6bce42f1c
 test "$(uname -m)" = "$EXPECTED_UNAME"
 repo="$GITHUB_WORKSPACE/source"
 proof="$GITHUB_WORKSPACE/proof/.github/proof"
@@ -153,6 +153,14 @@ oracle)
   ;;
 compare)
   qa compare 2>&1 | tee "$out/comparison.log"
+  # Require identical protocol and exact mathematical results to the
+  # independently qualified older dual-native proof, not just equal counts.
+  (cd "$out"; printf "%s\n" \
+    "75a95c25dd56a42ce5d98e93ab42b21a609bd647fbbe5c8b3e8730a06d15497c  differential.txt" \
+    "4c590475eb9f4feb29434f8d8d7d74140bfc1b4b539314b4626fd857c558db4c  native-results.txt" \
+    "4c590475eb9f4feb29434f8d8d7d74140bfc1b4b539314b4626fd857c558db4c  graviola-results.txt" \
+    "1a13adda9c2995f53d75cf01f2d7b1a4ec871f73c47fad675d5ecbe926afc52d  vector-results.txt" \
+    | sha256sum -c -) | tee "$out/previous-proof-exact-comparison.log"
   ;;
 peer)
   # A test-only dependency, not part of the shipped native provider. The
