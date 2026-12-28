@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Scratch-only BPOZ-305 matched product probe; no build or network actions."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import re
+import resource
+import select
+import signal
+import statistics
+import subprocess
+import tempfile
+import time
+
+REFERENCE_REV = "b29303014216eda9e3ec3625f37d1b89d9003c34"
+REFERENCE_SHA = "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+ROOT = Path(__file__).resolve().parent
+
+def sha_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+def git_blob(data):
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+
+def verify_inputs():
+    manifest = json.loads((ROOT / "cut-manifest.json").read_text())
+    for name, expected in manifest.items():
+        if git_blob((ROOT / name).read_bytes()) != expected:
+            raise ValueError("pinned cut source changed: " + name)
+    return manifest
+
+def fixture(root, smoke):
+    n = 64 if smoke else 262143
+    length = 128 if smoke else 262144
+    left = length // 2 - 1
+    right = length - left - 3
+    utf8 = b"a" * left + "é".encode() + b"b" * right + b"\n"
+    ascii_ = b"a" * (left + 1) + b"X" + b"b" * right + b"\n"
+    assert len(utf8) == len(ascii_) == length
+    tests = {}
+    def case(name, script, stdin=b"", expect=b"", group="controls"):
+        path = root / (name + ".xsh")
+        path.write_text(script)
+        tests[name] = ([str(path)], stdin, expect, group)
+    case("concat", f'let chunks = bytes.concat([b"a" for _ in range({n})])\nassert chunks.len() == {n}\nassert chunks.slice({n-1}, length: 1) == b"a"\n', group="primary")
+    case("comprehension", f'let chunks = [b"a" for _ in range({n})]\nassert chunks.len() == {n}\nassert chunks[-1] == b"a"\n')
+    case("append", f'var chunks: List[Bytes] = []\nfor _ in range({n}) {{ chunks += [b"a"] }}\nassert chunks.len() == {n}\nassert chunks[-1] == b"a"\n')
+    case("range-sum", f'var total = 0\nfor i in range({n}) {{ total += i }}\nassert total == {n*(n-1)//2}\n')
+    case("byte-at-sum", f'let data = io.stdin_bytes()?\nvar at = 0\nvar total = 0\nwhile at < data.len() {{\n  total += data.byte_at(at) ?? 0\n  at += 1\n}}\nassert total == {sum(utf8)}\n', utf8)
+    case("byte-iter-sum", f'let data = io.stdin_bytes()?\nvar total = 0\nfor byte in data {{ total += byte }}\nassert total == {sum(utf8)}\n', utf8)
+    app = str(ROOT / "core/cut.xsh")
+    tests["cut-field-utf8"] = ([app, "-d", "é", "-f2"], utf8, b"b" * right + b"\n", "primary")
+    tests["cut-char"] = ([app, "-c4"], utf8, b"a\n", "primary")
+    tests["cut-field-ascii"] = ([app, "-d", "X", "-f2"], ascii_, b"b" * right + b"\n", "controls")
+    tests["cut-byte"] = ([app, "-b4"], utf8, b"a\n", "controls")
+    return tests
+
+def tool(path, sha, rev, receipt, reference=False):
+    path = path.resolve()
+    if digest(path) != sha:
+        raise ValueError("binary SHA mismatch: " + str(path))
+    if not re.fullmatch("[0-9a-f]{40}", rev):
+        raise ValueError("full revision is required")
+    output = subprocess.run(["readelf", "-h", "-l", str(path)], capture_output=True, text=True, check=True).stdout
+    if "Advanced Micro Devices X86-64" not in output or re.search(r"\bINTERP\b", output):
+        raise ValueError("expected native x86-64 static executable: " + str(path))
+    version = subprocess.check_output([path, "--version"], text=True).strip()
+    if not reference and rev not in version:
+        raise ValueError("binary version does not identify exact build: " + version)
+    info = {"path": str(path), "sha256": sha, "revision": rev, "version": version,
+            "receipt_sha256": digest(receipt), "receipt": str(receipt.resolve())}
+    if reference:
+        rec = json.loads(receipt.read_text())
+        if rec["revision"] != rev or rec["xsh_sha256"] != sha or rec["provenance"]["build"]["profile"] != "verification":
+            raise ValueError("reference receipt mismatch")
+    else:
+        rec = json.loads(receipt.read_text())
+        if rec["revision"] != rev or rec["reference"] != REFERENCE_REV or rec["target"] != "x86_64-linux-musl" or rec["optimize"] != "ReleaseSafe" or rec["native_tests"] is not True:
+            raise ValueError("candidate receipt identity/profile mismatch")
+        info["product"] = rec
+    return info
+
+def sample(root, index, name, toolinfo, case, profile=False):
+    args, data, expected, _ = case
+    home = root / f"sample-{index:04d}"
+    home.mkdir()
+    (home / "tmp").mkdir()
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "TMPDIR": str(home / "tmp"),
+           "XDG_CACHE_HOME": str(home / ".cache"), "LC_ALL": "C.UTF-8", "TZ": "UTC",
+           "XSH_PREPARED_CACHE": "off"}
+    profilefile = home.with_suffix(".profile.json")
+    if profile:
+        env["ZXSH_PREP_PROFILE_FILE"] = str(profilefile)
+    launcher_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        stdin.write(data)
+        stdin.seek(0)
+        start = time.perf_counter_ns()
+        proc = subprocess.Popen([toolinfo["path"], *args], cwd=home, env=env, start_new_session=True,
+                                stdin=stdin, stdout=stdout, stderr=stderr)
+        try:
+            fd = os.pidfd_open(proc.pid)
+            try:
+                if not select.select([fd], [], [], 30)[0]:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    _, status, usage = os.wait4(proc.pid, 0)
+                    proc.returncode = os.waitstatus_to_exitcode(status)
+                    raise ValueError("sample timeout: " + name)
+            finally:
+                os.close(fd)
+            _, status, usage = os.wait4(proc.pid, 0)
+            proc.returncode = os.waitstatus_to_exitcode(status)
+        finally:
+            if proc.returncode is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        wall_ns = time.perf_counter_ns()-start
+        stdout.seek(0); stderr.seek(0)
+        out, err = stdout.read(1<<20), stderr.read(1<<20)
+        if stdout.read(1) or stderr.read(1):
+            raise ValueError("unexpected output bound: " + name)
+    (home.with_suffix(".stdout")).write_bytes(out)
+    (home.with_suffix(".stderr")).write_bytes(err)
+    if proc.returncode != 0 or out != expected or err:
+        raise ValueError(f"{name} status/output mismatch: {proc.returncode}, stdout={out[:160]!r}, stderr={err[:160]!r}")
+    if sorted(str(p.relative_to(home)) for p in home.rglob("*")) != ["tmp"]:
+        raise ValueError("unexpected side effects or prepared cache files: " + name)
+    row = {"case": name, "index": index, "sha256": toolinfo["sha256"], "argv": args,
+           "stdin_sha256": sha_bytes(data), "stdout_sha256": sha_bytes(out), "stderr_sha256": sha_bytes(err),
+           "status": proc.returncode, "cpu_ns": round((usage.ru_utime+usage.ru_stime)*1e9),
+           "wall_ns": wall_ns, "peak_rss_kib": usage.ru_maxrss, "launcher_rss_floor_kib": launcher_rss,
+           "load_after": os.getloadavg()}
+    if profile:
+        d = json.loads(profilefile.read_text())
+        if d["cache_status"] != "disabled" or d["eval_cpu_ns"] <= 0 or d["verify_cpu_ns"] <= 0:
+            raise ValueError("invalid ZXSH attribution profile")
+        row["profile"] = d
+    return row
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--reference", type=Path, required=True)
+    p.add_argument("--reference-receipt", type=Path, required=True)
+    p.add_argument("--candidate", type=Path)
+    p.add_argument("--candidate-receipt", type=Path)
+    p.add_argument("--candidate-sha256")
+    p.add_argument("--candidate-revision")
+    p.add_argument("--measure", action="store_true")
+    p.add_argument("--isolated", action="store_true", help="coordinator granted an otherwise idle native timing slot")
+    p.add_argument("--group", choices=("primary","controls","all"), default="all")
+    p.add_argument("--pairs", type=int, default=4)
+    p.add_argument("--case", action="append", help="select exact named controls (repeatable)")
+    p.add_argument("--seed", type=int, default=30520261228)
+    p.add_argument("--cpu", type=int)
+    p.add_argument("--output", type=Path, required=True)
+    a = p.parse_args()
+    if a.measure and not a.isolated:
+        p.error("measurement requires a coordinator-authorized isolated slot")
+    if not 4 <= a.pairs <= 20:
+        p.error("paired count outside 4..20")
+    if (a.measure or a.candidate) and not all((a.candidate,a.candidate_receipt,a.candidate_sha256,a.candidate_revision)):
+        p.error("candidate binary, receipt, sha256, and full source revision all required")
+    a.output = a.output.resolve()
+    a.output.mkdir(mode=0o700, parents=False, exist_ok=False)
+    if a.cpu is not None:
+        if a.cpu not in os.sched_getaffinity(0):
+            p.error("CPU not available")
+        os.sched_setaffinity(0,{a.cpu})
+    manifest = verify_inputs()
+    ref = tool(a.reference,REFERENCE_SHA,REFERENCE_REV,a.reference_receipt,True)
+    cand = tool(a.candidate,a.candidate_sha256,a.candidate_revision,a.candidate_receipt) if a.candidate else None
+    fixtures = a.output / "fixtures"
+    fixtures.mkdir()
+    tests = fixture(fixtures, not a.measure)
+    if a.case and any(k not in tests for k in a.case): raise ValueError("unknown fixture")
+    selected = [(k,v) for k,v in tests.items() if (a.group == "all" or v[3] == a.group) and (not a.case or k in a.case)]
+    if not selected: raise ValueError("no selected cases")
+    rng = random.Random(a.seed)
+    if a.measure: rng.shuffle(selected)
+    meta = {"reference": ref, "candidate": cand, "cut_git_blobs": manifest,
+            "harness_sha256": digest(Path(__file__)), "host": platform.uname()._asdict(),
+            "cpus": sorted(os.sched_getaffinity(0)), "load_before": os.getloadavg(),
+            "cpu_model": next((l.split(":",1)[-1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines() if l.startswith("model name")),None),
+            "cgroup_cpu_max": Path("/sys/fs/cgroup/cpu.max").read_text().strip() if Path("/sys/fs/cgroup/cpu.max").exists() else None,
+            "timed": a.measure, "pairs": a.pairs, "seed": a.seed, "measure_cache": "disabled",
+            "product_caveat": "exact b293 verification source-native vs a0989 ReleaseSafe native-tests source-native; final reproducibility gate held",
+            "fixture_note": "regenerated pinned cut closure; historical exact line not retained",
+            "fixtures": {k: {"argv": v[0], "script_sha256": digest(Path(v[0][0])), "stdin_sha256": sha_bytes(v[1]),
+                             "stdout_sha256": sha_bytes(v[2])} for k,v in selected}}
+    (a.output/"inputs.json").write_text(json.dumps(meta,indent=2)+"\n")
+    index=0; summary={}
+    with (a.output/"observations.jsonl").open("w") as log:
+        def run(name, info, case, kind, pair, label, prof=False):
+            nonlocal index
+            index += 1
+            row=sample(a.output,index,name,info,case,prof)
+            row.update(kind=kind,pair=pair,role=label)
+            if not a.measure:
+                for key in ["cpu_ns","wall_ns","peak_rss_kib","launcher_rss_floor_kib","load_after"]: row.pop(key)
+            log.write(json.dumps(row)+"\n"); log.flush()
+            return row
+        for name,case in selected:
+            if not a.measure:
+                run(name,ref,case,"smoke",0,"reference")
+                if cand: run(name,cand,case,"smoke",0,"candidate")
+                continue
+            ratios=[]; aa=[]; bb=[]; cpu_a=[]; cpu_b=[]
+            orders = [i % 2 == 0 for i in range(a.pairs)]
+            rng.shuffle(orders)
+            for i,ab in enumerate(orders):
+                order=[("reference",ref),("candidate",cand)] if ab else [("candidate",cand),("reference",ref)]
+                rows = {label: run(name,info,case,"AB",i,label) for label,info in order}
+                av,bv=rows["reference"]["cpu_ns"],rows["candidate"]["cpu_ns"]
+                ratios.append(bv/av); cpu_a.append(av); cpu_b.append(bv)
+                if i in (0,a.pairs-1):
+                    x=run(name,ref,case,"AA",i,"reference")["cpu_ns"]
+                    y=run(name,ref,case,"AA",i,"reference")["cpu_ns"]
+                    aa.append(max(x/y,y/x))
+                    x=run(name,cand,case,"BB",i,"candidate")["cpu_ns"]
+                    y=run(name,cand,case,"BB",i,"candidate")["cpu_ns"]
+                    bb.append(max(x/y,y/x))
+            profile=run(name,cand,case,"profile",0,"candidate",True)["profile"]
+            summary[name]={"ratio_median":statistics.median(ratios),"ratio_range":[min(ratios),max(ratios)],
+                           "max_AA_noise":max(aa),"max_BB_noise":max(bb),"reference_cpu_median_ns":statistics.median(cpu_a),
+                           "candidate_cpu_median_ns":statistics.median(cpu_b),
+                           "candidate_attribution_unpaired":profile}
+    (a.output/"summary.json").write_text(json.dumps({"all_exact_outputs":True,"cases":summary,
+        "load_after":os.getloadavg(),"qualification":"exploratory host unless independent workload isolation established"},indent=2)+"\n")
+
+if __name__ == "__main__":
+    main()
