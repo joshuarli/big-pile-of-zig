@@ -49,7 +49,7 @@ fn valid(source: Source, span: Span) bool {
 
 fn statementPrimary(source: Source, statement: *const ast.Stmt) Span {
     return switch (statement.kind) {
-        .let, .assign, .env_assign, .expr, .command, .assert, .@"return", .@"fail", .yield, .exit => source.statementExtent(statement.span),
+        .let, .assign, .env_assign, .expr, .command, .assert, .@"return", .fail, .yield, .exit => source.statementExtent(statement.span),
         else => statement.span,
     };
 }
@@ -83,7 +83,7 @@ fn classify(source: Source, modules: []const Module, order: []const u32, reveals
     if (bytes.len <= name.len or !std.mem.startsWith(u8, bytes, name) or (bytes[name.len] != '(' and !std.ascii.isWhitespace(bytes[name.len]))) return unknown;
     // The callee is the first token of a checker-authenticated call. A
     // separate source search for a matching spelling is deliberately absent.
-    const callee: Span = .{ .start = reveal.call.start, .end = reveal.call.start + name.len };
+    const callee: Span = .{ .start = reveal.call.start, .end = reveal.call.start + @as(u32, @intCast(name.len)) };
     for (modules, 0..) |module, module_index| {
         for (module.statements, 0..) |statement, index| {
             if (!contains(statement.span, reveal.call)) continue;
@@ -214,7 +214,14 @@ test "functions precede top statements and last failing function site is selecte
     const fn_span = spanOf(text, "proc f() { reveal_type(true); reveal_type(2) }");
     var fnbody: ast.Block = .{ .span = fn_span, .stmts = &.{} };
     var decl: ast.Func = .{
-        .kind = .proc, .name = "f", .name_span = .{ .start = fn_span.start + 5, .end = fn_span.start + 6 }, .params = &.{}, .ret = null, .effects = null, .body = &fnbody, .span = fn_span,
+        .kind = .proc,
+        .name = "f",
+        .name_span = .{ .start = fn_span.start + 5, .end = fn_span.start + 6 },
+        .params = &.{},
+        .ret = null,
+        .effects = null,
+        .body = &fnbody,
+        .span = fn_span,
     };
     var function: ast.Stmt = .{ .span = fn_span, .kind = .{ .func = &decl } };
     const first = spanOf(text, "reveal_type(1)");

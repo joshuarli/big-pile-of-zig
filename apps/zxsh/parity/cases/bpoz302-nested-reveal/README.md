@@ -92,3 +92,35 @@ are committed; none has executed on this candidate yet. Exact native
 focused leaf, syntax checks, full app paired replay, timing-independent
 diagnostic parity and original test qualification remain outstanding.
 No production or release claim.
+
+## Actual focused native qualification
+
+Pinned Zig 0.17.1 Linux x86-64 musl payload SHA-256
+aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051.
+Initial exact leaf 8ba5cf3e5e4df1467e421e2f5afd20afd3d423cb failed
+compilation with usize→u32 callee bound; initial zxsh adapter
+d271a20d5fcad3291a06d88443c8ee9769a85eb4 also failed ast-check
+on an unnecessary else-for semicolon. Corrected both explicitly.
+
+Exact final leaf c9d84339084e7d7b21fa79016db2496528b30cea
+passed `zig test nested_reveal.zig -O ReleaseSafe -target x86_64-linux-musl`
+using isolated caches, SHA-256 of actual log
+b7fa1f82b0ded7aa68becdd2cbc8fb04478dfe5a3309c9f9cb1e236da8e00ef6:
+
+```
+1/5 nested_reveal.test.top-level expression exemption follows checked root identity, not inner spelling...OK
+2/5 nested_reveal.test.functions precede top statements and last failing function site is selected...OK
+3/5 nested_reveal.test.binding extent uses written terminator without eating the following statement...OK
+4/5 nested_reveal.test.dependency observation order does not displace entry blocker priority...OK
+5/5 source.test.scalar offsets agree with decoding from either end...OK
+All 5 tests passed.
+```
+
+Exact leaf ast-check/fmt 0. The corrected zxsh adapter
+0632e8c9343b2e084deb501ec8b0d7b834baa144 passed pinned ast-check;
+exact formatter output 66e01174d20d0659d241ecade63c2c9d7e8628c0
+is committed (one field-list whitespace change). The main_xsht adapter
+e631375ac2f337b5f71d9979d7a2dfc206983460 passed pinned ast-check.
+Its formatter drift is pre-existing backing-int and other unrelated
+hunks, left intentionally untouched. No integrated application or
+full prep/CLI oracle assertions have been run on this source.

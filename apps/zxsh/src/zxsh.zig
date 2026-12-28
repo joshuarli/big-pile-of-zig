@@ -407,7 +407,10 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         for (modules, views) |module, *view| view.* = .{ .statements = module.program.stmts };
         const sites = try arena.alloc(reveal.Reveal, facts.reveals.count());
         for (facts.reveals.keys(), facts.reveals.values(), sites) |id, value, *site| site.* = .{
-            .id = id, .call = value.call_span, .argument = value.argument_span, .type_name = value.type_name,
+            .id = id,
+            .call = value.call_span,
+            .argument = value.argument_span,
+            .type_name = value.type_name,
         };
         break :blk try reveal.observe(arena, source, views, loaded.order, sites);
     } else @import("nested_reveal.zig").Observation{};
@@ -463,7 +466,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
             .span = reveal.argument_span,
             .label = "expression has this type",
         };
-    };
+    }
     for (facts.dead_code, notes[reveal_count..]) |span, *note| note.* = .{
         .severity = .warn,
         .code = "lint.dead-code",
