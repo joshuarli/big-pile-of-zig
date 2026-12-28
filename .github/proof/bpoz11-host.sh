@@ -122,17 +122,26 @@ oracle)
       rustup run "$TC" rustc -vV
       rustup run "$TC" cargo test --no-run --locked --offline --release --target "$RUST_TARGET" \
         --manifest-path /src-ro/tools/qualification/oracle/Cargo.toml
-      test_count=0
-      for test_bin in "/state/target/$RUST_TARGET/release/deps"/bpoz_qualification_oracle-*; do
-        [ -f "$test_bin" ] && [ -x "$test_bin" ] || continue
-        verify-static-elf "$test_bin"
-        "$test_bin" --nocapture > /out/oracle-boundary.log
-        cat /out/oracle-boundary.log
-        grep -Fx "test tests::hkdf_sha256_accepts_the_last_legal_block ... ok" /out/oracle-boundary.log
-        grep -Fx "test tests::hkdf_sha512_accepts_the_last_legal_block ... ok" /out/oracle-boundary.log
-        test_count=$((test_count + 1))
+      # The pinned Cargo nightly emits the test under its package-specific
+      # release/build/.../out directory, not the former release/deps layout.
+      test_bin=
+      for candidate in "/state/target/$RUST_TARGET/release/build/bpoz-qualification-oracle"/*/out/bpoz_qualification_oracle-*; do
+        [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+        test ! -L "$candidate"
+        hashdir=${candidate%/out/*}
+        hashdir=${hashdir##*/}
+        case "$hashdir" in ""|*[!0-9a-f]*) exit 2 ;; esac
+        test "${candidate##*/}" = "bpoz_qualification_oracle-$hashdir"
+        test -z "$test_bin"
+        test_bin=$candidate
       done
-      test "$test_count" -eq 1
+      test -n "$test_bin"
+      verify-static-elf "$test_bin"
+      sha256sum "$test_bin" > /out/oracle-boundary-executable.sha256
+      "$test_bin" --nocapture > /out/oracle-boundary.log
+      cat /out/oracle-boundary.log
+      grep -Fx "test tests::hkdf_sha256_accepts_the_last_legal_block ... ok" /out/oracle-boundary.log
+      grep -Fx "test tests::hkdf_sha512_accepts_the_last_legal_block ... ok" /out/oracle-boundary.log
       rustup run "$TC" cargo build --locked --offline --release --target "$RUST_TARGET" \
         --manifest-path /src-ro/tools/qualification/oracle/Cargo.toml
       oracle="/state/target/$RUST_TARGET/release/bpoz-qualification-oracle"
