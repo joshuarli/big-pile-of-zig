@@ -1,0 +1,50 @@
+{
+  "schema": "zxsh.reference-observed-native.v1",
+  "status": "failed",
+  "scope": "proof-only; not a historical gap partition, allowlist, ratchet or promotion",
+  "run": 52219971823,
+  "job": 161483351948,
+  "artifact": 18022725654,
+  "artifact_zip_sha256": "606f487a4125123555afb2dc34c0f797afc38305d0d6f70dd7fc4848b30343c8",
+  "artifact_size": 1731070,
+  "receipt": "receipts/20261228T040528Z-native-43.json",
+  "source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "tree": "d5a3d6c3f37fd27343eae4118609bed160ac7480",
+  "driver": "73d84751dc088212b7cc47837b55ad0b6cc3b3fa",
+  "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "host": "Linux x86_64 7.0.0-1024-azure",
+  "execution": "linux-x86-64-fixture:bpoz-linux-fixtures",
+  "native_case_set_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+  "native_files": 1338,
+  "native_tests": 18939,
+  "protected_git_blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae",
+  "protected": 17774,
+  "protected_lost": [],
+  "new_matching": [
+    "core/tests/test-ss.xsh::test_ss_filter_expressions_combine_ports_and_prefixes"
+  ],
+  "recorded_passed": 17421,
+  "recorded_skipped": 354,
+  "native_exit": 1,
+  "counts": {
+    "unsupported": 1072,
+    "differ": 87,
+    "needs_environment": 1,
+    "spurious": 4
+  },
+  "category_id_sha256": {
+    "unsupported": "0e4da9ea6301cae0c52c9ff0243314bf2662fcffc86adbf8e0b7b6bcea9ff025",
+    "differ": "85fad07aa7486a0ca104bf04244bcf0a95829846884563227477bd46838aabeb",
+    "spurious": "306315ab13f0f32bed3080f042234d89e78da2c43f473f40adf6ed204b710a08",
+    "needs_environment": "674bfb41612cae88ade5c5fe32c6f71df964b93e4ebf9e4a5ab7d557c2783500"
+  },
+  "candidate_binary_hashes": {
+    "zxsh": "d7dd847b805394b6ac85189acc854010f14dfe0d5d5bd95711e146e5a4ffda83",
+    "zxsht": "f69bc01896715172ce97a1d3bc273b5255b7ac7d25e4e250f9998e1b7965c61e",
+    "xsh_test_helper": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"
+  },
+  "binary_bytes_in_zip": false,
+  "frontier_fresh": false,
+  "historical_candidate_per_id_statuses_available": false,
+  "notes": "Downloaded independently and SHA verified; old Git protection blob matched exact 17774 IDs, no loss. Native gate rejects any differ/spurious or Ratchet.NEW. Frontier dependency never ran. First failed case dev/tests/test-ssh-crypto.xsh::test_the_ssh_client_has_one_crypto_provider. Prior known-gap counts match but historical exact identity partition unavailable."
+}
