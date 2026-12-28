@@ -56,3 +56,19 @@ original known-gap native receipt was accepted only with rc1, while false
 green, missing file, duplicate file, protected loss and false totals were
 refused. No fresh runner or native compiler result is asserted for this
 draft.
+
+## Follow-up review
+
+Each native/frontier/controls/paired/sweep run writes its original receipt and
+failure evidence into a distinct `gate-receipts/<gate>` directory immediately
+after the run. The exact mode's unique receipt is required; duplicate or
+missing receipts fail the aggregate, and no later gate can overwrite a
+prior report. Every gate after build also records the actual source-build
+triplet SHA-256 list before and after invocation in distinct
+`gate-products/<gate>.{before,after}` receipts; the aggregate requires exact
+agreement with the independently archived triplet and the receipt's exact
+installed product path. A corrupted/missing product is refused before the
+gate rather than executed, with explicit status and log. Archive, ZXSH archive
+and endings are separate same-source build/test targets; their receipts
+confirm the archived trio did not mutate, not that the unit tests themselves
+execute that trio. These checks are source-only pending native execution.

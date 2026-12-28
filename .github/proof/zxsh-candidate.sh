@@ -115,17 +115,55 @@ test -z "$(git status --porcelain --untracked-files=all)"
 options=(-Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision")
 evidence="$root/evidence"
 : >"$evidence/gates.tsv"
+mkdir "$evidence/gate-receipts" "$evidence/gate-products"
+product_failure=0
 
-# Each gate writes its genuine status. A native gap must not prevent collection
-# of the independent frontier, selection, sweep, consumer or archive evidence.
-# The overall job still fails if any gate was nonzero.
+# Each gate writes its genuine status once. A native gap must not prevent
+# independent evidence collection. Per-gate snapshots are immutable and
+# never copy the previous gate's receipt back into a shared path.
 gate() {
-    local name=$1 status=0
+    local name=$1 status=0 mode='' file
     shift
+    if [[ -e "$evidence/$name.log" ]]; then
+        echo "duplicate gate: $name" >&2
+        exit 1
+    fi
+    if [[ -n "${bin:-}" ]]; then
+        if ! (cd "$bin"; sha256sum zxsh zxsht xsh-test-helper) >"$evidence/gate-products/$name.before" ||
+                ! cmp -s "$evidence/products.sha256" "$evidence/gate-products/$name.before"; then
+            echo "product binding refused before $name" | tee "$evidence/$name.log"
+            printf '%s\t%s\n' "$name" 2 >>"$evidence/gates.tsv"
+            product_failure=1
+            return 0
+        fi
+    fi
     "$@" 2>&1 | tee "$evidence/$name.log" || status=$?
     printf '%s\t%s\n' "$name" "$status" >>"$evidence/gates.tsv"
-    if [[ -d .work/tmp/zxsh-parity/receipts ]]; then
-        cp -R .work/tmp/zxsh-parity/receipts "$evidence/"
+    if [[ -n "${bin:-}" ]]; then
+        if ! (cd "$bin"; sha256sum zxsh zxsht xsh-test-helper) >"$evidence/gate-products/$name.after" ||
+                ! cmp -s "$evidence/products.sha256" "$evidence/gate-products/$name.after"; then
+            echo "product binding changed after $name" >&2
+            product_failure=1
+        fi
+    fi
+    case "$name" in
+        native|frontier|sweep) mode=$name ;;
+        controls) mode=self-test ;;
+        paired) mode=selection ;;
+    esac
+    if [[ -n "$mode" ]]; then
+        mkdir "$evidence/gate-receipts/$name"
+        for file in .work/tmp/zxsh-parity/receipts/*-"$mode"-*.json; do
+            [[ -f "$file" ]] || continue
+            # A fresh checkout invokes each mode exactly once. Any duplicate
+            # is retained separately and rejected by the aggregate instead
+            # of choosing the latest or hiding the first failure.
+            cp -- "$file" "$evidence/gate-receipts/$name/"
+            file=$(basename "$file" .json)
+            if [[ -d ".work/tmp/zxsh-parity/evidence/$file" ]]; then
+                cp -R -- ".work/tmp/zxsh-parity/evidence/$file" "$evidence/gate-receipts/$name/"
+            fi
+        done
     fi
     return 0
 }
@@ -148,10 +186,10 @@ case $("$bin/zxsh" --version) in
     *) echo 'candidate source version mismatch' >&2; exit 1 ;;
 esac
 jq -n --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
-    --arg pin "$(jq -er .target apps/zxsh/compat/pins.json)" \
+    --arg pin "$(jq -er .target apps/zxsh/compat/pins.json)" --arg install_path "$bin" \
     --arg runner "${RUNNER_NAME:-unknown}" --arg run "${GITHUB_RUN_ID:-unknown}" \
     --arg attempt "${GITHUB_RUN_ATTEMPT:-unknown}" --arg mode "$mode" \
-    '{revision:$revision,tree:$tree,reference:$pin,target:"x86_64-linux-musl",
+    '{revision:$revision,tree:$tree,reference:$pin,install_path:$install_path,target:"x86_64-linux-musl",
       optimize:"ReleaseSafe",native_tests:true,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
     >"$evidence/product.json"
 
@@ -178,15 +216,11 @@ if [[ "$mode" == first ]]; then
         ./zig build zxsh-endings -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision"
 fi
 
-# Failure details are diagnostic stdout/stderr/events saved by the original
-# gate; copying only its evidence directory avoids retaining working fixtures.
-if [[ -d .work/tmp/zxsh-parity/evidence ]]; then
-    cp -R .work/tmp/zxsh-parity/evidence "$evidence/parity-evidence"
-fi
 test -z "$(git status --porcelain --untracked-files=all)"
 # Refuse mutated candidate outputs after the complete independent sequence.
 (cd "$bin"; sha256sum -c "$evidence/products.sha256")
 cat "$evidence/gates.tsv"
+[[ "$product_failure" -eq 0 ]] || exit 1
 # Preserve failing gate status at the job level. An always-run separate
 # agreement job can examine complete reports, never call this a green gate.
 awk -F '\t' '$2 != 0 { bad=1 } END { exit bad }' "$evidence/gates.tsv"

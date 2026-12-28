@@ -60,13 +60,14 @@ def gate_statuses(run, wanted):
     return statuses
 
 
-def products(run, expected_revision, expected_tree, mode):
+def products(run, expected_revision, expected_tree, mode, statuses):
     meta = read(run / 'product.json')
     require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
             and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
             and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode,
             f'{run}: wrong product provenance')
     require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
+    require(meta['install_path'] == '/srv/bpoz-q/bpoz/zig-out/bin', f'{run}: wrong source build install path')
     names = ('zxsh', 'zxsht', 'xsh-test-helper')
     entries = [line.split() for line in (run / 'products.sha256').read_text().splitlines()]
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
@@ -76,14 +77,24 @@ def products(run, expected_revision, expected_tree, mode):
         product = run / 'products' / name
         require(product.is_file() and not product.is_symlink() and re.fullmatch('[0-9a-f]{64}', hashes[name])
                 and hashes[name] == sha(product), f'{run}: actual product digest differs: {name}')
+    bindings = run / "gate-products"
+    wanted = {f"{gate}.{moment}" for gate in statuses if gate != "build" for moment in ("before","after")}
+    require({p.name for p in bindings.iterdir()} == wanted, f"{run}: incomplete gate product snapshots")
+    for name in wanted:
+        require((bindings/name).read_bytes() == (run/"products.sha256").read_bytes(),
+                f"{run}: product bytes changed at {name}")
     return meta, tuple(hashes[name] for name in names)
 
 
 def receipt(run, mode):
-    paths = list((run / "receipts").glob(f"*-{mode}-*.json"))
+    gate = {"self-test":"controls","selection":"paired"}.get(mode,mode)
+    paths = list((run / "gate-receipts" / gate).glob(f"*-{mode}-*.json"))
     require(len(paths) == 1, f"{run}: expected one {mode} receipt, got {len(paths)}")
     ret = read(paths[0])
-    require(ret["mode"] == mode and ret["class"] == "qualifying", f"{run}: nonqualifying {mode}")
+    require(ret["mode"] == mode and ret["class"] == "qualifying" and paths[0].name == ret["run"] + ".json", f"{run}: nonqualifying {mode}")
+    install_path = read(run / "product.json")["install_path"]
+    product_name = "zxsh" if mode in ("selection","sweep") else "zxsht"
+    require(ret["candidate"]["path"] == install_path + "/" + product_name, f"{run}: {mode} used another build path")
     require(ret["bpoz"]["dirty"] is False and ret["bpoz"]["changes"] == [], f"{run}: dirty checkout")
     require(ret["target"] == TARGET and ret["candidate"]["origin"] == "build", f"{run}: wrong input")
     require(ret["execution"] == "linux-x86-64-fixture:bpoz-linux-fixtures", f"{run}: wrong fixture")
@@ -163,8 +174,8 @@ base_statuses = {"build","native","frontier"}
 extra_statuses = {"controls","paired","sweep","buildlib","repomod","archive","zxsh-archive","endings"}
 first_status = gate_statuses(first, base_statuses | extra_statuses)
 second_status = gate_statuses(second, base_statuses)
-a_meta,a_bins = products(first,expected_revision,expected_tree,"first")
-b_meta,b_bins = products(second,expected_revision,expected_tree,"second")
+a_meta,a_bins = products(first,expected_revision,expected_tree,"first",first_status)
+b_meta,b_bins = products(second,expected_revision,expected_tree,"second",second_status)
 require(a_bins == b_bins and (a_meta["runner"] != b_meta["runner"]) and
         (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent product provenance mismatch")
 compat = root / "apps" / "zxsh" / "compat"
