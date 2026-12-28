@@ -6,6 +6,8 @@ from pathlib import Path
 import hashlib
 import json
 import sys
+import subprocess
+import re
 
 TARGET = "b29303014216eda9e3ec3625f37d1b89d9003c34"
 OLD = "6aa5a740ab1fb218bad6ec161c96edbfda9d99c8"
@@ -38,8 +40,43 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, f'duplicate JSON key {key}')
+        result[key] = value
+    return result
+
+
 def read(path):
-    return json.loads(path.read_bytes())
+    return json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+
+def gate_statuses(run, wanted):
+    entries = [line.split('\t') for line in (run / 'gates.tsv').read_text().splitlines()]
+    require(all(len(row) == 2 and row[1].isdecimal() for row in entries), f'{run}: malformed gate statuses')
+    statuses = {k: int(v) for k, v in entries}
+    require(len(statuses) == len(entries) and statuses.keys() == wanted, f'{run}: incomplete gate statuses')
+    return statuses
+
+
+def products(run, expected_revision, expected_tree, mode):
+    meta = read(run / 'product.json')
+    require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
+            and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
+            and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode,
+            f'{run}: wrong product provenance')
+    require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
+    names = ('zxsh', 'zxsht', 'xsh-test-helper')
+    entries = [line.split() for line in (run / 'products.sha256').read_text().splitlines()]
+    require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
+    hashes = {name: value for value,name in entries}
+    require(hashes.keys() == set(names), f'{run}: missing product hashes')
+    for name in names:
+        product = run / 'products' / name
+        require(product.is_file() and not product.is_symlink() and re.fullmatch('[0-9a-f]{64}', hashes[name])
+                and hashes[name] == sha(product), f'{run}: actual product digest differs: {name}')
+    return meta, tuple(hashes[name] for name in names)
 
 
 def receipt(run, mode):
@@ -50,31 +87,55 @@ def receipt(run, mode):
     require(ret["bpoz"]["dirty"] is False and ret["bpoz"]["changes"] == [], f"{run}: dirty checkout")
     require(ret["target"] == TARGET and ret["candidate"]["origin"] == "build", f"{run}: wrong input")
     require(ret["execution"] == "linux-x86-64-fixture:bpoz-linux-fixtures", f"{run}: wrong fixture")
-    require(ret["bpoz"]["revision"] == (run / "bpoz").read_text().strip(), f"{run}: source mismatch")
+    require(ret['bpoz']['revision'] == (run / 'bpoz').read_text().strip() == expected_revision
+            and ret['bpoz']['tree'] == expected_tree, f'{run}: source or tree mismatch')
     require(ret["host"]["machine"] == "x86_64" and ret["host"]["system"] == "Linux", f"{run}: wrong host")
     return ret
 
 
-def full_native(run, manifest, inventory, protected):
+def full_native(run, manifest, inventory, protected, status):
     record = receipt(run, "native")
     require(record["native_platform"] == PLATFORM and record["case_set"] == manifest, f"{run}: partial native suite")
     counts = record["counts"]
-    require(counts["tests"] == len(inventory) and counts["files"] == len(record["cases"]), f"{run}: native denominator")
-    require(not counts["slow_in_reference"] and not counts["missing"] and not counts["extra"], f"{run}: incomplete native results")
+    require(counts["tests"] == len(inventory) and counts["files"] == len(record["cases"]) == 1338, f"{run}: native denominator")
+    require(not any(counts[k] for k in ("slow_in_reference","missing","extra","rejected","upstream_race","not_ratcheted")),
+            f"{run}: incomplete or unclassified native results")
+    require(counts["ratchet"] in ("held","new"), f"{run}: ratchet not held")
     by_id = {}
+    files = set()
+    live = {}
     for case in record["cases"]:
+        require(case["id"].startswith("native/") and case["id"] not in files
+                and all(key.partition("::")[0] == case["id"][7:] for key in case["tests"]), f"{run}: invalid/duplicate native file")
+        files.add(case["id"])
         require(not by_id.keys() & case["tests"].keys(), f"{run}: repeated native case ID")
+        expected_file = "differ" if any(v in ("differ", "rejected", "spurious") for v in case["tests"].values()) else "match"
+        require(case["verdict"] == expected_file, f"{run}: inconsistent native file verdict")
         by_id.update(case["tests"])
+        require(not live.keys() & case.get('recorded_failures_in_reference_now', {}).keys(), f'{run}: repeated live reference outcome')
+        live.update(case.get('recorded_failures_in_reference_now', {}))
     require(by_id.keys() == inventory.keys(), f"{run}: native identities mismatch")
     seen = Counter(by_id.values())
     require(seen.keys() <= NATIVE_VERDICTS and all(counts[k] == seen[k] for k in NATIVE_VERDICTS), f"{run}: verdict totals mismatch")
     lost = sorted(key for key in protected if by_id[key] not in ("passed", "skipped")
                   or by_id[key] != inventory[key].split(":", 1)[0])
     require(not lost, f"{run}: protected native IDs did not match: {lost}")
+    unavailable = {k for k,v in by_id.items() if v == "needs_environment"}
+    require(unavailable <= {BPOZ328}, f"{run}: unexpected unmeasured native IDs {unavailable}")
+    for key, verdict in by_id.items():
+        oracle = inventory[key].split(":",1)[0]
+        if verdict in ("passed","skipped") and oracle != verdict:
+            # This independent reporting gate cannot infer exceptions from changed outcomes.
+            require(key == BPOZ328 and oracle == 'failed' and verdict == 'passed' and live.get(key) == 'passed',
+                    f'{run}: unexpected oracle outcome {key}: {oracle} -> {verdict}')
+    require(all(seen[k] <= old_open_counts[k] for k in old_open_counts),
+            f"{run}: more open cases than the recorded proposal; investigate")
+    expected_rc = int(bool(seen["differ"] or seen["spurious"] or counts["ratchet"] != "held"))
+    require(status == expected_rc, f"{run}: unexpected native gate exit {status}, calculated {expected_rc}")
     frontier = receipt(run, "frontier")
-    require(frontier["case_set"] == manifest, f"{run}: frontier does not bind the full inventory")
+    require(frontier["case_set"] == manifest and frontier["counts"]["files"] == 1338, f"{run}: partial frontier")
     same_product(record, frontier)
-    return record, by_id
+    return record, by_id, frontier
 
 
 def artifacts(run):
@@ -93,7 +154,19 @@ def passing(compat, revision):
     return {row for row in p.read_text().splitlines() if row and not row.startswith("#")}
 
 
-root, first, second = map(Path, sys.argv[1:])
+root, first, second, output = map(Path, sys.argv[1:])
+expected_revision = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
+expected_tree = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD^{tree}"],text=True).strip()
+BPOZ328 = "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home"
+old_open_counts = {"unsupported":1072,"differ":87,"spurious":4}
+base_statuses = {"build","native","frontier"}
+extra_statuses = {"controls","paired","sweep","buildlib","repomod","archive","zxsh-archive","endings"}
+first_status = gate_statuses(first, base_statuses | extra_statuses)
+second_status = gate_statuses(second, base_statuses)
+a_meta,a_bins = products(first,expected_revision,expected_tree,"first")
+b_meta,b_bins = products(second,expected_revision,expected_tree,"second")
+require(a_bins == b_bins and (a_meta["runner"] != b_meta["runner"]) and
+        (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent product provenance mismatch")
 compat = root / "apps" / "zxsh" / "compat"
 record_dir = compat / "inventory" / PLATFORM / TARGET
 published_reference = read(record_dir / "reference.json")
@@ -107,18 +180,46 @@ require(len(old_protected) == 16797 and len(protected) == 17774 and retired == R
         "wrong protected denominator or retirement count")
 require(old_protected - retired <= protected <= inv.keys(), "new protection loses historical IDs")
 
-a, av = full_native(first, manifest, inv, protected)
-b, bv = full_native(second, manifest, inv, protected)
+a, av, af = full_native(first, manifest, inv, protected, first_status["native"])
+b, bv, bf = full_native(second, manifest, inv, protected, second_status["native"])
+require(artifacts(a) == a_bins and artifacts(b) == b_bins, "actual product bytes differ from native receipt")
+require(af["counts"] == bf["counts"], "fresh frontier counts disagree")
+# Frontier has diagnostic failures per test rather than the entire native
+# inventory; compare stable failure identities/kinds, not duration or absolute path.
+require({(c["id"], c["failure_kind"]) for c in af["cases"]} ==
+        {(c["id"], c["failure_kind"]) for c in bf["cases"]}, "fresh frontier failure classifications disagree")
 same_product(a, b)
 require(a["run"] != b["run"] and (first / "fixture").read_text() != (second / "fixture").read_text(),
         "expected independent fixture executions")
 require(av == bv, "fresh native verdicts disagree")
-for directory, result in ((first, a), (second, b)):
+for directory, result, archive_hash in ((first, a, '5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5'), (second, b, '07b94450ef87c6b143ec04d696c772ac580420223a00113c1df58467af32f754')):
+    require((directory/'reference.archive.sha256').read_text().strip() == archive_hash, f'{directory}: wrong source archive')
     require(read(directory / "reference-receipt.json") == published_reference, f"{directory}: wrong Rust receipt")
     require(sha(directory / "reference-tests.tsv") == manifest, f"{directory}: wrong Rust inventory")
     require(result["reference"]["sha256"] == published_reference["xsh_sha256"], f"{directory}: wrong Rust executable")
 
+# Publish a NEW observation for owner review, not an historical allowlist or
+# an updated canonical ratchet. Writes are outside the checked-out candidate.
+gap_rows = [{"id":k,"verdict":v} for k,v in sorted(av.items()) if v not in ("passed","skipped")]
+require(not output.exists(), "refusing to replace observation")
+output.write_text(json.dumps({"schema":"zxsh.reference-observed-gaps.v1","source":expected_revision,
+                             "tree":expected_tree,"target":TARGET,"candidate_sha256":a_bins,
+                             "native_receipts":[a["run"],b["run"]],"protected":len(protected),
+                             "historical_partition_available":False,"gaps":gap_rows}, indent=2)+"\n")
+print("New gap partition:", sha(output), Counter(row["verdict"] for row in gap_rows))
+for k in sorted(old_open_counts | {"needs_environment":1}):
+    ids = [row["id"] for row in gap_rows if row["verdict"] == k]
+    print(k, len(ids), hashlib.sha256(("\n".join(ids)+"\n").encode()).hexdigest())
+print("Native gate statuses retained:", first_status["native"], second_status["native"])
+non_native = [(str(d),k,v) for d,status in ((first,first_status),(second,second_status))
+              for k,v in status.items() if k != "native" and v]
+require(not non_native, f"non-native original gates failed: {non_native}")
+
+controls = receipt(first, "self-test")
+require(controls["counts"]["controls"] >= 597 and controls["counts"]["failed"] == 0
+        and controls["candidate"]["sha256"] == a_bins[1], "control receipt failed or used another product")
 paired = receipt(first, "selection")
+require(paired["case_set"] == sha(compat.parent / "parity" / "selection.tsv"), "paired selection identity differs")
 counts = paired["counts"]
 require(counts == {"match": 6041, "differ": 0, "invalid": 0, "needs_environment": 1},
         f"unexpected paired comparison: {counts}")
@@ -126,7 +227,16 @@ left = [c["id"] for c in paired["cases"] if c["verdict"] == "needs_environment"]
 require(left == ["local/bpoz300-kernel-calls-unsupported"], f"unexpected paired omission: {left}")
 require(paired["candidate"]["sha256"] == artifacts(a)[0] and paired["trace_tools"]["candidate"]["sha256"] == artifacts(a)[1]
         and paired["test_helpers"]["candidate"]["sha256"] == artifacts(a)[2], "paired candidate binaries changed")
-same_product(a, receipt(first, "sweep"))
+sweep = receipt(first, "sweep")
+same_product(a, sweep)
+sc = sweep["counts"]
+require(sc["files"] == 2208 and sc["unmeasured"] == 7 and sc["differ"] == 0 and sc["invalid"] == 0
+        and sc["unsupported"] <= 114 and sc["executed"]+sc["rejected"]+sc["native_test_files_as_scripts"] >= 2087
+        and sc["executed"]+sc["rejected"]+sc["native_test_files_as_scripts"]+sc["unsupported"]+sc["unmeasured"] == sc["files"],
+        f"unexpected sweep totals {sc}")
+require("579 of 579 native test cases and 10 of 10 commands match." in (first / "buildlib.log").read_text(),
+        "missing exact Buildlib summary")
+require("Repomod: all 1396 pinned cases passed" in (first / "repomod.log").read_text(), "missing exact Repomod summary")
 for consumer in ("buildlib", "repomod"):
     digests = list(first.glob(f".work/tmp/zxsh-{consumer}.*/binaries.sha256"))
     require(len(digests) == 1, f"missing {consumer} product receipt")
@@ -138,4 +248,5 @@ print("Retired old protected IDs (compare their upstream commits with the roadma
 for name in sorted(retired):
     print(" ", name)
 print("Paired Darwin-only case (verify attribution with the receipt):", left[0])
-print(f"agreed: {len(av)} native IDs; {len(protected)} protected exact outcomes; binaries={artifacts(a)}")
+print(f"reporting agreement: {len(av)} native IDs; {len(protected)} protected exact outcomes; binaries={artifacts(a)}")
+print("Eligible for owner review of the NEW observed gap baseline; native gate status remains unchanged; NOT a green product gate or promotion.")

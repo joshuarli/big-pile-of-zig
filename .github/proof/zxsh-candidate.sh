@@ -46,6 +46,7 @@ for name in xsh xsht xsh-test-helper; do
     printf '%s  %s\n' "$(jq -er --arg key "$key" '.[$key]' "$reference")" "$bins/$name" | sha256sum -c -
 done
 unzip -p "$archive" "srv/zxsh-reference/$mode.jsonl" >"$root/evidence/reference.jsonl"
+printf '%s\n' "$digest" >"$root/evidence/reference.archive.sha256"
 cp "$reference" "$root/evidence/reference-receipt.json"
 cp "$(dirname "$reference")/tests.tsv" "$root/evidence/reference-tests.tsv"
 
@@ -107,34 +108,87 @@ printf '%s\n' "$revision" >"$root/evidence/bpoz"
 sudo chown -R 1000:1000 "$root"
 sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
     env "HOME=$root/home" "PATH=$root/tools:$PATH" "XSH_REPO=$oracle" "ZXSH_PARITY_FIXTURE_CONTAINER=$fixture" \
+       "RUNNER_NAME=${RUNNER_NAME:-unknown}" "GITHUB_RUN_ID=${GITHUB_RUN_ID:-unknown}" "GITHUB_RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT:-unknown}" \
     bash -euo pipefail -s -- "$mode" "$root" "$revision" <<'RUN'
 mode=$1 root=$2 revision=$3
 test -z "$(git status --porcelain --untracked-files=all)"
 options=(-Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision")
-args=(zxsh-progress)
-if [[ "$mode" == first ]]; then
-    docker exec --user 1000:1000 --env HOME=/home/compat --env "SYNC_XSH_CACHE=$root/tools/cache" \
-        "$ZXSH_PARITY_FIXTURE_CONTAINER" "$root/tools/workflow-lint" --help >"$root/evidence/workflow-lint.log"
-    args=(zxsh-qualify "-Dzxsh-buildlib=$root/buildlib" "-Dzxsh-repomod=$root/stuff" "-Dzxsh-repomod-tools=$root/tools")
+evidence="$root/evidence"
+: >"$evidence/gates.tsv"
+
+# Each gate writes its genuine status. A native gap must not prevent collection
+# of the independent frontier, selection, sweep, consumer or archive evidence.
+# The overall job still fails if any gate was nonzero.
+gate() {
+    local name=$1 status=0
+    shift
+    "$@" 2>&1 | tee "$evidence/$name.log" || status=$?
+    printf '%s\t%s\n' "$name" "$status" >>"$evidence/gates.tsv"
+    if [[ -d .work/tmp/zxsh-parity/receipts ]]; then
+        cp -R .work/tmp/zxsh-parity/receipts "$evidence/"
+    fi
+    return 0
+}
+gate build ./zig build zxsh-build -Dzxsh-native-tests=true "${options[@]}"
+if ! grep -qx $'build\t0' "$evidence/gates.tsv"; then
+    exit 1
 fi
-status=0
-./zig build "${args[@]}" "${options[@]}" 2>&1 | tee "$root/evidence/qualification.log" || status=$?
-cp -R .work/tmp/zxsh-parity/receipts "$root/evidence/"
-for kind in buildlib repomod; do
-    find .work/tmp -mindepth 2 -maxdepth 2 -path ".work/tmp/zxsh-$kind.*/*" -type f \
-        \( -name '*.log' -o -name '*.sha256' -o -name '*.jsonl' -o -name 'status' -o -name 'revision' -o -name 'rust.json' \) \
-        -exec cp --parents '{}' "$root/evidence/" \;
+
+# All checks below consume the same already built native-feature product trio.
+# Preserve these non-production executables before any potentially failing test.
+bin="$(realpath zig-out/bin)"
+mkdir "$evidence/products"
+for name in zxsh zxsht xsh-test-helper; do
+    test -f "$bin/$name" && test -x "$bin/$name"
+    cp "$bin/$name" "$evidence/products/$name"
 done
+(cd "$evidence/products"; sha256sum zxsh zxsht xsh-test-helper >../products.sha256)
+case $("$bin/zxsh" --version) in
+    xsh*" ($revision)") ;;
+    *) echo 'candidate source version mismatch' >&2; exit 1 ;;
+esac
+jq -n --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
+    --arg pin "$(jq -er .target apps/zxsh/compat/pins.json)" \
+    --arg runner "${RUNNER_NAME:-unknown}" --arg run "${GITHUB_RUN_ID:-unknown}" \
+    --arg attempt "${GITHUB_RUN_ATTEMPT:-unknown}" --arg mode "$mode" \
+    '{revision:$revision,tree:$tree,reference:$pin,target:"x86_64-linux-musl",
+      optimize:"ReleaseSafe",native_tests:true,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
+    >"$evidence/product.json"
+
+# The same original fixture gate and strict flags; no update, drop, waiver or
+# replacement of any committed protection. Native rc1 stays visible.
+gate native sh ./scripts/zxsh-parity-gate.sh --candidate-from-build --native "$bin/zxsht"
+gate frontier sh ./scripts/zxsh-parity-gate.sh --candidate-from-build --frontier "$bin/zxsht"
 if [[ "$mode" == first ]]; then
-    docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
-        ./zig build test-unit -Dmodule=extract -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe \
-        2>&1 | tee "$root/evidence/archive.log"
-    docker exec --user 1000:1000 --workdir "$PWD/apps/zxsh" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
-        ../../zig build test -Dnative-tests=true -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$revision" \
-        2>&1 | tee "$root/evidence/zxsh-archive.log"
-    docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
-        ./zig build zxsh-endings -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision" \
-        2>&1 | tee "$root/evidence/endings.log"
+    gate controls sh ./scripts/zxsh-parity-gate.sh --self-test --candidate-from-build --native "$bin/zxsht"
+    gate paired sh ./scripts/zxsh-parity-gate.sh --candidate-from-build --candidate "$bin/zxsh" --trace-tool "$bin/zxsht"
+    gate sweep sh ./scripts/zxsh-parity-gate.sh --sweep --candidate-from-build --candidate "$bin/zxsh" --trace-tool "$bin/zxsht"
+    gate buildlib sh ./scripts/zxsh-buildlib-gate.sh "$root/buildlib" "$bin/zxsh" "$bin/zxsht"
+    gate repomod sh ./scripts/zxsh-repomod-gate.sh "$root/stuff" "$root/tools" "$bin/zxsht"
+    for kind in buildlib repomod; do
+        find .work/tmp -mindepth 2 -maxdepth 2 -path ".work/tmp/zxsh-$kind.*/*" -type f \
+            \( -name '*.log' -o -name '*.sha256' -o -name '*.jsonl' -o -name 'status' -o -name 'revision' -o -name 'rust.json' -o -name 'stdout' -o -name 'stderr' \) \
+            -exec cp --parents '{}' "$evidence/" \;
+    done
+    gate archive docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+        ./zig build test-unit -Dmodule=extract -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
+    gate zxsh-archive docker exec --user 1000:1000 --workdir "$PWD/apps/zxsh" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+        ../../zig build test -Dnative-tests=true -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$revision"
+    gate endings docker exec --user 1000:1000 --workdir "$PWD" --env HOME=/home/compat "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+        ./zig build zxsh-endings -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dzxsh-source-revision=$revision"
 fi
-exit "$status"
+
+# Failure details are diagnostic stdout/stderr/events saved by the original
+# gate; copying only its evidence directory avoids retaining working fixtures.
+if [[ -d .work/tmp/zxsh-parity/evidence ]]; then
+    cp -R .work/tmp/zxsh-parity/evidence "$evidence/parity-evidence"
+fi
+test -z "$(git status --porcelain --untracked-files=all)"
+# Refuse mutated candidate outputs after the complete independent sequence.
+(cd "$bin"; sha256sum -c "$evidence/products.sha256")
+cat "$evidence/gates.tsv"
+# Preserve failing gate status at the job level. An always-run separate
+# agreement job can examine complete reports, never call this a green gate.
+awk -F '\t' '$2 != 0 { bad=1 } END { exit bad }' "$evidence/gates.tsv"
+
 RUN

@@ -32,6 +32,8 @@ defaults:
 
 env:
   ROOT: /srv/zxsh-reference
+  # Update this one reviewed exact source SHA before activating a new proof.
+  CANDIDATE_REVISION: 5ede56077bb4ad90232b7aa54f4775842647c6e4
 
 jobs:
   run:
@@ -162,7 +164,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-qualify'
     name: candidate-${{ matrix.run }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -177,7 +179,7 @@ jobs:
         with:
           persist-credentials: false
           path: candidate
-          ref: 5ede56077bb4ad90232b7aa54f4775842647c6e4
+          ref: ${{ env.CANDIDATE_REVISION }}
       - name: Download the independent source reference artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,11 +191,11 @@ jobs:
             *) exit 2 ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
-      - name: Qualify the clean candidate on Linux x86-64 musl
+      - name: Collect independent native proof reports (preserve gate failures)
         env:
           RUN: ${{ matrix.run }}
         run: |
-          test "$(git -C candidate rev-parse HEAD)" = 5ede56077bb4ad90232b7aa54f4775842647c6e4
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           bash driver/.github/proof/zxsh-candidate.sh "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -205,7 +207,7 @@ jobs:
 
   candidate-agreement:
     needs: candidate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-qualify'
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-qualify' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -218,9 +220,10 @@ jobs:
         with:
           persist-credentials: false
           path: candidate
-          ref: 5ede56077bb4ad90232b7aa54f4775842647c6e4
+          ref: ${{ env.CANDIDATE_REVISION }}
           sparse-checkout: |
             apps/zxsh/compat
+            apps/zxsh/parity
             scripts
       - uses: actions/download-artifact@v8.0.2
         with:
@@ -228,7 +231,14 @@ jobs:
           path: runs
       - name: Independently compare candidate results and reference inventories
         run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           first=runs/zxsh-candidate-first
           second=runs/zxsh-candidate-second
           candidate/scripts/zxsh-reference.sh compare "$first/reference.jsonl" "$second/reference.jsonl"
-          python3 -I driver/.github/proof/zxsh-candidate-agreement.py candidate "$first" "$second"
+          python3 -I driver/.github/proof/zxsh-candidate-agreement.py candidate "$first" "$second" observed-native-gaps.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zxsh-observed-native-gap-baseline
+          path: observed-native-gaps.json
+          if-no-files-found: ignore
