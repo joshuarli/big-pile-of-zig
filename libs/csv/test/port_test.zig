@@ -141,3 +141,30 @@ test "a field can end anywhere in a chunk" {
         _ = arena.reset(.retain_capacity);
     }
 }
+
+test "decoding frees every row it made when memory runs out" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            const document = try csv.xsh.decode(gpa, "a,b\n\"x\"\"y\",1\nz,2\n", .{});
+            document.deinit(gpa);
+        }
+    }.run, .{});
+}
+
+fn readMaps(gpa: std.mem.Allocator, maps: enum { copied, shared }) !void {
+    switch (maps) {
+        inline else => |kind| try readRows(gpa, if (kind == .copied) csv.allocs.map else csv.allocs.map_temporary),
+    }
+}
+
+fn readRows(gpa: std.mem.Allocator, comptime maps: type) !void {
+    var parser = try maps.init(gpa, std.Io.Reader.fixed("a,b\n\"x\"\"y\",1\nlong enough to grow a row past its first guess,2\n"), .{});
+    defer parser.deinit();
+    while (parser.next()) |row| row.deinit();
+    if (parser.err) |err| return err;
+}
+
+test "a map row frees its header copy when memory runs out" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, readMaps, .{.copied});
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, readMaps, .{.shared});
+}

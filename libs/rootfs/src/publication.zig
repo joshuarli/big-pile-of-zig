@@ -72,6 +72,7 @@ pub fn writeFile(
     options: Options,
 ) !Result {
     const scoped = try root.parent(io, path, true);
+    defer scoped.close(io);
     var temp_buf: [256]u8 = undefined;
     const temp = try tempName(io, options.temp_prefix, &temp_buf);
 
@@ -87,7 +88,6 @@ pub fn writeFile(
         if (!published) scoped.dir.deleteFile(io, temp) catch |err| {
             if (options.diagnostics) |diagnostics| diagnostics.cleanup_error = err;
         };
-        scoped.close(io);
     }
 
     try file.writePositionalAll(io, bytes, 0);

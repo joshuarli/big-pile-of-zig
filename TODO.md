@@ -1,7 +1,7 @@
 Prefix: BPOZ
-Next: 336
+Next: 337
 
-`baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+`baskingspot/bs` stays out of scope.
 
 ### BPOZ-182 · P1 · Make the lane build and test loop efficient across worktrees
 
@@ -37,6 +37,16 @@ Next: 336
 - **Problem:** Coverage validation parses human-readable Zig build summaries with regular expressions. Output meant for people is not a stable execution contract, so formatting changes can weaken or break the evidence gate without any test lane changing behavior.
 - **Recommendation:** Emit machine-readable qualification execution records from the build/test runner boundary, validate their schema and exact lane coverage, and keep human-readable summaries as presentation rather than evidence.
 - **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-336 · P2 · Subtract redundant stdx implementations and exported surface
+
+- **Area:** BPOZ modernization
+- **Where:** libs/stdx, build/package catalog, docs/zig-modernization.md, docs/consumer-export.md
+- **Problem:** The modernization census records about 42,600 lines, 44 public modules and 26 with no in-repository consumer. No internal use is not proof of no exported or external obligation. Duplicate standard-library or overlapping BPOZ implementations increase maintenance.
+- **Recommendation:** Inventory actual BPOZ/ZXSH and fleet consumers, exported packages, exact symbols and pinned Zig 0.17.1 equivalents. Remove unjustified implementations, replace with upstream functions, consolidate overlap, or retain with concrete semantic/platform/performance evidence. Coordinate external migration or narrow compatibility where needed; do not delete based on a grep count alone.
+- **Acceptance:** Publish independently verified first coherent subtraction and then continue the inventory: before/after maintained LOC, public declarations and dependency edges, targeted tests for changed behavior, exported consumer gates and relevant binary/compile/runtime comparisons. Retained custom code has explicit evidence; no silent contract or qualification changes.
+- **Fix with:** simplify
 - **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
@@ -156,13 +166,13 @@ Next: 336
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-335 · P2 · posix-regex can miss the leftmost match of a pattern with alternations
+### BPOZ-335 · P2 · posix-regex misses matches with an anchor or a counted repeat inside a repeat
 
 - **Area:** Correctness
-- **Where:** libs/posix-regex (the TRE engine that musl also uses); libs/posix-regex/test/fuzz.zig
-- **Problem:** POSIX asks for the match that starts first. With an alternation the engine can return a later one: `(b|a+)(ab|.)` on `baab` gives `aab` instead of `ba`, and `.(b|a)[^a]+(.|a?)` on `abcacb` gives `cacb` instead of `abca`. It also finds no match for `x(^)*` in `x` and for `($|.*)^` in `ba`. glibc gives the right answer each time. Rust XSH has the same engine, and its `grep -oE` prints the same wrong matches.
-- **Recommendation:** Find the cause in the engine's parallel matcher, or answer such patterns with `regex`'s backtracking matcher when it agrees on the syntax. Then remove the exceptions for alternations and anchors from the fuzz target. ZXSH's `grep` changes with it, so decide first whether it may differ from Rust XSH.
-- **Acceptance:** The four patterns give glibc's matches in regression tests. The fuzz target requires the leftmost match for every pattern it makes and passes 100,000 inputs in ReleaseSafe.
+- **Where:** libs/posix-regex/vendor/musl-regex/regcomp.c (the TRE engine that musl also uses); libs/posix-regex/test/fuzz.zig
+- **Problem:** The engine finds no match for `x(^)*` in `x` and for `($|.*)^` in `ba`: it takes one way through what can match nothing, with its anchors. A counted repeat inside another repeat can match too much: `((b{2})?.){2}.` on `abbb` gives `abbb`, and only `abb` is a match. GNU grep gives the right answer each time. Rust XSH has the same engine and the same faults; XSH-718 is its ticket for the counted repeats.
+- **Recommendation:** Fix Rust XSH first, because this is its engine, and import the result. Then let the fuzz target put anchors in repeats and alternations, and write counted repeats.
+- **Acceptance:** The three patterns give GNU grep's matches in regression tests. The fuzz target makes anchors anywhere and counted repeats, and passes 100,000 inputs in ReleaseSafe.
 - **Fix with:** root-cause
 - **Effort:** M
 

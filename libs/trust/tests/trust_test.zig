@@ -423,3 +423,71 @@ test "parse releases the certificates before a bad section" {
         }
     }.run, .{bad[0 .. pem.len * 2]});
 }
+
+fn freePaths(alloc: std.mem.Allocator, paths: []const []const u8) void {
+    for (paths) |path| alloc.free(path);
+    alloc.free(paths);
+}
+
+test "root selection and admission free what they took when memory runs out" {
+    const alloc = testing.allocator;
+    const pem = try rootPem(alloc);
+    defer alloc.free(pem);
+    var fixture = try Fixture.init(alloc);
+    defer fixture.deinit();
+    const two = try std.mem.concat(alloc, u8, &.{ pem, pem });
+    defer alloc.free(two);
+    try fixture.write(fixture.ca, two);
+    const dir = try std.fs.path.join(alloc, &.{ fixture.root, "certs" });
+    defer alloc.free(dir);
+    try Io.Dir.cwd().createDirPath(testing.io, dir);
+    for ([_][]const u8{ "a.pem", "b.pem" }) |name| {
+        const path = try std.fs.path.join(alloc, &.{ dir, name });
+        defer alloc.free(path);
+        try fixture.write(path, pem);
+    }
+
+    try testing.checkAllAllocationFailures(alloc, struct {
+        fn run(gpa: std.mem.Allocator, file: []const u8, certs: []const u8) !void {
+            freePaths(gpa, try trust.selectRootFiles(testing.io, gpa, .{ .cert_file = file, .cert_dir = certs }));
+        }
+    }.run, .{ fixture.ca, dir });
+    try testing.checkAllAllocationFailures(alloc, struct {
+        fn run(gpa: std.mem.Allocator, file: []const u8, policy: []const u8) !void {
+            var guard = try trust.Guard.init(gpa, testing.io, .{ .policy_file = policy, .roots = .{ .custom = file } });
+            defer guard.deinit();
+            freePaths(gpa, try guard.roots(gpa));
+        }
+    }.run, .{ fixture.ca, fixture.policy });
+}
+
+test "a directory that cannot be read frees the paths selected before it" {
+    try testing.expectError(error.RootUnreadable, trust.selectRootFiles(testing.io, testing.allocator, .{
+        .cert_file = "ca.pem",
+        .cert_dir = "/nonexistent/trust-certs",
+    }));
+}
+
+test "the host environment's copies are freed when memory runs out" {
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            const environment = try trust.fromEnviron(gpa, .{ .block = .{ .slice = &.{ "SSL_CERT_FILE=/ca.pem", "SSL_CERT_DIR=/certs" } } });
+            gpa.free(environment.cert_file.?);
+            gpa.free(environment.cert_dir.?);
+        }
+    }.run, .{});
+}
+
+test "a job the executor refuses is freed once" {
+    var executor: trust.job.Executor = .{ .submit = struct {
+        fn refuse(_: *trust.job.Executor, _: trust.job.Job) trust.job.SubmitError!void {
+            return error.ServiceBusy;
+        }
+    }.refuse };
+    var budget: trust.job.Budget = .{};
+    try testing.expectError(error.ServiceBusy, trust.job.Job.init(testing.allocator, .{
+        .chain = &.{"leaf"},
+        .validation_time = 0,
+    }, .{ .budget = &budget, .executor = &executor }));
+    try testing.expectEqual(@as(usize, 0), budget.counts().jobs);
+}

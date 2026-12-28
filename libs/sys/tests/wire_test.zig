@@ -143,13 +143,7 @@ test "account records validate names and reject malformed lines" {
     const passwd = try sys.user.parsePasswd(testing.allocator,
         "root:x:0:0:root:/root:/bin/sh\ndaemon:x:1:1:daemon:/usr/sbin:/bin/sh\n");
     defer {
-        for (passwd) |user| {
-            testing.allocator.free(user.name);
-            testing.allocator.free(user.password);
-            testing.allocator.free(user.gecos);
-            testing.allocator.free(user.home);
-            testing.allocator.free(user.shell);
-        }
+        for (passwd) |user| user.deinit(testing.allocator);
         testing.allocator.free(passwd);
     }
     try testing.expectEqualStrings("root", sys.user.nameForUid(passwd, 0).?);
@@ -159,12 +153,7 @@ test "account records validate names and reject malformed lines" {
 
     const groups = try sys.group.parseGroups(testing.allocator, "root:x:0:\nwheel:x:10:alice,bob\n");
     defer {
-        for (groups) |g| {
-            testing.allocator.free(g.name);
-            testing.allocator.free(g.password);
-            for (g.members) |member| testing.allocator.free(member);
-            testing.allocator.free(g.members);
-        }
+        for (groups) |g| g.deinit(testing.allocator);
         testing.allocator.free(groups);
     }
     try testing.expectEqual(@as(usize, 2), sys.group.byName(groups, "wheel").?.members.len);
@@ -222,4 +211,36 @@ test "confinement plans admit only declared absolute paths" {
     try testing.expectEqual(@as(u64, 3), sys.confinement.ruleset(.{ .read = &.{}, .write = &.{} }).handled_access_net);
     try testing.expectEqual(@as(u64, 0xffff), spec.handled_access_fs);
     try testing.expectEqual(@as(u64, 3), spec.scoped);
+}
+
+test "account tables free the records before a bad line or a failed allocation" {
+    try testing.expectError(error.MalformedRecord, sys.user.parsePasswd(testing.allocator, "root:x:0:0:root:/root:/bin/sh\nbad:x:-:0:::\n"));
+    try testing.expectError(error.MalformedRecord, sys.group.parseGroups(testing.allocator, "root:x:0:\nbad:x:-:alice\n"));
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(alloc: std.mem.Allocator) !void {
+            const users = try sys.user.parsePasswd(alloc, "root:x:0:0:root:/root:/bin/sh\na:x:1:1:b:/c:/d\n");
+            for (users) |user| user.deinit(alloc);
+            alloc.free(users);
+            const groups = try sys.group.parseGroups(alloc, "root:x:0:\nwheel:x:10:alice,bob\n");
+            for (groups) |group| group.deinit(alloc);
+            alloc.free(groups);
+        }
+    }.run, .{});
+}
+
+test "the host's accounts, groups and namespaces leave nothing behind" {
+    if (@import("builtin").os.tag != .linux) return;
+    if (sys.user.current(testing.allocator, testing.io)) |user| {
+        defer user.deinit(testing.allocator);
+        try testing.expectEqual(@as(u64, std.os.linux.getuid()), user.uid);
+    } else |err| if (err != error.NotFound) return err;
+    const ids = try sys.group.supplementary(testing.allocator);
+    testing.allocator.free(ids);
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(alloc: std.mem.Allocator) !void {
+            const entries = try sys.linux.namespace.list(alloc, testing.io, "/proc", std.os.linux.getpid());
+            for (entries) |entry| alloc.free(entry.kind);
+            alloc.free(entries);
+        }
+    }.run, .{});
 }

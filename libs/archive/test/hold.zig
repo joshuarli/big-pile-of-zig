@@ -239,3 +239,44 @@ test "a GNU header refuses an owner past its field" {
     try std.testing.expectEqual(most, entry.uid.?);
     try std.testing.expectEqual(most, entry.gid.?);
 }
+
+test "archive readers free what they hold when memory runs out" {
+    const gpa = std.testing.allocator;
+    const zip = try support.buildZip(gpa, &.{
+        .{ .name = "Gr\x81\xe1e.txt", .body = "dos", .made_by = 0x0014, .utf8 = false },
+        .{ .name = "a.txt", .body = "unix" },
+    });
+    defer gpa.free(zip);
+    const deflated = try readFixture(gpa, "testdata/zip/go-deflate.zip");
+    defer gpa.free(deflated);
+    for ([_][]const u8{ zip, deflated }) |bytes| try std.testing.checkAllAllocationFailures(gpa, struct {
+        fn run(failing: std.mem.Allocator, data: []const u8) !void {
+            var archived = try archive.zip.Archive.open(failing, .{ .memory = data }, .{});
+            defer archived.deinit();
+            var extra: std.ArrayList(u8) = .empty;
+            defer extra.deinit(failing);
+            var it = archived.iterate();
+            while (it.next()) |record| {
+                _ = try archived.local(record, &extra);
+                var contents: archive.zip.Archive.Contents = undefined;
+                try archived.contents(&contents, record, &.{}, .{});
+                contents.deinit();
+            }
+        }
+    }.run, .{bytes});
+
+    for ([_][]const u8{ "go-pax", "gtar-gnu", "gtar-pax" }) |name| {
+        const path = try std.fmt.allocPrint(gpa, "testdata/tar/{s}.tar", .{name});
+        defer gpa.free(path);
+        const tar = try readFixture(gpa, path);
+        defer gpa.free(tar);
+        try std.testing.checkAllAllocationFailures(gpa, struct {
+            fn run(failing: std.mem.Allocator, data: []const u8) !void {
+                var in: std.Io.Reader = .fixed(data);
+                var tr: archive.tar.Reader = .init(failing, &in, &.{}, .{});
+                defer tr.deinit();
+                while (try tr.next()) |_| {}
+            }
+        }.run, .{tar});
+    }
+}

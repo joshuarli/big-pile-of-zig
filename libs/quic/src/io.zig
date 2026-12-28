@@ -1964,6 +1964,28 @@ test "RFC 8446 §4.4.2, a certificate longer than tls.chain fails listen with No
     try testing.expectEqual(counted.allocated_bytes, counted.freed_bytes);
 }
 
+test "listen gives everything back whichever allocation fails" {
+    var threaded: Io.Threaded = .init(testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const any: IpAddress = .{ .ip4 = .loopback(0) };
+
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: testing.FailingAllocator = .init(testing.allocator, .{ .fail_index = index });
+        const listening = test_endpoint.listen(failing.allocator(), .{
+            .io = io,
+            .socket = try any.bind(io, .{ .mode = .dgram }),
+            .certificate = test_certificate,
+            .key = test_key,
+        });
+        test_endpoint.deinit(io);
+        try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+        if (!failing.has_induced_failure) return listening;
+        try testing.expectError(error.OutOfMemory, listening);
+    }
+}
+
 test "the handshake's buffers come from the allocator at listen and connect, sized from the certificate, and go back" {
     var threaded: Io.Threaded = .init(testing.allocator, .{});
     defer threaded.deinit();

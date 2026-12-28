@@ -702,3 +702,15 @@ test "runtime inspection" {
     }
     try testing.expect(found_she and found_he);
 }
+
+fn buildDfa(gpa: Allocator, patterns: []const []const u8) !void {
+    var dfa = try Dfa.init(gpa, patterns, .{});
+    defer dfa.deinit();
+    var matches = try dfa.whichMatches(gpa, "ushers");
+    matches.deinit(gpa);
+}
+
+test "building survives allocation failure" {
+    const patterns: []const []const u8 = &.{ "he", "she", "his", "hers" };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, buildDfa, .{patterns});
+}

@@ -117,15 +117,11 @@ test "duration compact matches XSH widths" {
 }
 
 test "allocation failure during formatting leaves no allocation behind" {
-    var index: usize = 0;
-    while (index < 8) : (index += 1) {
-        var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = index });
-        const result = time.format(failing.allocator(), 0, "%F %T.%N %s", true);
-        if (result) |text| testing.allocator.free(text) else |err| {
-            try testing.expectEqual(error.OutOfMemory, err);
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            gpa.free(try time.format(gpa, 0, "%F %T.%3N %s %q %:z %::z %^a %P %k %l %_5d %-m %+6Y %!", true));
         }
-        try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
-    }
+    }.run, .{});
 }
 
 test "zeit UTC fields agree with the host UTC adapter" {

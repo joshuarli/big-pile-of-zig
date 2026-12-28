@@ -296,6 +296,7 @@ pub const Mux = struct {
     thread: ?std.Thread,
 
     /// Allocate a mux and take ownership of an established h2 connection.
+    /// On failure the connection is still the caller's to release.
     pub fn create(
         allocator: Allocator,
         io: Io,

@@ -261,3 +261,15 @@ test "allocation failure returns an error instead of panicking" {
         bzip2.Reader.streamAll(alloc, &input, &output.writer, .{}),
     );
 }
+
+fn encodeAndDecode(alloc: std.mem.Allocator, plain: []const u8) !void {
+    const encoded = try bzip2.encode.compress(alloc, plain, .{ .level = 1 });
+    defer alloc.free(encoded);
+    const decoded = try bzip2.decode.decompress(alloc, encoded, .{});
+    defer alloc.free(decoded);
+    try testing.expectEqualStrings(plain, decoded);
+}
+
+test "encoding and decoding survive allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, encodeAndDecode, .{"she sells sea shells by the sea shore, aaaaaaaaaa\n"});
+}

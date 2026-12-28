@@ -8,9 +8,16 @@ pub const Group = struct {
     password: []const u8,
     gid: u64,
     members: [][]const u8,
+
+    pub fn deinit(self: Group, alloc: std.mem.Allocator) void {
+        alloc.free(self.name);
+        alloc.free(self.password);
+        for (self.members) |member| alloc.free(member);
+        alloc.free(self.members);
+    }
 };
 
-pub const Error = error{ UnsupportedPlatform, InvalidName, InvalidId, NotFound, MalformedRecord, OutOfMemory };
+pub const Error = error{ UnsupportedPlatform, InvalidName, InvalidId, NotFound, MalformedRecord, SystemCallFailed, OutOfMemory };
 
 pub fn validateName(name: []const u8) Error!void {
     if (name.len == 0 or name.len > 255) return error.InvalidName;
@@ -32,28 +39,41 @@ pub fn parseLine(alloc: std.mem.Allocator, line: []const u8) Error!Group {
     const members_text = fields.next() orelse return error.MalformedRecord;
     if (fields.next() != null) return error.MalformedRecord;
     try validateName(name);
+    const gid = std.fmt.parseInt(u64, gid_text, 10) catch return error.MalformedRecord;
     var members: std.ArrayList([]const u8) = .empty;
-    errdefer members.deinit(alloc);
+    errdefer {
+        for (members.items) |member| alloc.free(member);
+        members.deinit(alloc);
+    }
     var iterator = std.mem.splitScalar(u8, members_text, ',');
     while (iterator.next()) |member| {
         if (member.len == 0) continue;
-        try members.append(alloc, try alloc.dupe(u8, member));
+        try members.ensureUnusedCapacity(alloc, 1);
+        members.appendAssumeCapacity(try alloc.dupe(u8, member));
     }
+    const owned_name = try alloc.dupe(u8, name);
+    errdefer alloc.free(owned_name);
+    const owned_password = try alloc.dupe(u8, password);
+    errdefer alloc.free(owned_password);
     return .{
-        .name = try alloc.dupe(u8, name),
-        .password = try alloc.dupe(u8, password),
-        .gid = std.fmt.parseInt(u64, gid_text, 10) catch return error.MalformedRecord,
+        .name = owned_name,
+        .password = owned_password,
+        .gid = gid,
         .members = try members.toOwnedSlice(alloc),
     };
 }
 
 pub fn parseGroups(alloc: std.mem.Allocator, text: []const u8) Error![]Group {
     var groups: std.ArrayList(Group) = .empty;
-    errdefer groups.deinit(alloc);
+    errdefer {
+        for (groups.items) |group| group.deinit(alloc);
+        groups.deinit(alloc);
+    }
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
         if (line.len == 0 or line[0] == '#') continue;
-        try groups.append(alloc, try parseLine(alloc, line));
+        try groups.ensureUnusedCapacity(alloc, 1);
+        groups.appendAssumeCapacity(try parseLine(alloc, line));
     }
     return groups.toOwnedSlice(alloc);
 }
@@ -70,6 +90,7 @@ pub fn byGid(groups: []const Group, gid: u64) ?Group {
 
 pub fn readGroups(alloc: std.mem.Allocator, io: std.Io, path: []const u8) Error![]Group {
     const text = std.Io.Dir.cwd().readFileAllocOptions(io, path, alloc, .limited(4 * 1024 * 1024), .@"1", 0) catch return error.UnsupportedPlatform;
+    defer alloc.free(text);
     return parseGroups(alloc, text);
 }
 
@@ -83,6 +104,7 @@ pub fn supplementary(alloc: std.mem.Allocator) Error![]u32 {
     const count = std.os.linux.getgroups(0, null);
     if (std.posix.errno(count) != .SUCCESS) return error.SystemCallFailed;
     const ids = try alloc.alloc(u32, count);
+    errdefer alloc.free(ids);
     const rc = std.os.linux.getgroups(ids.len, @ptrCast(ids.ptr));
     if (std.posix.errno(rc) != .SUCCESS) return error.SystemCallFailed;
     return ids;

@@ -297,3 +297,15 @@ test "decodeLeaky leaves the tree to the caller" {
     const b = a.dict.get("b").?;
     try testing.expectEqualStrings("c", b.list[0].bytes);
 }
+
+fn decodeEveryWay(allocator: Allocator, input: []const u8) !void {
+    var document = try decode(allocator, input);
+    document.deinit();
+    var value = try decodeLeaky(allocator, input);
+    value.deinit(allocator);
+}
+
+test "decoding survives allocation failure" {
+    const input = "d1:ali1e3:twod1:xleee1:bl1:p1:qe1:cde1:di-4ee";
+    try testing.checkAllAllocationFailures(testing.allocator, decodeEveryWay, .{input});
+}
