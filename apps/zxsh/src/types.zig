@@ -1205,10 +1205,56 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    // Maps and sets cross a module boundary only when every contained
+    // value is detached by copyModuleData. In particular, neither a nested
+    // erased value nor a child-local handle is an admissible collection item.
+    fn closedModuleCollectionData(self: Self, t: Type) bool {
+        if (!self.valid(t)) return false;
+        switch (t) {
+            .int, .uint, .duration, .bool, .str, .bytes, .path, .rel_path, .float, .regex, .digest => return true,
+            else => {},
+        }
+        return switch (self.rawDesc(t)) {
+            .optional, .list => |inner| self.closedModuleCollectionData(inner),
+            .map => |m| m.key.isSetItem() and self.closedModuleCollectionData(m.value),
+            .set => |inner| inner.isSetItem(),
+            .record => |fields| for (fields) |member| {
+                if (!self.closedModuleCollectionData(member.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
+    // Container contracts are invariant: neither a different integer domain
+    // nor a differently shaped record can occupy a nested collection slot.
+    // Descriptor indices are local to each independently prepared module.
+    fn sameModuleCollectionData(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (!self.closedModuleCollectionData(wanted) or !child.closedModuleCollectionData(got)) return false;
+        return self.sameModuleCollectionShape(wanted, child, got);
+    }
+
+    fn sameModuleCollectionShape(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (@intFromEnum(wanted) < Type.builtin_count or @intFromEnum(got) < Type.builtin_count) return wanted == got;
+        const left = self.rawDesc(wanted);
+        const right = child.rawDesc(got);
+        return switch (left) {
+            .optional => |inner| right == .optional and self.sameModuleCollectionShape(inner, child, right.optional),
+            .list => |inner| right == .list and self.sameModuleCollectionShape(inner, child, right.list),
+            .map => |m| right == .map and m.key == right.map.key and self.sameModuleCollectionShape(m.value, child, right.map.value),
+            .set => |inner| right == .set and inner == right.set,
+            .record => |fields| right == .record and fields.len == right.record.len and for (fields) |member| {
+                const index = child.field(got, member.name) orelse break false;
+                if (!self.sameModuleCollectionShape(member.ty, child, right.record[index].ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     fn moduleData(self: Self, t: Type) bool {
         if (t.isScalar() or t == .erased_record) return true;
         return switch (self.desc(t)) {
             .optional, .list => |inner| self.moduleData(inner),
+            .map, .set => self.closedModuleCollectionData(t),
             .enumeration => |e| e.wire_values != null,
             .record => |fields| for (fields) |member| {
                 if (!self.moduleData(member.ty)) break false;
@@ -1236,6 +1282,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return switch (left) {
             .optional => |inner| right == .optional and self.moduleTypeFits(inner, child, right.optional),
             .list => |inner| right == .list and self.moduleTypeFits(inner, child, right.list),
+            .map, .set => self.sameModuleCollectionData(wanted, child, got),
             .result => |inner| right == .result and self.moduleTypeFits(inner, child, right.result),
             .enumeration => |a| blk: {
                 if (right != .enumeration or a.wire_values == null) break :blk false;
@@ -2074,4 +2121,53 @@ test "interning finds the descriptor a scan would" {
         } else try testing.expect(equalDesc(table.desc(got), d));
     }
     try testing.expect(table.descs.items.len > 100 and table.open_descs.items.len > 20);
+}
+
+test "dynamic module collection contracts compare detached invariant shapes" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var caller: Table = try .init(arena);
+    var callee: Table = try .init(arena);
+
+    // Ensure equal raw indices do not imply equal collection types and
+    // different indices do not prevent equivalent types from crossing.
+    const wanted_set = try caller.set(arena, .int);
+    const wrong_set = try callee.set(arena, .str);
+    try testing.expectEqual(wanted_set, wrong_set);
+    try testing.expect(!caller.view().moduleTypeFits(wanted_set, callee.view(), wrong_set));
+    const actual_set = try callee.set(arena, .int);
+    try testing.expect(wanted_set != actual_set);
+    try testing.expect(caller.view().moduleTypeFits(wanted_set, callee.view(), actual_set));
+
+    const row = (try caller.record(arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "nums", .ty = wanted_set } })).?;
+    const same = (try callee.record(arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "nums", .ty = actual_set } })).?;
+    const wide = (try callee.record(arena, &.{ .{ .name = "extra", .ty = .int }, .{ .name = "name", .ty = .str }, .{ .name = "nums", .ty = actual_set } })).?;
+    const wanted = try caller.map(arena, .str, try caller.list(arena, row));
+    const actual = try callee.map(arena, .str, try callee.list(arena, same));
+    const wider = try callee.map(arena, .str, try callee.list(arena, wide));
+    const wrong_key = try callee.map(arena, .int, try callee.list(arena, same));
+    try testing.expectEqual(@as(?ModuleCallType, .data), caller.view().moduleCallType(wanted, .parameter));
+    const result = try caller.result(arena, wanted);
+    try testing.expectEqual(@as(?ModuleCallType, .data_result), caller.view().moduleCallType(result, .result));
+    try testing.expect(caller.view().moduleTypeFits(wanted, callee.view(), actual));
+    try testing.expect(caller.view().moduleParameterFits(wanted, callee.view(), actual));
+    try testing.expect(!caller.view().moduleTypeFits(wanted, callee.view(), wider));
+    try testing.expect(!callee.view().moduleTypeFits(wider, caller.view(), wanted));
+    try testing.expect(!caller.view().moduleParameterFits(wanted, callee.view(), wider));
+    try testing.expect(!caller.view().moduleTypeFits(wanted, callee.view(), wrong_key));
+
+    const signed = try caller.map(arena, .str, .int);
+    const unsigned = try callee.map(arena, .str, .uint);
+    try testing.expect(!caller.view().moduleParameterFits(signed, callee.view(), unsigned));
+    try testing.expect(!callee.view().moduleTypeFits(unsigned, caller.view(), signed));
+
+    const erased = try caller.map(arena, .str, .any);
+    const owned = try caller.map(arena, .str, .fs_tree);
+    const nominal = try caller.nominalRecord(arena, 0, "Nominal", row);
+    const nominal_map = try caller.map(arena, .str, nominal);
+    try testing.expect(caller.view().moduleCallType(erased, .parameter) == null);
+    try testing.expect(caller.view().moduleCallType(owned, .result) == null);
+    try testing.expect(caller.view().moduleCallType(nominal_map, .result) == null);
 }

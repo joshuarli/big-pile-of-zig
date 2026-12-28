@@ -32,6 +32,9 @@ const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_partitions = @import("host_partitions.zig");
+const host_block_observe = @import("host_block_observe.zig");
+const host_block_devices = @import("host_block_devices.zig");
+const pid1_supervisor = @import("sys").linux.pid1;
 const host_user_dirs = @import("host_user_dirs.zig");
 const host_namespace = @import("host_namespace.zig");
 const host_tree = @import("host_tree.zig");
@@ -401,6 +404,11 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
 pub const TestCoverage = struct {
     code: []const ir.Inst,
     bits: []u8,
+    /// When set, only real source observation PCs are recorded.
+    source_pc_mask: ?[]const u8 = null,
+    /// Only observed child scripts need counted dispatches, separate from the
+    /// native test runner's boolean hit map.
+    source_counts: ?[]u64 = null,
 
     pub fn size(code: []const ir.Inst) usize {
         return (code.len + 7) / 8;
@@ -410,6 +418,17 @@ pub const TestCoverage = struct {
         if (code.ptr != self.code.ptr) return;
         const mask = @as(u8, 1) << @as(u3, @truncate(pc));
         _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+    }
+
+    fn markSource(self: TestCoverage, code: []const ir.Inst, pc: usize) void {
+        const source_mask = self.source_pc_mask orelse return;
+        if (code.ptr != self.code.ptr or code.len != self.code.len) return;
+        const mask = @as(u8, 1) << @as(u3, @truncate(pc));
+        if (source_mask[pc / 8] & mask != 0) {
+            _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+            if (self.source_counts) |counts|
+                _ = @atomicRmw(u64, &counts[pc], .Add, 1, .monotonic);
+        }
     }
 };
 
@@ -424,6 +443,8 @@ pub const ScriptHost = struct {
     temp_root: []const u8,
     /// XSH_MODULE_PATH for the test and nested scripts, before their own overrides.
     module_path: ?[]const u8 = null,
+    /// Parent-authenticated persistent child for one measured test.
+    coverage_child: ?struct { path: []const u8, directory: []const u8 } = null,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
     deadline: std.Io.Timeout,
@@ -1695,6 +1716,7 @@ const StreamCursor = struct {
         file_chunks: *FileChunks,
         process_lines: *ProcessLines,
         threads: *ThreadStream,
+        block_devices: *BlockDeviceStream,
         directory: *DirectoryEntries,
         /// `name` is what XSH calls the live stream these entries stand for.
         /// Without one they are a listing, which every consumer reads whole.
@@ -1714,6 +1736,11 @@ const StreamCursor = struct {
     fn host(self: *StreamCursor) *StreamCursor {
         return if (self.source == .reader) self.source.reader.of else self;
     }
+};
+
+const BlockDeviceStream = struct {
+    entries: host_block_devices.Snapshot,
+    fields: []const ir.types.Field,
 };
 
 const ThreadStream = struct {
@@ -1977,6 +2004,41 @@ test "error annotations release on allocation failure and transfer" {
             try std.testing.expect(annotationsEqual(metadata, decorated.result_fail.annotations));
             try std.testing.expectEqualStrings("outer", original.result_fail.detail.text.bytes);
             try std.testing.expectEqualStrings("outer (stage: detail)", decorated.result_fail.detail.text.bytes);
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
+}
+
+test "worker temporary paths and result transfer clean up on allocation failure" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var arena_state: std.heap.ArenaAllocator = .init(heap);
+            defer arena_state.deinit();
+            var parent: Machine = .{ .arena = arena_state.allocator(), .heap = heap, .host = undefined, .p = undefined };
+            defer if (parent.spare_success) |box| heap.destroy(box);
+            var worker_arena: std.heap.ArenaAllocator = .init(heap);
+            defer worker_arena.deinit();
+            var worker: Machine = .{ .arena = worker_arena.allocator(), .heap = heap, .host = undefined, .p = undefined, .cwd = "/test/root", .shared_temp_paths = parent.tempPathCounter() };
+            defer if (worker.spare_success) |box| heap.destroy(box);
+
+            // Native TestContext is a record, whose borrowed path is copied
+            // into the worker. Exercise transfer, logical and host path
+            // allocation, result boxing and export independently of threads.
+            const names = [_]ir.types.Field{.{ .name = "temp_root", .ty = .path }};
+            var values = [_]Slot{.{ .path = .{ .bytes = "relative", .obj = null } }};
+            var context: RecordObj = .{ .refs = 1, .names = &names, .values = &values };
+            const copied = try worker.transferSlot(.{ .record = &context }, 0);
+            defer worker.release(copied);
+            const logical = try worker.scriptPath(copied.record.values[0].path.bytes, "same/name");
+            const absolute = try worker.hostPath(worker.arena, logical);
+            try std.testing.expectEqualStrings("relative/same_name-1", logical);
+            try std.testing.expectEqualStrings("/test/root/relative/same_name-1", absolute);
+            const boxed = try worker.successValue(try worker.ownPath(try heap.dupe(u8, logical)));
+            defer worker.release(boxed);
+            const exported = try parent.transferSlot(boxed, 0);
+            defer parent.release(exported);
+            try std.testing.expectEqualStrings(logical, exported.result_ok.?.value.path.bytes);
+            try std.testing.expect(exported.result_ok.?.value.path.bytes.ptr != boxed.result_ok.?.value.path.bytes.ptr);
         }
     }.run;
     try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
@@ -4289,6 +4351,10 @@ const Machine = struct {
                 .threads => |threads| {
                     threads.entries.deinit(self.heap);
                     self.heap.destroy(threads);
+                },
+                .block_devices => |devices| {
+                    devices.entries.deinit(self.heap);
+                    self.heap.destroy(devices);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
                 .queue => |queue| {
@@ -14053,6 +14119,46 @@ const Machine = struct {
         };
     }
 
+    fn blockObserveFailure(self: *Machine, kind: []const u8, failure: host_block_observe.Failure, span: u32) Error!Slot {
+        return switch (failure) {
+            .message => |message| self.failureValue(message, kind, span),
+            .errno => |code| self.hostFailure(kind, null, code, span),
+        };
+    }
+
+    fn linuxBlockSignatures(self: *Machine, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "linux-block-signatures";
+        const found = switch (host_block_observe.scan(path)) {
+            .matches => |matches| matches,
+            .failure => |failure| return self.blockObserveFailure(kind, failure, span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list: Slot = .{ .list = try self.newList(&.{}, found.items().len) };
+        defer self.release(list);
+        for (found.items()) |item| {
+            const offset = std.math.cast(i64, item.offset) orelse return self.failureValue("kernel value exceeds the UInt range", kind, span);
+            const magic = try self.storageBytes(item.magic);
+            defer self.release(magic);
+            list.list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{
+                staticText(item.kind.name()), magic, .{ .int = offset }, staticText(@tagName(item.format)),
+            }) });
+        }
+        return self.successValue(share(list));
+    }
+
+    fn linuxBlockdevInfo(self: *Machine, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "linux-blockdev";
+        const observed = switch (host_block_observe.info(path)) {
+            .info => |value| value,
+            .failure => |failure| return self.blockObserveFailure(kind, failure, span),
+        };
+        return self.rootObservationRecord(result_type, &.{
+            .{ .int = observed.logical_sector_bytes }, .{ .int = observed.physical_sector_bytes },
+            .{ .boolean = observed.read_only }, .{ .int = observed.size_bytes },
+        });
+    }
+
     fn partitionFieldFailure(self: *Machine, scratch: std.mem.Allocator, field: []const u8, kind: []const u8, span: u32) Error!Slot {
         return self.failureValue(try std.fmt.allocPrint(scratch, "missing {s} field `{s}`", .{ kind, field }), "record-field", span);
     }
@@ -17097,7 +17203,38 @@ const Machine = struct {
         return self.successValue(.unit);
     }
 
-    const pid1_poll_ms = 100;
+    const pid1_poll_ms = pid1_supervisor.wait_poll_ms;
+
+    /// Adapter for the existing evaluator-owned reap/status and wake sources.
+    /// The pure scheduling kernel owns ordering, deadline and recheck rules.
+    const Pid1WaitDriver = struct {
+        machine: *Machine,
+        started: std.Io.Timestamp,
+        children: *ListObj,
+        event_type: ir.Type,
+        wake: ?std.posix.fd_t,
+
+        pub fn check(self: *Pid1WaitDriver) error{ Failed, WithinExpired, ShutdownPending }!void {
+            return self.machine.checkInputWait();
+        }
+
+        pub fn drain(self: *Pid1WaitDriver) Error!pid1_supervisor.Drain {
+            if (try self.machine.drainChildEvents(self.children, self.event_type)) |code| return .{ .errno = code };
+            return if (self.children.items.items.len != 0) .children else .none;
+        }
+
+        pub fn takeSignal(_: *Pid1WaitDriver) ?[]const u8 {
+            return Pid1Signal.take();
+        }
+
+        pub fn elapsed(self: *Pid1WaitDriver) i96 {
+            return self.started.untilNow(self.machine.host.io, .awake).toNanoseconds();
+        }
+
+        pub fn wait(self: *Pid1WaitDriver, timeout_ms: i64) error{Canceled}!pid1_supervisor.Wake {
+            return self.machine.waitPid1Wake(self.wake, timeout_ms);
+        }
+    };
 
     fn waitPid1Event(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const kind = "unix-wait-pid1-event";
@@ -17112,27 +17249,19 @@ const Machine = struct {
         const limit: ?i96 = if (args.get(0)) |timeout| @as(i96, timeout.duration) * std.time.ns_per_ms else null;
         const children = try self.newList(&.{}, 0);
         defer self.release(.{ .list = children });
-        var polled = false;
-        while (true) {
-            try self.checkInputWait();
-            if (try self.drainChildEvents(children, event_type)) |code| return self.hostFailure("unix-waitpid", null, code, span);
-            if (children.items.items.len != 0) return self.pid1Event(result_type, children, "children", "");
-            if (Pid1Signal.take()) |signal| return self.pid1Event(result_type, children, "signal", signal);
-            // Without a timeout one poll interval ends the wait.
-            if (polled) return self.pid1Event(result_type, children, "poll", "");
-            const left: i96 = if (limit) |value| @max(0, value - started.untilNow(io, .awake).toNanoseconds()) else pid1_poll_ms * std.time.ns_per_ms;
-            const wait: i64 = @intCast(@min(std.math.divCeil(i96, left, std.time.ns_per_ms) catch unreachable, pid1_poll_ms));
-            switch (try self.waitPid1Wake(wake, wait)) {
-                .ready => return self.pid1Event(result_type, children, "poll", ""),
-                .idle => {},
-                .closed => return self.failureValue("wake descriptor is closed or has a terminal condition", kind, span),
-                .errno => |code| return self.hostFailure(kind, null, code, span),
-            }
-            if (limit == null) polled = true else if (left == 0) return self.pid1Event(result_type, children, "timeout", "");
-        }
+        var driver: Pid1WaitDriver = .{ .machine = self, .started = started, .children = children, .event_type = event_type, .wake = wake };
+        return switch (try pid1_supervisor.waitEvent(&driver, limit)) {
+            .children => self.pid1Event(result_type, children, "children", ""),
+            .signal => |signal| self.pid1Event(result_type, children, "signal", signal),
+            .poll => self.pid1Event(result_type, children, "poll", ""),
+            .timeout => self.pid1Event(result_type, children, "timeout", ""),
+            .wake_closed => self.failureValue("wake descriptor is closed or has a terminal condition", kind, span),
+            .wake_errno => |code| self.hostFailure(kind, null, code, span),
+            .child_errno => |code| self.hostFailure("unix-waitpid", null, code, span),
+        };
     }
 
-    fn waitPid1Wake(self: *Machine, wake: ?std.posix.fd_t, timeout_ms: i64) error{Canceled}!union(enum) { ready, idle, closed, errno: std.posix.E } {
+    fn waitPid1Wake(self: *Machine, wake: ?std.posix.fd_t, timeout_ms: i64) error{Canceled}!pid1_supervisor.Wake {
         const fd = wake orelse {
             if (timeout_ms != 0) try self.host.io.sleep(.fromMilliseconds(timeout_ms), .awake);
             return .idle;
@@ -19391,13 +19520,22 @@ const Machine = struct {
                 const code = std.os.linux.errno(std.os.linux.umount2(try self.hostPath(scratch, args.path(0)), flags));
                 return if (code == .SUCCESS) self.successValue(.unit) else self.hostFailure("linux-umount", null, code, span);
             },
-            .linux_blockdev_info, .linux_blockdev_set_read_only, .linux_blockdev_flush,
-            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_block_signatures, .linux_wipe_block_signatures,
+            .linux_block_signatures, .linux_blockdev_info => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                const path = try self.hostPath(scratch, args.path(0));
+                return if (call == .linux_block_signatures) self.linuxBlockSignatures(path, result_type, span) else self.linuxBlockdevInfo(path, result_type, span);
+            },
+            .linux_blockdev_set_read_only, .linux_blockdev_flush,
+            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_wipe_block_signatures,
             .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
             .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
             .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
-            .linux_block_devices, .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
+            .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
             => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_block_devices => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                return self.openBlockDevices(result_type, span);
+            },
             .linux_sample => {
                 if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span);
                 return self.linuxSample(scratch, args, result_type, span);
@@ -22028,20 +22166,26 @@ const Machine = struct {
         const span = inst.span;
         try self.checkModuleDepth(span);
         const index = child.exportIndex(name) orelse {
-            if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
+            if (mode == .direct or mode == .erased_direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
             const failure = try self.arena.create(ResultFailure);
             failure.* = .{ .detail = .fromText(try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{name})), .kind = .missing_field };
             return .{ .result_fail = failure };
         };
         const exported = child.machine.p.exports[index];
-        if (mode == .erased_result) {
+        if (mode == .erased_result or mode == .erased_direct) {
             if (exported.kind == .callable) {
-                const callable = try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
-                return callable;
+                // The checked module's get operation already preserves
+                // a callable's owning program. A raw direct projection
+                // must not expose an unqualified callable via Any.
+                if (mode == .erased_direct) return self.fail(.{ .dynamic_unsupported = .{ .message = "a callable from an unchecked module is not supported by zxsh yet", .span = span } });
+                return try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
             }
             const ty = exported.value_type orelse .poison;
             const view: ir.types.View = .{ .descs = child.machine.p.types };
-            if (ty != .null and !view.supportsModuleValue(ty)) {
+            if (ty == .null and exported.kind == .value) {
+                return if (mode == .erased_direct) @as(Slot, .none) else try self.successValue(.none);
+            }
+            if (!view.supportsModuleValue(ty) or exported.function == null) {
                 return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
             }
         }
@@ -24463,6 +24607,7 @@ const Machine = struct {
                 work.close(self);
                 queue.work = null;
             },
+            .block_devices => self.closeBlockDevices(cursor),
             .directory_snapshot, .threads, .archive, .range, .foreign => {},
             .producer, .process_lines, .reader => unreachable,
         }
@@ -24477,6 +24622,7 @@ const Machine = struct {
             .directory => |entries| entries.name,
             .directory_snapshot => |snapshot| snapshot.name,
             .threads => "process.threads",
+            .block_devices => "linux.block_devices",
             .range => "range",
             .queue => "queue",
             .archive => "archive.list",
@@ -25483,7 +25629,7 @@ const Machine = struct {
 
     // The waiting machine owns every partially bound call. While it waits
     // its frame (including the receiver slot) stays live and unchanged.
-    const ModuleAccess = enum { direct, checked_result, erased_result };
+    const ModuleAccess = enum { direct, checked_result, erased_result, erased_direct };
     const Delegation = struct {
         child: *ChildModule,
         inst: ir.Inst,
@@ -25672,7 +25818,7 @@ const Machine = struct {
                 try (self.module_root orelse self).rememberModule(task.child);
                 self.store(dest, try self.successValue(share(.{ .module_handle = task.child })));
             },
-            .value => |mode| self.store(dest, try self.takeModuleValue(owner, mode == .direct)),
+            .value => |mode| self.store(dest, try self.takeModuleValue(owner, mode == .direct or mode == .erased_direct)),
             .call => |call| {
                 if (call.awaiting) |index| {
                     call.resolved[index] = try self.takeChildReturn(owner);
@@ -27553,11 +27699,14 @@ const Machine = struct {
             try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
-            if (self.host.test_coverage) |hits| {
-                if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
+            const coverage = self.host.test_coverage;
+            if (coverage) |hits| {
+                if (hits.source_pc_mask == null and (inst.checkpoint or frame.pc == 0))
+                    hits.mark(self.p.code, f.code.start + frame.pc);
             }
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
+            if (coverage) |hits| hits.markSource(self.p.code, f.code.start + frame.pc);
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
@@ -29137,7 +29286,10 @@ const Machine = struct {
                     self.store(&s[inst.a], result);
                 },
                 .module_get => {
-                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst) orelse return .next;
+                    const function = self.p.functions[frame.func];
+                    const destination = self.p.slot_types[function.slots.start + inst.a];
+                    const mode: ModuleAccess = if (destination == .any) .erased_direct else .erased_result;
+                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], mode, inst) orelse return .next;
                     self.store(&s[inst.a], result);
                 },
                 .module_callable => {
@@ -29269,6 +29421,7 @@ const Machine = struct {
                             .file_lines => self.nextFileLine(shared, inst.span) catch |err| return self.stopPull(shared, frame.*, err),
                             .process_lines => self.nextProcessLine(shared) catch |err| return self.stopPull(shared, frame.*, err),
                             .threads => self.nextThread(shared) catch |err| return self.stopPull(shared, frame.*, err),
+                            .block_devices => self.nextBlockDevice(shared) catch |err| return self.stopPull(shared, frame.*, err),
                             .directory, .directory_snapshot => self.nextDirectoryEntry(shared, inst.span) catch |err| return self.stopPull(shared, frame.*, err),
                             .range => |*range| blk: {
                                 if (shared.finished or range.next == range.end) {
@@ -31276,19 +31429,26 @@ const Machine = struct {
 
     fn testTemp(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
+        if (s[ops[0]] != .record) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "test temporary context is not a record", .span = inst.span } });
         const context = s[ops[0]].record;
         const root_index = for (context.names, 0..) |field, i| {
             if (std.mem.eql(u8, field.name, "temp_root")) break i;
         } else return self.fail(.{ .runtime_error = .{ .kind = "missing-field", .message = "missing `temp_root`", .span = inst.span } });
+        if (context.values[root_index] != .path) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "test temporary root is not a path", .span = inst.span } });
         const root = context.values[root_index].path.bytes;
         const name = if (ops[1] == ir.none) "" else s[ops[1]].str.bytes;
         const path = try self.scriptPath(root, name);
+        // The returned path is logical; filesystem effects must use the
+        // evaluator's cwd, including when a worker receives a relative root.
         if (inst.c == 1) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
+            const absolute = try self.hostPath(self.arena, path);
+            std.Io.Dir.cwd().createDirPath(self.host.io, absolute) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         } else if (inst.c == 2) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, root) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
+            const absolute = try self.hostPath(self.arena, path);
+            const parent = try self.hostPath(self.arena, root);
+            std.Io.Dir.cwd().createDirPath(self.host.io, parent) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
             const contents = if (ops[2] == ir.none) "" else s[ops[2]].bytes.bytes;
-            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
+            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = absolute, .data = contents }) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         }
         try self.storeFallibleValue(s, inst.a, try self.ownPath(try self.heap.dupe(u8, path)));
     }
@@ -32464,6 +32624,55 @@ const Machine = struct {
         const open: []const u8, const close: []const u8 = if (v6) .{ "[", "]" } else .{ "", "" };
         if (port == 0) return std.fmt.allocPrint(scratch, "{s}{s}{s}:*", .{ open, address, close });
         return std.fmt.allocPrint(scratch, "{s}{s}{s}:{d}", .{ open, address, close, port });
+    }
+
+    fn openBlockDevices(self: *Machine, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        try self.checkInputWait();
+        const cursor = stream: {
+            var entries = switch (try host_block_devices.open(self.heap, "/sys/block")) {
+                .snapshot => |snapshot| snapshot,
+                .errno => |code| return self.hostFailure("linux-block-devices", null, code, span),
+            };
+            errdefer entries.deinit(self.heap);
+            try self.checkInputWait();
+            const result = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(result);
+            const devices = try self.heap.create(BlockDeviceStream);
+            devices.* = .{ .entries = entries, .fields = self.streamRecordFields(result_type) };
+            result.* = .{ .refs = 1, .origin = span, .source = .{ .block_devices = devices } };
+            break :stream result;
+        };
+        return self.successValue(.{ .stream = cursor });
+    }
+
+    fn closeBlockDevices(self: *Machine, cursor: *StreamCursor) void {
+        cursor.source.block_devices.entries.close(self.heap);
+        cursor.finished = true;
+    }
+
+    fn nextBlockDevice(self: *Machine, cursor: *StreamCursor) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        if (cursor.finished or cursor.remaining == 0) return .none;
+        try self.checkInputWait();
+        var arena = std.heap.ArenaAllocator.init(self.heap);
+        defer arena.deinit();
+        const devices = cursor.source.block_devices;
+        const row = (try host_block_devices.next(&devices.entries, arena.allocator(), self.host.io)) orelse {
+            self.closeBlockDevices(cursor);
+            return .none;
+        };
+        const name = try self.ownStr(try self.heap.dupe(u8, row.name));
+        defer self.release(name);
+        const path = try self.ownPath(try self.heap.dupe(u8, row.path));
+        defer self.release(path);
+        const partitions: Slot = .{ .list = try self.newList(&.{}, row.partitions.len) };
+        defer self.release(partitions);
+        for (row.partitions) |partition|
+            partitions.list.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, partition)));
+        return .{ .record = try self.newRecord(devices.fields, &.{
+            name, .{ .boolean = row.partitioned }, partitions, path,
+            .{ .boolean = row.removable }, .{ .boolean = row.rotational },
+            .{ .int = row.sector_size }, .{ .int = row.sectors }, .{ .int = row.size },
+        }) };
     }
 
     fn openThreads(self: *Machine, pid: ?i64, result_type: ir.Type, span: u32) Error!Slot {
@@ -33800,7 +34009,8 @@ const Machine = struct {
         const relaying = !observing and self.host.preparation_observation != null;
         var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
         defer trace_env.deinit(self.heap);
-        if (flags.overlays != 0 or observing or relaying) {
+        const coverage_child = if (self.host.scripts) |scripts| scripts.coverage_child else null;
+        if (flags.overlays != 0 or observing or relaying or coverage_child != null) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
@@ -33820,6 +34030,17 @@ const Machine = struct {
         else
             null;
         const executable = try resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
+        if (coverage_child) |coverage| {
+            // The supervisor admits only a direct, bound run.text child. Do
+            // not export the reserved trace directory to any other process.
+            const script_host = self.host.scripts.?;
+            if (form != .text or argv.len != 2 or !std.mem.eql(u8, target, script_host.xsh_bin) or
+                !std.mem.eql(u8, argv[1], coverage.path) or !std.mem.eql(u8, self.cwd, self.process_cwd) or
+                !std.fs.path.isAbsolute(coverage.directory) or executable != .path or
+                !(try sameExecutable(scratch.allocator(), script_host.xsh_bin, executable.path)))
+                return self.fail(.{ .test_stop = .{ .skip = false, .message = "child coverage invocation does not match admitted source" } });
+            try environment.?.put(@import("coverage_child_wire.zig").env_name, coverage.directory);
+        }
         if (executable != .path) {
             if (unchecked_status) {
                 self.store(&s[inst.a], try self.execStatus(scratch.allocator(), executable, target));

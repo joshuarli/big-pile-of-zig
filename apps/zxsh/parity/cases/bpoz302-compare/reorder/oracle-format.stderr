@@ -1,0 +1,1 @@
+xsht: `--compare-with` cannot be combined with `--annotate`, `--format` or `--summary`

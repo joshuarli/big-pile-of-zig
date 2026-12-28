@@ -1687,7 +1687,7 @@ const Parser = struct {
 
     fn parseSchemaFields(self: *Parser) Error![]const TypeDef.SchemaField {
         self.index += 1;
-        self.skipNewlines();
+        self.skipLineBreaks();
         var fields: std.ArrayList(TypeDef.SchemaField) = .empty;
         while (!self.at(.rbrace)) {
             const start = self.current().start;
@@ -1696,9 +1696,9 @@ const Parser = struct {
             const ty = try self.parseType();
             const default = if (self.eat(.equals)) try self.parseExpr() else null;
             try fields.append(self.arena, .{ .name = name, .ty = ty, .default = default, .span = self.spanFrom(start) });
-            self.skipNewlines();
+            self.skipLineBreaks();
             if (!self.eat(.comma)) break;
-            self.skipNewlines();
+            self.skipLineBreaks();
         }
         _ = try self.expect(.rbrace);
         return fields.items;
@@ -1706,7 +1706,7 @@ const Parser = struct {
 
     fn parseModuleEntries(self: *Parser) Error![]const TypeDef.ModuleEntry {
         _ = try self.expect(.lbrace);
-        self.skipNewlines();
+        self.skipLineBreaks();
         var entries: std.ArrayList(TypeDef.ModuleEntry) = .empty;
         while (!self.at(.rbrace)) {
             _ = try self.expectKeyword(.@"export");
@@ -1924,7 +1924,7 @@ const Parser = struct {
         const group = self.enterGroup();
         defer self.leaveGroup(group);
         var params: std.ArrayList(Param) = .empty;
-        self.skipNewlines();
+        self.skipLineBreaks();
         while (!self.at(.rparen)) {
             const rest = self.atDots(3);
             if (rest) self.index += 3;
@@ -1933,9 +1933,9 @@ const Parser = struct {
             if (self.eat(.colon)) annotation = if (declared) try self.parseDeclaredType() else try self.parseType();
             const default = if (self.eat(.equals)) try self.parseExpr() else null;
             try params.append(self.arena, .{ .name = name, .annotation = annotation, .default = default, .rest = rest });
-            self.skipNewlines();
+            self.skipLineBreaks();
             if (!self.eat(.comma)) break;
-            self.skipNewlines();
+            self.skipLineBreaks();
         }
         _ = try self.expect(.rparen);
         return params.items;

@@ -1,0 +1,7 @@
+{"file":"child.xsh","kind":"source.file","line_count":3}
+{"kind":"script.enter","name":"script","source_span":{"end_line":1,"end_offset":33,"file":"child.xsh","start_line":1,"start_offset":0}}
+{"definition_span":{"end_line":1,"end_offset":33,"file":"child.xsh","start_line":1,"start_offset":0},"kind":"pure.enter","name":"add","source_span":{"end_line":2,"end_offset":47,"file":"child.xsh","start_line":2,"start_offset":41}}
+{"kind":"pure.exit","name":"add","source_span":{"end_line":2,"end_offset":47,"file":"child.xsh","start_line":2,"start_offset":41}}
+{"kind":"script.exit","name":"script","source_span":{"end_line":1,"end_offset":33,"file":"child.xsh","start_line":1,"start_offset":0}}
+{"count":1,"kind":"coverage.statement","source_span":{"end_line":1,"end_offset":31,"file":"child.xsh","start_line":1,"start_offset":26}}
+{"count":1,"kind":"coverage.statement","source_span":{"end_line":3,"end_offset":53,"file":"child.xsh","start_line":2,"start_offset":34}}

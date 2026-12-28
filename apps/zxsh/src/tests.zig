@@ -2345,6 +2345,18 @@ test {
     _ = @import("base_encoding.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
+    _ = @import("test_identity.zig");
+    _ = @import("coverage_report.zig");
+    _ = @import("coverage_sites.zig");
+    _ = @import("coverage_child_wire.zig");
+    _ = @import("profile_compare.zig");
+    _ = @import("profile_compare_cli.zig");
+    _ = @import("scalar_contract.zig");
+    _ = @import("command_signature.zig");
+    _ = @import("command_applet_arguments.zig");
+    _ = @import("command_applet_contract.zig");
+    _ = @import("xsht_grep_match.zig");
+    _ = @import("nested_reveal.zig");
     _ = @import("compression.zig");
     // Filtered-out test bodies cannot be relied on to discover these modules.
     _ = @import("archive_codec.zig");
@@ -2355,6 +2367,9 @@ test {
     _ = @import("host_mime.zig");
     _ = @import("host_net.zig");
     _ = @import("host_process.zig");
+    _ = @import("host_partitions.zig");
+    _ = @import("host_block_observe.zig");
+    _ = @import("host_block_devices.zig");
     _ = @import("host_process_control.zig");
     _ = @import("host_shlex.zig");
     _ = @import("loader.zig");
@@ -2797,10 +2812,17 @@ test "a dynamic module exports a function alias under the alias name" {
         \\export let copy = base
         \\
     );
-    switch (try zxsh.prepareLoaded(arena, copied, .{ .module = .text })) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
-    }
+    const copied_program = switch (try zxsh.prepareLoaded(arena, copied, .{ .module = .text })) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 1), copied_program.exports.len);
+    const data = copied_program.exports[0];
+    try testing.expectEqualStrings("copy", data.name);
+    try testing.expect(data.kind == .value);
+    try testing.expectEqual(ir.Type.int, data.value_type.?);
+    try testing.expect(data.function != null);
+    try testing.expect((try verify.verify(arena, copied_program)) == .ok);
 }
 
 test "loaded procedures require checked effects and cannot run in a forged pure caller" {
@@ -2859,6 +2881,36 @@ test "a signature inspected by require cannot transport unsupported arguments" {
     contracts[0].methods = methods;
     program.module_contracts = contracts;
     try expectRejected(arena, program, "bad module call parameter");
+}
+
+test "raw module projection requires a real raw receiver and Any result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\let raw = module.load(p"plugin.xsh")?
+        \\let value = raw.visible
+        \\print value.require(Str)?
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const get = mutated.find(0, .module_get);
+    const original = p.code[get];
+    const function = p.functions[0];
+    try testing.expectEqual(ir.Type.any, p.slot_types[function.slots.start + original.a]);
+    try testing.expect(p.types[@intFromEnum(p.slot_types[function.slots.start + original.b])] == .loaded_module);
+
+    mutated.slot_types[function.slots.start + original.a] = .int;
+    try expectRejected(arena, mutated.program(), "bad module get");
+    mutated.slot_types[function.slots.start + original.a] = .any;
+
+    const path = p.code[mutated.find(0, .const_str)].a;
+    mutated.code[get].b = path;
+    try expectRejected(arena, mutated.program(), "bad module get");
+    mutated.code[get] = original;
+
+    mutated.code[get].c = @intCast(p.strings.len);
+    try expectRejected(arena, mutated.program(), "bad module get");
 }
 
 test "verified module callable cannot invoke a different method" {
@@ -22611,6 +22663,57 @@ test "the verifier rejects host calls without complete failure spans" {
         changed.code[changed.find(0, .process_script_path)].span = @intCast(program.spans.len - 1);
         try expectRejected(arena, changed.program(), "bad process.script_path result");
     }
+}
+
+test "the verifier retains structural checks for worker test temporaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\test temporary { |ctx|
+        \\  let partial = {temp_root: ctx.temp_root}
+        \\  let name = "name"
+        \\  let path = test.temp_path(ctx, name)
+        \\  assert partial.temp_root != path
+        \\}
+        \\
+    );
+    const index: u32 = for (program.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+    try testing.expect(try verify.workerCode(arena, program, index));
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.code[changed.find(index, .test_temp)].c = 3;
+        try expectRejected(arena, changed.program(), "bad test temporary operation");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[0] = args[1];
+        try expectRejected(arena, changed.program(), "test temporary context is not a record");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[0] = changed.code[changed.find(index, .record_new)].a;
+        try expectRejected(arena, changed.program(), "test temporary context lacks a path field");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[1] = args[0];
+        try expectRejected(arena, changed.program(), "test temporary name is not a string");
+    }
+    const denied = try prepared(arena, "test stopped { |ctx| test.timeout(ctx, 1s) }\n");
+    const stopped: u32 = for (denied.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    try testing.expect(!try verify.workerCode(arena, denied, stopped));
 }
 
 test "the verifier checks process wait_timeout and signal operand and payload shapes" {

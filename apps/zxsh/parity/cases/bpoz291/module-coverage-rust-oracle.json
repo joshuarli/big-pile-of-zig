@@ -1,0 +1,129 @@
+{
+  "source_coverage": [
+    {
+      "branches": [],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 2,
+      "covered_procs": 1,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        5,
+        6,
+        7
+      ],
+      "executable_lines": 3,
+      "file": "tests/coverage_helper.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {
+        "5": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ],
+        "6": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ]
+      },
+      "total_branch_arms": 0,
+      "total_procs": 1
+    },
+    {
+      "branches": [],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 2,
+      "covered_procs": 1,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        8,
+        9,
+        10
+      ],
+      "executable_lines": 3,
+      "file": "tests/coverage_outer.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {
+        "3": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ],
+        "4": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ],
+        "8": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ],
+        "9": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ]
+      },
+      "total_branch_arms": 0,
+      "total_procs": 1
+    },
+    {
+      "branches": [],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 0,
+      "covered_procs": 0,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        5,
+        6
+      ],
+      "executable_lines": 2,
+      "file": "tests/coverage_unused.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {},
+      "total_branch_arms": 0,
+      "total_procs": 1
+    },
+    {
+      "branches": [],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 1,
+      "covered_procs": 1,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        4
+      ],
+      "executable_lines": 1,
+      "file": "tests/module-coverage.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {
+        "1": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ],
+        "4": [
+          "tests/module-coverage.xsh::test_calls_outer"
+        ]
+      },
+      "total_branch_arms": 0,
+      "total_procs": 1
+    }
+  ],
+  "source_scope": {
+    "files": 4,
+    "observed_files": 4
+  },
+  "source_totals_by_basis": {
+    "ast": {
+      "covered_lines": 5,
+      "covered_procs": 3,
+      "executable_lines": 9,
+      "fused_branch_points": 0,
+      "total_procs": 4
+    },
+    "lines": {
+      "covered_lines": 0,
+      "covered_procs": 0,
+      "executable_lines": 0,
+      "fused_branch_points": 0,
+      "total_procs": 0
+    }
+  },
+  "test_collection": {
+    "tests/module-coverage.xsh::test_calls_outer": "complete"
+  },
+  "unavailable_sources": [],
+  "unobserved_children_possible": true
+}

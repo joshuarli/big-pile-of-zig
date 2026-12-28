@@ -3029,7 +3029,7 @@ const Parser = struct {
             };
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            const conditional_arm = context == .statement and self.isIdent("if");
+            const body_start = self.tok;
             const copies = self.arm_copies;
             defer self.arm_copies = copies;
             self.arm_copies *|= @intCast(alternative_arms.items.len + 1);
@@ -3044,7 +3044,7 @@ const Parser = struct {
             if (self.tok.tag == .comma) {
                 self.advance();
             } else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace and
-                !(conditional_arm and self.startsElseArm()))
+                !(context == .statement and self.selfDelimitedMatchArm(body_start, body)))
             {
                 return self.unsupported(self.tok.span, "this match arm separator");
             }
@@ -3065,6 +3065,20 @@ const Parser = struct {
         if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "alternative error field patterns");
         try patterns.append(self.arena, pattern);
         try fields.append(self.arena, (try self.parseBindingFields(null)).fields);
+    }
+
+    // Statement arms may end at their own closing brace. Expression arms,
+    // ordinary values (including record literals), bindings, and returns
+    // still need a comma, newline, semicolon or the match's closing brace.
+    // The token at the beginning identifies the block/compound statement,
+    // since a single non-expression statement also lowers into a Block node.
+    fn selfDelimitedMatchArm(self: *Parser, start: Token, body: *const ast.Expr) bool {
+        if (body.span.end <= start.span.start or self.source.text[body.span.end - 1] != '}') return false;
+        return switch (start.tag) {
+            .lbrace => body.kind == .block,
+            .ident => eqlAny(self.text(start.span), &.{ "if", "while", "for", "loop", "match", "guard" }),
+            else => false,
+        };
     }
 
     fn parseMatchArm(self: *Parser, context: MatchArmContext) Error!*ast.Expr {
@@ -9480,5 +9494,43 @@ test "unsupported generic schema arguments remain unsupported syntax" {
         _ = try parse(arena, source, &diagnostics);
         try std.testing.expectEqual(@as(usize, 1), diagnostics.items.items.len);
         try std.testing.expectEqualStrings("zxsh.unsupported", diagnostics.items.items[0].code);
+    }
+}
+
+test "statement match arms may end at their block but value arms still need separators" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const good = [_][]const u8{
+        "match 1 { 1 => { print \"one\" } 2 => { print \"two\" } else => print \"other\" }\n",
+        "match 1 { 1 => {} else => print \"other\" }\n",
+        "match 1 { 1 => if true { print \"one\" } else { print \"bad\" } 2 => print \"two\"; else => print \"other\" }\n",
+        "match 1 { 1 => for x in [1] { print $x } 2 => while false {} else => print \"other\" }\n",
+        "match 1 { 1 => match 2 { 2 => {} else => {} } else => {} }\n",
+        "match 1 { 1 => loop { break } else => {} }\n",
+        "pure f(x: Int) -> Int { match x { 1 => guard false else { return 7 } 2 => { return 2 } else => 3 } }\n",
+        "pure select(x: Str) -> Str { match x { \"a\" | \"b\" => { \"word\" } else => \"other\" } }\n",
+    };
+    const bad = [_][]const u8{
+        "let x = match 1 { 1 => { 2 } else => 3 }\n",
+        "match 1 { 1 => 2 else => 3 }\n",
+        "match 1 { 1 => {name: \"one\"} else => {name: \"other\"} }\n",
+        "match 1 { 1 => let x = { let y = 2; y } else => 3 }\n",
+        "pure f(x: Int) -> Int { match x { 1 => return { let y = 2; y } else => 3 } }\n",
+        "match 1 { 1 => defer { print \"one\" } else => print \"other\" }\n",
+        "match 1 { 1 => tempdir path { print $path } else => print \"other\" }\n",
+        "match 2 { else => {} 2 => print \"two\" }\n",
+    };
+    for (good) |text| {
+        const source = try Source.init(arena, "match.xsh", text);
+        var diagnostics: diag.List = .{ .arena = arena };
+        _ = try parse(arena, source, &diagnostics);
+        try std.testing.expect(!diagnostics.has());
+    }
+    for (bad) |text| {
+        const source = try Source.init(arena, "match.xsh", text);
+        var diagnostics: diag.List = .{ .arena = arena };
+        _ = try parse(arena, source, &diagnostics);
+        try std.testing.expect(diagnostics.has());
     }
 }
