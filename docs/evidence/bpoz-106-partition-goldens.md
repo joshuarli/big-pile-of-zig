@@ -101,7 +101,14 @@ print("entry_crc4096",hex(c2),"primary_header_crc4096",
     hex(struct.unpack_from("<I",b,len(b)-4096+16)[0]))
 ```
 
-These expectations are independently computed but the Zig candidate has
-not yet been compiled or executed. Focused actual test, package/ARM64
-qualification and actual disposable-image comparison under the pinned Rust
-runtime remain required. No production or privileged-device qualification.
+Focused actual Linux x86_64 Zig 0.17.1 ReleaseSafe tests: 6/6 passed on
+the formatted source blob 4206e7eeaab0354e9f3d451611d730236f8d2454
+(SHA256 14bd1e5a21cb0756513966a9194e0f482e7f5ec47b342d4bef3602e099ff64cb),
+fmt exit 0. Actual pinned Rust XSH 6aa5a740 executed GPT512, invalid DOS
+replacement and valid DOS replacement on a newly created ordinary 131072-byte
+scratch file (not a device). The three observed full-fixture SHA256 values
+match the independent goldens respectively; the invalid replacement left all
+bytes unchanged. Rust regular-file geometry is 512, so 4096-sector goldens
+remain independent in-memory controls only. Package/ARM64/macOS qualification
+and real device runtime remain separate. No privileged-device or production
+qualification follows.

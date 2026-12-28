@@ -154,7 +154,7 @@ const Entropy = struct {
 
 fn guidWire(guid: Guid) Guid {
     return .{
-        guid[3], guid[2], guid[1], guid[0], guid[5], guid[4], guid[7], guid[6],
+        guid[3], guid[2], guid[1],  guid[0],  guid[5],  guid[4],  guid[7],  guid[6],
         guid[8], guid[9], guid[10], guid[11], guid[12], guid[13], guid[14], guid[15],
     };
 }
@@ -351,7 +351,6 @@ pub fn writeFixture(image: []u8, device_sector_size: u64, table: Table, guid_inp
             writePadded(image, last_offset, sector, &gpt.backup_header);
         },
     }
-
 }
 
 const linux_kind = "0fc63daf-8483-4772-8e79-3d69d8477de4";
