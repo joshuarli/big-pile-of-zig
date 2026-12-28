@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "kind": "source-only-experimental-convergence",
+  "parent": "89d08d2bf625c61786e90fd4f74ed16cf6db3e6c",
+  "parent_tree": "b671f3ff87412c39753195e6bc4fccedcef4a07c",
+  "prior_manifest": ".github/proof/evidence/combined-convergence-successor.json",
+  "stages": [
+    {
+      "commit": "d2645930d59c16e001cd402d0a3b88bc574319a0",
+      "parent": "0c53722a76fd9bc5d78397b1078c2e471a8c9e2d",
+      "scope": "Verifier corpus checker repairs; exact shared preimage matched. 90 reference/diagnostic observations archived, 38 added parity IDs; no integrated app build."
+    },
+    {
+      "commit": "4ad946f0",
+      "scope": "exact native corrected types leaf receipt only; source already included at parent; actual native 2/2 pass"
+    }
+  ],
+  "selection": {
+    "old_count": 6327,
+    "added": 38,
+    "removed": 0,
+    "replaced": 0,
+    "new_count": 6365,
+    "unique": 6365,
+    "blob": "c788e5b4ecd28eafcdd96d92f44131c661f53dd5",
+    "ids": [
+      "local/bpoz301-verifier-corpus/empty-direct",
+      "local/bpoz301-verifier-corpus/empty-direct/frames",
+      "local/bpoz301-verifier-corpus/empty-used-only",
+      "local/bpoz301-verifier-corpus/empty-binding-equality",
+      "local/bpoz301-verifier-corpus/empty-typed-left",
+      "local/bpoz301-verifier-corpus/empty-typed-right",
+      "local/bpoz301-verifier-corpus/empty-material-mismatch",
+      "local/bpoz301-verifier-corpus/err-str",
+      "local/bpoz301-verifier-corpus/err-plain",
+      "local/bpoz301-verifier-corpus/err-handler",
+      "local/bpoz301-verifier-corpus/err-handler/frames",
+      "local/bpoz301-verifier-corpus/err-null",
+      "local/bpoz301-verifier-corpus/err-parentheses",
+      "local/bpoz301-verifier-corpus/err-annot",
+      "local/bpoz301-verifier-corpus/err-positive",
+      "local/bpoz301-verifier-corpus/err-typed-unit-wrong",
+      "local/bpoz301-verifier-corpus/err-side-effects",
+      "local/bpoz301-verifier-corpus/err-side-effects/frames",
+      "local/bpoz301-verifier-corpus/err-direct-strplain",
+      "local/bpoz301-verifier-corpus/err-declared-proc",
+      "local/bpoz301-verifier-corpus/err-declared-proc/frames",
+      "local/bpoz301-verifier-corpus/err-declared-pure",
+      "local/bpoz301-verifier-corpus/err-stored",
+      "local/bpoz301-verifier-corpus/err-typed-str-visible",
+      "local/bpoz301-verifier-corpus/err-unit-handler",
+      "local/bpoz301-verifier-corpus/test-empty-binding",
+      "local/bpoz301-verifier-corpus/test-empty-splice",
+      "local/bpoz301-verifier-corpus/test-empty-splice-no-read",
+      "local/bpoz301-verifier-corpus/test-empty-splice-nested",
+      "local/bpoz301-verifier-corpus/test-int-ro",
+      "local/bpoz301-verifier-corpus/original-two",
+      "local/bpoz301-verifier-corpus/original-two/frames",
+      "local/bpoz301-verifier-corpus/err-family-handler",
+      "local/bpoz301-verifier-corpus/err-family-plain",
+      "local/bpoz301-verifier-corpus/err-list",
+      "local/bpoz301-verifier-corpus/err-nested-result",
+      "local/bpoz301-verifier-corpus/err-bound-fault",
+      "local/bpoz301-verifier-corpus/err-explicit-null"
+    ]
+  },
+  "unchanged_pin_blob": "dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f",
+  "paths": [
+    {
+      "path": ".github/proof/evidence/bpoz301-verifier-corpus-baseline.json",
+      "sha": "85db9a35a30610ab8e4415ed510dd08cc6dae9af"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-verifier-corpus.md",
+      "sha": "0106387cbb42e75d0142b44968fbf056d6729804"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/empty-binding-equality.xsh",
+      "sha": "59370bfbb9fe57a3feae5857c19f304f5664227c"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/empty-direct.xsh",
+      "sha": "3e1cd6d9c98d103098828ec3985f2e6b0c644c77"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/empty-material-mismatch.xsh",
+      "sha": "507a6a170290b5a98a9f9a4825737106be948be3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/empty-typed-left.xsh",
+      "sha": "5017cc7b533aaff25332c8f8418abe81d2ae1c35"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/empty-typed-right.xsh",
+      "sha": "b642fdafb886679d1daa1840697388f50b24fee0"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/empty-used-only.xsh",
+      "sha": "4caa880ac0910346cc2e27852745273a6f2d8720"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-annot.xsh",
+      "sha": "a9d07331e30110c55b96b25277761758b6060082"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-bound-fault.xsh",
+      "sha": "b05827e9e98cd4e5bca3acb82c5c4c9db2c60215"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-declared-proc.xsh",
+      "sha": "64ca40b1aae6355dd59ef31bae078ea0a44b14dc"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-declared-pure.xsh",
+      "sha": "4030447cb5d99053f0293fa0ec0c4801dd5dbdcf"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-direct-strplain.xsh",
+      "sha": "a48d231b9b461fce772c90500fbf9cdc9e2fe271"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-explicit-null.xsh",
+      "sha": "133af44bddc47fc4ca98e24b78be1c23c4f8b36c"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-family-handler.xsh",
+      "sha": "dab2f7c1d5c980e9d5dcb091916f6289d40bdffb"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-family-plain.xsh",
+      "sha": "ff53da17fec767f941649e43c103036c34358bab"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-handler.xsh",
+      "sha": "ae9596fd22c7696040916635db02cf3c5d0862f4"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-list.xsh",
+      "sha": "b2afefb82a6a98ab395783874680ab5eee0851a3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-nested-result.xsh",
+      "sha": "9c2a3ab5fd2493c6b43f55c90fae8260dea59371"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-null.xsh",
+      "sha": "7d1ca67bf0b4f690f53d150cef0e61fa48f2a836"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-parentheses.xsh",
+      "sha": "248c70b8dfc21f7fe6f8d9ad97ba719eb1486ba8"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-plain.xsh",
+      "sha": "21fc30778ce42db101ee9b7b12b275984dea1f8d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-positive.xsh",
+      "sha": "52f7dd886cb3b668b9e44b6902694f8c815a4f64"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-side-effects.xsh",
+      "sha": "3d2ae7ac6ea013c50569a94010b1d8b5f0d7564b"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-stored.xsh",
+      "sha": "98585ff40d533e98f970b821254fa8e864337b39"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-str.xsh",
+      "sha": "d351401c44b3e57265788afcc7e0f48ab0fce566"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-typed-str-visible.xsh",
+      "sha": "56a08c3c91ec09b441d6191e0f01570bf8036f03"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-typed-unit-wrong.xsh",
+      "sha": "13377902bbf913bb78f22ab92df50b02c21d07a4"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-typed-wrong.xsh",
+      "sha": "afe301c25615835c34848ba1b859df7776131f0d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/err-unit-handler.xsh",
+      "sha": "3ad9c19d609f7ebf4ffb2ed36f58a7ee319f8feb"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/original-two.xsh",
+      "sha": "b1296417c34d07586f7395f2382b94470d49a70a"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-binding.xsh",
+      "sha": "ff07eeee162df7d304d43c4541b8f6e48065f076"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-mixed.xsh",
+      "sha": "6f948127dfad159c4ac825545c1f2d3ef9bc103f"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-splice-later.xsh",
+      "sha": "75aa0a33ffc31bf15166c1dc1efed82d9dab90e5"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-splice-len-use.xsh",
+      "sha": "4967b46904d0d7d2f1090e98f8035b7eacb426a5"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-splice-length.xsh",
+      "sha": "dba8cee2d3afad5cc453a9e643b990fe6935df2d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-splice-nested.xsh",
+      "sha": "e626cbc3ee6d468290b09cfb2547e31b1bf63b8d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-splice-no-read.xsh",
+      "sha": "8b8ed7d5eef9d6c35b7896e88cab46599a6928dc"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-empty-splice.xsh",
+      "sha": "ad610cab7f8356bdfcbc1f73593d76549658b957"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/verifier-corpus/test-int-ro.xsh",
+      "sha": "b551f7db8f38db131f63b504f6f8d8b992bf5fbc"
+    },
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "sha": "3a8477ccc9a318014c6b47f71853c35dc0a25ae1"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-module-collection-shadow-native.md",
+      "sha": "5ba6c4dcd0de7b597659f4929442f1006c4f8c1d"
+    },
+    {
+      "path": "apps/zxsh/parity/selection.tsv",
+      "sha": "c788e5b4ecd28eafcdd96d92f44131c661f53dd5"
+    }
+  ],
+  "qualification": {
+    "native_integrated_app": false,
+    "reference_proof": false,
+    "canonical_promotion": false,
+    "note": "Preserve prior exact evidence, no frozen post218 candidate/ref/ratchet changes or integrated candidate claim."
+  }
+}

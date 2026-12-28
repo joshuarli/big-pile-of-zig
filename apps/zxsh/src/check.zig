@@ -530,6 +530,9 @@ pub const FuncInfo = struct {
     dynamic_push_projections: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     nullable_path_displays: std.ArrayList(struct { payload: Type, span: Span }) = .empty,
     empty_collection_initializers: std.ArrayList(EmptyInitializer) = .empty,
+    /// Immutable all-empty splice initializers can use an internal carrier
+    /// only after their complete use graph proves no item type is observed.
+    empty_splice_locals: std.ArrayList(struct { local: u32, ty: Type, span: Span }) = .empty,
     /// Items holding `null` that were added to lists whose item type was open.
     null_items: std.ArrayList(struct { item: Type, value: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
@@ -1717,7 +1720,7 @@ const Context = struct {
     origin_default: ?u32 = null,
     origin_bare_tail: ?u32 = null,
     command_statement: ?u32 = null,
-    fallback_error_lhs: bool = false,
+    fallback_error_lhs: ?u32 = null,
     in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
@@ -2006,6 +2009,7 @@ const Checker = struct {
     /// `==` or `!=` between a local inference variable and a known type,
     /// checked once the variable is solved.
     deferred_equalities: std.ArrayList(struct { left: Type, right: Type, span: Span, op: []const u8 }) = .empty,
+    empty_equality_reads: std.AutoHashMapUnmanaged(u32, void) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
@@ -7633,6 +7637,20 @@ const Checker = struct {
                 } else try self.mismatch(added.span, want, found);
             }
         }
+        // A spliced empty list has no material producer; a plain empty
+        // binding still requires inference from an actual typed use. Ground
+        // only an immutable test local with no read except comparison against
+        // a syntactically empty list. In particular a later method, alias,
+        // argument, index, or return keeps the ordinary annotation rule.
+        for (info.empty_splice_locals.items) |candidate| {
+            const item = self.solver.resolve(self.itemOf(candidate.ty));
+            if (self.facts.table.desc(item) != .variable) continue;
+            const private = for (info.expressions.items) |id| {
+                const ref = self.facts.refs[id];
+                if (ref == .local and ref.local == candidate.local and !self.empty_equality_reads.contains(id)) break false;
+            } else true;
+            if (private) try self.unifyTypes(item, .int, candidate.span);
+        }
         if (info.empty_collection_initializers.items.len == 0) return;
         var deferred: std.ArrayList(Type) = .empty;
         const owner = self.facts.func_index.get(info.decl).?;
@@ -10048,6 +10066,18 @@ const Checker = struct {
                 break :blk local;
             } else try self.declare(name, if (unproduced_pipeline_list and ty == .poison) .unit else ty, l.mutable, binding_span);
             try self.facts.bindings.put(self.arena, stmt, ref);
+            // Keep the success of this admission tied to checked local use;
+            // never assign a type eagerly to an unannotated mutable/escaping
+            // list. This is the exact test-product empty-splice boundary.
+            if (!l.mutable and !l.exported and l.ty == null and ref == .local and
+                self.isList(ty) and self.facts.table.isOpen(ty) and
+                initializer.kind == .list and initializer.kind.list.len != 0 and syntacticallyEmptyList(initializer))
+            {
+                if (self.ctx.func) |function| {
+                    const info = &self.facts.funcs[function];
+                    if (info.decl.kind == .@"test") try info.empty_splice_locals.append(self.arena, .{ .local = ref.local, .ty = ty, .span = initializer.span });
+                }
+            }
             if (!l.mutable and ref == .local and unparen(l.value).kind == .record_spread) {
                 try self.facts.copied_literal_locals.put(self.arena, unparen(l.value).id, ref.local);
             }
@@ -26461,6 +26491,15 @@ const Checker = struct {
         return true;
     }
 
+    fn notePrivateEmptyEqualityRead(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
+        var value = expression;
+        while (true) {
+            try self.empty_equality_reads.put(self.arena, value.id, {});
+            if (value.kind != .paren) break;
+            value = value.kind.paren;
+        }
+    }
+
     fn checkSummand(self: *Checker, operand: *const ast.Expr, list: Type) error{OutOfMemory}!Type {
         const value = unparen(operand);
         switch (value.kind) {
@@ -26610,6 +26649,17 @@ const Checker = struct {
         return true;
     }
 
+    fn directErrSyntax(expression: *const ast.Expr) bool {
+        const value = unparen(expression);
+        if (value.kind != .call) return false;
+        const call = value.kind.call;
+        return std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1;
+    }
+
+    fn freshErrFallback(self: *Checker, expression: *const ast.Expr) bool {
+        return directErrSyntax(expression) and self.facts.generic_constructors.get(unparen(expression).id) == .result_error;
+    }
+
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (b.op == .fallback and b.rhs.kind == .block) {
             if (b.rhs.kind.block.excess_parameter != null) {
@@ -26665,16 +26715,24 @@ const Checker = struct {
             if (b.lhs.kind == .variant or (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
         else set_expected;
         const left_diagnostics = self.diags.items.items.len;
-        const direct_err = blk: {
-            if (b.op != .fallback) break :blk false;
-            const value = unparen(b.lhs);
-            if (value.kind != .call) break :blk false;
-            const call = value.kind.call;
-            break :blk std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1;
-        };
+        const direct_err = b.op == .fallback and directErrSyntax(b.lhs);
         const lhs = blk: {
+            // Two private empty operands have no observable element type.
+            // Use a closed slot carrier only for the literal comparison,
+            // not an arbitrary unannotated binding.
+            if (equality and syntacticallyEmptyList(b.lhs)) {
+                if (syntacticallyEmptyList(b.rhs)) {
+                    self.list_expected = try self.facts.table.list(self.arena, .int);
+                } else {
+                    const peer = unparen(b.rhs);
+                    if (peer.kind == .name) if (self.lookup(peer.kind.name)) |binding| {
+                        const ty = self.narrowed(binding);
+                        if (self.facts.table.desc(ty) == .list and !self.facts.table.isOpen(ty)) self.list_expected = ty;
+                    };
+                }
+            }
             const saved = self.ctx.fallback_error_lhs;
-            self.ctx.fallback_error_lhs = direct_err;
+            self.ctx.fallback_error_lhs = if (direct_err) unparen(b.lhs).id else null;
             defer self.ctx.fallback_error_lhs = saved;
             break :blk if (sum) |list| try self.checkSummand(b.lhs, list) else try self.checkOperandExpected(b.lhs, left_expected);
         };
@@ -26714,7 +26772,9 @@ const Checker = struct {
             const info = self.facts.funcs[self.ctx.func.?];
             break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
         } else null;
-        if (b.rhs.kind == .list and self.isList(lhs)) {
+        if (equality and syntacticallyEmptyList(b.lhs) and syntacticallyEmptyList(b.rhs) and self.isList(lhs)) {
+            self.list_expected = lhs;
+        } else if (b.rhs.kind == .list and self.isList(lhs)) {
             const shape = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
             // An equality operand does not acquire the other operand's
             // item type. Context is only needed when the literal has no
@@ -26765,6 +26825,8 @@ const Checker = struct {
                 const raw_payload: ?Type = if (plain_fallback) lhs else if (failure == null) null else self.facts.table.view().fallbackPayload(lhs);
                 const fallback_payload: ?Type = if (raw_payload) |payload| blk: {
                     if (payload == .unit) break :blk null;
+                    if (self.freshErrFallback(b.lhs) and self.facts.table.desc(self.solver.resolve(payload)) == .variable)
+                        break :blk null;
                     if (self.facts.table.isOpen(self.solver.resolve(payload))) break :blk payload;
                     const unit_result = switch (self.facts.table.desc(payload)) {
                         .result => |item| item == .unit,
@@ -26831,6 +26893,8 @@ const Checker = struct {
             try self.ended_proofs.put(self.arena, b.rhs.id, .{ .locals = proof_ends.locals != self.proof_ends.locals });
         }
         if (equality) {
+            if (syntacticallyEmptyList(b.rhs) and unparen(b.lhs).kind == .name) try self.notePrivateEmptyEqualityRead(b.lhs);
+            if (syntacticallyEmptyList(b.lhs) and unparen(b.rhs).kind == .name) try self.notePrivateEmptyEqualityRead(b.rhs);
             lhs = try self.solver.substitute(lhs, &.{}, &.{});
             rhs = try self.solver.substitute(rhs, &.{}, &.{});
             try self.resolveEqualityResultHole(lhs, rhs, e.span);
@@ -26933,6 +26997,27 @@ const Checker = struct {
         }
         if (b.op == .fallback and try self.solveNullableFallback(b.lhs, rhs, b.rhs.span)) lhs = try self.solver.substitute(lhs, &.{}, &.{});
         if (b.op == .fallback) {
+            // Only the fresh Err constructor owns this success hole. A
+            // stored Result (including Result[Unit]) retains its declared
+            // item type. Check the payload/handler once in ordinary order.
+            if (self.freshErrFallback(b.lhs)) {
+                if (self.resultItem(lhs)) |item| {
+                    if (self.facts.table.desc(self.solver.resolve(item)) == .variable and
+                        rhs != .poison and !self.facts.table.isOpen(rhs))
+                    {
+                        try self.unifyTypes(item, rhs, b.rhs.span);
+                        lhs = try self.solver.substitute(lhs, &.{}, &.{});
+                    }
+                    if (!self.facts.table.isOpen(lhs)) {
+                        var operand = b.lhs;
+                        while (true) {
+                            self.facts.types[operand.id] = lhs;
+                            if (operand.kind != .paren) break;
+                            operand = operand.kind.paren;
+                        }
+                    }
+                }
+            }
             const view = self.facts.table.view();
             if (view.fallbackPayload(lhs)) |payload| {
                 if (view.desc(payload) == .list and !self.facts.table.isOpen(payload) and
@@ -28620,7 +28705,10 @@ const Checker = struct {
             try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
             return if (broad) self.facts.table.result(self.arena, item) else self.facts.table.typedResult(self.arena, item, failure);
         }
-        const original_wanted = result_expected orelse self.ctx.ret;
+        // A directly recovered Err has no success producer. Its own fallback,
+        // not the containing function's return type, establishes that item.
+        const direct_fallback = result_expected == null and self.ctx.fallback_error_lhs == e.id;
+        const original_wanted = result_expected orelse if (direct_fallback) .poison else self.ctx.ret;
         const optional_result_context = result_expected != null and resultConstructor(e) and self.isOptionalResultType(original_wanted);
         // The expected optional describes where the constructor is stored.
         // Check its payload using the present Result, then retain the inner
@@ -28882,7 +28970,7 @@ const Checker = struct {
             if (failure != .str and failure != .null and failure_desc != .error_family and failure_desc != .failure and failure_desc != .result and failure_desc != .typed_result and
                 !(failure_desc == .record and self.facts.table.view().isErrorData(failure)))
                 return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
-            if (self.ctx.inferred_pure) {
+            if (self.ctx.inferred_pure and !direct_fallback) {
                 const success = try self.solver.fresh(e.span);
                 try self.ctx.inferred_pure_error_items.append(self.arena, success);
                 try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
@@ -28891,13 +28979,9 @@ const Checker = struct {
                 else
                     self.facts.table.result(self.arena, success);
             }
-            const success = if (self.ctx.fallback_error_lhs) try self.solver.fresh(e.span) else .unit;
-            if (failure_desc == .failure) {
-                self.facts.builtins[e.id] = .result_error;
-                return self.facts.table.result(self.arena, .unit);
-            }
+            const success = if (direct_fallback) try self.solver.fresh(e.span) else .unit;
             const result = try self.facts.table.typedResult(self.arena, success, failure);
-            if (self.ctx.fallback_error_lhs and self.facts.table.isOpen(result)) {
+            if (direct_fallback and self.facts.table.isOpen(result)) {
                 try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
             } else {
                 self.facts.builtins[e.id] = .result_error;
@@ -35470,6 +35554,18 @@ fn freshMapSet(e: *const ast.Expr) bool {
     const input = unparen(method.receiver);
     return input.kind == .method and isEmptyMapCall(input.kind.method) and
         std.mem.eql(u8, method.name, "set") and method.args.len == 2 and method.named.len == 0;
+}
+
+/// The syntax has no material element and no evaluation other than
+/// constructing empty lists. Parenthesized splices remain literal-only.
+fn syntacticallyEmptyList(expression: *const ast.Expr) bool {
+    const value = unparen(expression);
+    if (value.kind != .list) return false;
+    for (value.kind.list) |item| {
+        const child = unparen(item);
+        if (child.kind != .spread or !syntacticallyEmptyList(child.kind.spread)) return false;
+    }
+    return true;
 }
 
 /// Whether `target`, or any empty list when it is null, is an empty list
