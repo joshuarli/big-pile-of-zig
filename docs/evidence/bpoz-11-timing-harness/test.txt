@@ -1,0 +1,5 @@
+1/4 timing_harness.test.timing classes carry real operation inputs and mix execution order...OK
+2/4 timing_harness.test.timing iterations are actual callback invocations...OK
+3/4 timing_harness.test.timing statistics cannot pass a degenerate population...OK
+4/4 timing_harness.test.timing output distinguishes screens from identical-input controls...OK
+All 4 tests passed.
