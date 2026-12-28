@@ -97,7 +97,38 @@ unsupported contract. All original flag-only controls must remain green.
 
 This branch contains independent adapter source and focused test controls.
 It does not enable applet lint selection before joining the existing held
-external-flags integration. Neither the adapter itself nor the combined
-native app has been compiled/qualified yet. These actual parser and
+external-flags integration. The checked loader adapter and combined native app have not been compiled/qualified yet. These actual parser and
 reference observations are evidence for its boundary, not that the
 unbuilt adapter or applet lint route already works.
+
+## Actual focused parser qualification
+
+The exact fleet launcher with verified Zig 0.17.1 x86-64 Linux musl
+payload SHA-256
+`aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`
+actually executed
+`zig test command_applet_arguments.zig -O ReleaseSafe -target x86_64-linux-musl`
+with isolated caches and exact 5ede dependency blobs:
+
+- cli.zig 2541d9118df496b799662b9c3f77c04a0c182685
+- cli_form.zig 72d966a7f200837192bb3290941de6aa70cb7f7f
+- ir.zig d9291f818e9e2ae2e08e9eb478828042a70813b0
+- types.zig 3c0a3dbd8af8b3bb9e9d7121c6e15e1ae8dfca20
+- ast.zig d02466868c6cd583533455c98a1efe6ecf7434ce
+- source.zig 060555f25856acf3a21b6f0733771bf4fb2c5168
+
+The exact argument leaf blob
+56c5fd117ad8cff78700fb3c65b8fd3739a779c5 passed all five tests
+(four authored scalar/metadata/required-form/passive-default test groups
+and the transitive descriptor intern test). Log SHA-256
+`db9f300bae3d950cd0a2b1afbab158b0f79afc98b0603ab4da672f9360476807`.
+The pinned formatter's sole change is whitespace within a one-element
+test array; applied exact formatter blob
+80960c918a652d915c29450a4387359f9d1f9345 without changing semantics.
+
+Exact checked loader adapter blob
+7015ad3bd053b0ca57c528732e9f579113ddd105 passed pinned
+`zig ast-check` with empty diagnostics and `zig fmt --check`.
+The loader adapter's own checked-project tests and full lint integration
+are still uncompiled/unqualified; the parser leaf receipt does not
+establish them. No native app build or CI was triggered.
