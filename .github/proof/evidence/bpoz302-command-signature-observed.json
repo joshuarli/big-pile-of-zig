@@ -1,0 +1,1024 @@
+{
+  "schema": "bpoz302-command-signature-observation/1",
+  "candidate_source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "candidate_binary": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_binary": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+  "note": "Fresh rebuilt candidate byte identity differs from observed candidate-second artifact; not a canonical ratchet qualification. Outputs normalize only actual case root prefix; raw bytes SHA-256 preserved. No fixture command executed; check/lint only.",
+  "rows": [
+    {
+      "case": "valid",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "ad24ef460389904f62b90e46b88b9003cfe781e3899aa4cc05fa0d32cd9cb92d",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "valid",
+      "arm": "b293",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "ad24ef460389904f62b90e46b88b9003cfe781e3899aa4cc05fa0d32cd9cb92d",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "valid",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "ad24ef460389904f62b90e46b88b9003cfe781e3899aa4cc05fa0d32cd9cb92d",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "valid",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "ad24ef460389904f62b90e46b88b9003cfe781e3899aa4cc05fa0d32cd9cb92d",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "valid",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "ad24ef460389904f62b90e46b88b9003cfe781e3899aa4cc05fa0d32cd9cb92d",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "valid",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "ad24ef460389904f62b90e46b88b9003cfe781e3899aa4cc05fa0d32cd9cb92d",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "complete-typo",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "13f60cf170b248239c248f5228481dafb1a279db66ed3604a3546d013f7934d2",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "complete-typo",
+      "arm": "b293",
+      "command": "lint",
+      "status": 1,
+      "source_config_sha256": [
+        "13f60cf170b248239c248f5228481dafb1a279db66ed3604a3546d013f7934d2",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum --quite file\n                  ^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6435747c529163815c6ebe224879637e9333975bd9a4f0630778d5db40c66695",
+      "headers": [
+        "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`"
+      ],
+      "labels": [
+        "^^^^^^^ version 9.5 has no such flag"
+      ],
+      "locations": [
+        "command.xsh:2:17"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "complete-typo",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 1,
+      "source_config_sha256": [
+        "13f60cf170b248239c248f5228481dafb1a279db66ed3604a3546d013f7934d2",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum --quite file\n                  ^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "f606134df38c1da9b50f9e71cf0d2bbe2466edebb9c3cd9a24e5f9caa181c686",
+      "headers": [
+        "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`"
+      ],
+      "labels": [
+        "^^^^^^^ version 9.5 has no such flag"
+      ],
+      "locations": [
+        "command.xsh:2:17"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "complete-typo",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "13f60cf170b248239c248f5228481dafb1a279db66ed3604a3546d013f7934d2",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "complete-typo",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "13f60cf170b248239c248f5228481dafb1a279db66ed3604a3546d013f7934d2",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "complete-typo",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "13f60cf170b248239c248f5228481dafb1a279db66ed3604a3546d013f7934d2",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "partial",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "bcc43b582dc018c3c4d91885b0aacddc05591183937a5cdd0a0ce992402a6818",
+        "9c39cd41d098f6d67da99c91af48fd16089e6bf68787e30ca7e71adc28d8cc14"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "partial",
+      "arm": "b293",
+      "command": "lint",
+      "status": 1,
+      "source_config_sha256": [
+        "bcc43b582dc018c3c4d91885b0aacddc05591183937a5cdd0a0ce992402a6818",
+        "9c39cd41d098f6d67da99c91af48fd16089e6bf68787e30ca7e71adc28d8cc14"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--anything`\n  <case-root>/command.xsh:2:17\n    run sha256sum --anything -q\n                  ^^^^^^^^^^ the signature is partial\nwarn[lint.command-signature-advisory]: `sha256sum` has no listed flag `-q`\n  <case-root>/command.xsh:2:28\n    run sha256sum --anything -q\n                             ^^ the signature is partial\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "02e4f8bc748e384202f972d36fce3512de0af388c749bc8f5271c28d7d3001e5",
+      "headers": [
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--anything`",
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `-q`"
+      ],
+      "labels": [
+        "^^^^^^^^^^ the signature is partial",
+        "^^ the signature is partial"
+      ],
+      "locations": [
+        "command.xsh:2:17",
+        "command.xsh:2:28"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "partial",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 1,
+      "source_config_sha256": [
+        "bcc43b582dc018c3c4d91885b0aacddc05591183937a5cdd0a0ce992402a6818",
+        "9c39cd41d098f6d67da99c91af48fd16089e6bf68787e30ca7e71adc28d8cc14"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--anything`\n  <case-root>/command.xsh:2:17\n    run sha256sum --anything -q\n                  ^^^^^^^^^^ the signature is partial\nwarn[lint.command-signature-advisory]: `sha256sum` has no listed flag `-q`\n  <case-root>/command.xsh:2:28\n    run sha256sum --anything -q\n                             ^^ the signature is partial\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "506af271df6071e5211a1003940e0a8803f31667f1b279f7cfb2d6e2bea233ef",
+      "headers": [
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--anything`",
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `-q`"
+      ],
+      "labels": [
+        "^^^^^^^^^^ the signature is partial",
+        "^^ the signature is partial"
+      ],
+      "locations": [
+        "command.xsh:2:17",
+        "command.xsh:2:28"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "partial",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "bcc43b582dc018c3c4d91885b0aacddc05591183937a5cdd0a0ce992402a6818",
+        "9c39cd41d098f6d67da99c91af48fd16089e6bf68787e30ca7e71adc28d8cc14"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "partial",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "bcc43b582dc018c3c4d91885b0aacddc05591183937a5cdd0a0ce992402a6818",
+        "9c39cd41d098f6d67da99c91af48fd16089e6bf68787e30ca7e71adc28d8cc14"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "partial",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "bcc43b582dc018c3c4d91885b0aacddc05591183937a5cdd0a0ce992402a6818",
+        "9c39cd41d098f6d67da99c91af48fd16089e6bf68787e30ca7e71adc28d8cc14"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "version-drift",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "1b42c3137e3288c4d7ff6b61532af888c3c89021a5298a9788ae689b91057941"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "version-drift",
+      "arm": "b293",
+      "command": "lint",
+      "status": 1,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "1b42c3137e3288c4d7ff6b61532af888c3c89021a5298a9788ae689b91057941"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum --quite\n                  ^^^^^^^ the signature was reviewed for version 9.5 but version 9.6 is pinned\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "eabd4ba0bae6b24f1caeca3723112c0f971a408f2adf447019e509ef5b16a77b",
+      "headers": [
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--quite`"
+      ],
+      "labels": [
+        "^^^^^^^ the signature was reviewed for version 9.5 but version 9.6 is pinned"
+      ],
+      "locations": [
+        "command.xsh:2:17"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "version-drift",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 1,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "1b42c3137e3288c4d7ff6b61532af888c3c89021a5298a9788ae689b91057941"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum --quite\n                  ^^^^^^^ the signature was reviewed for version 9.5 but version 9.6 is pinned\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "ebda0b6fd15e2c07ab2e263cf6d7966961fb8dd6fb17e5f85bb04a0d10bf8694",
+      "headers": [
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--quite`"
+      ],
+      "labels": [
+        "^^^^^^^ the signature was reviewed for version 9.5 but version 9.6 is pinned"
+      ],
+      "locations": [
+        "command.xsh:2:17"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "version-drift",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "1b42c3137e3288c4d7ff6b61532af888c3c89021a5298a9788ae689b91057941"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "version-drift",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "1b42c3137e3288c4d7ff6b61532af888c3c89021a5298a9788ae689b91057941"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "version-drift",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "1b42c3137e3288c4d7ff6b61532af888c3c89021a5298a9788ae689b91057941"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "absent-tool",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "cb311191a45a28994b714c833958d6a712dc7602689a2c870f948e937b6a9922",
+        "aabb79a4d20e86a6c6f52bd6aa31b33fa9a28f79dad49058af17bcf5e8d7950a"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "absent-tool",
+      "arm": "b293",
+      "command": "lint",
+      "status": 1,
+      "source_config_sha256": [
+        "cb311191a45a28994b714c833958d6a712dc7602689a2c870f948e937b6a9922",
+        "aabb79a4d20e86a6c6f52bd6aa31b33fa9a28f79dad49058af17bcf5e8d7950a"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `xsh-46-absent-tool` has no listed flag `--bad`\n  <case-root>/command.xsh:2:26\n    run xsh-46-absent-tool --bad\n                           ^^^^^ version 1 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "7620fff4158da3f8734289928f04608b8ccee43d96acdb0794a021064cb69c4b",
+      "headers": [
+        "err[lint.command-signature]: `xsh-46-absent-tool` has no listed flag `--bad`"
+      ],
+      "labels": [
+        "^^^^^ version 1 has no such flag"
+      ],
+      "locations": [
+        "command.xsh:2:26"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "absent-tool",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 1,
+      "source_config_sha256": [
+        "cb311191a45a28994b714c833958d6a712dc7602689a2c870f948e937b6a9922",
+        "aabb79a4d20e86a6c6f52bd6aa31b33fa9a28f79dad49058af17bcf5e8d7950a"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `xsh-46-absent-tool` has no listed flag `--bad`\n  <case-root>/command.xsh:2:26\n    run xsh-46-absent-tool --bad\n                           ^^^^^ version 1 has no such flag\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "4c72a47ec30a351944cfab9f26704510042c8955872f394232b8fc6ebaa71718",
+      "headers": [
+        "err[lint.command-signature]: `xsh-46-absent-tool` has no listed flag `--bad`"
+      ],
+      "labels": [
+        "^^^^^ version 1 has no such flag"
+      ],
+      "locations": [
+        "command.xsh:2:26"
+      ],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "absent-tool",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "cb311191a45a28994b714c833958d6a712dc7602689a2c870f948e937b6a9922",
+        "aabb79a4d20e86a6c6f52bd6aa31b33fa9a28f79dad49058af17bcf5e8d7950a"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "absent-tool",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "cb311191a45a28994b714c833958d6a712dc7602689a2c870f948e937b6a9922",
+        "aabb79a4d20e86a6c6f52bd6aa31b33fa9a28f79dad49058af17bcf5e8d7950a"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "absent-tool",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "cb311191a45a28994b714c833958d6a712dc7602689a2c870f948e937b6a9922",
+        "aabb79a4d20e86a6c6f52bd6aa31b33fa9a28f79dad49058af17bcf5e8d7950a"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": false
+    },
+    {
+      "case": "no-config",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "no-config",
+      "arm": "b293",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "no-config",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "no-config",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "no-config",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "no-config",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "3e702a206a3e3c27af713391483d9d43cc3f6a39cb87d429dcc6bad81f4330c6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "dynamic",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "99159467d6589d3ec5a568962b05a5c1e4858546d0520acfd4cf6ad08fd6a91e",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "dynamic",
+      "arm": "b293",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "99159467d6589d3ec5a568962b05a5c1e4858546d0520acfd4cf6ad08fd6a91e",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "dynamic",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "99159467d6589d3ec5a568962b05a5c1e4858546d0520acfd4cf6ad08fd6a91e",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "dynamic",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "99159467d6589d3ec5a568962b05a5c1e4858546d0520acfd4cf6ad08fd6a91e",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "dynamic",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "99159467d6589d3ec5a568962b05a5c1e4858546d0520acfd4cf6ad08fd6a91e",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "dynamic",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "99159467d6589d3ec5a568962b05a5c1e4858546d0520acfd4cf6ad08fd6a91e",
+        "a7ebf3fb3f1171ca6fd8312f714dfbc5ac04c65b3d2f0c9ce2988de7d4084628"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "value-flags",
+      "arm": "b293",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "5e89a4a9a07f9db0a36ba5f0cda1bc0fe89e080ca5b96782e92cc6f1fa0448d5",
+        "fd3a338a86826135ad9bef51758406e6f8f99be5e37b821c50243b2283742326"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "value-flags",
+      "arm": "b293",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "5e89a4a9a07f9db0a36ba5f0cda1bc0fe89e080ca5b96782e92cc6f1fa0448d5",
+        "fd3a338a86826135ad9bef51758406e6f8f99be5e37b821c50243b2283742326"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "value-flags",
+      "arm": "b293",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "5e89a4a9a07f9db0a36ba5f0cda1bc0fe89e080ca5b96782e92cc6f1fa0448d5",
+        "fd3a338a86826135ad9bef51758406e6f8f99be5e37b821c50243b2283742326"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "value-flags",
+      "arm": "fresh-5ede5607",
+      "command": "check",
+      "status": 0,
+      "source_config_sha256": [
+        "5e89a4a9a07f9db0a36ba5f0cda1bc0fe89e080ca5b96782e92cc6f1fa0448d5",
+        "fd3a338a86826135ad9bef51758406e6f8f99be5e37b821c50243b2283742326"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "value-flags",
+      "arm": "fresh-5ede5607",
+      "command": "lint",
+      "status": 0,
+      "source_config_sha256": [
+        "5e89a4a9a07f9db0a36ba5f0cda1bc0fe89e080ca5b96782e92cc6f1fa0448d5",
+        "fd3a338a86826135ad9bef51758406e6f8f99be5e37b821c50243b2283742326"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    },
+    {
+      "case": "value-flags",
+      "arm": "fresh-5ede5607",
+      "command": "lint-fix",
+      "status": 0,
+      "source_config_sha256": [
+        "5e89a4a9a07f9db0a36ba5f0cda1bc0fe89e080ca5b96782e92cc6f1fa0448d5",
+        "fd3a338a86826135ad9bef51758406e6f8f99be5e37b821c50243b2283742326"
+      ],
+      "unchanged": true,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "df5a69f6b0b20cffedc1b5e5ef663c585a393876a471ae22d27579b029c5b4d4",
+      "headers": [],
+      "labels": [],
+      "locations": [],
+      "has_fix_help": false,
+      "matches_pinned_test_assertions": true
+    }
+  ]
+}
