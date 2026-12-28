@@ -1300,7 +1300,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return switch (t) {
             .int, .uint, .str, .bool, .path, .bytes, .float, .duration, .null, .erased_record => true,
             else => switch (self.desc(t)) {
-                .optional, .list => |item| self.supportsModuleValue(item),
+                .optional, .list => |inner| self.supportsModuleValue(inner),
                 .record => |members| for (members) |member| {
                     if (!self.supportsModuleValue(member.ty)) break false;
                 } else true,

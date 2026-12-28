@@ -20486,11 +20486,14 @@ const Machine = struct {
                 }
                 break :name slotTypeName(slot);
             } else name: {
-                // An erased or union declaration can hide a value which the
+                // An unsupported aggregate can still hold data which the
                 // contract would accept. Until that data has a verified
                 // getter, don't diagnose a known-inexact type mismatch.
-                const shape = actual.present(ty);
-                if (shape == .any or actual.desc(shape) == .@"union") return self.unsupportedModuleData(span);
+                const shape = actual.desc(ty);
+                switch (shape) {
+                    .optional, .list, .nonempty, .record, .@"union" => return self.unsupportedModuleData(span),
+                    else => if (ty == .any) return self.unsupportedModuleData(span),
+                }
                 break :name try actual.name(arena, ty);
             };
             try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the value type differs)", .{ value.name, declaration, found.name, type_name });
