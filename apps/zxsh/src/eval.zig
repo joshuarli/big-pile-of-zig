@@ -1850,7 +1850,9 @@ const SegmentHistory = union(enum) {
     handle: *StatusRecord,
     namespaced,
     daemon,
-    waited,
+    /// Waitpid child events retain only the PID, not wait4 usage. A null
+    /// PID is reserved for synthetic status summaries.
+    waited: ?i64,
     failure,
     launch,
 
@@ -1859,6 +1861,14 @@ const SegmentHistory = union(enum) {
             .available, .handle => |known| known,
             else => null,
         };
+    }
+
+    fn waitedPid(self: SegmentHistory) ?i64 {
+        return if (self == .waited) self.waited else null;
+    }
+
+    fn eql(left: SegmentHistory, right: SegmentHistory) bool {
+        return left.waitedPid() == right.waitedPid() and StatusRecord.eql(left.record(), right.record());
     }
 };
 
@@ -1912,7 +1922,7 @@ test "command and status retain their runtime identities" {
     try testing.expect(machine.holds(transferred, .command));
     machine.release(copied);
     machine.release(transferred);
-    const status: Slot = .{ .process_status = .{ .segments = .waited, .term = .{ .exited = 0 } } };
+    const status: Slot = .{ .process_status = .{ .segments = .{ .waited = null }, .term = .{ .exited = 0 } } };
     try testing.expect(machine.holds(status, .process_status));
     try testing.expect(!machine.holds(status, .int));
     const moved = try machine.transferSlot(status, 0);
@@ -15742,7 +15752,9 @@ const Machine = struct {
 
     fn appendChildEvent(self: *Machine, events: *ListObj, event_type: ir.Type, pid: i64, term: process.Term) Error!void {
         const view: ir.types.View = .{ .descs = self.p.types };
-        const event: Slot = .{ .record = try self.newRecord(view.desc(event_type).record, &.{ .{ .int = pid }, statusSlot(term) }) };
+        var status = statusSlot(term);
+        status.process_status.segments = .{ .waited = pid };
+        const event: Slot = .{ .record = try self.newRecord(view.desc(event_type).record, &.{ .{ .int = pid }, status }) };
         errdefer self.release(event);
         try events.items.append(self.heap, event);
     }
@@ -30158,7 +30170,7 @@ const Machine = struct {
     }
 
     fn statusSlot(term: process.Term) Slot {
-        return .{ .process_status = .{ .segments = .waited, .term = switch (term) {
+        return .{ .process_status = .{ .segments = .{ .waited = null }, .term = switch (term) {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         } } };
@@ -33980,7 +33992,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         else
             v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
-        .process_status => |v| std.meta.eql(v.term, b.process_status.term) and StatusRecord.eql(v.segments.record(), b.process_status.segments.record()),
+        .process_status => |v| std.meta.eql(v.term, b.process_status.term) and v.segments.eql(b.process_status.segments),
         .command => |v| commandsEqual(v.items.items, b.command.items.items),
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal and if (v.payload) |payload| if (b.tag.payload) |other| valuesEqual(.{ .list = payload }, .{ .list = other }) else false else b.tag.payload == null,
         .float => |v| v == b.float,
