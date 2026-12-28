@@ -92,6 +92,7 @@ docker run --rm --platform linux/amd64 --network none --user 1000:1000 \
                 >"/out/$runtime.stdout" 2>"/out/$runtime.stderr" || code=$?
             printf "%s\n" "$code" >"/out/$runtime.status"
         done
+        result=0
         python3.15 -I -B -c "
 import json,sys
 from pathlib import Path
@@ -107,7 +108,9 @@ for runtime in (\"rust\",\"zig\"):
     print(runtime, status, [(e.get(\"case_id\"),e.get(\"outcome\")) for e in finished], \"PASS\" if ok else \"FAIL\")
     failure |= not ok
 raise SystemExit(int(failure))
-" "$id" | tee /out/result.txt
+" "$id" >/out/result.txt 2>&1 || result=$?
+        cat /out/result.txt
+        exit "$result"
     ' >"$evidence/container.log" 2>&1 || status=$?
 sudo chown -R "$(id -u):$(id -g)" "$evidence/actual"
 printf '%s\n' "$status" >"$evidence/container.status"
