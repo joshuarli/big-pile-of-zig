@@ -1,0 +1,139 @@
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -32,6 +32,7 @@
+ const archive_extract = @import("archive_extract.zig");
+ const host_process = @import("host_process.zig");
+ const host_partitions = @import("host_partitions.zig");
++const host_block_devices = @import("host_block_devices.zig");
+ const host_user_dirs = @import("host_user_dirs.zig");
+ const host_namespace = @import("host_namespace.zig");
+ const host_tree = @import("host_tree.zig");
+@@ -1695,6 +1696,7 @@
+         file_chunks: *FileChunks,
+         process_lines: *ProcessLines,
+         threads: *ThreadStream,
++        block_devices: *BlockDeviceStream,
+         directory: *DirectoryEntries,
+         /// `name` is what XSH calls the live stream these entries stand for.
+         /// Without one they are a listing, which every consumer reads whole.
+@@ -1716,6 +1718,11 @@
+     }
+ };
+ 
++const BlockDeviceStream = struct {
++    entries: host_block_devices.Snapshot,
++    fields: []const ir.types.Field,
++};
++
+ const ThreadStream = struct {
+     entries: host_process.Threads,
+     fields: []const ir.types.Field,
+@@ -4290,6 +4297,10 @@
+                     threads.entries.deinit(self.heap);
+                     self.heap.destroy(threads);
+                 },
++                .block_devices => |devices| {
++                    devices.entries.deinit(self.heap);
++                    self.heap.destroy(devices);
++                },
+                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
+                 .queue => |queue| {
+                     if (queue.work) |work| work.close(self);
+@@ -19396,8 +19407,12 @@
+             .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
+             .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
+             .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
+-            .linux_block_devices, .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
++            .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
+             => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
++            .linux_block_devices => {
++                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
++                return self.openBlockDevices(result_type, span);
++            },
+             .linux_sample => {
+                 if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span);
+                 return self.linuxSample(scratch, args, result_type, span);
+@@ -24463,6 +24478,7 @@
+                 work.close(self);
+                 queue.work = null;
+             },
++            .block_devices => self.closeBlockDevices(cursor),
+             .directory_snapshot, .threads, .archive, .range, .foreign => {},
+             .producer, .process_lines, .reader => unreachable,
+         }
+@@ -24477,6 +24493,7 @@
+             .directory => |entries| entries.name,
+             .directory_snapshot => |snapshot| snapshot.name,
+             .threads => "process.threads",
++            .block_devices => "linux.block_devices",
+             .range => "range",
+             .queue => "queue",
+             .archive => "archive.list",
+@@ -29269,6 +29286,7 @@
+                             .file_lines => self.nextFileLine(shared, inst.span) catch |err| return self.stopPull(shared, frame.*, err),
+                             .process_lines => self.nextProcessLine(shared) catch |err| return self.stopPull(shared, frame.*, err),
+                             .threads => self.nextThread(shared) catch |err| return self.stopPull(shared, frame.*, err),
++                            .block_devices => self.nextBlockDevice(shared) catch |err| return self.stopPull(shared, frame.*, err),
+                             .directory, .directory_snapshot => self.nextDirectoryEntry(shared, inst.span) catch |err| return self.stopPull(shared, frame.*, err),
+                             .range => |*range| blk: {
+                                 if (shared.finished or range.next == range.end) {
+@@ -32466,6 +32484,59 @@
+         return std.fmt.allocPrint(scratch, "{s}{s}{s}:{d}", .{ open, address, close, port });
+     }
+ 
++    fn openBlockDevices(self: *Machine, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
++        try self.checkInputWait();
++        const cursor = stream: {
++            var entries = switch (try host_block_devices.open(self.heap, "/sys/block")) {
++                .snapshot => |snapshot| snapshot,
++                .errno => |code| return self.hostFailure("linux-block-devices", null, code, span),
++            };
++            errdefer entries.deinit(self.heap);
++            try self.checkInputWait();
++            const result = try self.heap.create(StreamCursor);
++            errdefer self.heap.destroy(result);
++            const devices = try self.heap.create(BlockDeviceStream);
++            devices.* = .{ .entries = entries, .fields = self.streamRecordFields(result_type) };
++            result.* = .{ .refs = 1, .origin = span, .source = .{ .block_devices = devices } };
++            break :stream result;
++        };
++        return self.successValue(.{ .stream = cursor });
++    }
++
++    fn closeBlockDevices(self: *Machine, cursor: *StreamCursor) void {
++        cursor.source.block_devices.entries.deinit(self.heap);
++        cursor.finished = true;
++    }
++
++    fn nextBlockDevice(self: *Machine, cursor: *StreamCursor) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
++        if (cursor.finished or cursor.remaining == 0) return .none;
++        try self.checkInputWait();
++        var arena = std.heap.ArenaAllocator.init(self.heap);
++        defer arena.deinit();
++        const devices = cursor.source.block_devices;
++        const row = host_block_devices.next(&devices.entries, arena.allocator(), self.host.io) catch |err| switch (err) {
++            error.OutOfMemory => return error.OutOfMemory,
++            error.Canceled => return error.Canceled,
++            error.UnexpectedIo => unreachable,
++        } orelse {
++            self.closeBlockDevices(cursor);
++            return .none;
++        };
++        const name = try self.ownStr(try self.heap.dupe(u8, row.name));
++        defer self.release(name);
++        const path = try self.ownPath(try self.heap.dupe(u8, row.path));
++        defer self.release(path);
++        const partitions: Slot = .{ .list = try self.newList(&.{}, row.partitions.len) };
++        defer self.release(partitions);
++        for (row.partitions) |partition|
++            partitions.list.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, partition)));
++        return .{ .record = try self.newRecord(devices.fields, &.{
++            name, .{ .boolean = row.partitioned }, partitions, path,
++            .{ .boolean = row.removable }, .{ .boolean = row.rotational },
++            .{ .int = row.sector_size }, .{ .int = row.sectors }, .{ .int = row.size },
++        }) };
++    }
++
+     fn openThreads(self: *Machine, pid: ?i64, result_type: ir.Type, span: u32) Error!Slot {
+         if (pid) |id| if (id <= 0 or id > std.math.maxInt(i32)) return self.failureValue("pid must be a positive process id", "pid-range", span);
+         if (comptime builtin.os.tag != .linux) return self.failureValue("process.threads requires Linux", "unsupported-platform", span);
