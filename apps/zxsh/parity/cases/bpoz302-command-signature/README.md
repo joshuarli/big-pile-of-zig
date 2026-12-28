@@ -50,3 +50,39 @@ the paired harness invokes check or lint, never executes them. Leaf tests
 cover policy/validation. The implementation is a source checkpoint; actual
 native build, focused leaf execution, paired outputs and original unchanged
 case qualification remain pending. No release or ratchet is claimed.
+
+## Actual focused native qualification
+
+The exact fleet launcher with verified Zig 0.17.1 x86-64 Linux musl
+payload SHA-256
+`aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`
+executed `zig test command_signature.zig -O ReleaseSafe -target x86_64-linux-musl`
+with isolated caches. Exact leaf blob
+`b81fbf795344d10b90ac0e44423777236eb774dd`; all 3/3 passed and
+`zig fmt --check` succeeded. Actual test log SHA-256
+`f28b9bc0d5768072e02ff429747be4d5e817eb3436f57f1084288490490dfae6`.
+
+```
+1/3 command_signature.test.signature config refusal precedence and exact advisory labels...OK
+2/3 command_signature.test.preserve exact literal option transitions, bundles and dynamic barriers...OK
+3/3 command_signature.test.short flags are Unicode scalars and value flags need not be separately listed...OK
+All 3 tests passed.
+```
+
+Pinned `zig ast-check` returned 0 with empty diagnostic output for
+all exact integration files: `xsht_discovery.zig`
+d45b011f6d01b148f512d3ca14b8aef683381c8c, `xsht_lint.zig`
+7194d3ea49190026cf46178f1f29e89b7242ad7d, `main_xsht.zig`
+fce1c041c17b1bb111d290ed3b42e0cd773b7b0e.
+Discovery formatter check passed; the large lint/main source files have
+formatter drift outside this change. The newly inserted command visitor,
+literal-word policy and check preflight hunks are byte-identical to their
+pinned formatter output; unrelated formatting was deliberately not applied.
+
+Supplemental actual reference report exact SHA-256
+`4e623064360d912dbc443ffaedeeacd1963b8804ada35ae30cb2f6a193fbd317`,
+Git blob f68d21b2108d89b1be0ac08d75bc76983093b8b8.
+
+These are focused leaf and syntax controls only. The integrated typed
+discovery/AST visitor/check/fix app and all 45 paired cases still require
+an actual separately built native candidate, not an inferred green result.
