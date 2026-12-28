@@ -1,6 +1,6 @@
 pure measured(value: Int) -> Int {
   let next = value + 1
-  next
+  return next
 }
 
 pure unmeasured(value: Int) -> Int {

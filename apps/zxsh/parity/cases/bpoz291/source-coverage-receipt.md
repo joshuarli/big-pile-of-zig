@@ -1,6 +1,6 @@
 # BPOZ-291: bounded source coverage witness
 
-Stage `source-coverage.xsh` unchanged as `tests/source-coverage.xsh` in
+Stage `source-coverage.xsh` (the explicit-return witness) unchanged as `tests/source-coverage.xsh` in
 an otherwise empty working tree. These observations are for Linux x86-64
 musl Rust reference products, not a native ZXSH qualification.
 
@@ -31,3 +31,11 @@ The paired case compares the produced file as well as stdout and status.
 The source contains no modules, child scripts, coverage configuration or branch
 sites. This witness neither qualifies those cases nor advances the Buildlib
 coverage-dependent promotion gate.
+
+The exact earlier input is retained as `source-coverage-implicit-tail.xsh`.
+With an initializer followed by an implicit value tail, current lowering
+does not mark the tail with a checkpoint; the narrow collector refuses the
+ambiguous mapping rather than guessing a hit. Do not add that input to the
+matched selection until it has direct source-site instrumentation. The two
+Rust reference products produced the same coverage text for both inputs,
+and the pinned canonical JSON hash above is unchanged.
