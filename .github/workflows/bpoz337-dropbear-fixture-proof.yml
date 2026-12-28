@@ -18,7 +18,7 @@ defaults:
     shell: bash -euo pipefail {0}
 
 env:
-  SOURCE_REVISION: a8c144c8ebaf491b77e223d6deeb8a88eeaf2646
+  SOURCE_REVISION: 5e7192ae1b5203f2fb20580f9f5501bed1e57e98
   IMAGE_INPUT_REVISION: 7ec953cf5a9b95266318bf4b1534c1fd266b77a6
   QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
 
@@ -102,10 +102,31 @@ jobs:
           ssh -V > "$RESULT_DIR/ssh-client-version.txt" 2>&1
           sanitize() { sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g'; }
 
+          # Observe the unchanged original peer scenarios immediately before
+          # cleanup. The consumer is not modified for this gate.
+          export BPOZ337_PEER_OBSERVE="$RESULT_DIR/peer"
+          original_peer="$RUNNER_TEMP/bpoz337-original-peer.sh"
+          cp scripts/verify-ssh-peers.sh "$original_peer"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("scripts/verify-ssh-peers.sh")
+          s=p.read_text()
+          marker='    docker rm -f "$openssh_container" "$dropbear_container" >/dev/null 2>&1 || true\n'
+          assert s.count(marker)==1
+          observe=r'''    if docker inspect "$dropbear_container" >/dev/null 2>&1; then
+                  docker logs "$dropbear_container" 2>&1 | sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g' > "$BPOZ337_PEER_OBSERVE/daemon.log" || true
+                  docker exec "$dropbear_container" ps -o pid,ppid,comm > "$BPOZ337_PEER_OBSERVE/processes.txt" 2>&1 || true
+              fi
+          '''
+          p.write_text(s.replace(marker,observe+marker))
+          PY
+          git diff -- scripts/verify-ssh-peers.sh > "$RESULT_DIR/peer/observation.patch"
           # Preserve actual existing gate verdict and collect subsequent
           # independent controls even when the original gate refuses.
           peer_status=0
           ./scripts/verify-ssh-peers.sh 2>&1 | sanitize | tee "$RESULT_DIR/peer/console.log" || peer_status=$?
+          cp "$original_peer" scripts/verify-ssh-peers.sh
+          test -z "$(git diff -- scripts/verify-ssh-peers.sh)"
           printf '%s\n' "$peer_status" > "$RESULT_DIR/peer/exit-code.txt"
           cp .work/tmp/ssh-peers/results.json "$RESULT_DIR/peer/results.json"
           grep '^dropbear-keygen: .*verified$' .work/tmp/ssh-peers/logs/dropbear-keygen.log > "$RESULT_DIR/peer/keygen-metadata.txt"
@@ -177,6 +198,44 @@ jobs:
           if grep -E 'Authentications that can continue: .*password' "$dir/password.err"; then exit 1; fi
           printf 'password_method=not_offered\n' >> "$RESULT_DIR/peer/key-admission.txt"
 
+          # Extra diagnostic only. The exact original cancel case has
+          # already run with its unmodified consumer. This variant waits
+          # for first actual RxData before the same one TERM and the same
+          # bounded close; the original verdict is never replaced.
+          test "$(git hash-object tests/peers/ssh/src/main.zig)" = e9cc23a9148d29d835ff5447698f3683fe0ddf7e
+          cp tests/peers/ssh/src/main.zig "$dir/consumer-original.zig"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("tests/peers/ssh/src/main.zig");s=p.read_text()
+          edits=[
+              ("    expected_host_blob: ?[]const u8,\n", "    expected_host_blob: ?[]const u8,\n    wait_for_first_data: bool,\n"),
+              ("    cancel_sent: bool = false,\n", "    cancel_sent: bool = false,\n    saw_cancel_data: bool = false,\n"),
+              ("            .RxData => |data| {\n", "            .RxData => |data| {\n                if (self.config.scenario == .cancel and data.data.len != 0) self.saw_cancel_data = true;\n"),
+              ("        const status = self.client.session.channelRequestStatus(self.channel.?) orelse return;\n", "        if (self.config.wait_for_first_data and !self.saw_cancel_data) return;\n        const status = self.client.session.channelRequestStatus(self.channel.?) orelse return;\n"),
+              ('            if (self.cancel_sent) try self.client.sendChannelSignal(self.channel.?, "TERM");', '            if (self.cancel_sent) {\n                if (self.config.wait_for_first_data) std.debug.print("ssh-peers: readiness control observed RxData before original TERM\\n", .{});\n                try self.client.sendChannelSignal(self.channel.?, "TERM");\n            }'),
+              ("        .expected_host_blob = expected,\n", '        .expected_host_blob = expected,\n        .wait_for_first_data = std.mem.eql(u8, argv[2], "dropbear-ready"),\n'),
+          ]
+          for old,new in edits:
+              assert s.count(old)==1,old
+              s=s.replace(old,new)
+          p.write_text(s)
+          PY
+          git diff -- tests/peers/ssh/src/main.zig > "$RESULT_DIR/peer/readiness-observation.patch"
+          ready_build=0
+          ./zig build --build-file tests/peers/ssh/build.zig --prefix "$dir/ready-out" > "$RESULT_DIR/peer/readiness-build.log" 2>&1 || ready_build=$?
+          cp "$dir/consumer-original.zig" tests/peers/ssh/src/main.zig
+          test -z "$(git diff -- tests/peers/ssh/src/main.zig)"
+          test "$ready_build" = 0
+          ready=0
+          timeout 90 "$dir/ready-out/bin/ssh-peer-consumer" run-peer dropbear-ready 127.0.0.1 "$port" root \
+            "$dir/new/user" "$dir/new/dropbear_host_ed25519.pub" cancel > "$dir/ready.log" 2>&1 || ready=$?
+          sanitize < "$dir/ready.log" > "$RESULT_DIR/peer/readiness.log"
+          printf '%s\n' "$ready" > "$RESULT_DIR/peer/readiness-status.txt"
+          docker logs "$name" 2>&1 | sanitize > "$RESULT_DIR/peer/readiness-daemon.log" || true
+          docker exec "$name" ps -o pid,ppid,comm > "$RESULT_DIR/peer/readiness-processes.txt" 2>&1 || true
+          # A readiness diagnostic can fail or explicitly skip. Only the
+          # original nine existing case receipts qualify the peer gate.
+
       - name: Existing four native-host rekey cases
         timeout-minutes: 15
         if: always()
@@ -186,10 +245,30 @@ jobs:
           test -n "${DROPBEAR_ID:-}" && test -n "${OPENSSH_ID:-}"
           test "$(docker image inspect bpoz71-dropbear:2025.88-r1 --format '{{.Id}}')" = "$DROPBEAR_ID"
           test "$(docker image inspect bpoz71-openssh:10.2_p1-r1 --format '{{.Id}}')" = "$OPENSSH_ID"
+          export BPOZ337_REKEY_OBSERVE="$RESULT_DIR/rekey"
+          original_rekey="$RUNNER_TEMP/bpoz337-original-rekey.sh"
+          cp libs/ssh/test/rekey-peers.sh "$original_rekey"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("libs/ssh/test/rekey-peers.sh")
+          s=p.read_text()
+          marker='    docker rm -f "$openssh_container" "$dropbear_container" "$dropbear_rekey_container" >/dev/null 2>&1 || true\n'
+          assert s.count(marker)==1
+          observe=r'''    if docker inspect "$dropbear_rekey_container" >/dev/null 2>&1; then
+                  docker inspect --format '{{.Image}}' "$dropbear_rekey_container" > "$BPOZ337_REKEY_OBSERVE/special-actual-image-id.txt" || true
+                  docker logs "$dropbear_rekey_container" 2>&1 | sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g' > "$BPOZ337_REKEY_OBSERVE/special-daemon.log" || true
+                  docker exec "$dropbear_rekey_container" stat -c '%u:%a' /root/.ssh /root/.ssh/authorized_keys > "$BPOZ337_REKEY_OBSERVE/special-key-ownership.txt" 2>&1 || true
+              fi
+          '''
+          p.write_text(s.replace(marker,observe+marker))
+          PY
+          git diff -- libs/ssh/test/rekey-peers.sh > "$RESULT_DIR/rekey/observation.patch"
           status=0
           ./zig build --build-file libs/ssh/build.zig test-rekey-peers --summary all 2>&1 |
             sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g' |
             tee "$RESULT_DIR/rekey/console.log" || status=$?
+          cp "$original_rekey" libs/ssh/test/rekey-peers.sh
+          test -z "$(git diff -- libs/ssh/test/rekey-peers.sh)"
           printf '%s\n' "$status" > "$RESULT_DIR/rekey/exit-code.txt"
           for path in .work/tmp/ssh-rekey-peers/logs/dropbear*_host_ed25519-keygen.log; do
             if [ -f "$path" ]; then
@@ -203,6 +282,9 @@ jobs:
             grep -Fqx "ssh-rekey: $result: PASS" "$RESULT_DIR/rekey/console.log"
           done
           docker image inspect bpoz80-dropbear-rekey:2025.88-r1 --format '{{.Id}}' > "$RESULT_DIR/rekey/short-rekey-image-id.txt"
+          cmp "$RESULT_DIR/rekey/short-rekey-image-id.txt" "$RESULT_DIR/rekey/special-actual-image-id.txt"
+          test "$(sed -n '1p' "$RESULT_DIR/rekey/special-key-ownership.txt")" = 0:700
+          test "$(sed -n '2p' "$RESULT_DIR/rekey/special-key-ownership.txt")" = 0:600
 
       - name: Require all nine peer cases and four rekey cases
         if: always()
@@ -229,7 +311,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: bpoz337-dropbear-fixture-a8c144c8
+          name: bpoz337-dropbear-fixture-5e7192ae
           path: ${{ env.RESULT_DIR }}/
           if-no-files-found: error
           compression-level: 6
