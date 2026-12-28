@@ -459,8 +459,9 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
             error.DiscoveryFailed => return 2,
             else => return failure,
         };
+        if (totals.rejected_files != 0) return refuse(run.io, run.env, run.err, Coverage.unsupported);
         for (files.items) |file| {
-            if (file.selected.len == 0) continue;
+            if (file.selected.len == 0) return refuse(run.io, run.env, run.err, Coverage.unsupported);
             const program = file.prepared.prepared.program;
             const bound = collector.bind(file.path, file.coverage.?, program.ir, file.selected) catch |failure| switch (failure) {
                 error.UnsupportedJsonSites => return refuse(run.io, run.env, run.err, Coverage.unsupported_json_sites),

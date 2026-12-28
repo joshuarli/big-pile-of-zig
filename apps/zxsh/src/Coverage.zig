@@ -10,7 +10,7 @@ const Allocator = std.mem.Allocator;
 const Id = []const u8;
 
 pub const unsupported = "coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts";
-pub const unsupported_json_sites = "coverage JSON for imports or type declarations requires source observations not yet measured by zxsht";
+pub const unsupported_json_sites = "coverage JSON for imports, type declarations, or binding patterns requires observations not yet measured by zxsht";
 
 arena: Allocator,
 path: ?Id = null,
@@ -148,13 +148,30 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
             if (stmt.kind == .@"return" or stmt.kind == .@"fail") reachable = false;
             switch (stmt.kind) {
                 .assert => |a| {
-                    if (!simple(a.cond) or a.message != null) return error.UnsupportedCoverage;
+                    if (!simple(a.cond)) return error.UnsupportedCoverage;
+                    if (a.message) |message| {
+                        if (!simple(message)) return error.UnsupportedCoverage;
+                        const written = try localSpan(file, origin, stmt.span);
+                        if (file.source.position(written.start).line != file.source.position(written.end).line)
+                            return error.UnsupportedCoverage;
+                        try addSpan(self.arena, file, origin, message.span, false);
+                    }
                     try addSpan(self.arena, file, origin, a.cond.span, false);
                     continue;
                 },
-                .let => |binding| if (!simple(binding.value)) return error.UnsupportedCoverage,
+                .let => |binding| if (binding.fields != null or !simple(binding.value)) return error.UnsupportedCoverage,
                 .assign => |a| if (a.target != null or !simple(a.value)) return error.UnsupportedCoverage,
-                .expr, .@"fail" => |value| if (!simple(value)) return error.UnsupportedCoverage,
+                .expr => |value| if (!simple(value)) return error.UnsupportedCoverage,
+                .@"fail" => |value| {
+                    if (!simple(value)) return error.UnsupportedCoverage;
+                    const written = try localSpan(file, origin, stmt.span);
+                    if (file.source.position(written.start).line != file.source.position(written.end).line)
+                        return error.UnsupportedCoverage;
+                    // Rust registers the failure sugar's expression, not
+                    // the newline-terminated statement.
+                    try addSpan(self.arena, file, origin, value.span, false);
+                    continue;
+                },
                 .@"return" => |value| if (value != null and !simple(value.?)) return error.UnsupportedCoverage,
                 else => return error.UnsupportedCoverage,
             }
@@ -248,8 +265,13 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
         // stand in for those observations, so admit text only for now.
         for (loaded.parsed) |parsed| {
             const ast = parsed.program orelse return false;
-            for (ast.stmts) |statement| if (statement.kind != .func)
-                return error.UnsupportedJsonSites;
+            for (ast.stmts) |statement| {
+                if (statement.kind != .func) return error.UnsupportedJsonSites;
+                for (statement.kind.func.body.stmts) |body_statement| {
+                    if (body_statement.kind == .let and body_statement.kind.let.name == null)
+                        return error.UnsupportedJsonSites;
+                }
+            }
         }
     }
     const raw = prep.recorder.finish(program.code.len) catch return false;

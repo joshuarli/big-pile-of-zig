@@ -51,3 +51,19 @@ test's import line 1 in JSON even though none is an executable denominator
 line. The verified source-site plan intentionally makes no such JSON claim
 until it measures those source actions. This is Rust evidence, not a native
 ZXSH pass or promotion.
+
+## Child refusal and Zig parse receipts
+
+The exact ordinary-child witness `unmeasured-child-coverage.xsh` (blob
+`4e94dcb1daeddb7aca8b374a78e43b094167cecb`) was staged alone under `tests/`.
+The same pinned Rust product exited 0 with one complete parent-test trace.
+Its raw JSON SHA-256 was
+`1c27f0b67e6da397a2519eaed80bc608802d3e9e053165c1928269bda8781358`.
+The report says `unobserved_children_possible: true`; it does not certify
+the executed child as covered. It also contains an observed match arm
+at the discarded Result binding. ZXSH refuses this child path and refuses
+JSON for discarded bindings until their additional observations are measured.
+
+The seven exact Zig file blobs at
+`50ef60d311a2d91cb9d88515ee37b06c8d9f225f` all passed pinned `./zig ast-check`.
+That syntax receipt is not a native build or a test pairing.
