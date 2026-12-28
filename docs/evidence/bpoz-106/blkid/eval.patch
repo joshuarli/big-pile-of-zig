@@ -1,0 +1,43 @@
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -14094,6 +14094,25 @@
+         return self.successValue(share(list));
+     }
+ 
++    fn linuxBlkid(self: *Machine, scratch: std.mem.Allocator, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
++        const kind = "linux-blkid";
++        const observed = switch (try host_block_observe.blkid(scratch, path)) {
++            .info => |value| value,
++            .failure => |failure| return self.blockObserveFailure(kind, failure, span),
++        };
++        const label = try self.ownStr(try self.heap.dupe(u8, observed.label.items()));
++        defer self.release(label);
++        const partition_uuid = try self.ownStr(try self.heap.dupe(u8, observed.partition_uuid.items()));
++        defer self.release(partition_uuid);
++        const uuid = try self.ownStr(try self.heap.dupe(u8, observed.uuid.items()));
++        defer self.release(uuid);
++        return self.rootObservationRecord(result_type, &.{
++            label, partition_uuid,
++            staticText(if (observed.table == .none) "" else @tagName(observed.table)),
++            staticText(if (observed.format == .none) "" else @tagName(observed.format)), uuid,
++        });
++    }
++
+     fn linuxBlockdevInfo(self: *Machine, path: [:0]const u8, result_type: ir.Type, span: u32) Error!Slot {
+         const kind = "linux-blockdev";
+         const observed = switch (host_block_observe.info(path)) {
+@@ -19476,9 +19495,13 @@
+             .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_wipe_block_signatures,
+             .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
+             .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
+-            .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
++            .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_fsck,
+             .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
+             => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
++            .linux_blkid => {
++                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
++                return self.linuxBlkid(scratch, try self.hostPath(scratch, args.path(0)), result_type, span);
++            },
+             .linux_block_devices => {
+                 if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                 return self.openBlockDevices(result_type, span);
