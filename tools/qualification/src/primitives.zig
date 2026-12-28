@@ -3,12 +3,13 @@
 //! Modes:
 //!   vectors <protocol> <results>   replay Wycheproof/CAVP expectations
 //!   differential <protocol> <results> emit computed values for oracle comparison
-//!   timing <iterations> <samples>  dudect-style fixed/random-secret t-test
+//!   timing <iterations> <samples>  bounded secret-class and repeatability screen
 //!   bench <operation> <iterations> throughput in nanoseconds per operation
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 
+const screen = @import("timing_harness.zig");
 const tls = @import("tls");
 const native = @import("crypto");
 const Certificate = tls.Certificate;
@@ -334,54 +335,70 @@ fn sink(value: u64) void {
 var sink_storage: u64 = 0;
 
 fn timing(io: std.Io, allocator: std.mem.Allocator, iterations: usize, samples: usize) !void {
-    const secret_a: [32]u8 = @splat(0x42);
+    try screen.validate(iterations, samples);
+    const fixed_secret: [32]u8 = @splat(0x42);
     var prng: std.Random.DefaultPrng = .init(0xb0f27);
     const random = prng.random();
-    var key: [32]u8 = @splat(0);
-    random.bytes(&key);
-    var nonce: [12]u8 = @splat(0);
+    var nonce: [12]u8 = undefined;
     random.bytes(&nonce);
+    // This is synthetic qualification data, not an application encryption.
     const plaintext: [8192]u8 = @splat(0x5a);
-    const label = [_][]const u8{ "x25519", "chacha20-poly1305", "aes-256-gcm", "sha256" };
+    const operations = [_]screen.Operation{ .x25519, .chacha20_poly1305, .aes_256_gcm, .sha256_repeatability };
 
-    for (label, 0..) |name, op| {
-        var n = samples;
-        if (n < 2) n = 2;
-        const fixed = try allocator.alloc(u64, n);
-        const varied = try allocator.alloc(u64, n);
-        var warmup: usize = 0;
-        while (warmup < 64) : (warmup += 1) _ = try oneTiming(io, op, secret_a, key, nonce, plaintext, random, false);
-        var i: usize = 0;
-        while (i < n) : (i += 1) {
-            // Bounded interleaving removes drift between the two populations.
-            fixed[i] = try oneTiming(io, op, secret_a, key, nonce, plaintext, random, false);
-            varied[i] = try oneTiming(io, op, secret_a, key, nonce, plaintext, random, true);
+    for (operations) |op| {
+        const fixed = try allocator.alloc(u64, samples);
+        const varied = try allocator.alloc(u64, samples);
+        for (0..64) |i| {
+            const pair = screen.drawPair(op, fixed_secret, random);
+            _ = try oneTiming(io, if (i % 2 == 0) pair.fixed else pair.varied, nonce, &plaintext, iterations);
         }
-        const stats = welch(fixed, varied);
-        const verdict: []const u8 = if (@abs(stats.t) > 10.0) "LEAK-DETECTED" else "no-leak-detected";
-        std.debug.print(
-            "qualification: timing {s} iterations={d} samples={d} t={d:.3} fixed_ns={d:.1} random_ns={d:.1} {s}\n",
-            .{ name, iterations, n, stats.t, stats.fixed_mean, stats.random_mean, verdict },
-        );
-        if (@abs(stats.t) > 10.0) return error.TimingLeakDetected;
+        for (0..samples) |i| {
+            // Class inputs and paired execution order are generated before
+            // measurement. Alternating order stochastically avoids an
+            // always-first population bias.
+            const pair = screen.drawPair(op, fixed_secret, random);
+            if (pair.varied_first) {
+                varied[i] = try oneTiming(io, pair.varied, nonce, &plaintext, iterations);
+                fixed[i] = try oneTiming(io, pair.fixed, nonce, &plaintext, iterations);
+            } else {
+                fixed[i] = try oneTiming(io, pair.fixed, nonce, &plaintext, iterations);
+                varied[i] = try oneTiming(io, pair.varied, nonce, &plaintext, iterations);
+            }
+        }
+        const stats = try screen.welch(fixed, varied);
+        const report = try screen.render(allocator, op, iterations, samples, stats);
+        defer allocator.free(report);
+        std.debug.print("{s}", .{report});
+        switch (try screen.verdict(op, stats)) {
+            .below_threshold, .control_stable => {},
+            .threshold_exceeded => return error.TimingScreenThresholdExceeded,
+            .control_unstable => return error.TimingControlUnstable,
+        }
     }
 }
 
+const TimingContext = struct {
+    input: screen.Input,
+    nonce: [12]u8,
+    plaintext: *const [8192]u8,
+};
+
 fn oneTiming(
     io: std.Io,
-    op: usize,
-    fixed_secret: [32]u8,
-    key: [32]u8,
+    input: screen.Input,
     nonce: [12]u8,
-    plaintext: [8192]u8,
-    random: std.Random,
-    vary: bool,
+    plaintext: *const [8192]u8,
+    iterations: usize,
 ) !u64 {
-    var secret = fixed_secret;
-    if (vary) random.bytes(&secret);
     const before = std.Io.Timestamp.now(io, .awake);
-    switch (op) {
-        0 => {
+    try screen.repeat(iterations, TimingContext{ .input = input, .nonce = nonce, .plaintext = plaintext }, runTimingOperation);
+    const after = std.Io.Timestamp.now(io, .awake);
+    return @intCast(before.durationTo(after).toNanoseconds());
+}
+
+fn runTimingOperation(context: TimingContext) !void {
+    switch (context.input) {
+        .x25519 => |secret| {
             var ours = try native.x25519.privateKeyFromSecret(&secret);
             defer native.x25519.freeKey(&ours);
             const public = try native.x25519.rawPublicKeyFromPrivate(&ours);
@@ -391,55 +408,25 @@ fn oneTiming(
             try native.x25519.sharedSecretDerive(&ours, &theirs, &out);
             sink(out[0]);
         },
-        1 => {
-            var ctx = try native.aead.init(.chacha20_poly1305, &key);
+        .chacha20_poly1305, .aes_256_gcm => |key| {
+            const algorithm: native.AeadAlgorithm = switch (context.input) {
+                .chacha20_poly1305 => .chacha20_poly1305,
+                .aes_256_gcm => .aes_256_gcm,
+                else => unreachable,
+            };
+            var ctx = try native.aead.init(algorithm, &key);
             defer native.aead.deinit(&ctx);
-            var ct: [plaintext.len]u8 = undefined;
+            var ct: [8192]u8 = undefined;
             var tag: [16]u8 = undefined;
-            try native.aead.encrypt(&ctx, &ct, &tag, &plaintext, &.{}, &nonce);
+            try native.aead.encrypt(&ctx, &ct, &tag, context.plaintext, &.{}, &context.nonce);
             sink(tag[0]);
         },
-        2 => {
-            var ctx = try native.aead.init(.aes_256_gcm, &key);
-            defer native.aead.deinit(&ctx);
-            var ct: [plaintext.len]u8 = undefined;
-            var tag: [16]u8 = undefined;
-            try native.aead.encrypt(&ctx, &ct, &tag, &plaintext, &.{}, &nonce);
-            sink(tag[0]);
-        },
-        3 => {
+        .sha256_repeatability => {
             var digest: [32]u8 = undefined;
-            Sha256.hash(&plaintext, &digest, .{});
+            Sha256.hash(context.plaintext, &digest, .{});
             sink(digest[0]);
         },
-        else => unreachable,
     }
-    const after = std.Io.Timestamp.now(io, .awake);
-    return @intCast(before.durationTo(after).toNanoseconds());
-}
-
-const Stats = struct { t: f64, fixed_mean: f64, random_mean: f64 };
-fn welch(fixed: []const u64, varied: []const u64) Stats {
-    var a: f64 = 0;
-    var b: f64 = 0;
-    for (fixed, varied) |x, y| {
-        a += @floatFromInt(x);
-        b += @floatFromInt(y);
-    }
-    const n: f64 = @floatFromInt(fixed.len);
-    const am = a / n;
-    const bm = b / n;
-    var av: f64 = 0;
-    var bv: f64 = 0;
-    for (fixed, varied) |x, y| {
-        const dx = @as(f64, @floatFromInt(x)) - am;
-        const dy = @as(f64, @floatFromInt(y)) - bm;
-        av += dx * dx;
-        bv += dy * dy;
-    }
-    const se = @sqrt((av + bv) / (n - 1) / n);
-    const t = if (se == 0) 0.0 else (am - bm) / se;
-    return .{ .t = t, .fixed_mean = am, .random_mean = bm };
 }
 
 fn bench(io: std.Io, name: []const u8, iterations: usize) !void {

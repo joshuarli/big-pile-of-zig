@@ -16,7 +16,7 @@ Next: 339
 
 - **Area:** XSH campaign M3
 - **Where:** build.zig:5,18; libs/tls/build.zig:48-54,85-121; libs/tls/PRODUCTION_READINESS.md; libs/tls/src/crypto; docs/architecture.md; laputa-systems/graviola@6c51949
-- **Problem:** The technical evidence for BPOZ-11 is now recorded on main: 4742 Wycheproof pass / 0 fail / 294 skip, 3611 graviola differential agreements, a Welch timing screen with 0 leaks, Ed25519 CertificateVerify, ReleaseFast benchmarks, and a native-root default that refuses libcrypto in release profiles. The roadmap decision requires the pure-Zig native backend for production, but the owner has not granted production approval. Formal dudect is unavailable on this host; no third-party audit or Linux native host run was performed.
+- **Problem:** Exact current-source Linux amd64 and arm64 technical qualification passed (run 52244554668): 4742 vector pass / 0 fail / 294 explicit skips, all 3611 independent Graviola results per architecture with exact prior wire digests, native TLS and all six required peer controls. The prior Welch timing screen and ReleaseFast benchmarks are historical; controlled quiet native timing on this exact source and formal dudect/third-party audit are not established. The roadmap requires the pure-Zig native backend for production, but the owner has not granted production approval.
 - **Recommendation:** Owner reviews libs/tls/QUALIFICATION_EVIDENCE.md and the merged qualification lanes, then either grants production sign-off explicitly or records the remaining concerns. This ticket stays open until that decision; do not close on implementation presence or recorded counts alone.
 - **Fix with:** architect
 - **Effort:** L

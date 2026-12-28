@@ -51,7 +51,11 @@ fn hkdf<H: Hash>(ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Result<Str
         block.update(&[counter]);
         previous = block.finish().as_ref().to_vec();
         out.extend_from_slice(&previous);
-        counter = counter.checked_add(1).ok_or(())?;
+        // RFC 5869 permits exactly 255 blocks. Increment only when another
+        // block is needed; a request beyond 255 blocks still fails closed.
+        if out.len() < len {
+            counter = counter.checked_add(1).ok_or(())?;
+        }
     }
     out.truncate(len);
     Ok(hex(&out))
@@ -240,4 +244,48 @@ fn main() {
         return;
     }
     panic!("usage: oracle differential <protocol> | oracle bench <name> <iterations>");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Independent RFC 5869 HMAC expansion in Python's standard library
+    // generated these SHA-256 digests of the complete outputs.
+    fn check_hkdf_bounds<H: Hash>(size: usize, cases: &[(usize, &str)]) {
+        let ikm = b"bpoz-11-hkdf-input";
+        let salt = b"bpoz-11-hkdf-salt";
+        let info = b"bpoz-11-hkdf-info";
+        assert_eq!(hkdf::<H>(ikm, salt, info, 0).as_deref(), Ok("-"));
+        for &(len, expected) in cases {
+            let output = unhex(&hkdf::<H>(ikm, salt, info, len).unwrap()).unwrap();
+            assert_eq!(output.len(), len);
+            let mut digest = Sha256::new();
+            digest.update(&output);
+            assert_eq!(hex(digest.finish().as_ref()), expected, "length={len}");
+        }
+        assert_eq!(hkdf::<H>(ikm, salt, info, 255 * size + 1), Err(()));
+    }
+
+    #[test]
+    fn hkdf_sha256_accepts_the_last_legal_block() {
+        check_hkdf_bounds::<Sha256>(32, &[
+            (1, "8a8950f7623663222542c9469c73be3c4c81bbdf019e2c577590a61f2ce9a157"),
+            (32, "22f6d97ace1cb5ab2e70dd516708da176cb28076a1b405208a6b0ade434cb35b"),
+            (33, "295cfad462ba974664f030aaf2ec487faf309ae892f9f3706a19e45251223a0d"),
+            (8159, "4ea121f010d61d3a90eb9911a2e465445fa435bf811ca1ffb995933676bdd0be"),
+            (8160, "1e4ef28471ad05df5d2d5b18cef1db8f8a2f523bc5918dbc553e9a578d08f992"),
+        ]);
+    }
+
+    #[test]
+    fn hkdf_sha512_accepts_the_last_legal_block() {
+        check_hkdf_bounds::<Sha512>(64, &[
+            (1, "9652595f37edd08c51dfa26567e6cd76e6fa2709c3e578478ca398d316837a7a"),
+            (64, "141de1e23e2a999601612927618662e1692d461ec32c21cd33f814bdabe43d48"),
+            (65, "12a013b3f151178948454646ad41d3d6795433ab4931e024a7830a29e380a735"),
+            (16319, "4dc6258d0a1e596ba26d7c1901e40981b2b39d85547f762349dcc6b45df0e1e6"),
+            (16320, "1a034c0284ef7195d89e57642326ae9d50fcdc68b5076dfa816a0d5a875332a0"),
+        ]);
+    }
 }
