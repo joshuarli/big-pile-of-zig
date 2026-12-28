@@ -28,11 +28,17 @@ provider or product pin changed.
 
 See [current native qualification plan](../../docs/evidence/bpoz-11-native-qualification-plan.md)
 for exact counts, immutable commit/receipt identity, skip limits, and
-raw archive. The corrected timing helper controls passed, but the
-quiet-host timing screen was intentionally not run on shared hosted
-VMs. **This is technical correctness evidence, not owner production
-approval, a constant-time proof, a formal dudect run, or an independent
-third-party security audit.** Owner production sign-off remains held.
+raw archive. The corrected timing helper controls passed. A single bounded hosted
+timing diagnostic (run52248852218) subsequently recorded all 80 raw
+threshold summaries and 32 same-arm repeatability controls passing,
+but only 6/20 attempts met the predeclared guest admission bounds and
+none at eight iterations; 14 failed the involuntary-context-switch
+limit. Both hosted jobs correctly held, with every attempt archived;
+no retry or subset acceptance. A genuinely quiet physical deployment
+host remains required. **This is technical correctness evidence,
+not owner production approval, a constant-time proof, a formal dudect
+run, or an independent third-party security audit.** Owner production
+sign-off remains held.
 
 ## Historical measurements
 

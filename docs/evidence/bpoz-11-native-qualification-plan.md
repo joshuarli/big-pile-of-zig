@@ -277,3 +277,63 @@ record hardware/binding and all class verdicts; SHA is a repeatability
 control only. No formal dudect, independent third-party security audit,
 or constant-time proof is implied. Owner must explicitly decide the
 readiness/exposure and approved-only policy before disposition.
+
+## Hosted timing diagnostic (explicit noise hold)
+
+Run [52248852218](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52248852218)
+used the exact previously qualified static native binary bytes from source
+479b395 and proof52244554668, recreated that source's pinned QA image,
+and executed one predeclared sequential native hosted job per architecture.
+Controller/workflow source `7ce73e1788915beaa493d6708eba1848f65629fe`.
+No crypto source, provider or pin change and no crypto binary compilation.
+
+Each architecture attempted the same fixed seeded shuffled schedule of
+five process launches each for 1 and 8 real iterations ×512 paired samples.
+Every process's four rows retained, no repeated runs, outlier removal,
+favorable filtering, or pooling. The target was pinned to a single guest
+CPU and monitor to another visible core, with actual affinity, idle,
+steal, sibling, cgroup, CPU/wall and context-switch checks; fixed
+predeclared per-run involuntary context-switch limit was
+max(3, ceil(5 × process wall seconds)). Across repeats the independent
+same-arm process-mean drift limits were median 5% and maximum 10%.
+Individual per-sample timings are not emitted by the unchanged native
+harness, so raw aggregate reports and run-level OS counters are archived.
+
+| Observed diagnostic | AMD64 | ARM64 |
+| --- | ---: | ---: |
+| Complete process reports, all 4 threshold rows | 10/10 | 10/10 |
+| Same-arm drift controls within declared limits | 16/16 | 16/16 |
+| Worst pairwise drift | 1.84% | 1.10% |
+| Max absolute t, X25519 | 2.171 | 1.809 |
+| Max absolute t, ChaCha20-Poly1305 | 1.466 | 1.014 |
+| Max absolute t, AES-256-GCM | 1.701 | 1.266 |
+| Max absolute t, SHA same-input control | 2.262 | 2.195 |
+| All guest admission checks | 2/10 | 4/10 |
+| Admitted 8-iteration runs | 0/5 | 0/5 |
+
+Both overall jobs correctly returned
+`HOLD_GUEST_NOISE_OR_SCREEN_FAILURE`. All 80 raw threshold summaries
+and 32 same-arm controls passed, but 14/20 attempts failed the strictly
+predeclared noise admission solely due to involuntary context switching.
+AMD64 eight-iteration runs had 19–22 switches and three one-iteration
+failures had four; ARM64 eight-iteration runs had 7–16, and one
+one-iteration failure had 64. Every other guest admission criterion
+passed. This does not establish dedicated physical-core exclusivity,
+and no subset of the attempted process reports is selected as a pass.
+The superficially stable workload timings are diagnostic information,
+not an admitted quiet-host result or an absence-of-leakage claim.
+
+Both original ZIPs and all 82 manifest members were independently
+verified and are retained with every attempted run and policy at
+[evidence commit 187c33b](https://github.com/joshuarli/big-pile-of-zig/tree/187c33b195f86fa32bbbf0a566d68d32765f1260/docs/evidence/bpoz-11-native-timing-run52248852218).
+AMD64 artifact18030103487 SHA-256
+`3c93fc22f32a441e7e66b9a584fbaabf49efa60afa639830860f097a0638ff90`;
+ARM64 artifact18029684347 SHA-256
+`734dee9e2b5eca9ae0685ffa8fade58c4a2fec5e0880f047a6c13ade3b4726fa`.
+
+**No additional hosted retry is approved or needed.** The remaining
+timing gate requires isolated quiet native deployment hardware under
+unchanged or independently predeclared controls. Both correctness
+qualification and the separate hosted noise refusal remain intact;
+owner production sign-off, a formal dudect run, independent security
+audit and constant-time proof remain explicitly held/not established.
