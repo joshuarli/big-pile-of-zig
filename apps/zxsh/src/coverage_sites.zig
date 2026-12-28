@@ -1,0 +1,163 @@
+//! Source observations attached to a test preparation, not to its IR or cache.
+const std = @import("std");
+const Span = @import("source.zig").Span;
+
+pub const Kind = enum(u8) { statement, procedure };
+pub const Site = struct {
+    pc: u32,
+    span: Span,
+    kind: Kind,
+
+    fn lessThan(_: void, a: Site, b: Site) bool {
+        if (a.pc != b.pc) return a.pc < b.pc;
+        if (a.kind != b.kind) return @backingInt(a.kind) < @backingInt(b.kind);
+        if (a.span.start != b.span.start) return a.span.start < b.span.start;
+        return a.span.end < b.span.end;
+    }
+
+    fn same(a: Site, b: Site) bool {
+        return a.pc == b.pc and a.kind == b.kind and
+            a.span.start == b.span.start and a.span.end == b.span.end;
+    }
+};
+
+pub const max_sites = 256 * 1024;
+
+pub const Recorder = struct {
+    sites: std.ArrayList(Site) = .empty,
+    unsupported: bool = false,
+
+    pub fn add(self: *Recorder, arena: std.mem.Allocator, site: Site) !void {
+        if (self.unsupported) return;
+        if (self.sites.items.len == max_sites) {
+            self.unsupported = true;
+            return;
+        }
+        try self.sites.append(arena, site);
+    }
+
+    /// Each PC denotes a real dispatch in exactly this lowered program.
+    /// Several real source observations can share the same dispatch.
+    pub fn finish(self: *Recorder, code_len: usize) error{UnsupportedCoverage}!Plan {
+        if (self.unsupported) return error.UnsupportedCoverage;
+        const n = std.math.cast(u32, code_len) orelse return error.UnsupportedCoverage;
+        std.mem.sort(Site, self.sites.items, {}, Site.lessThan);
+        var written: usize = 0;
+        for (self.sites.items) |site| {
+            if (site.pc >= n or site.span.start > site.span.end) return error.UnsupportedCoverage;
+            if (written != 0 and site.same(self.sites.items[written - 1])) continue;
+            self.sites.items[written] = site;
+            written += 1;
+        }
+        self.sites.shrinkRetainingCapacity(written);
+        return .{ .code_len = n, .sites = self.sites.items };
+    }
+};
+
+pub const File = struct {
+    path: []const u8,
+    text: []const u8,
+};
+
+pub const Plan = struct {
+    code_len: u32,
+    sites: []const Site,
+
+    pub fn traceSize(self: Plan) usize {
+        return self.code_len / 8 + @as(usize, @intFromBool(self.code_len % 8 != 0));
+    }
+
+    pub fn pcMask(self: Plan, arena: std.mem.Allocator) ![]const u8 {
+        const mask = try arena.alloc(u8, self.traceSize());
+        @memset(mask, 0);
+        for (self.sites) |site| mask[site.pc / 8] |= @as(u8, 1) << @as(u3, @truncate(site.pc));
+        return mask;
+    }
+
+    /// Parent and worker independently prepare a test image. Bind the bit
+    /// positions to the same loaded source closure and source-site plan.
+    /// Length-prefix all variable-width inputs, and retain actual load order.
+    pub fn fingerprint(self: Plan, files: []const File) [32]u8 {
+        var hash = std.crypto.hash.sha2.Sha256.init(.{});
+        hash.update("zxsht.coverage.source-sites.v1\x00");
+        putInt(&hash, files.len);
+        for (files) |file| {
+            putBytes(&hash, file.path);
+            putBytes(&hash, file.text);
+        }
+        putInt(&hash, self.code_len);
+        putInt(&hash, self.sites.len);
+        for (self.sites) |site| {
+            putInt(&hash, site.pc);
+            putInt(&hash, site.span.start);
+            putInt(&hash, site.span.end);
+            hash.update(&.{@backingInt(site.kind)});
+        }
+        return hash.finalResult();
+    }
+};
+
+fn putInt(hash: *std.crypto.hash.sha2.Sha256, value: u64) void {
+    var encoded: [8]u8 = undefined;
+    std.mem.writeInt(u64, &encoded, value, .little);
+    hash.update(&encoded);
+}
+
+fn putBytes(hash: *std.crypto.hash.sha2.Sha256, value: []const u8) void {
+    putInt(hash, value.len);
+    hash.update(value);
+}
+
+test "sort and deduplicate real observation sites without losing distinct spans" {
+    const t = std.testing;
+    var storage: std.heap.ArenaAllocator = .init(t.allocator);
+    defer storage.deinit();
+    const arena = storage.allocator();
+    var recorder: Recorder = .{};
+    const a: Site = .{ .pc = 8, .span = .{ .start = 12, .end = 18 }, .kind = .statement };
+    const b: Site = .{ .pc = 2, .span = .{ .start = 4, .end = 6 }, .kind = .statement };
+    const c: Site = .{ .pc = 2, .span = .{ .start = 4, .end = 6 }, .kind = .procedure };
+    try recorder.add(arena, a);
+    try recorder.add(arena, c);
+    try recorder.add(arena, b);
+    try recorder.add(arena, a);
+    const plan = try recorder.finish(9);
+    try t.expectEqualSlices(Site, &.{ b, c, a }, plan.sites);
+    try t.expectEqualSlices(u8, &.{ 4, 1 }, try plan.pcMask(arena));
+}
+
+test "coverage identity changes for an edited import, load order or site" {
+    const t = std.testing;
+    const root: File = .{ .path = "/root/test.xsh", .text = "use dep" };
+    const dep: File = .{ .path = "/root/dep.xsh", .text = "24" };
+    const edit: File = .{ .path = dep.path, .text = "25" };
+    const plan: Plan = .{ .code_len = 4, .sites = &.{
+        .{ .pc = 2, .span = .{ .start = 0, .end = 7 }, .kind = .statement },
+    } };
+    const edit_site: Plan = .{ .code_len = 4, .sites = &.{
+        .{ .pc = 3, .span = .{ .start = 0, .end = 7 }, .kind = .statement },
+    } };
+    const matching = plan.fingerprint(&.{ root, dep });
+    try t.expectEqual(matching, plan.fingerprint(&.{ root, dep }));
+    for ([_][32]u8{
+        plan.fingerprint(&.{ root, edit }),
+        plan.fingerprint(&.{ dep, root }),
+        edit_site.fingerprint(&.{ root, dep }),
+        plan.fingerprint(&.{.{ .path = root.path, .text = root.text ++ dep.path ++ dep.text }}),
+    }) |different| try t.expect(!std.mem.eql(u8, &matching, &different));
+}
+
+test "out-of-range PCs and inverted source spans do not produce a plan" {
+    const t = std.testing;
+    var storage: std.heap.ArenaAllocator = .init(t.allocator);
+    defer storage.deinit();
+    const arena = storage.allocator();
+    for ([_]Site{
+        .{ .pc = 7, .span = .{ .start = 1, .end = 1 }, .kind = .statement },
+        .{ .pc = 0, .span = .{ .start = 2, .end = 1 }, .kind = .statement },
+    }) |bad| {
+        var recorder: Recorder = .{};
+        try recorder.add(arena, bad);
+        try t.expectError(error.UnsupportedCoverage, recorder.finish(7));
+    }
+}
