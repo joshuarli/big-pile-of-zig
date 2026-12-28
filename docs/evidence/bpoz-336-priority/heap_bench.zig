@@ -19,9 +19,29 @@ fn value(seed: *u64, i: usize) Item {
     return .{ .priority = @truncate(random(seed) % 8191), .id = @truncate(i) };
 }
 
-const Mode = enum { push_pop, update, mixed };
+fn minOrder(_: void, a: u32, b: u32) std.math.Order {
+    return std.math.order(a, b);
+}
+
+// Same queue shape and burst as stdx's existing priority_queue_bench.
+// The count of complete bursts is selected by the calibration driver.
+fn runExisting(comptime implementation: type, iterations: usize) u64 {
+    const Q = implementation.Custom(u32, void, 256, minOrder);
+    var q: Q = .empty;
+    var sink: u32 = 0;
+    for (0..iterations) |i| {
+        q.clear();
+        var j: u32 = 0;
+        while (j < 32) : (j += 1) q.pushAssumeCapacity(@as(u32, @truncate(i)) +% j);
+        while (q.pop()) |item| sink +%= item;
+    }
+    return sink;
+}
+
+const Mode = enum { push_pop, update, mixed, existing_push_pop };
 
 fn run(comptime implementation: type, comptime capacity: usize, comptime mode: Mode, iterations: usize) u64 {
+    if (mode == .existing_push_pop) return runExisting(implementation, iterations);
     const Q = implementation.Custom(Item, void, capacity, compare);
     var q: Q = .empty;
     var seed: u64 = 0x698cc55b09fa131d;
