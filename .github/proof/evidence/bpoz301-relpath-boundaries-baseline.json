@@ -1,0 +1,2232 @@
+{
+  "scope": "baseline observation only; candidate checker/lower native graph not built",
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "xsht_sha256": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7"
+  },
+  "baseline": {
+    "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+    "artifact": 18027959571,
+    "zxsh_sha256": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294",
+    "zxsht_sha256": "984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1"
+  },
+  "env": {
+    "XSH_PREPARED_CACHE": "off",
+    "XSH_INTERNAL_TEST_FORCE_FRAMES": "1 only when forced is true"
+  },
+  "diagnostic_cases": [
+    {
+      "name": "rel-ext",
+      "src": "let rel:RelPath=\"usr/lib/libc.so\"\nprint ${rel.ext() ?? \"none\"}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "path-ext",
+      "src": "let path:Path=p\"usr/lib/libc.so\"\nprint ${path.ext() ?? \"none\"}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-with-ext",
+      "src": "let rel:RelPath=\"usr/lib/libc.so\"\nlet renamed=rel.with_ext(\"a\")\nprint ${renamed.display()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "path-with-ext",
+      "src": "let path:Path=p\"usr/lib/libc.so\"\nlet renamed=path.with_ext(\"a\")\nprint ${renamed.display()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-guarded-ext",
+      "src": "let rel:RelPath?=\"a/b.txt\"\nlet missing:RelPath?=null\nprint ${rel?.ext() ?? \"none\"} ${missing?.ext() ?? \"none\"}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-guarded-with-ext",
+      "src": "let rel:RelPath?=\"a/b.txt\"\nlet missing:RelPath?=null\nprint ${rel?.with_ext(\"x\")?.display() ?? \"none\"} ${missing?.with_ext(\"x\")?.display() ?? \"none\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-sort",
+      "src": "let names:List[RelPath]=[\"b\",\"a\",\"c\"]\nlet sorted=names |> sort |> collect()\nprint ${sorted[0]} ${sorted[1]} ${sorted[2]}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "path-sort",
+      "src": "let names:List[Path]=[p\"b\",p\"a\",p\"c\"]\nlet sorted=names |> sort |> collect()\nprint ${sorted[0]} ${sorted[1]} ${sorted[2]}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union",
+      "src": "pure size(v:Union[Str,List[Path]]) -> Int { match v { text is Str => text.byte_len(), paths is List[Path] => paths.len() } }\nlet rels:List[RelPath]=[\"x\",\"y/z\"]\nprint ${size(rels)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "path-union",
+      "src": "pure size(v:Union[Str,List[Path]]) -> Int { match v { text is Str => text.byte_len(), paths is List[Path] => paths.len() } }\nlet rels:List[RelPath]=[\"x\",\"y/z\"]\nlet paths:List[Path]=rels\nprint ${size(paths)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-set-sort",
+      "src": "let names:List[RelPath]=[\"b\",\"a\",\"c\"]\nlet sorted=names |> sort-by .parent() |> collect()\nprint ${sorted[0]} ${sorted[1]} ${sorted[2]}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-widen-inverse",
+      "src": "let names:List[Path]=[p\"x\",p\"y\"]\nlet rels:List[RelPath]=names\nprint ${rels.len()}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-with-ext-validated",
+      "src": "let rel:RelPath=\"a/b.txt\"\nlet renamed:RelPath=rel.with_ext(\"x\")\nprint $renamed\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-sort-retains",
+      "src": "let names:List[RelPath]=[\"b/a\",\"a/b\"]\nlet sorted:List[RelPath]=names |> sort |> collect()\nprint ${sorted[0].parent()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-direct-union",
+      "src": "pure display(v:Union[Path,Int]) -> Str { match v { path is Path => path.display(), number is Int => f\"{number}\" } }\nlet rel:RelPath=\"a/b\"\nprint ${display(rel)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-map-union",
+      "src": "pure size(v:Union[Str,Map[Path]]) -> Int { match v { text is Str => text.byte_len(), paths is Map[Path] => paths.len() } }\nlet paths:Map[RelPath]={a:\"x\",b:\"y/z\"}\nprint ${size(paths)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-nested-union",
+      "src": "type Narrow = {paths:List[RelPath]}\ntype Wide = {paths:List[Path]}\npure size(v:Union[Str,Wide])->Int { match v { text is Str => text.byte_len(), row is Wide => row.paths.len() } }\nlet narrow:Narrow={paths:[\"a\",\"b/c\"]}\nprint ${size(narrow)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-identity",
+      "src": "pure check(v:Union[Str,List[Path]]) -> Int {\n  match v { text is Str => text.byte_len(), paths is List[Path] => paths.len() }\n}\nlet rels:List[RelPath]=[\"x\",\"y/z\"]\nlet union:Union[Str,List[Path]]=rels\nlet copy=union\nprint ${check(copy)} ${rels.len()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-mutation",
+      "src": "type Narrow = {paths:List[RelPath]}\ntype Wide = {paths:List[Path]}\nproc mutate(v:Union[Str,Wide]) -> List[Path] {\n  match v { text is Str => [], row is Wide => { var copy=row.paths; copy += [p\"/outside\"]; copy } }\n}\nlet src:Narrow={paths:[\"a\",\"b\"]}\nlet changed=mutate(src)\nprint ${changed.len()} ${changed[2]} ${src.paths.len()} ${src.paths[1]}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-union-inverse",
+      "src": "pure count(v:Union[Str,List[RelPath]]) -> Int { match v { text is Str => text.byte_len(), paths is List[RelPath] => paths.len() } }\nlet paths:List[Path]=[p\"x\",p\"/etc\"]\nprint ${count(paths)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-int-list-invariant",
+      "src": "pure size(v:Union[Str,List[UInt]]) -> Int { match v { text is Str => text.byte_len(), nums is List[UInt] => nums.len() } }\nlet nums:List[Int]=[1,2]\nprint ${size(nums)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-bounded-list",
+      "src": "type Port=Int range 1..=65535\npure size(v:Union[Str,List[Int]]) -> Int { match v { text is Str => text.byte_len(), nums is List[Int] => nums.len() } }\nlet ports:List[Port]=[10,20]\nprint ${size(ports)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-scalar-narrow",
+      "src": "let rel:RelPath=\"a/b\"\nlet choice: Union[Int,RelPath] = rel\nlet wider:Union[Int,Path]=choice\nmatch wider { p is Path => print ${p.display()}, n is Int => print $n }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-sort-key-record",
+      "src": "type Row={path:RelPath, stamp:Int}\nlet rows:List[Row]=[{path:\"b\",stamp:1},{path:\"a\",stamp:2}]\nlet ordered=rows |> sort-by .path |> collect()\nprint ${ordered[0].stamp} ${ordered[1].stamp}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-sort-desc",
+      "src": "let names:List[RelPath]=[\"z\",\"a\",\"z\"]\nlet sorted=names |> sort --descending |> collect()\nprint ${sorted[0]} ${sorted[1]} ${sorted[2]}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-with-ext-invalid",
+      "src": "let rel:RelPath=\"a/b.txt\"\nprint ${rel.with_ext(\"bad/x\")}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-with-ext-named",
+      "src": "let rel:RelPath=\"a/b.txt\"\nprint ${rel.with_ext(ext:\"x\").display()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-with-ext-noext",
+      "src": "let rel:RelPath=\"a/b\"\nprint ${rel.with_ext(\"\").display()} ${rel.ext()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "path-guarded-ext",
+      "src": "let p:Path?=p\"a/b.txt\"\nlet missing:Path?=null\nprint ${p?.ext() ?? \"none\"} ${missing?.ext() ?? \"none\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "path-guarded-with-ext",
+      "src": "let p:Path?=p\"a/b.txt\"\nlet missing:Path?=null\nprint ${p?.with_ext(\"x\")?.display() ?? \"none\"} ${missing?.with_ext(\"x\")?.display() ?? \"none\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "path-with-ext-validated",
+      "src": "let path:Path=p\"a/b.txt\"\nlet renamed:RelPath=path.with_ext(\"x\")\nprint $renamed\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-guarded-with-ext-simple",
+      "src": "let rel:RelPath?=\"a/b.txt\"\nlet missing:RelPath?=null\nlet a=rel?.with_ext(\"x\")\nlet b=missing?.with_ext(\"x\")\nprint ${(a ?? p\"none\").display()} ${(b ?? p\"none\").display()}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "path-guarded-with-ext-simple",
+      "src": "let rel:Path?=p\"a/b.txt\"\nlet missing:Path?=null\nlet a=rel?.with_ext(\"x\")\nlet b=missing?.with_ext(\"x\")\nprint ${(a ?? p\"none\").display()} ${(b ?? p\"none\").display()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-sort-desc-named",
+      "src": "let names:List[RelPath]=[\"z\",\"a\",\"z\"]\nlet sorted=names |> sort(descending:true) |> collect()\nprint ${sorted[0]} ${sorted[1]} ${sorted[2]}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-union-source-union",
+      "src": "pure display(v:Union[Path,Int]) -> Str { match v { word is Path => word.display(), value is Int => f\"{value}\" } }\nlet rel:RelPath=\"a/b\"\nlet choice:Union[RelPath,Int]=rel\nlet widened:Union[Path,Int]=choice\nprint ${display(widened)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-type-test",
+      "src": "let path:Path=p\"/etc\"\nlet choice:Union[Path,Int]=path\nprint ${choice is RelPath}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-map-union-control",
+      "src": "pure size(v:Union[Str,Map[Path]]) -> Int { match v { text is Str => text.byte_len(), paths is Map[Path] => paths.len() } }\nlet rels:Map[RelPath]={a:\"x\",b:\"y/z\"}\nlet paths:Map[Path]=rels\nprint ${size(paths)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-mutation-control",
+      "src": "type Narrow = {paths:List[RelPath]}\ntype Wide = {paths:List[Path]}\nproc mutate(v:Union[Str,Wide]) -> List[Path] {\n  match v { text is Str => [], row is Wide => { var copy=row.paths; copy += [p\"/outside\"]; copy } }\n}\nlet src:Narrow={paths:[\"a\",\"b\"]}\nlet wide:Wide=src\nlet changed=mutate(wide)\nprint ${changed.len()} ${changed[2]} ${src.paths.len()} ${src.paths[1]}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-bounded-list-control",
+      "src": "type Port=Int range 1..=65535\npure size(v:Union[Str,List[Int]]) -> Int { match v { text is Str => text.byte_len(), nums is List[Int] => nums.len() } }\nlet ports:List[Port]=[10,20]\nlet base:List[Int]=ports\nprint ${size(base)}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-optional-union",
+      "src": "pure size(v:Union[Str,List[Path]]) -> Int { match v { text is Str => text.byte_len(), paths is List[Path] => paths.len() } }\nlet rels:List[RelPath]=[\"x\",\"y/z\"]\nlet maybe:Union[Str,List[Path]]?=rels\nprint ${size(maybe ?? \"none\")}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-optional-union-inverse",
+      "src": "let paths:List[Path]=[p\"x\",p\"/etc\"]\nlet maybe:Union[Str,List[RelPath]]?=paths\nlet _=maybe\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-optional-source-union",
+      "src": "let known:List[RelPath]=[\"x\",\"y/z\"]\nlet rels:List[RelPath]?=known\nlet maybe:Union[Str,List[Path]]?=rels\nlet _=maybe\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-sort-record",
+      "src": "type Row={path:RelPath, stamp:Int}\nlet rows:List[Row]=[{path:\"b\",stamp:1},{path:\"a\",stamp:2}]\nlet ordered=rows |> sort |> collect()\nprint ${ordered[0].stamp} ${ordered[1].stamp}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-sort-optional-refusal",
+      "src": "let paths:List[RelPath?]=[\"a\",null]\nlet sorted=paths |> sort |> collect()\nprint ${sorted.len()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "path-sort-record-control",
+      "src": "type Row={path:Path, stamp:Int}\nlet rows:List[Row]=[{path:p\"b\",stamp:1},{path:p\"a\",stamp:2}]\nlet ordered=rows |> sort |> collect()\nprint ${ordered[0].stamp} ${ordered[1].stamp}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "path-parent-direct",
+      "src": "let item:Path=p\"x/y\"\nprint ${item.parent()}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-parent-direct",
+      "src": "let item:RelPath=\"x/y\"\nprint ${item.parent()}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-normalize-direct",
+      "src": "let item:RelPath=\"a/b/../c/./d\"\nprint ${item.normalize()}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-parent-guard-present",
+      "src": "let item:RelPath?=\"x/y\"\nlet parent=item?.parent()\nprint ${parent ?? p\"missing\"}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-parent-guard-null",
+      "src": "let item:RelPath?=null\nlet parent=item?.parent()\nprint ${parent ?? p\"missing\"}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "path-parent-guard-present",
+      "src": "let item:Path?=p\"x/y\"\nlet parent=item?.parent()\nprint ${parent ?? p\"missing\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "path-parent-guard-null",
+      "src": "let item:Path?=null\nlet parent=item?.parent()\nprint ${parent ?? p\"missing\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-normalize-guard",
+      "src": "let item:RelPath?=\"a/b/../c\"\nlet missing:RelPath?=null\nlet n=item?.normalize()\nlet m=missing?.normalize()\nprint ${n ?? p\"missing\"} ${m ?? p\"missing\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "path-normalize-guard",
+      "src": "let item:Path?=p\"a/b/../c\"\nlet missing:Path?=null\nlet n=item?.normalize()\nlet m=missing?.normalize()\nprint ${n ?? p\"missing\"} ${m ?? p\"missing\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-parent-ref-proof",
+      "src": "let item:RelPath?=\"x/y\"\nif item!=null { print ${item.parent()} }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-parent-result",
+      "src": "proc make()->Result[RelPath] { Ok(\"x/y\") }\nlet p=make()?.parent()\nprint $p\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-validated-name-parent",
+      "src": "let computed=p\"share/doc\"\nif computed is RelPath { print ${computed.parent()} }\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-validated-name-normalize",
+      "src": "let computed=p\"a/b/../c\"\nif computed is RelPath { print ${computed.normalize()} }\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-validated-name-type",
+      "src": "let computed=p\"share/doc\"\nif computed is RelPath { let rel:RelPath=computed; print ${rel.parent()} }\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-validated-name-display",
+      "src": "let computed=p\"share/doc\"\nif computed is RelPath { print ${computed.display()} }\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-validated-if-let",
+      "src": "let computed=p\"share/doc\"\nlet described=if let known is RelPath=computed {known.normalize().display()} else {\"outside\"}\nprint $described\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-guard-known-parent",
+      "src": "proc choose(computed:Path)->RelPath? { guard computed is RelPath else {return null}; computed.parent() }\nprint ${choose(p\"a/b\") ?? \".\"}\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-parent-field-projection",
+      "src": "type Row={path:Path}\nlet row:Row={path:p\"share/doc\"}\nif row.path is RelPath { print ${row.path.parent()} }\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-parent-no-validation",
+      "src": "let computed=p\"/foo/bar\"\nprint ${computed.parent()}\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-normalize-proof-false",
+      "src": "let computed=p\"/outside/../x\"\nif computed is RelPath { print ${computed.normalize()} } else { print \"outside\" }\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-optional-path-test",
+      "src": "let item:Path?=p\"a/b\"\nif item is RelPath { print ${item.parent()} }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-optional-field-test",
+      "src": "type Row={path:Path?}\nlet row:Row={path:p\"a/b\"}\nif row.path is RelPath { print ${row.path.parent()} }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-index-test",
+      "src": "let paths:List[Path]=[p\"a/b\"]\nif paths[0] is RelPath { print ${paths[0].parent()} }\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-map-index-test",
+      "src": "let paths:Map[Path]={a:p\"a/b\"}\nif paths[\"a\"] is RelPath { print ${paths[\"a\"].parent()} }\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-field-reassign-after-test",
+      "src": "type Row={path:Path}\nvar row:Row={path:p\"a/b\"}\nif row.path is RelPath { row.path=p\"/etc\"; let bad:RelPath=row.path; print $bad }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-local-reassign-after-test",
+      "src": "var computed=p\"a/b\"\nif computed is RelPath { computed=p\"/etc\"; let bad:RelPath=computed; print $bad }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-proc-narrow",
+      "src": "proc choose(computed:Path) -> Path { if computed is RelPath { return computed.parent() }; p\"none\" }\nprint ${choose(p\"a/b\")}\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-nested-field-test",
+      "src": "type Inner={path:Path}\ntype Row={inner:Inner}\nlet row:Row={inner:{path:p\"a/b\"}}\nif row.inner.path is RelPath { print ${row.inner.path.normalize()} }\n",
+      "select": true,
+      "frames": true
+    },
+    {
+      "name": "rel-optional-combined-test",
+      "src": "let item:Path?=p\"a/b\"\nif item!=null and item is RelPath { print ${item.parent()} }\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-optional-field-combined-test",
+      "src": "type Row={path:Path?}\nlet row:Row={path:p\"a/b\"}\nif row.path!=null and row.path is RelPath { print ${row.path.parent()} }\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-index-binding-test",
+      "src": "let paths:List[Path]=[p\"a/b\"]\nif paths[0] is RelPath { let relative:RelPath=paths[0]; print ${relative.parent()} }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-map-index-binding-test",
+      "src": "let paths:Map[Path]={a:p\"a/b\"}\nif paths[\"a\"] is RelPath { let relative:RelPath=paths[\"a\"]; print ${relative.parent()} }\n",
+      "select": false,
+      "frames": false
+    },
+    {
+      "name": "rel-any-test",
+      "src": "let item:Any=p\"a/b\"\nif item is RelPath { print ${item.parent()} }\n",
+      "select": true,
+      "frames": false
+    },
+    {
+      "name": "rel-union-member-proof",
+      "src": "let rel:RelPath=\"a/b\"\nlet item:Union[RelPath,Int]=rel\nif item is RelPath {print ${item.parent()}}\n",
+      "select": false,
+      "frames": false
+    }
+  ],
+  "observations": [
+    {
+      "name": "rel-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "5863c94fdb97c2d0a7982c282e7bdf36163cd91ffdcd354faf652a07ef9e83b0",
+      "status": 0,
+      "stdout_b64": "c28K",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "5863c94fdb97c2d0a7982c282e7bdf36163cd91ffdcd354faf652a07ef9e83b0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLWV4dC54c2g6Mjo5CiAgcHJpbnQgJHtyZWwuZXh0KCkgPz8gIm5vbmUifQogICAgICAgICAgXl5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "rel-ext",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "5863c94fdb97c2d0a7982c282e7bdf36163cd91ffdcd354faf652a07ef9e83b0",
+      "status": 0,
+      "stdout_b64": "c28K",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-ext",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "5863c94fdb97c2d0a7982c282e7bdf36163cd91ffdcd354faf652a07ef9e83b0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLWV4dC54c2g6Mjo5CiAgcHJpbnQgJHtyZWwuZXh0KCkgPz8gIm5vbmUifQogICAgICAgICAgXl5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "path-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "c1c5539075882005db4cccf239c8aca1593d8f48e56f5d5276e1146f6b558f06",
+      "status": 0,
+      "stdout_b64": "c28K",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "c1c5539075882005db4cccf239c8aca1593d8f48e56f5d5276e1146f6b558f06",
+      "status": 0,
+      "stdout_b64": "c28K",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-with-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "0b6ad3cd3a582f428e95129c6cdd4a899a6ec796ae6abd97cc3f3913684ff354",
+      "status": 0,
+      "stdout_b64": "dXNyL2xpYi9saWJjLmEK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-with-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "0b6ad3cd3a582f428e95129c6cdd4a899a6ec796ae6abd97cc3f3913684ff354",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXdpdGgtZXh0LnhzaDoyOjEzCiAgbGV0IHJlbmFtZWQ9cmVsLndpdGhfZXh0KCJhIikKICAgICAgICAgICAgICBeXl5eXl5eXl5eXl5eXl5eXiB1bnN1cHBvcnRlZAo="
+    },
+    {
+      "name": "path-with-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "dbdb9efdac8ce915f5c568b8d6a7cbaadc93f588f449b2a2d29c6e9d7c3e483c",
+      "status": 0,
+      "stdout_b64": "dXNyL2xpYi9saWJjLmEK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-with-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "dbdb9efdac8ce915f5c568b8d6a7cbaadc93f588f449b2a2d29c6e9d7c3e483c",
+      "status": 0,
+      "stdout_b64": "dXNyL2xpYi9saWJjLmEK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-guarded-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "f2c9a10df08b5965279c43abf65f0e60566f0e38a1eb136fdb819bcf4622d365",
+      "status": 0,
+      "stdout_b64": "dHh0IG5vbmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-guarded-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "f2c9a10df08b5965279c43abf65f0e60566f0e38a1eb136fdb819bcf4622d365",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLWd1YXJkZWQtZXh0LnhzaDozOjkKICBwcmludCAke3JlbD8uZXh0KCkgPz8gIm5vbmUifSAke21pc3Npbmc/LmV4dCgpID8/ICJub25lIn0KICAgICAgICAgIF5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQKCmVyclt6eHNoLnVuc3VwcG9ydGVkXTogdGhpcyBtZXRob2QgaXMgbm90IHN1cHBvcnRlZCBieSB6eHNoIHlldAogIHJlbC1ndWFyZGVkLWV4dC54c2g6MzozMwogIHByaW50ICR7cmVsPy5leHQoKSA/PyAibm9uZSJ9ICR7bWlzc2luZz8uZXh0KCkgPz8gIm5vbmUifQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQK"
+    },
+    {
+      "name": "rel-guarded-with-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "44c1441327631a3b796a91b0860f7e2a886f4a9bf50074b27c6444551da8aed2",
+      "status": 0,
+      "stdout_b64": "YS9iLnggbm9uZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-guarded-with-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "44c1441327631a3b796a91b0860f7e2a886f4a9bf50074b27c6444551da8aed2",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiBgP2Agb24gdGhpcyBleHByZXNzaW9uIGlzIG5vdCBzdXBwb3J0ZWQgYnkgenhzaCB5ZXQKICByZWwtZ3VhcmRlZC13aXRoLWV4dC54c2g6Mzo5CiAgcHJpbnQgJHtyZWw/LndpdGhfZXh0KCJ4Iik/LmRpc3BsYXkoKSA/PyAibm9uZSJ9ICR7bWlzc2luZz8ud2l0aF9leHQoIngiKT8uZGlzcGxheSgpID8/ICJub25lIn0KICAgICAgICAgIF5eXl4gdW5zdXBwb3J0ZWQKCmVyclt6eHNoLnVuc3VwcG9ydGVkXTogYD9gIG9uIHRoaXMgZXhwcmVzc2lvbiBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLWd1YXJkZWQtd2l0aC1leHQueHNoOjM6NTIKICBwcmludCAke3JlbD8ud2l0aF9leHQoIngiKT8uZGlzcGxheSgpID8/ICJub25lIn0gJHttaXNzaW5nPy53aXRoX2V4dCgieCIpPy5kaXNwbGF5KCkgPz8gIm5vbmUifQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "rel-sort",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "2ad6e30ba9b13ddaa4aa8ce1017f4c00adfc0b31843dd13365254de6f91d6831",
+      "status": 0,
+      "stdout_b64": "YSBiIGMK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-sort",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "2ad6e30ba9b13ddaa4aa8ce1017f4c00adfc0b31843dd13365254de6f91d6831",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnN0cmVhbS1zb3J0XTogU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgKICByZWwtc29ydC54c2g6MjoyMQogIGxldCBzb3J0ZWQ9bmFtZXMgfD4gc29ydCB8PiBjb2xsZWN0KCkKICAgICAgICAgICAgICAgICAgICAgIF5eXl4gU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgK"
+    },
+    {
+      "name": "rel-sort",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "2ad6e30ba9b13ddaa4aa8ce1017f4c00adfc0b31843dd13365254de6f91d6831",
+      "status": 0,
+      "stdout_b64": "YSBiIGMK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-sort",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "2ad6e30ba9b13ddaa4aa8ce1017f4c00adfc0b31843dd13365254de6f91d6831",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnN0cmVhbS1zb3J0XTogU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgKICByZWwtc29ydC54c2g6MjoyMQogIGxldCBzb3J0ZWQ9bmFtZXMgfD4gc29ydCB8PiBjb2xsZWN0KCkKICAgICAgICAgICAgICAgICAgICAgIF5eXl4gU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgK"
+    },
+    {
+      "name": "path-sort",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "65434da95c5e942c40813b5bbff7d7354625645d871127004cabed60de88d745",
+      "status": 0,
+      "stdout_b64": "YSBiIGMK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-sort",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "65434da95c5e942c40813b5bbff7d7354625645d871127004cabed60de88d745",
+      "status": 0,
+      "stdout_b64": "YSBiIGMK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "71d1454b5b0107ec3150c8a81c450337732ed42158507ca55e4b36faa169bc73",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "71d1454b5b0107ec3150c8a81c450337732ed42158507ca55e4b36faa169bc73",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLnhzaDozOjE0CiAgcHJpbnQgJHtzaXplKHJlbHMpfQogICAgICAgICAgICAgICBeXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtQYXRoXV0sIGZvdW5kIExpc3RbUmVsUGF0aF0K"
+    },
+    {
+      "name": "path-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "09733af589f7f08763aba3adabf6736c0c61a10235805248b48ee63516aa5c7b",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "09733af589f7f08763aba3adabf6736c0c61a10235805248b48ee63516aa5c7b",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-set-sort",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "f2cce88955d5fe77f68fdeac9781506a078d68286432703d7eed30cb2f9b6bde",
+      "status": 0,
+      "stdout_b64": "YiBhIGMK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-set-sort",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "f2cce88955d5fe77f68fdeac9781506a078d68286432703d7eed30cb2f9b6bde",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnN0cmVhbS1zb3J0XTogU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgKICByZWwtc2V0LXNvcnQueHNoOjI6MjEKICBsZXQgc29ydGVkPW5hbWVzIHw+IHNvcnQtYnkgLnBhcmVudCgpIHw+IGNvbGxlY3QoKQogICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXl5eXl4gU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgK"
+    },
+    {
+      "name": "rel-widen-inverse",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "01e944e5dccb5910fa5771f1277f19316e0f55921124b638e60c7616502004fb",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXdpZGVuLWludmVyc2UueHNoOjI6MjQKICBsZXQgcmVsczpMaXN0W1JlbFBhdGhdPW5hbWVzCiAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXiBleHBlY3RlZCBMaXN0W1JlbFBhdGhdLCBmb3VuZCBMaXN0W1BhdGhdCg=="
+    },
+    {
+      "name": "rel-widen-inverse",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "01e944e5dccb5910fa5771f1277f19316e0f55921124b638e60c7616502004fb",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXdpZGVuLWludmVyc2UueHNoOjI6MjQKICBsZXQgcmVsczpMaXN0W1JlbFBhdGhdPW5hbWVzCiAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXiBleHBlY3RlZCBMaXN0W1JlbFBhdGhdLCBmb3VuZCBMaXN0W1BhdGhdCg=="
+    },
+    {
+      "name": "rel-with-ext-validated",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "1ee9d9513007ac01896e3abceb262752cafb4f320e0a140c6aa3a9c5a97f2ec0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXdpdGgtZXh0LXZhbGlkYXRlZC54c2g6MjoyMQogIGxldCByZW5hbWVkOlJlbFBhdGg9cmVsLndpdGhfZXh0KCJ4IikKICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eXl5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgKbm90ZTogYSBwYXRoIGlzIGEgUmVsUGF0aCBvbmx5IG9uY2UgaXQgaXMga25vd24gdG8gc3RheSBiZW5lYXRoIHdoZXJlIGl0IHN0YXJ0czogdmFsaWRhdGUgaXQgd2l0aCBgLnJlcXVpcmUoUmVsUGF0aCk/YCwgb3Igd3JpdGUgYSBwYXRoIGxpdGVyYWwgd2hlcmUgUmVsUGF0aCBpcyBleHBlY3RlZAoKZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXdpdGgtZXh0LXZhbGlkYXRlZC54c2g6MjoyMQogIGxldCByZW5hbWVkOlJlbFBhdGg9cmVsLndpdGhfZXh0KCJ4IikKICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eXl5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgKbm90ZTogYSBwYXRoIGlzIGEgUmVsUGF0aCBvbmx5IG9uY2UgaXQgaXMga25vd24gdG8gc3RheSBiZW5lYXRoIHdoZXJlIGl0IHN0YXJ0czogdmFsaWRhdGUgaXQgd2l0aCBgLnJlcXVpcmUoUmVsUGF0aCk/YCwgb3Igd3JpdGUgYSBwYXRoIGxpdGVyYWwgd2hlcmUgUmVsUGF0aCBpcyBleHBlY3RlZAo="
+    },
+    {
+      "name": "rel-with-ext-validated",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "1ee9d9513007ac01896e3abceb262752cafb4f320e0a140c6aa3a9c5a97f2ec0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXdpdGgtZXh0LXZhbGlkYXRlZC54c2g6MjoyMQogIGxldCByZW5hbWVkOlJlbFBhdGg9cmVsLndpdGhfZXh0KCJ4IikKICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eXl5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "rel-sort-retains",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "9f368f77414a268de84d71cee48674fdf7754af75713cda101fd9597fb1a955c",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-sort-retains",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "9f368f77414a268de84d71cee48674fdf7754af75713cda101fd9597fb1a955c",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnN0cmVhbS1zb3J0XTogU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgKICByZWwtc29ydC1yZXRhaW5zLnhzaDoyOjM1CiAgbGV0IHNvcnRlZDpMaXN0W1JlbFBhdGhdPW5hbWVzIHw+IHNvcnQgfD4gY29sbGVjdCgpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl4gU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgK"
+    },
+    {
+      "name": "rel-direct-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "49213e194dcad975e63dfdea7f6a9debe6bbda82520bcf572db73c50a4566ea6",
+      "status": 0,
+      "stdout_b64": "YS9iCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-direct-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "49213e194dcad975e63dfdea7f6a9debe6bbda82520bcf572db73c50a4566ea6",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLWRpcmVjdC11bmlvbi54c2g6MzoxNwogIHByaW50ICR7ZGlzcGxheShyZWwpfQogICAgICAgICAgICAgICAgICBeXl4gZXhwZWN0ZWQgVW5pb25bUGF0aCwgSW50XSwgZm91bmQgUmVsUGF0aAo="
+    },
+    {
+      "name": "rel-map-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "1fec0f538edf29e37a830dd6cc08fd536216e62b414a34c438ec430a8b6cefbf",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-map-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "1fec0f538edf29e37a830dd6cc08fd536216e62b414a34c438ec430a8b6cefbf",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW1hcC11bmlvbi54c2g6MzoxNAogIHByaW50ICR7c2l6ZShwYXRocyl9CiAgICAgICAgICAgICAgIF5eXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTWFwW1N0ciwgUGF0aF1dLCBmb3VuZCBNYXBbUmVsUGF0aF0K"
+    },
+    {
+      "name": "rel-nested-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "91b72d94d44667e0aa1cc45b7817ebb9f3f5db4646ca4f5d7f68aa4d05b037a2",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-nested-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "91b72d94d44667e0aa1cc45b7817ebb9f3f5db4646ca4f5d7f68aa4d05b037a2",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW5lc3RlZC11bmlvbi54c2g6NToxNAogIHByaW50ICR7c2l6ZShuYXJyb3cpfQogICAgICAgICAgICAgICBeXl5eXl4gZXhwZWN0ZWQgVW5pb25bU3RyLCB7cGF0aHM6IExpc3RbUGF0aF19XSwgZm91bmQgUmVjb3JkCg=="
+    },
+    {
+      "name": "rel-union-identity",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "31d420a6346e47ecec4cee47559f9988403bd100d3ee0de10f654f08856d74f9",
+      "status": 0,
+      "stdout_b64": "MiAyCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-identity",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "31d420a6346e47ecec4cee47559f9988403bd100d3ee0de10f654f08856d74f9",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLWlkZW50aXR5LnhzaDo1OjMzCiAgbGV0IHVuaW9uOlVuaW9uW1N0cixMaXN0W1BhdGhdXT1yZWxzCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtQYXRoXV0sIGZvdW5kIExpc3RbUmVsUGF0aF0K"
+    },
+    {
+      "name": "rel-union-mutation",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "60089890d25a271064bc1bad50255fb529ce01618fc726bd7e31eb356d242064",
+      "status": 0,
+      "stdout_b64": "MyAvb3V0c2lkZSAyIGIK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-mutation",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "60089890d25a271064bc1bad50255fb529ce01618fc726bd7e31eb356d242064",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLW11dGF0aW9uLnhzaDo3OjIwCiAgbGV0IGNoYW5nZWQ9bXV0YXRlKHNyYykKICAgICAgICAgICAgICAgICAgICAgXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwge3BhdGhzOiBMaXN0W1BhdGhdfV0sIGZvdW5kIFJlY29yZAo="
+    },
+    {
+      "name": "rel-union-mutation",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "60089890d25a271064bc1bad50255fb529ce01618fc726bd7e31eb356d242064",
+      "status": 0,
+      "stdout_b64": "MyAvb3V0c2lkZSAyIGIK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-mutation",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "60089890d25a271064bc1bad50255fb529ce01618fc726bd7e31eb356d242064",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLW11dGF0aW9uLnhzaDo3OjIwCiAgbGV0IGNoYW5nZWQ9bXV0YXRlKHNyYykKICAgICAgICAgICAgICAgICAgICAgXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwge3BhdGhzOiBMaXN0W1BhdGhdfV0sIGZvdW5kIFJlY29yZAo="
+    },
+    {
+      "name": "rel-union-inverse",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "5d84de89ddc79e08325d42de412074484fe6af53b3fa07c8e2a212a633ad54ba",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLWludmVyc2UueHNoOjM6MTUKICBwcmludCAke2NvdW50KHBhdGhzKX0KICAgICAgICAgICAgICAgIF5eXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtSZWxQYXRoXV0sIGZvdW5kIExpc3RbUGF0aF0K"
+    },
+    {
+      "name": "rel-union-inverse",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "5d84de89ddc79e08325d42de412074484fe6af53b3fa07c8e2a212a633ad54ba",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLWludmVyc2UueHNoOjM6MTUKICBwcmludCAke2NvdW50KHBhdGhzKX0KICAgICAgICAgICAgICAgIF5eXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtSZWxQYXRoXV0sIGZvdW5kIExpc3RbUGF0aF0K"
+    },
+    {
+      "name": "rel-union-int-list-invariant",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "ff3fe2dab649798a28db4c4c1cd1903aa2ddff7221c5ce40e27890e8098afe0e",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLWludC1saXN0LWludmFyaWFudC54c2g6MzoxNAogIHByaW50ICR7c2l6ZShudW1zKX0KICAgICAgICAgICAgICAgXl5eXiBleHBlY3RlZCBVbmlvbltTdHIsIExpc3RbVUludF1dLCBmb3VuZCBMaXN0W0ludF0K"
+    },
+    {
+      "name": "rel-union-int-list-invariant",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "ff3fe2dab649798a28db4c4c1cd1903aa2ddff7221c5ce40e27890e8098afe0e",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLWludC1saXN0LWludmFyaWFudC54c2g6MzoxNAogIHByaW50ICR7c2l6ZShudW1zKX0KICAgICAgICAgICAgICAgXl5eXiBleHBlY3RlZCBVbmlvbltTdHIsIExpc3RbVUludF1dLCBmb3VuZCBMaXN0W0ludF0K"
+    },
+    {
+      "name": "rel-union-bounded-list",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "3835a66fad0485d4f45991da9e4d4d677f1ed8bba48391919134891ee4a6a00b",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-bounded-list",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "3835a66fad0485d4f45991da9e4d4d677f1ed8bba48391919134891ee4a6a00b",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLXVuaW9uLWJvdW5kZWQtbGlzdC54c2g6NDoxNAogIHByaW50ICR7c2l6ZShwb3J0cyl9CiAgICAgICAgICAgICAgIF5eXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtJbnRdXSwgZm91bmQgTGlzdFtJbnQgcmFuZ2UgMS4uPTY1NTM1XQo="
+    },
+    {
+      "name": "rel-union-scalar-narrow",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "49f9a1e3bc97b564381efa75c202fe13a7a7d3ac67cf0cae4551e8bfe205e2db",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnVucmVzb2x2ZWQtbmFtZV06IHVucmVzb2x2ZWQgbmFtZSBgbmAKICByZWwtdW5pb24tc2NhbGFyLW5hcnJvdy54c2g6NDo2OAogIG1hdGNoIHdpZGVyIHsgcCBpcyBQYXRoID0+IHByaW50ICR7cC5kaXNwbGF5KCl9LCBuIGlzIEludCA9PiBwcmludCAkbiB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eIHVucmVzb2x2ZWQgbmFtZQoKZXJyW2NoZWNrLm5vbi1leGhhdXN0aXZlLW1hdGNoXTogbm9uLWV4aGF1c3RpdmUgbWF0Y2g6IG1pc3NpbmcgbWVtYmVyKHMpIGBJbnRgCiAgcmVsLXVuaW9uLXNjYWxhci1uYXJyb3cueHNoOjQ6NwogIG1hdGNoIHdpZGVyIHsgcCBpcyBQYXRoID0+IHByaW50ICR7cC5kaXNwbGF5KCl9LCBuIGlzIEludCA9PiBwcmludCAkbiB9CiAgICAgICAgXl5eXl4gbm90IGV2ZXJ5IG1lbWJlciBvZiBVbmlvbltJbnQsIFBhdGhdIGlzIGhhbmRsZWQKbm90ZTogaGFuZGxlIGVhY2ggbWlzc2luZyBtZW1iZXIsIG9yIGVuZCB0aGUgbWF0Y2ggd2l0aCBgZWxzZSA9PmAgYXMgdGhlIGRlbGliZXJhdGUgY2F0Y2gtYWxsCg=="
+    },
+    {
+      "name": "rel-union-scalar-narrow",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "49f9a1e3bc97b564381efa75c202fe13a7a7d3ac67cf0cae4551e8bfe205e2db",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnVucmVzb2x2ZWQtbmFtZV06IHVucmVzb2x2ZWQgbmFtZSBgbmAKICByZWwtdW5pb24tc2NhbGFyLW5hcnJvdy54c2g6NDo2OAogIG1hdGNoIHdpZGVyIHsgcCBpcyBQYXRoID0+IHByaW50ICR7cC5kaXNwbGF5KCl9LCBuIGlzIEludCA9PiBwcmludCAkbiB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eIHVucmVzb2x2ZWQgbmFtZQoKZXJyW2NoZWNrLm5vbi1leGhhdXN0aXZlLW1hdGNoXTogbm9uLWV4aGF1c3RpdmUgbWF0Y2g6IG1pc3NpbmcgbWVtYmVyKHMpIGBJbnRgCiAgcmVsLXVuaW9uLXNjYWxhci1uYXJyb3cueHNoOjQ6NwogIG1hdGNoIHdpZGVyIHsgcCBpcyBQYXRoID0+IHByaW50ICR7cC5kaXNwbGF5KCl9LCBuIGlzIEludCA9PiBwcmludCAkbiB9CiAgICAgICAgXl5eXl4gbm90IGV2ZXJ5IG1lbWJlciBvZiBVbmlvbltJbnQsIFBhdGhdIGlzIGhhbmRsZWQKbm90ZTogaGFuZGxlIGVhY2ggbWlzc2luZyBtZW1iZXIsIG9yIGVuZCB0aGUgbWF0Y2ggd2l0aCBgZWxzZSA9PmAgYXMgdGhlIGRlbGliZXJhdGUgY2F0Y2gtYWxsCg=="
+    },
+    {
+      "name": "rel-sort-key-record",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "1932e82d17303e9af3a8d03346d66f3aad392b13f1464bb18542520ce708efdf",
+      "status": 0,
+      "stdout_b64": "MiAxCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-sort-key-record",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "1932e82d17303e9af3a8d03346d66f3aad392b13f1464bb18542520ce708efdf",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnN0cmVhbS1zb3J0XTogU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgKICByZWwtc29ydC1rZXktcmVjb3JkLnhzaDozOjIxCiAgbGV0IG9yZGVyZWQ9cm93cyB8PiBzb3J0LWJ5IC5wYXRoIHw+IGNvbGxlY3QoKQogICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXiBTb3J0S2V5IGRvZXMgbm90IHN1cHBvcnQgUmVsUGF0aAo="
+    },
+    {
+      "name": "rel-sort-desc",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "f55c278e396889d227c0ad7f1f180e77d63fe752b888d92abab54e0b0c4baf3c",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3BhcnNlLnN0cmVhbS1vcHRpb24tbWlncmF0aW9uXTogc3RydWN0dXJlZCBzdHJlYW0gb3B0aW9ucyB1c2Ugb3JkaW5hcnkgbmFtZWQgYXJndW1lbnRzCiAgcmVsLXNvcnQtZGVzYy54c2g6MjoyNgogIGxldCBzb3J0ZWQ9bmFtZXMgfD4gc29ydCAtLWRlc2NlbmRpbmcgfD4gY29sbGVjdCgpCiAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eXl5eXiByZXBsYWNlIHN0YWdlIGZsYWdzIHdpdGggbmFtZWQgYXJndW1lbnRzCmhlbHA6IHVzZSBuYW1lZCBzdGFnZSBhcmd1bWVudHMgLT4gKGRlc2NlbmRpbmc6IHRydWUpCg=="
+    },
+    {
+      "name": "rel-sort-desc",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "f55c278e396889d227c0ad7f1f180e77d63fe752b888d92abab54e0b0c4baf3c",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGUgYHw+YCBvcGVyYXRvciBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXNvcnQtZGVzYy54c2g6MjoxOAogIGxldCBzb3J0ZWQ9bmFtZXMgfD4gc29ydCAtLWRlc2NlbmRpbmcgfD4gY29sbGVjdCgpCiAgICAgICAgICAgICAgICAgICBeXiB1bnN1cHBvcnRlZAo="
+    },
+    {
+      "name": "rel-with-ext-invalid",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "45c1ab7658a165cd2955ec773537e445a3c62fa9f8d60306bc2bf0e6bf557ac5",
+      "status": 3,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiBwYXRoIGV4dGVuc2lvbnMgY2Fubm90IGNvbnRhaW4gJy8nIG9yIE5VTAogIHJlbC13aXRoLWV4dC1pbnZhbGlkLnhzaDoyOjkKICBwcmludCAke3JlbC53aXRoX2V4dCgiYmFkL3giKX0KICAgICAgICAgIF5eXl5eXl5eXl5eXl5eXl5eXl5eXgplcnI6IHBhdGgtZXh0ZW5zaW9uOiBwYXRoIGV4dGVuc2lvbnMgY2Fubm90IGNvbnRhaW4gJy8nIG9yIE5VTApleGVjdXRhYmxlOiAvd29ya3NwYWNlL3NjcmF0Y2gvNmUzNWFiZDk1YTMyL3Npbmd1bGFyaXR5LWItcXVhbC94dHMtYmluL3hzaAphdCByZWwtd2l0aC1leHQtaW52YWxpZC54c2g6Mjo5LTI6MzAK"
+    },
+    {
+      "name": "rel-with-ext-invalid",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "45c1ab7658a165cd2955ec773537e445a3c62fa9f8d60306bc2bf0e6bf557ac5",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXdpdGgtZXh0LWludmFsaWQueHNoOjI6OQogIHByaW50ICR7cmVsLndpdGhfZXh0KCJiYWQveCIpfQogICAgICAgICAgXl5eXl5eXl5eXl5eXl5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "rel-with-ext-invalid",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "45c1ab7658a165cd2955ec773537e445a3c62fa9f8d60306bc2bf0e6bf557ac5",
+      "status": 3,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiBwYXRoIGV4dGVuc2lvbnMgY2Fubm90IGNvbnRhaW4gJy8nIG9yIE5VTAogIHJlbC13aXRoLWV4dC1pbnZhbGlkLnhzaDoyOjkKICBwcmludCAke3JlbC53aXRoX2V4dCgiYmFkL3giKX0KICAgICAgICAgIF5eXl5eXl5eXl5eXl5eXl5eXl5eXgplcnI6IHBhdGgtZXh0ZW5zaW9uOiBwYXRoIGV4dGVuc2lvbnMgY2Fubm90IGNvbnRhaW4gJy8nIG9yIE5VTApleGVjdXRhYmxlOiAvd29ya3NwYWNlL3NjcmF0Y2gvNmUzNWFiZDk1YTMyL3Npbmd1bGFyaXR5LWItcXVhbC94dHMtYmluL3hzaAphdCByZWwtd2l0aC1leHQtaW52YWxpZC54c2g6Mjo5LTI6MzAK"
+    },
+    {
+      "name": "rel-with-ext-invalid",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "45c1ab7658a165cd2955ec773537e445a3c62fa9f8d60306bc2bf0e6bf557ac5",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXdpdGgtZXh0LWludmFsaWQueHNoOjI6OQogIHByaW50ICR7cmVsLndpdGhfZXh0KCJiYWQveCIpfQogICAgICAgICAgXl5eXl5eXl5eXl5eXl5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "rel-with-ext-named",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "ff76875747cdb26f4c970915dc2269bc187dd203a30e38086b197a7ecf224492",
+      "status": 0,
+      "stdout_b64": "YS9iLngK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-with-ext-named",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "ff76875747cdb26f4c970915dc2269bc187dd203a30e38086b197a7ecf224492",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXdpdGgtZXh0LW5hbWVkLnhzaDoyOjkKICBwcmludCAke3JlbC53aXRoX2V4dChleHQ6IngiKS5kaXNwbGF5KCl9CiAgICAgICAgICBeXl5eXl5eXl5eXl5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQK"
+    },
+    {
+      "name": "rel-with-ext-noext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "fa0823b4a1d1d915fec7bb6b1a2b5ef810f0ddffb5ae1800746580445c31be7b",
+      "status": 0,
+      "stdout_b64": "YS9iIAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-with-ext-noext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "fa0823b4a1d1d915fec7bb6b1a2b5ef810f0ddffb5ae1800746580445c31be7b",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXdpdGgtZXh0LW5vZXh0LnhzaDoyOjkKICBwcmludCAke3JlbC53aXRoX2V4dCgiIikuZGlzcGxheSgpfSAke3JlbC5leHQoKX0KICAgICAgICAgIF5eXl5eXl5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQKCmVyclt6eHNoLnVuc3VwcG9ydGVkXTogdGhpcyBtZXRob2QgaXMgbm90IHN1cHBvcnRlZCBieSB6eHNoIHlldAogIHJlbC13aXRoLWV4dC1ub2V4dC54c2g6MjozOQogIHByaW50ICR7cmVsLndpdGhfZXh0KCIiKS5kaXNwbGF5KCl9ICR7cmVsLmV4dCgpfQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "path-guarded-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "84cb51b3d2340de0fcf05c6a1cf9593ebd37781ddfb6b06ab96065a3ebbd2be5",
+      "status": 0,
+      "stdout_b64": "dHh0IG5vbmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-guarded-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "84cb51b3d2340de0fcf05c6a1cf9593ebd37781ddfb6b06ab96065a3ebbd2be5",
+      "status": 0,
+      "stdout_b64": "dHh0IG5vbmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-guarded-with-ext",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "17f1abdbfd5d640effa56341524e983cba8d7b1c8821f706ae8e7a40163b5f69",
+      "status": 0,
+      "stdout_b64": "YS9iLnggbm9uZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-guarded-with-ext",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "17f1abdbfd5d640effa56341524e983cba8d7b1c8821f706ae8e7a40163b5f69",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiBgP2Agb24gdGhpcyBleHByZXNzaW9uIGlzIG5vdCBzdXBwb3J0ZWQgYnkgenhzaCB5ZXQKICBwYXRoLWd1YXJkZWQtd2l0aC1leHQueHNoOjM6OQogIHByaW50ICR7cD8ud2l0aF9leHQoIngiKT8uZGlzcGxheSgpID8/ICJub25lIn0gJHttaXNzaW5nPy53aXRoX2V4dCgieCIpPy5kaXNwbGF5KCkgPz8gIm5vbmUifQogICAgICAgICAgXl4gdW5zdXBwb3J0ZWQKCmVyclt6eHNoLnVuc3VwcG9ydGVkXTogYD9gIG9uIHRoaXMgZXhwcmVzc2lvbiBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcGF0aC1ndWFyZGVkLXdpdGgtZXh0LnhzaDozOjUwCiAgcHJpbnQgJHtwPy53aXRoX2V4dCgieCIpPy5kaXNwbGF5KCkgPz8gIm5vbmUifSAke21pc3Npbmc/LndpdGhfZXh0KCJ4Iik/LmRpc3BsYXkoKSA/PyAibm9uZSJ9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIHVuc3VwcG9ydGVkCg=="
+    },
+    {
+      "name": "path-with-ext-validated",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "7fd28be2a5fc43955cb0c5ca5a641c7a552c3194bd831182a4c7fd61b643f712",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcGF0aC13aXRoLWV4dC12YWxpZGF0ZWQueHNoOjI6MjEKICBsZXQgcmVuYW1lZDpSZWxQYXRoPXBhdGgud2l0aF9leHQoIngiKQogICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgKbm90ZTogYSBwYXRoIGlzIGEgUmVsUGF0aCBvbmx5IG9uY2UgaXQgaXMga25vd24gdG8gc3RheSBiZW5lYXRoIHdoZXJlIGl0IHN0YXJ0czogdmFsaWRhdGUgaXQgd2l0aCBgLnJlcXVpcmUoUmVsUGF0aCk/YCwgb3Igd3JpdGUgYSBwYXRoIGxpdGVyYWwgd2hlcmUgUmVsUGF0aCBpcyBleHBlY3RlZAoKZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcGF0aC13aXRoLWV4dC12YWxpZGF0ZWQueHNoOjI6MjEKICBsZXQgcmVuYW1lZDpSZWxQYXRoPXBhdGgud2l0aF9leHQoIngiKQogICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgKbm90ZTogYSBwYXRoIGlzIGEgUmVsUGF0aCBvbmx5IG9uY2UgaXQgaXMga25vd24gdG8gc3RheSBiZW5lYXRoIHdoZXJlIGl0IHN0YXJ0czogdmFsaWRhdGUgaXQgd2l0aCBgLnJlcXVpcmUoUmVsUGF0aCk/YCwgb3Igd3JpdGUgYSBwYXRoIGxpdGVyYWwgd2hlcmUgUmVsUGF0aCBpcyBleHBlY3RlZAo="
+    },
+    {
+      "name": "path-with-ext-validated",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "7fd28be2a5fc43955cb0c5ca5a641c7a552c3194bd831182a4c7fd61b643f712",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcGF0aC13aXRoLWV4dC12YWxpZGF0ZWQueHNoOjI6MjEKICBsZXQgcmVuYW1lZDpSZWxQYXRoPXBhdGgud2l0aF9leHQoIngiKQogICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgK"
+    },
+    {
+      "name": "rel-guarded-with-ext-simple",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "4af5efdabd18eb7d3c4563a09b7e617db0281dc61c48545f44c83d310f783f07",
+      "status": 0,
+      "stdout_b64": "YS9iLnggbm9uZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-guarded-with-ext-simple",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "4af5efdabd18eb7d3c4563a09b7e617db0281dc61c48545f44c83d310f783f07",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLWd1YXJkZWQtd2l0aC1leHQtc2ltcGxlLnhzaDozOjcKICBsZXQgYT1yZWw/LndpdGhfZXh0KCJ4IikKICAgICAgICBeXl5eXl5eXl5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQKCmVyclt6eHNoLnVuc3VwcG9ydGVkXTogdGhpcyBtZXRob2QgaXMgbm90IHN1cHBvcnRlZCBieSB6eHNoIHlldAogIHJlbC1ndWFyZGVkLXdpdGgtZXh0LXNpbXBsZS54c2g6NDo3CiAgbGV0IGI9bWlzc2luZz8ud2l0aF9leHQoIngiKQogICAgICAgIF5eXl5eXl5eXl5eXl5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQK"
+    },
+    {
+      "name": "rel-guarded-with-ext-simple",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "4af5efdabd18eb7d3c4563a09b7e617db0281dc61c48545f44c83d310f783f07",
+      "status": 0,
+      "stdout_b64": "YS9iLnggbm9uZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-guarded-with-ext-simple",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "4af5efdabd18eb7d3c4563a09b7e617db0281dc61c48545f44c83d310f783f07",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLWd1YXJkZWQtd2l0aC1leHQtc2ltcGxlLnhzaDozOjcKICBsZXQgYT1yZWw/LndpdGhfZXh0KCJ4IikKICAgICAgICBeXl5eXl5eXl5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQKCmVyclt6eHNoLnVuc3VwcG9ydGVkXTogdGhpcyBtZXRob2QgaXMgbm90IHN1cHBvcnRlZCBieSB6eHNoIHlldAogIHJlbC1ndWFyZGVkLXdpdGgtZXh0LXNpbXBsZS54c2g6NDo3CiAgbGV0IGI9bWlzc2luZz8ud2l0aF9leHQoIngiKQogICAgICAgIF5eXl5eXl5eXl5eXl5eXl5eXl5eXl4gdW5zdXBwb3J0ZWQK"
+    },
+    {
+      "name": "path-guarded-with-ext-simple",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "f97a49e812d742702127475fae84054104ca791ef4dc75b6fbb384e1948cd10a",
+      "status": 0,
+      "stdout_b64": "YS9iLnggbm9uZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-guarded-with-ext-simple",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "f97a49e812d742702127475fae84054104ca791ef4dc75b6fbb384e1948cd10a",
+      "status": 0,
+      "stdout_b64": "YS9iLnggbm9uZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-sort-desc-named",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "d8ef929b52b400fe8a98d879c45336cd3bff78b93b27b318d05aafabbd5ba6f3",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLm5hbWVkLWFyZ106IHVua25vd24gbmFtZWQgcGFyYW1ldGVyIGBkZXNjZW5kaW5nYAogIHJlbC1zb3J0LWRlc2MtbmFtZWQueHNoOjI6MjYKICBsZXQgc29ydGVkPW5hbWVzIHw+IHNvcnQoZGVzY2VuZGluZzp0cnVlKSB8PiBjb2xsZWN0KCkKICAgICAgICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXl5eIHVua25vd24gbmFtZWQgcGFyYW1ldGVyIGBkZXNjZW5kaW5nYAo="
+    },
+    {
+      "name": "rel-sort-desc-named",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "d8ef929b52b400fe8a98d879c45336cd3bff78b93b27b318d05aafabbd5ba6f3",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGUgYHw+YCBvcGVyYXRvciBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXNvcnQtZGVzYy1uYW1lZC54c2g6MjoxOAogIGxldCBzb3J0ZWQ9bmFtZXMgfD4gc29ydChkZXNjZW5kaW5nOnRydWUpIHw+IGNvbGxlY3QoKQogICAgICAgICAgICAgICAgICAgXl4gdW5zdXBwb3J0ZWQK"
+    },
+    {
+      "name": "rel-union-source-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "00b9e382ef9cee30de8f3efab1bb67417078a8a92f34bbeffce4872c276c0742",
+      "status": 0,
+      "stdout_b64": "YS9iCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-source-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "00b9e382ef9cee30de8f3efab1bb67417078a8a92f34bbeffce4872c276c0742",
+      "status": 0,
+      "stdout_b64": "YS9iCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-type-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "ddde01ffdd4f7c2061f1403c5e7033d9be6cc7855d7011eb0ef967922f7b17e7",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IGBSZWxQYXRoYCBpcyBub3QgYSBtZW1iZXIgb2YgVW5pb25bUGF0aCwgSW50XQogIHJlbC11bmlvbi10eXBlLXRlc3QueHNoOjM6MTkKICBwcmludCAke2Nob2ljZSBpcyBSZWxQYXRofQogICAgICAgICAgICAgICAgICAgIF5eXl5eXl4gYFJlbFBhdGhgIGlzIG5vdCBhIG1lbWJlciBvZiBVbmlvbltQYXRoLCBJbnRdCg=="
+    },
+    {
+      "name": "rel-union-type-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "ddde01ffdd4f7c2061f1403c5e7033d9be6cc7855d7011eb0ef967922f7b17e7",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IGBSZWxQYXRoYCBpcyBub3QgYSBtZW1iZXIgb2YgVW5pb25bUGF0aCwgSW50XQogIHJlbC11bmlvbi10eXBlLXRlc3QueHNoOjM6MTkKICBwcmludCAke2Nob2ljZSBpcyBSZWxQYXRofQogICAgICAgICAgICAgICAgICAgIF5eXl5eXl4gYFJlbFBhdGhgIGlzIG5vdCBhIG1lbWJlciBvZiBVbmlvbltQYXRoLCBJbnRdCg=="
+    },
+    {
+      "name": "rel-union-type-test",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "ddde01ffdd4f7c2061f1403c5e7033d9be6cc7855d7011eb0ef967922f7b17e7",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IGBSZWxQYXRoYCBpcyBub3QgYSBtZW1iZXIgb2YgVW5pb25bUGF0aCwgSW50XQogIHJlbC11bmlvbi10eXBlLXRlc3QueHNoOjM6MTkKICBwcmludCAke2Nob2ljZSBpcyBSZWxQYXRofQogICAgICAgICAgICAgICAgICAgIF5eXl5eXl4gYFJlbFBhdGhgIGlzIG5vdCBhIG1lbWJlciBvZiBVbmlvbltQYXRoLCBJbnRdCg=="
+    },
+    {
+      "name": "rel-union-type-test",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "ddde01ffdd4f7c2061f1403c5e7033d9be6cc7855d7011eb0ef967922f7b17e7",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IGBSZWxQYXRoYCBpcyBub3QgYSBtZW1iZXIgb2YgVW5pb25bUGF0aCwgSW50XQogIHJlbC11bmlvbi10eXBlLXRlc3QueHNoOjM6MTkKICBwcmludCAke2Nob2ljZSBpcyBSZWxQYXRofQogICAgICAgICAgICAgICAgICAgIF5eXl5eXl4gYFJlbFBhdGhgIGlzIG5vdCBhIG1lbWJlciBvZiBVbmlvbltQYXRoLCBJbnRdCg=="
+    },
+    {
+      "name": "rel-map-union-control",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "44100955edad4ae8329e37ab4fe94ea9cd1d4c78decba5f38caafeff99b74586",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-map-union-control",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "44100955edad4ae8329e37ab4fe94ea9cd1d4c78decba5f38caafeff99b74586",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-mutation-control",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "04bcb2d2e0b6cacc57e660104c311e4d7922e66a7f020ec814fd399ba502b3e1",
+      "status": 0,
+      "stdout_b64": "MyAvb3V0c2lkZSAyIGIK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-mutation-control",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "04bcb2d2e0b6cacc57e660104c311e4d7922e66a7f020ec814fd399ba502b3e1",
+      "status": 0,
+      "stdout_b64": "MyAvb3V0c2lkZSAyIGIK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-bounded-list-control",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "00900690a062be87040336c56b66296edff35769536a7a00067c7ea1370ea33e",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-bounded-list-control",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "00900690a062be87040336c56b66296edff35769536a7a00067c7ea1370ea33e",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-optional-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "396a2ce1fc244a43ef2cc3a42459277bdba6778ee80258edbb35fc1da72df751",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-optional-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "396a2ce1fc244a43ef2cc3a42459277bdba6778ee80258edbb35fc1da72df751",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW9wdGlvbmFsLXVuaW9uLnhzaDozOjM0CiAgbGV0IG1heWJlOlVuaW9uW1N0cixMaXN0W1BhdGhdXT89cmVscwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl4gZXhwZWN0ZWQgVW5pb25bU3RyLCBMaXN0W1BhdGhdXT8sIGZvdW5kIExpc3RbUmVsUGF0aF0K"
+    },
+    {
+      "name": "rel-optional-union",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "396a2ce1fc244a43ef2cc3a42459277bdba6778ee80258edbb35fc1da72df751",
+      "status": 0,
+      "stdout_b64": "Mgo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-optional-union",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "396a2ce1fc244a43ef2cc3a42459277bdba6778ee80258edbb35fc1da72df751",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW9wdGlvbmFsLXVuaW9uLnhzaDozOjM0CiAgbGV0IG1heWJlOlVuaW9uW1N0cixMaXN0W1BhdGhdXT89cmVscwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl4gZXhwZWN0ZWQgVW5pb25bU3RyLCBMaXN0W1BhdGhdXT8sIGZvdW5kIExpc3RbUmVsUGF0aF0K"
+    },
+    {
+      "name": "rel-optional-union-inverse",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "0f1dc6a0209d333c2e72f7408fb7a3de600ff9b2bd0226838781cde3250de291",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW9wdGlvbmFsLXVuaW9uLWludmVyc2UueHNoOjI6MzcKICBsZXQgbWF5YmU6VW5pb25bU3RyLExpc3RbUmVsUGF0aF1dPz1wYXRocwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtSZWxQYXRoXV0/LCBmb3VuZCBMaXN0W1BhdGhdCg=="
+    },
+    {
+      "name": "rel-optional-union-inverse",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "0f1dc6a0209d333c2e72f7408fb7a3de600ff9b2bd0226838781cde3250de291",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW9wdGlvbmFsLXVuaW9uLWludmVyc2UueHNoOjI6MzcKICBsZXQgbWF5YmU6VW5pb25bU3RyLExpc3RbUmVsUGF0aF1dPz1wYXRocwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtSZWxQYXRoXV0/LCBmb3VuZCBMaXN0W1BhdGhdCg=="
+    },
+    {
+      "name": "rel-optional-source-union",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "741f422ad1d9fce102ccef4f747400e0c03800a21f493074b8a87bd2f14e9301",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW9wdGlvbmFsLXNvdXJjZS11bmlvbi54c2g6MzozNAogIGxldCBtYXliZTpVbmlvbltTdHIsTGlzdFtQYXRoXV0/PXJlbHMKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtQYXRoXV0/LCBmb3VuZCBMaXN0W1JlbFBhdGhdPwo="
+    },
+    {
+      "name": "rel-optional-source-union",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "741f422ad1d9fce102ccef4f747400e0c03800a21f493074b8a87bd2f14e9301",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW9wdGlvbmFsLXNvdXJjZS11bmlvbi54c2g6MzozNAogIGxldCBtYXliZTpVbmlvbltTdHIsTGlzdFtQYXRoXV0/PXJlbHMKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eIGV4cGVjdGVkIFVuaW9uW1N0ciwgTGlzdFtQYXRoXV0/LCBmb3VuZCBMaXN0W1JlbFBhdGhdPwo="
+    },
+    {
+      "name": "rel-sort-record",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "d113c191ee4bc42994f48e0aae8d9aacf8839e53d981e3eaeaf815a25f1f02f5",
+      "status": 0,
+      "stdout_b64": "MiAxCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-sort-record",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "d113c191ee4bc42994f48e0aae8d9aacf8839e53d981e3eaeaf815a25f1f02f5",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiBhIHNvcnQga2V5IG9mIHRoaXMgdHlwZSBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXNvcnQtcmVjb3JkLnhzaDozOjIxCiAgbGV0IG9yZGVyZWQ9cm93cyB8PiBzb3J0IHw+IGNvbGxlY3QoKQogICAgICAgICAgICAgICAgICAgICAgXl5eXiB1bnN1cHBvcnRlZAo="
+    },
+    {
+      "name": "rel-sort-record",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "d113c191ee4bc42994f48e0aae8d9aacf8839e53d981e3eaeaf815a25f1f02f5",
+      "status": 0,
+      "stdout_b64": "MiAxCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-sort-record",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "d113c191ee4bc42994f48e0aae8d9aacf8839e53d981e3eaeaf815a25f1f02f5",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiBhIHNvcnQga2V5IG9mIHRoaXMgdHlwZSBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXNvcnQtcmVjb3JkLnhzaDozOjIxCiAgbGV0IG9yZGVyZWQ9cm93cyB8PiBzb3J0IHw+IGNvbGxlY3QoKQogICAgICAgICAgICAgICAgICAgICAgXl5eXiB1bnN1cHBvcnRlZAo="
+    },
+    {
+      "name": "rel-sort-optional-refusal",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "c866ab212a5f8aa562a98869b7bbde07f3e7cca3cdb64543cce6158c2a7af5fb",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnN0cmVhbS1zb3J0XTogU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGg/CiAgcmVsLXNvcnQtb3B0aW9uYWwtcmVmdXNhbC54c2g6MjoyMQogIGxldCBzb3J0ZWQ9cGF0aHMgfD4gc29ydCB8PiBjb2xsZWN0KCkKICAgICAgICAgICAgICAgICAgICAgIF5eXl4gU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGg/Cg=="
+    },
+    {
+      "name": "rel-sort-optional-refusal",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "c866ab212a5f8aa562a98869b7bbde07f3e7cca3cdb64543cce6158c2a7af5fb",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnN0cmVhbS1zb3J0XTogU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGg/CiAgcmVsLXNvcnQtb3B0aW9uYWwtcmVmdXNhbC54c2g6MjoyMQogIGxldCBzb3J0ZWQ9cGF0aHMgfD4gc29ydCB8PiBjb2xsZWN0KCkKICAgICAgICAgICAgICAgICAgICAgIF5eXl4gU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGg/Cg=="
+    },
+    {
+      "name": "path-sort-record-control",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "dcd26a360de1dcc440b10e3ba51f0cf499b7fa824796613af54363ac7f2c529c",
+      "status": 0,
+      "stdout_b64": "MiAxCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-sort-record-control",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "dcd26a360de1dcc440b10e3ba51f0cf499b7fa824796613af54363ac7f2c529c",
+      "status": 0,
+      "stdout_b64": "MiAxCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-parent-direct",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "a4e6e3e91f29f73663ffe5b31f1f1b16e9f69da09737aef2acaf039036e4c819",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-parent-direct",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "a4e6e3e91f29f73663ffe5b31f1f1b16e9f69da09737aef2acaf039036e4c819",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-direct",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "fbb2601ac70dd8a65691ab49d534f7b4a3d5b9def6823de1f146bac77e832b5b",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-direct",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "fbb2601ac70dd8a65691ab49d534f7b4a3d5b9def6823de1f146bac77e832b5b",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-normalize-direct",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "c406a90776c9f7c1e34aa6fa8c1035d1389334b476034c92dc6896d69c51d478",
+      "status": 0,
+      "stdout_b64": "YS9jL2QK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-normalize-direct",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "c406a90776c9f7c1e34aa6fa8c1035d1389334b476034c92dc6896d69c51d478",
+      "status": 0,
+      "stdout_b64": "YS9jL2QK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-guard-present",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "ba034e2b2650e82dee3d1ef5948ef86a8bccd20019b9086a65f60e04cc0656f2",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-guard-present",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "ba034e2b2650e82dee3d1ef5948ef86a8bccd20019b9086a65f60e04cc0656f2",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-guard-null",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "328a9388ee2e9815257710caddff6f2e622380e57c5376dd9dd807f8bb265f00",
+      "status": 0,
+      "stdout_b64": "bWlzc2luZwo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-guard-null",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "328a9388ee2e9815257710caddff6f2e622380e57c5376dd9dd807f8bb265f00",
+      "status": 0,
+      "stdout_b64": "bWlzc2luZwo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-parent-guard-present",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "83e6ae198a71b11acdff77768a2d4690815368bed0cc0c528d1872890968fb5d",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-parent-guard-present",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "83e6ae198a71b11acdff77768a2d4690815368bed0cc0c528d1872890968fb5d",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-parent-guard-null",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "7baceb2dc4730599a68d3fb701dd0aab630e431971623d536560c0dc3c3dfcec",
+      "status": 0,
+      "stdout_b64": "bWlzc2luZwo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-parent-guard-null",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "7baceb2dc4730599a68d3fb701dd0aab630e431971623d536560c0dc3c3dfcec",
+      "status": 0,
+      "stdout_b64": "bWlzc2luZwo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-normalize-guard",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "06e9df9a2967126fe31073e646ac4bb96c723f3537d1e6a84091662870ee7053",
+      "status": 0,
+      "stdout_b64": "YS9jIG1pc3NpbmcK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-normalize-guard",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "06e9df9a2967126fe31073e646ac4bb96c723f3537d1e6a84091662870ee7053",
+      "status": 0,
+      "stdout_b64": "YS9jIG1pc3NpbmcK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-normalize-guard",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "92fa8417e623f8ab4d02bc98fc5405ad9017fe66db2476c664f99402b1d5e694",
+      "status": 0,
+      "stdout_b64": "YS9jIG1pc3NpbmcK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "path-normalize-guard",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "92fa8417e623f8ab4d02bc98fc5405ad9017fe66db2476c664f99402b1d5e694",
+      "status": 0,
+      "stdout_b64": "YS9jIG1pc3NpbmcK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-ref-proof",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "26008d981d943f5d0d88e818dd76ebdd5c2c4b4499c2ba09fc18b8ed5a4c61e4",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-ref-proof",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "26008d981d943f5d0d88e818dd76ebdd5c2c4b4499c2ba09fc18b8ed5a4c61e4",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-result",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "83a682b307dea8cc31563c7e1aa3dc195ce6e7a76b05f4c3533dc3029a95c834",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-result",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "83a682b307dea8cc31563c7e1aa3dc195ce6e7a76b05f4c3533dc3029a95c834",
+      "status": 0,
+      "stdout_b64": "eAo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-name-parent",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "8a42fe40557fa2e467b16b65d5c0d320225b628e7fcb62d2922049c84aab1441",
+      "status": 0,
+      "stdout_b64": "c2hhcmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-name-parent",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "8a42fe40557fa2e467b16b65d5c0d320225b628e7fcb62d2922049c84aab1441",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMDogYmFkIHBhdGggb3BlcmF0aW9uCmVycjogenhzaCBpbnRlcm5hbCBlcnJvcjogdGhlIGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uCg=="
+    },
+    {
+      "name": "rel-validated-name-parent",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "8a42fe40557fa2e467b16b65d5c0d320225b628e7fcb62d2922049c84aab1441",
+      "status": 0,
+      "stdout_b64": "c2hhcmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-name-parent",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "8a42fe40557fa2e467b16b65d5c0d320225b628e7fcb62d2922049c84aab1441",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMDogYmFkIHBhdGggb3BlcmF0aW9uCmVycjogenhzaCBpbnRlcm5hbCBlcnJvcjogdGhlIGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uCg=="
+    },
+    {
+      "name": "rel-validated-name-normalize",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "8dc248e27679d112bcd4fd55f02e5779e95a4a396d255f24a4e6113e601b4484",
+      "status": 0,
+      "stdout_b64": "YS9jCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-name-normalize",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "8dc248e27679d112bcd4fd55f02e5779e95a4a396d255f24a4e6113e601b4484",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMDogYmFkIHBhdGggb3BlcmF0aW9uCmVycjogenhzaCBpbnRlcm5hbCBlcnJvcjogdGhlIGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uCg=="
+    },
+    {
+      "name": "rel-validated-name-normalize",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "8dc248e27679d112bcd4fd55f02e5779e95a4a396d255f24a4e6113e601b4484",
+      "status": 0,
+      "stdout_b64": "YS9jCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-name-normalize",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "8dc248e27679d112bcd4fd55f02e5779e95a4a396d255f24a4e6113e601b4484",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMDogYmFkIHBhdGggb3BlcmF0aW9uCmVycjogenhzaCBpbnRlcm5hbCBlcnJvcjogdGhlIGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uCg=="
+    },
+    {
+      "name": "rel-validated-name-type",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "f327edaffb24f38b598d4a15b915c190190a25d76c82b1443a1517776c0533bc",
+      "status": 0,
+      "stdout_b64": "c2hhcmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-name-type",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "f327edaffb24f38b598d4a15b915c190190a25d76c82b1443a1517776c0533bc",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMDogY29weSBiZXR3ZWVuIGRpZmZlcmVudCB0eXBlcwplcnI6IHp4c2ggaW50ZXJuYWwgZXJyb3I6IHRoZSBpbmRleGVkIHByb2dyYW0gZmFpbGVkIHZlcmlmaWNhdGlvbgo="
+    },
+    {
+      "name": "rel-validated-name-display",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "e2dcfff20af3484ba5f39fb137f42dbafc7d0da784652485eb6d17d10a8f76e2",
+      "status": 0,
+      "stdout_b64": "c2hhcmUvZG9jCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-name-display",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "e2dcfff20af3484ba5f39fb137f42dbafc7d0da784652485eb6d17d10a8f76e2",
+      "status": 0,
+      "stdout_b64": "c2hhcmUvZG9jCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-if-let",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "9e3764fdd396c1f9cf8e1a1efbafea88f50c2db398b56e63eea004fe04cb70b7",
+      "status": 0,
+      "stdout_b64": "c2hhcmUvZG9jCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-validated-if-let",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "9e3764fdd396c1f9cf8e1a1efbafea88f50c2db398b56e63eea004fe04cb70b7",
+      "status": 0,
+      "stdout_b64": "c2hhcmUvZG9jCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-guard-known-parent",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "860bb98716eefaba86a2dedad27a24bc2d7f61eeaff7605dd4776dc2517df0a3",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NvbXBhY3QuaW5kZXhlZC1idWlsZF06IGluZGV4ZWQgSVIgY291bGQgbm90IGVuY29kZSBgZnVsbF9pcl92ZXJpZmljYXRpb25gOiBncm91bmQgcHJvZHVjZXIgdmFsdWUgZGlzYWdyZWVzIHdpdGggaXRzIGNoZWNrZWQgY29udHJhY3QKICByZWwtZ3VhcmQta25vd24tcGFyZW50LnhzaDoxOjEKICBwcm9jIGNob29zZShjb21wdXRlZDpQYXRoKS0+UmVsUGF0aD8geyBndWFyZCBjb21wdXRlZCBpcyBSZWxQYXRoIGVsc2Uge3JldHVybiBudWxsfTsgY29tcHV0ZWQucGFyZW50KCkgfQogIF4gaW5kZXhlZCBJUiBjb3VsZCBub3QgZW5jb2RlIGBmdWxsX2lyX3ZlcmlmaWNhdGlvbmA6IGdyb3VuZCBwcm9kdWNlciB2YWx1ZSBkaXNhZ3JlZXMgd2l0aCBpdHMgY2hlY2tlZCBjb250cmFjdAo="
+    },
+    {
+      "name": "rel-guard-known-parent",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "860bb98716eefaba86a2dedad27a24bc2d7f61eeaff7605dd4776dc2517df0a3",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAxLCBpbnN0cnVjdGlvbiA5OiBiYWQgcGF0aCBvcGVyYXRpb24KZXJyOiB6eHNoIGludGVybmFsIGVycm9yOiB0aGUgaW5kZXhlZCBwcm9ncmFtIGZhaWxlZCB2ZXJpZmljYXRpb24K"
+    },
+    {
+      "name": "rel-parent-field-projection",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "eafa6bed06e8f620a354dcc1e20150451632fdd14f5e2d69c85e07c86fbde087",
+      "status": 0,
+      "stdout_b64": "c2hhcmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-field-projection",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "eafa6bed06e8f620a354dcc1e20150451632fdd14f5e2d69c85e07c86fbde087",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMzogYmFkIHVud3JhcAplcnI6IHp4c2ggaW50ZXJuYWwgZXJyb3I6IHRoZSBpbmRleGVkIHByb2dyYW0gZmFpbGVkIHZlcmlmaWNhdGlvbgo="
+    },
+    {
+      "name": "rel-parent-field-projection",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "eafa6bed06e8f620a354dcc1e20150451632fdd14f5e2d69c85e07c86fbde087",
+      "status": 0,
+      "stdout_b64": "c2hhcmUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-field-projection",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "eafa6bed06e8f620a354dcc1e20150451632fdd14f5e2d69c85e07c86fbde087",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMzogYmFkIHVud3JhcAplcnI6IHp4c2ggaW50ZXJuYWwgZXJyb3I6IHRoZSBpbmRleGVkIHByb2dyYW0gZmFpbGVkIHZlcmlmaWNhdGlvbgo="
+    },
+    {
+      "name": "rel-parent-no-validation",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "b0f55e8633b080576454ab671509b3f1b73ca5d5834e7ac78247a423b000084a",
+      "status": 0,
+      "stdout_b64": "L2Zvbwo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-parent-no-validation",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "b0f55e8633b080576454ab671509b3f1b73ca5d5834e7ac78247a423b000084a",
+      "status": 0,
+      "stdout_b64": "L2Zvbwo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-normalize-proof-false",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "27a1c08834957d29055e0577954d119fb3ecb9064f6f3f046ee0db5890e314f3",
+      "status": 0,
+      "stdout_b64": "b3V0c2lkZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-normalize-proof-false",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "27a1c08834957d29055e0577954d119fb3ecb9064f6f3f046ee0db5890e314f3",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMDogYmFkIHBhdGggb3BlcmF0aW9uCmVycjogenhzaCBpbnRlcm5hbCBlcnJvcjogdGhlIGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uCg=="
+    },
+    {
+      "name": "rel-normalize-proof-false",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "27a1c08834957d29055e0577954d119fb3ecb9064f6f3f046ee0db5890e314f3",
+      "status": 0,
+      "stdout_b64": "b3V0c2lkZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-normalize-proof-false",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "27a1c08834957d29055e0577954d119fb3ecb9064f6f3f046ee0db5890e314f3",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxMDogYmFkIHBhdGggb3BlcmF0aW9uCmVycjogenhzaCBpbnRlcm5hbCBlcnJvcjogdGhlIGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uCg=="
+    },
+    {
+      "name": "rel-optional-path-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "bb2f13667cb2d2bbd31261209e334aac2f081f1f0927aedab91b121025e74914",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IHR5cGUgcGF0dGVybnMgcmVxdWlyZSBhIGR5bmFtaWMgdmFsdWUKICByZWwtb3B0aW9uYWwtcGF0aC10ZXN0LnhzaDoyOjEyCiAgaWYgaXRlbSBpcyBSZWxQYXRoIHsgcHJpbnQgJHtpdGVtLnBhcmVudCgpfSB9CiAgICAgICAgICAgICBeXl5eXl5eIHR5cGUgcGF0dGVybnMgcmVxdWlyZSBhIGR5bmFtaWMgdmFsdWUK"
+    },
+    {
+      "name": "rel-optional-path-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "bb2f13667cb2d2bbd31261209e334aac2f081f1f0927aedab91b121025e74914",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IHR5cGUgcGF0dGVybnMgcmVxdWlyZSBhIGR5bmFtaWMgdmFsdWUKICByZWwtb3B0aW9uYWwtcGF0aC10ZXN0LnhzaDoyOjEyCiAgaWYgaXRlbSBpcyBSZWxQYXRoIHsgcHJpbnQgJHtpdGVtLnBhcmVudCgpfSB9CiAgICAgICAgICAgICBeXl5eXl5eIHR5cGUgcGF0dGVybnMgcmVxdWlyZSBhIGR5bmFtaWMgdmFsdWUKCmVycltjaGVjay5vcHRpb25hbC1tZXRob2RdOiBtZXRob2QgYHBhcmVudGAgbmVlZHMgYSBwcmVzZW50IHZhbHVlLCBmb3VuZCBQYXRoPwogIHJlbC1vcHRpb25hbC1wYXRoLXRlc3QueHNoOjI6MzAKICBpZiBpdGVtIGlzIFJlbFBhdGggeyBwcmludCAke2l0ZW0ucGFyZW50KCl9IH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eXl5eXl4gdXNlIGA/LnBhcmVudCguLi4pYCBvciB0ZXN0IGZvciBudWxsIGJlZm9yZSBjYWxsaW5nIGEgUGF0aCBtZXRob2QK"
+    },
+    {
+      "name": "rel-optional-field-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "cbf87215b8941f84b53fc4877aba19ce5dcd77e80ae67cbd8d5e14a93ef7560d",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IHR5cGUgcGF0dGVybnMgcmVxdWlyZSBhIGR5bmFtaWMgdmFsdWUKICByZWwtb3B0aW9uYWwtZmllbGQtdGVzdC54c2g6MzoxNgogIGlmIHJvdy5wYXRoIGlzIFJlbFBhdGggeyBwcmludCAke3Jvdy5wYXRoLnBhcmVudCgpfSB9CiAgICAgICAgICAgICAgICAgXl5eXl5eXiB0eXBlIHBhdHRlcm5zIHJlcXVpcmUgYSBkeW5hbWljIHZhbHVlCg=="
+    },
+    {
+      "name": "rel-optional-field-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "cbf87215b8941f84b53fc4877aba19ce5dcd77e80ae67cbd8d5e14a93ef7560d",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnBhdHRlcm4tdHlwZV06IHR5cGUgcGF0dGVybnMgcmVxdWlyZSBhIGR5bmFtaWMgdmFsdWUKICByZWwtb3B0aW9uYWwtZmllbGQtdGVzdC54c2g6MzoxNgogIGlmIHJvdy5wYXRoIGlzIFJlbFBhdGggeyBwcmludCAke3Jvdy5wYXRoLnBhcmVudCgpfSB9CiAgICAgICAgICAgICAgICAgXl5eXl5eXiB0eXBlIHBhdHRlcm5zIHJlcXVpcmUgYSBkeW5hbWljIHZhbHVlCgplcnJbY2hlY2sub3B0aW9uYWwtbWV0aG9kXTogbWV0aG9kIGBwYXJlbnRgIG5lZWRzIGEgcHJlc2VudCB2YWx1ZSwgZm91bmQgUGF0aD8KICByZWwtb3B0aW9uYWwtZmllbGQtdGVzdC54c2g6MzozNAogIGlmIHJvdy5wYXRoIGlzIFJlbFBhdGggeyBwcmludCAke3Jvdy5wYXRoLnBhcmVudCgpfSB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXl5eXl5eXl4gdXNlIGA/LnBhcmVudCguLi4pYCBvciB0ZXN0IGZvciBudWxsIGJlZm9yZSBjYWxsaW5nIGEgUGF0aCBtZXRob2QK"
+    },
+    {
+      "name": "rel-index-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "2ae5ffa230d28ff897962d19d2103b1561d1a36d80cc8bb91744cbf685939d1a",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-index-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "2ae5ffa230d28ff897962d19d2103b1561d1a36d80cc8bb91744cbf685939d1a",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-map-index-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "86469884cd7d423f5b4fcafb978742bdeff137e1d15fcc32c788102067266fb4",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-map-index-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "86469884cd7d423f5b4fcafb978742bdeff137e1d15fcc32c788102067266fb4",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-field-reassign-after-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "2e48e3fbeb7be7bea11ce48ef7536295da005e4448da47d9c8196569f6506b53",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLWZpZWxkLXJlYXNzaWduLWFmdGVyLXRlc3QueHNoOjM6NjAKICBpZiByb3cucGF0aCBpcyBSZWxQYXRoIHsgcm93LnBhdGg9cCIvZXRjIjsgbGV0IGJhZDpSZWxQYXRoPXJvdy5wYXRoOyBwcmludCAkYmFkIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgKbm90ZTogYSBwYXRoIGlzIGEgUmVsUGF0aCBvbmx5IG9uY2UgaXQgaXMga25vd24gdG8gc3RheSBiZW5lYXRoIHdoZXJlIGl0IHN0YXJ0czogdmFsaWRhdGUgaXQgd2l0aCBgLnJlcXVpcmUoUmVsUGF0aCk/YCwgb3Igd3JpdGUgYSBwYXRoIGxpdGVyYWwgd2hlcmUgUmVsUGF0aCBpcyBleHBlY3RlZAo="
+    },
+    {
+      "name": "rel-field-reassign-after-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "2e48e3fbeb7be7bea11ce48ef7536295da005e4448da47d9c8196569f6506b53",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLWZpZWxkLXJlYXNzaWduLWFmdGVyLXRlc3QueHNoOjM6NjAKICBpZiByb3cucGF0aCBpcyBSZWxQYXRoIHsgcm93LnBhdGg9cCIvZXRjIjsgbGV0IGJhZDpSZWxQYXRoPXJvdy5wYXRoOyBwcmludCAkYmFkIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgK"
+    },
+    {
+      "name": "rel-local-reassign-after-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "f3ee22b08c71c05880544c39fd3945faaa69db921f1c040118f206cf7c959ec6",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLWxvY2FsLXJlYXNzaWduLWFmdGVyLXRlc3QueHNoOjI6NjAKICBpZiBjb21wdXRlZCBpcyBSZWxQYXRoIHsgY29tcHV0ZWQ9cCIvZXRjIjsgbGV0IGJhZDpSZWxQYXRoPWNvbXB1dGVkOyBwcmludCAkYmFkIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgKbm90ZTogYSBwYXRoIGlzIGEgUmVsUGF0aCBvbmx5IG9uY2UgaXQgaXMga25vd24gdG8gc3RheSBiZW5lYXRoIHdoZXJlIGl0IHN0YXJ0czogdmFsaWRhdGUgaXQgd2l0aCBgLnJlcXVpcmUoUmVsUGF0aCk/YCwgb3Igd3JpdGUgYSBwYXRoIGxpdGVyYWwgd2hlcmUgUmVsUGF0aCBpcyBleHBlY3RlZAo="
+    },
+    {
+      "name": "rel-local-reassign-after-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "f3ee22b08c71c05880544c39fd3945faaa69db921f1c040118f206cf7c959ec6",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLWxvY2FsLXJlYXNzaWduLWFmdGVyLXRlc3QueHNoOjI6NjAKICBpZiBjb21wdXRlZCBpcyBSZWxQYXRoIHsgY29tcHV0ZWQ9cCIvZXRjIjsgbGV0IGJhZDpSZWxQYXRoPWNvbXB1dGVkOyBwcmludCAkYmFkIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIGV4cGVjdGVkIFJlbFBhdGgsIGZvdW5kIFBhdGgK"
+    },
+    {
+      "name": "rel-proc-narrow",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "d6df07ddb1583973ceee05b8f2572bf8765d6e791c2f82a8077940ad347c2751",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-proc-narrow",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "d6df07ddb1583973ceee05b8f2572bf8765d6e791c2f82a8077940ad347c2751",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAxLCBpbnN0cnVjdGlvbiA2OiBiYWQgcGF0aCBvcGVyYXRpb24KZXJyOiB6eHNoIGludGVybmFsIGVycm9yOiB0aGUgaW5kZXhlZCBwcm9ncmFtIGZhaWxlZCB2ZXJpZmljYXRpb24K"
+    },
+    {
+      "name": "rel-proc-narrow",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "d6df07ddb1583973ceee05b8f2572bf8765d6e791c2f82a8077940ad347c2751",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-proc-narrow",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "d6df07ddb1583973ceee05b8f2572bf8765d6e791c2f82a8077940ad347c2751",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAxLCBpbnN0cnVjdGlvbiA2OiBiYWQgcGF0aCBvcGVyYXRpb24KZXJyOiB6eHNoIGludGVybmFsIGVycm9yOiB0aGUgaW5kZXhlZCBwcm9ncmFtIGZhaWxlZCB2ZXJpZmljYXRpb24K"
+    },
+    {
+      "name": "rel-nested-field-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "c6e4024be627db63ccc4ad0a410b571dca6eb72d668c88475e02035551ecbee3",
+      "status": 0,
+      "stdout_b64": "YS9iCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-nested-field-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "c6e4024be627db63ccc4ad0a410b571dca6eb72d668c88475e02035551ecbee3",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxNjogYmFkIHVud3JhcAplcnI6IHp4c2ggaW50ZXJuYWwgZXJyb3I6IHRoZSBpbmRleGVkIHByb2dyYW0gZmFpbGVkIHZlcmlmaWNhdGlvbgo="
+    },
+    {
+      "name": "rel-nested-field-test",
+      "engine": "rust",
+      "forced": true,
+      "source_sha256": "c6e4024be627db63ccc4ad0a410b571dca6eb72d668c88475e02035551ecbee3",
+      "status": 0,
+      "stdout_b64": "YS9iCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-nested-field-test",
+      "engine": "post218",
+      "forced": true,
+      "source_sha256": "c6e4024be627db63ccc4ad0a410b571dca6eb72d668c88475e02035551ecbee3",
+      "status": 70,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAwLCBpbnN0cnVjdGlvbiAxNjogYmFkIHVud3JhcAplcnI6IHp4c2ggaW50ZXJuYWwgZXJyb3I6IHRoZSBpbmRleGVkIHByb2dyYW0gZmFpbGVkIHZlcmlmaWNhdGlvbgo="
+    },
+    {
+      "name": "rel-optional-combined-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "7946eba33ad5cf0f0f9a7c57e59e641db76f077cdb2475211348871f958bdd71",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-optional-combined-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "7946eba33ad5cf0f0f9a7c57e59e641db76f077cdb2475211348871f958bdd71",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-optional-field-combined-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "438505dd9c58c36b1e05b67d92f42c6754291ec0505375f7353a7a74698819b0",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-optional-field-combined-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "438505dd9c58c36b1e05b67d92f42c6754291ec0505375f7353a7a74698819b0",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-index-binding-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "c6a8655a91a80742a3b8593cb3a98c83d23ef55e75b6ada8da6128c61cce09cd",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLWluZGV4LWJpbmRpbmctdGVzdC54c2g6Mjo0NwogIGlmIHBhdGhzWzBdIGlzIFJlbFBhdGggeyBsZXQgcmVsYXRpdmU6UmVsUGF0aD1wYXRoc1swXTsgcHJpbnQgJHtyZWxhdGl2ZS5wYXJlbnQoKX0gfQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXl5eXiBleHBlY3RlZCBSZWxQYXRoLCBmb3VuZCBQYXRoCm5vdGU6IGEgcGF0aCBpcyBhIFJlbFBhdGggb25seSBvbmNlIGl0IGlzIGtub3duIHRvIHN0YXkgYmVuZWF0aCB3aGVyZSBpdCBzdGFydHM6IHZhbGlkYXRlIGl0IHdpdGggYC5yZXF1aXJlKFJlbFBhdGgpP2AsIG9yIHdyaXRlIGEgcGF0aCBsaXRlcmFsIHdoZXJlIFJlbFBhdGggaXMgZXhwZWN0ZWQK"
+    },
+    {
+      "name": "rel-index-binding-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "c6a8655a91a80742a3b8593cb3a98c83d23ef55e75b6ada8da6128c61cce09cd",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLWluZGV4LWJpbmRpbmctdGVzdC54c2g6Mjo0NwogIGlmIHBhdGhzWzBdIGlzIFJlbFBhdGggeyBsZXQgcmVsYXRpdmU6UmVsUGF0aD1wYXRoc1swXTsgcHJpbnQgJHtyZWxhdGl2ZS5wYXJlbnQoKX0gfQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXl5eXiBleHBlY3RlZCBSZWxQYXRoLCBmb3VuZCBQYXRoCg=="
+    },
+    {
+      "name": "rel-map-index-binding-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "14e60bbe09ac68ad424d2494298d0970dec1d107b6be0913127cbcfc46a200e8",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW1hcC1pbmRleC1iaW5kaW5nLXRlc3QueHNoOjI6NDkKICBpZiBwYXRoc1siYSJdIGlzIFJlbFBhdGggeyBsZXQgcmVsYXRpdmU6UmVsUGF0aD1wYXRoc1siYSJdOyBwcmludCAke3JlbGF0aXZlLnBhcmVudCgpfSB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXiBleHBlY3RlZCBSZWxQYXRoLCBmb3VuZCBQYXRoCm5vdGU6IGEgcGF0aCBpcyBhIFJlbFBhdGggb25seSBvbmNlIGl0IGlzIGtub3duIHRvIHN0YXkgYmVuZWF0aCB3aGVyZSBpdCBzdGFydHM6IHZhbGlkYXRlIGl0IHdpdGggYC5yZXF1aXJlKFJlbFBhdGgpP2AsIG9yIHdyaXRlIGEgcGF0aCBsaXRlcmFsIHdoZXJlIFJlbFBhdGggaXMgZXhwZWN0ZWQK"
+    },
+    {
+      "name": "rel-map-index-binding-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "14e60bbe09ac68ad424d2494298d0970dec1d107b6be0913127cbcfc46a200e8",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgcmVsLW1hcC1pbmRleC1iaW5kaW5nLXRlc3QueHNoOjI6NDkKICBpZiBwYXRoc1siYSJdIGlzIFJlbFBhdGggeyBsZXQgcmVsYXRpdmU6UmVsUGF0aD1wYXRoc1siYSJdOyBwcmludCAke3JlbGF0aXZlLnBhcmVudCgpfSB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXiBleHBlY3RlZCBSZWxQYXRoLCBmb3VuZCBQYXRoCg=="
+    },
+    {
+      "name": "rel-any-test",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "61c9fb14877c8563376247193b7f5c40fc96deb56003c87824ad0a01f62557c3",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-any-test",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "61c9fb14877c8563376247193b7f5c40fc96deb56003c87824ad0a01f62557c3",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "rel-union-member-proof",
+      "engine": "rust",
+      "forced": false,
+      "source_sha256": "4be02ec0f53ecdede5a8e6ee77c270fbf279f7ebd17dbfe485dc85461634dc99",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NvbXBhY3QuaW5kZXhlZC1idWlsZF06IGluZGV4ZWQgSVIgY291bGQgbm90IGVuY29kZSBgZnVsbF9pcl92ZXJpZmljYXRpb25gOiBncm91bmQgbWV0aG9kIGhhcyBubyByZWdpc3RlcmVkIHBhcmFtZXRlciBjb250cmFjdAogIHJlbC11bmlvbi1tZW1iZXItcHJvb2YueHNoOjE6MQogIGxldCByZWw6UmVsUGF0aD0iYS9iIgogIF4gaW5kZXhlZCBJUiBjb3VsZCBub3QgZW5jb2RlIGBmdWxsX2lyX3ZlcmlmaWNhdGlvbmA6IGdyb3VuZCBtZXRob2QgaGFzIG5vIHJlZ2lzdGVyZWQgcGFyYW1ldGVyIGNvbnRyYWN0Cg=="
+    },
+    {
+      "name": "rel-union-member-proof",
+      "engine": "post218",
+      "forced": false,
+      "source_sha256": "4be02ec0f53ecdede5a8e6ee77c270fbf279f7ebd17dbfe485dc85461634dc99",
+      "status": 0,
+      "stdout_b64": "YQo=",
+      "stderr_b64": ""
+    }
+  ],
+  "whole_file": {
+    "path": "tests/xsh/stdlib/rel_path.xsh",
+    "reference_blob": "ec9d8092b8a22fe4d1cf163d6cc9d476bf0741e6",
+    "four_typed_controls": "# `RelPath` is a `Path` known not to be absolute and not to climb above where\n# it starts. A value gets the type from a literal the checker can judge, from\n# one validation at an explicit boundary, or from `parent()` and\n# `normalize()`; every other operation reads it as the path it is.\n\ntype Entry = {rel: RelPath, mode: Int}\n\ntype Defaults = {rel: RelPath = \"etc/default\", mode: Int}\n\nconst CONFIG: RelPath = \"etc/app.conf\"\n\npure beneath(root: Path, rel: RelPath) -> Path {\n  fp\"{root}/{rel}\"\n}\n\npure joined(dir: RelPath, name: RelPath) -> RelPath {\n  fp\"{dir}/{name}\"\n}\n\n# An unannotated return keeps the type a preserving operation returns.\npure directory(rel: RelPath) {\n  rel.parent()\n}\n\npure validated(value: Any) -> Result[Path] {\n  let rel: RelPath = value.require()?\n  Ok(rel)\n}\n\nproc takes_rel(rel: RelPath) [error] -> Result[Str] {\n  Ok(rel.display())\n}\n\ntest test_rel_path_literals_are_judged_where_written {\n  let plain: RelPath = \"usr/lib\"\n  let marked: RelPath = p\"usr/lib\"\n  let dotted: RelPath = \"a/./b//c/\"\n  let returning: RelPath = \"a/../b\"\n  let here: RelPath = \".\"\n  let hidden: RelPath = \"..data/...x\"\n  assert plain == marked\n  assert dotted.display() == \"a/./b//c/\"\n  assert returning.normalize() == \"b\"\n  assert here.display() == \".\"\n  assert hidden.name() == \"...x\"\n  assert CONFIG.name() == \"app.conf\"\n  assert Defaults(mode: 1).rel == \"etc/default\"\n  assert Entry(rel: \"bin/sh\", mode: 0o755).rel.name() == \"sh\"\n  assert beneath(\"/srv\", \"www/index.html\") == \"/srv/www/index.html\"\n\n  let maybe: RelPath? = \"opt\"\n  assert maybe != null and maybe.name() == \"opt\"\n  let listed: List[RelPath] = [\"x\", p\"y/z\"]\n  assert listed.len() == 2\n  assert \"x\" in listed\n  assert p\"/x\" not in listed\n}\n\ntest test_interpolating_literal_joins_rel_paths {\n  let dir: RelPath = \"usr/share\"\n  let name: RelPath = \"doc/README\"\n  let direct: RelPath = fp\"{dir}/{name}\"\n  let between: RelPath = fp\"{dir}/cache/{name}\"\n  let leading: RelPath = fp\"opt/{dir}\"\n  let trailing: RelPath = fp\"{dir}/\"\n  let returning: RelPath = fp\"{dir}/x/../{name}\"\n  assert direct == \"usr/share/doc/README\"\n  assert between == \"usr/share/cache/doc/README\"\n  assert leading == \"opt/usr/share\"\n  assert trailing.display() == \"usr/share/\"\n  assert returning.normalize() == \"usr/share/doc/README\"\n  assert joined(\".\", \".\") == \"./.\"\n  assert joined(dir, name).parent() == \"usr/share/doc\"\n\n  # Without the expectation the literal is a plain path.\n  let unexpected = fp\"{dir}/{name}\"\n  assert unexpected == direct\n  assert ! (fp\"/{unexpected}\" is RelPath)\n}\n\ntest test_parent_and_normalize_keep_the_guarantee {\n  let rel: RelPath = \"a/b/../c/./d\"\n  assert rel.parent() == \"a/b/../c\"\n  assert rel.normalize() == \"a/c/d\"\n  assert joined(rel.parent(), rel.normalize()) == \"a/b/../c/a/c/d\"\n  assert directory(\"etc/app.conf\") == \"etc\"\n\n  let maybe: RelPath? = \"x/y\"\n  let none: RelPath? = null\n  assert maybe?.parent() == \"x\"\n  assert none?.parent() == null\n  let dirs: List[RelPath] = [each.parent() for each in [rel, joined(\"a\", \"b\")]]\n  assert dirs.len() == 2\n\n  var climbing: RelPath = \"one/two\"\n  climbing = climbing.parent()\n  assert climbing == \"one\"\n  climbing = climbing.parent()\n  assert climbing == \".\"\n  climbing = climbing.parent()\n  assert climbing == \".\"\n  let cancelled: RelPath = \"a/..\"\n  assert cancelled.normalize() == \".\"\n}\n\n# What is not listed to keep the guarantee gives a plain path back.\ntest test_other_operations_read_the_value_as_its_path {\n  let rel: RelPath = \"usr/lib/libc.so\"\n  let plain: Path = rel\n  let rel_base: Path = rel\n  let renamed = rel_base.with_ext(\"a\")\n  let stripped = rel.strip_prefix(\"usr\")?\n  let any: Any = rel\n  assert plain == rel\n  assert renamed == \"usr/lib/libc.a\"\n  assert stripped == \"lib/libc.so\"\n  assert any == rel\n  assert rel.name() == \"libc.so\"\n  assert rel_base.ext() == \"so\"\n  assert rel.components().len() == 3\n  assert rel.starts_with(\"usr\") and ! rel.starts_with(\"us\")\n  assert rel.ends_with(\"libc.so\")\n  assert \"lib\" in rel\n  assert f\"{rel}\" == \"usr/lib/libc.so\"\n  assert rel.display() == \"usr/lib/libc.so\"\n  assert rel.bytes().len() == 15\n  let printed = run.text printf \"%s\" $rel\n  assert printed == \"usr/lib/libc.so\"\n\n  let kind = match rel {\n    \"usr/lib/libc.so\" => \"libc\",\n    else => \"other\",\n  }\n  assert kind == \"libc\"\n\n  var by_path: Map[Path, Int] = {}\n  by_path[rel] = 1\n  assert by_path[p\"usr/lib/libc.so\"] == 1\n\n  let sort_input: List[Path] = [rel, joined(\"a\", \"b\")]\n  let sorted = sort_input |> sort |> collect()\n  assert sorted.len() == 2\n}\n\n# The one runtime check runs at the conversion: `.require`, a type test, or a\n# type pattern. A failed validation is ordinary data.\ntest test_validation_runs_once_at_the_explicit_boundary {\n  let computed = p\"share/doc\"\n  let checked = computed.require(RelPath)?\n  assert checked.parent() == \"share\"\n\n  for rejected in [p\"\", p\"/\", p\"/etc\", p\"..\", p\"a/../..\", p\"a/b/../../../c\"] {\n    match rejected.require(RelPath) {\n      Ok(_) => assert false, f\"{rejected} was validated\"\n      Err(error) => assert \"expected RelPath, found a path that is empty, absolute, or climbs above where it starts\" in error.message, error.message\n    }\n\n    assert ! (rejected is RelPath)\n  }\n\n  for accepted in [p\".\", p\"a\", p\"a/..\", p\"./a//b/\", p\"...\"] {\n    assert accepted is RelPath, accepted.display()\n  }\n\n  if computed is RelPath {\n    assert computed.parent() == \"share\"\n  }\n\n  let described = if let known is RelPath = computed { known.normalize().display() } else { \"outside\" }\n  assert described == \"share/doc\"\n\n  assert validated(p\"a/b\")? == \"a/b\"\n  assert validated(p\"/a\") is Err(_)\n  assert validated(\"a/b\") is Err(_)\n\n  let word: Union[RelPath, Int] = checked\n  assert word is RelPath\n}\n\n# `strip_prefix` returns what is left beneath the prefix as a RelPath, and\n# fails wherever that remainder would not be confined.\ntest test_strip_prefix_returns_a_rel_path_or_fails {\n  let file = p\"/srv/tree/share/doc\"\n  let rel: RelPath = file.strip_prefix(\"/srv/tree\")?\n  assert rel == \"share/doc\"\n  let whole: RelPath = p\"/srv/tree\".strip_prefix(\"/srv/tree\")?\n  assert whole == \".\"\n  let beneath_root = file.strip_prefix(p\"/\")?\n  assert beneath_root == \"srv/tree/share/doc\"\n\n  # A `..` that stays beneath the prefix is kept as written.\n  let dotted: RelPath = p\"/srv/tree/a/../b\".strip_prefix(\"/srv/tree\")?\n  assert dotted == \"a/../b\"\n  assert dotted.normalize() == \"b\"\n\n  # An empty prefix would return an absolute path whole.\n  assert prefix_failure(file, p\"\") == \"prefix is empty\"\n  assert prefix_failure(p\"share/doc\", p\"\") == \"prefix is empty\"\n  # A `..` after the prefix would leave it.\n  assert prefix_failure(p\"/srv/tree/../../etc\", \"/srv\") == \"remainder climbs above the prefix\"\n  assert prefix_failure(p\"/srv/..\", \"/srv\") == \"remainder climbs above the prefix\"\n  assert prefix_failure(file, \"/srv/tr\") == \"path does not start with prefix\"\n\n  # The result is a plain path wherever one is expected.\n  let plain: Path = file.strip_prefix(\"/srv\")?\n  assert plain == \"tree/share/doc\"\n}\n\npure prefix_failure(whole: Path, prefix: Path) -> Str {\n  match whole.strip_prefix(prefix) {\n    Ok(rest) => f\"ok: {rest}\"\n    Err(error) => error.message\n  }\n}\n\ntest test_fs_root_takes_a_rel_path { |ctx|\n  let dir = test.temp_dir(ctx, name: \"rel-path-root\")?\n  let root = fs.open_root(dir)?\n  let entry = Entry(\"etc/app/config\", 0o600)\n  root.mkdir(entry.rel.parent(), parents: true)\n  root.write(entry.rel, \"key = 1\\n\")\n  root.chmod(entry.rel, entry.mode)\n  assert root.read_text(entry.rel)? == \"key = 1\\n\"\n  assert root.exists(joined(\"etc\", \"app\"))?\n  assert beneath(dir, entry.rel).read_text()? == \"key = 1\\n\"\n\n  let found = beneath(dir, entry.rel).strip_prefix(dir)?\n  assert found == entry.rel\n}\n\n# A dynamic call passes an unchecked value to a checked parameter, so the\n# parameter's type is tested where the call arrives.\ntest test_dynamic_call_tests_the_validation_at_the_parameter { |ctx|\n  let callee = takes_rel\n  assert callee.call(p\"a/b\")? == \"a/b\"\n\n  let output = test.run_script(\n    ctx,\n    r\"\"\"proc takes_rel(rel: RelPath) [error] -> Result[Str] {\n  Ok(rel.display())\n}\n\nlet callee: Proc = takes_rel\nlet result = callee.call(p\"/etc/passwd\")\nprint ${result is Err(_)}\n\"\"\",\n  )?\n  assert output.status == 3, f\"{output.stdout}{output.stderr}\"\n  assert \"expected RelPath, found Path\" in output.stderr, output.stderr\n}\n\nproc check_errors(ctx: TestContext, source: Str) [fs, process, env, error] -> Result[Str] {\n  let output = test.run_script(ctx, source)?\n  assert output.status == 2, f\"{output.stdout}{output.stderr}\"\n  assert output.stdout == \"\", output.stdout\n  output.stderr\n}\n\npure count(text: Str, needle: Str) -> Int {\n  text.split(needle).len() - 1\n}\n\ntest test_literal_that_is_not_a_rel_path_is_rejected { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"type Entry = {rel: RelPath, mode: Int}\n\npure fallback(rel: RelPath = \"/etc\") -> Path {\n  rel\n}\n\npure up() -> RelPath {\n  \"..\"\n}\n\nlet absolute: RelPath = \"/usr\"\nlet empty: RelPath = \"\"\nlet escaping: RelPath = p\"a/../../b\"\nlet entry = Entry(rel: \"../x\", mode: 1)\nlet literal: Entry = {rel: \"/x\", mode: 1}\nvar kept: RelPath = \"a\"\nkept = \"a/b/../../..\"\nprint ${fallback(\"/\")} ${up()} $absolute $empty $escaping ${entry.rel} ${literal.rel} $kept\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.validated-literal]\") == 9, stderr\n  assert count(stderr, \"err[\") == 9, stderr\n  assert \"this path is absolute, so it is not a RelPath\" in stderr, stderr\n  assert \"this path is empty, so it is not a RelPath\" in stderr, stderr\n  assert \"this path climbs above where it starts, so it is not a RelPath\" in stderr, stderr\n}\n\ntest test_interpolating_literal_that_may_escape_is_rejected { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"let dir: RelPath = \"srv\"\nlet name = \"notes\"\nlet plain = Path(name)\nlet text: RelPath = fp\"{dir}/{name}\"\nlet pathed: RelPath = fp\"{dir}/{plain}\"\nlet glued: RelPath = fp\"{dir}{dir}\"\nlet suffixed: RelPath = fp\"{dir}-old\"\nlet prefixed: RelPath = fp\"old-{dir}\"\nlet above: RelPath = fp\"{dir}/..\"\nlet rooted: RelPath = fp\"/{dir}\"\nprint $text $pathed $glued $suffixed $prefixed $above $rooted\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.validated-literal]\") == 7, stderr\n  assert count(stderr, \"err[\") == 7, stderr\n  assert \"this path interpolates a Str, so it is not a RelPath\" in stderr, stderr\n  assert \"this path interpolates a Path, so it is not a RelPath\" in stderr, stderr\n  assert count(stderr, \"this interpolation is not set off by `/`, so the path is not a RelPath\") == 3, stderr\n  assert \"this path climbs above where it starts, so it is not a RelPath\" in stderr, stderr\n  assert \"this path is absolute, so it is not a RelPath\" in stderr, stderr\n}\n\ntest test_constant_that_fails_the_validation_is_rejected { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"const OUTSIDE: RelPath = \"../etc\"\nprint $OUTSIDE\n\"\"\",\n  )?\n  assert \"err[check.validated-literal]\" in stderr, stderr\n  assert \"this path climbs above where it starts, so it is not a RelPath\" in stderr, stderr\n}\n\n# A path is never a `RelPath` without the validation, wherever it comes from.\ntest test_unvalidated_path_never_fits_rel_path { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"pure beneath(root: Path, rel: RelPath) -> Path {\n  fp\"{root}/{rel}\"\n}\n\nlet computed = Path(\"a\")\nlet rel: RelPath = \"a/b\"\nlet direct: RelPath = computed\nlet dynamic: Any = p\"a\"\nlet unchecked: RelPath = dynamic\nlet paths: List[Path] = [rel]\nlet rels: List[RelPath] = paths\nvar kept: RelPath = \"a\"\nkept = computed\nprint ${beneath(\"/\", computed)} $direct $unchecked ${rels.len()} $kept\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.type-mismatch]\") == 4, stderr\n  assert count(stderr, \"err[check.dynamic-boundary]\") == 1, stderr\n  assert count(stderr, \"err[\") == 5, stderr\n  assert \"expected RelPath, found Path\" in stderr, stderr\n  assert \"validate it with `.require(RelPath)?`\" in stderr, stderr\n  assert \"unchecked Any cannot establish RelPath\" in stderr, stderr\n}\n\ntest test_rel_path_type_is_well_formed_only_where_it_can_be_checked { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"type Both = Union[RelPath, Path]\n\ntype Keyed = Map[RelPath, Int]\n\nlet both: Both? = null\nlet keyed: Keyed? = null\nprint ${both == null} ${keyed == null}\n\"\"\",\n  )?\n  assert \"every `RelPath` already fits the member `Path`\" in stderr, stderr\n  assert \"err[check.map-key-type]\" in stderr, stderr\n}\n\ntype Inventory = {root: Path, files: List[Path]}\n\npure display_all(paths: List[Path]) -> List[Str] {\n  [entry.display() for entry in paths]\n}\n\npure named_paths(paths: Map[Path]) -> Int {\n  paths.len()\n}\n\npure or_root(found: Path?) -> Path {\n  found ?? p\"/\"\n}\n\npure beneath_prefix(file: Path, root: Path) -> Result[RelPath] {\n  file.strip_prefix(root)\n}\n\npure as_path(file: Path, root: Path) -> Result[Path] {\n  beneath_prefix(file, root)\n}\n\npure inventory_size(inventory: Inventory) -> Int {\n  inventory.files.len()\n}\n\npure text_or_paths(value: Union[Str, List[Path]]) -> Int {\n  match value {\n    text is Str => text.byte_len()\n    paths is List[Path] => paths.len()\n  }\n}\n\n# A validated value is stored as a value of its base and no structure is\n# shared once it is passed, so a structure of validated values is read as the\n# same structure of base values wherever that is expected.\ntest test_structure_of_rel_paths_fits_the_structure_of_paths {\n  let root = p\"/srv/tree\"\n  let files = [p\"/srv/tree/b/two\", p\"/srv/tree/a/one\"]\n  let manifest = files |> map .strip_prefix(root)? |> sort-by .display()\n  assert display_all(manifest) == [\"a/one\", \"b/two\"]\n\n  let rels: List[RelPath] = [\"x\", \"y/z\"]\n  let widened: List[Path] = rels\n  assert widened == rels\n  assert Inventory(root:, files: rels).files.len() == 2\n  assert inventory_size({root, files: rels}) == 2\n\n  let named: Map[RelPath] = {a: \"x\"}\n  assert named_paths(named) == 1\n  let maybe: RelPath? = \"opt\"\n  assert or_root(maybe) == \"opt\"\n  assert as_path(p\"/srv/tree/a\", root)? == \"a\"\n  assert text_or_paths(widened) == 2\n  let nested: List[List[Path]] = [rels]\n  assert nested[0][0] == \"x\"\n\n  # The widened copy is an ordinary list of paths; the original keeps its type.\n  var grown: List[Path] = rels\n  grown += [p\"/etc\"]\n  assert grown.len() == 3\n  assert rels.len() == 2\n}\n\n# A stream of validated items is pulled as a stream of base items, and a\n# dynamic call tests the list against the base element type.\ntest test_stream_and_dynamic_call_read_rel_paths_as_paths { |ctx|\n  let output = test.expect(\n    ctx,\n    r\"\"\"stream rel_items() [] -> Stream[RelPath] {\n  yield p\"x\"\n  yield p\"y/z\"\n}\n\nproc show(paths: Stream[Path]) [io, error] {\n  for entry in paths {\n    print ${entry.display()}\n  }\n}\n\npure size(paths: List[Path]) -> Result[Int] {\n  Ok(paths.len())\n}\n\nshow(rel_items())\nlet rels: List[RelPath] = [\"a\", \"b\"]\nlet dynamic: Pure = size\nmatch dynamic.call(rels) {\n  Ok(value) => print ${value.require(Int)?}\n  Err(error) => Err(error.require(Error)?)?\n}\n\"\"\",\n    status: 0,\n  )?\n  assert output.stdout == \"x\\ny/z\\n2\\n\", output.stdout\n}\n\n# Widening never runs the other way, at any depth.\ntest test_structure_of_paths_never_fits_the_structure_of_rel_paths { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"let paths: List[Path] = [p\"a\"]\nlet rels: List[RelPath] = paths\nlet maybe: Path? = p\"a\"\nlet rel: RelPath? = maybe\nlet named: Map[Path] = {a: p\"a\"}\nlet rel_named: Map[RelPath] = named\nlet nested: List[List[RelPath]] = [paths]\nprint ${rels.len()} $rel ${rel_named.len()} ${nested.len()}\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.type-mismatch]\") == 4, stderr\n  assert \"expected List[RelPath], found List[Path]\" in stderr, stderr\n  assert \"expected RelPath?, found Path?\" in stderr, stderr\n  assert \"expected Map[RelPath], found Map[Path]\" in stderr, stderr\n}\n",
+    "five_typed_controls": "# `RelPath` is a `Path` known not to be absolute and not to climb above where\n# it starts. A value gets the type from a literal the checker can judge, from\n# one validation at an explicit boundary, or from `parent()` and\n# `normalize()`; every other operation reads it as the path it is.\n\ntype Entry = {rel: RelPath, mode: Int}\n\ntype Defaults = {rel: RelPath = \"etc/default\", mode: Int}\n\nconst CONFIG: RelPath = \"etc/app.conf\"\n\npure beneath(root: Path, rel: RelPath) -> Path {\n  fp\"{root}/{rel}\"\n}\n\npure joined(dir: RelPath, name: RelPath) -> RelPath {\n  fp\"{dir}/{name}\"\n}\n\n# An unannotated return keeps the type a preserving operation returns.\npure directory(rel: RelPath) {\n  rel.parent()\n}\n\npure validated(value: Any) -> Result[Path] {\n  let rel: RelPath = value.require()?\n  Ok(rel)\n}\n\nproc takes_rel(rel: RelPath) [error] -> Result[Str] {\n  Ok(rel.display())\n}\n\ntest test_rel_path_literals_are_judged_where_written {\n  let plain: RelPath = \"usr/lib\"\n  let marked: RelPath = p\"usr/lib\"\n  let dotted: RelPath = \"a/./b//c/\"\n  let returning: RelPath = \"a/../b\"\n  let here: RelPath = \".\"\n  let hidden: RelPath = \"..data/...x\"\n  assert plain == marked\n  assert dotted.display() == \"a/./b//c/\"\n  assert returning.normalize() == \"b\"\n  assert here.display() == \".\"\n  assert hidden.name() == \"...x\"\n  assert CONFIG.name() == \"app.conf\"\n  assert Defaults(mode: 1).rel == \"etc/default\"\n  assert Entry(rel: \"bin/sh\", mode: 0o755).rel.name() == \"sh\"\n  assert beneath(\"/srv\", \"www/index.html\") == \"/srv/www/index.html\"\n\n  let maybe: RelPath? = \"opt\"\n  assert maybe != null and maybe.name() == \"opt\"\n  let listed: List[RelPath] = [\"x\", p\"y/z\"]\n  assert listed.len() == 2\n  assert \"x\" in listed\n  assert p\"/x\" not in listed\n}\n\ntest test_interpolating_literal_joins_rel_paths {\n  let dir: RelPath = \"usr/share\"\n  let name: RelPath = \"doc/README\"\n  let direct: RelPath = fp\"{dir}/{name}\"\n  let between: RelPath = fp\"{dir}/cache/{name}\"\n  let leading: RelPath = fp\"opt/{dir}\"\n  let trailing: RelPath = fp\"{dir}/\"\n  let returning: RelPath = fp\"{dir}/x/../{name}\"\n  assert direct == \"usr/share/doc/README\"\n  assert between == \"usr/share/cache/doc/README\"\n  assert leading == \"opt/usr/share\"\n  assert trailing.display() == \"usr/share/\"\n  assert returning.normalize() == \"usr/share/doc/README\"\n  assert joined(\".\", \".\") == \"./.\"\n  assert joined(dir, name).parent() == \"usr/share/doc\"\n\n  # Without the expectation the literal is a plain path.\n  let unexpected = fp\"{dir}/{name}\"\n  assert unexpected == direct\n  assert ! (fp\"/{unexpected}\" is RelPath)\n}\n\ntest test_parent_and_normalize_keep_the_guarantee {\n  let rel: RelPath = \"a/b/../c/./d\"\n  assert rel.parent() == \"a/b/../c\"\n  assert rel.normalize() == \"a/c/d\"\n  assert joined(rel.parent(), rel.normalize()) == \"a/b/../c/a/c/d\"\n  assert directory(\"etc/app.conf\") == \"etc\"\n\n  let maybe: RelPath? = \"x/y\"\n  let none: RelPath? = null\n  assert maybe?.parent() == \"x\"\n  assert none?.parent() == null\n  let dirs: List[RelPath] = [each.parent() for each in [rel, joined(\"a\", \"b\")]]\n  assert dirs.len() == 2\n\n  var climbing: RelPath = \"one/two\"\n  climbing = climbing.parent()\n  assert climbing == \"one\"\n  climbing = climbing.parent()\n  assert climbing == \".\"\n  climbing = climbing.parent()\n  assert climbing == \".\"\n  let cancelled: RelPath = \"a/..\"\n  assert cancelled.normalize() == \".\"\n}\n\n# What is not listed to keep the guarantee gives a plain path back.\ntest test_other_operations_read_the_value_as_its_path {\n  let rel: RelPath = \"usr/lib/libc.so\"\n  let plain: Path = rel\n  let rel_base: Path = rel\n  let renamed = rel_base.with_ext(\"a\")\n  let stripped = rel.strip_prefix(\"usr\")?\n  let any: Any = rel\n  assert plain == rel\n  assert renamed == \"usr/lib/libc.a\"\n  assert stripped == \"lib/libc.so\"\n  assert any == rel\n  assert rel.name() == \"libc.so\"\n  assert rel_base.ext() == \"so\"\n  assert rel.components().len() == 3\n  assert rel.starts_with(\"usr\") and ! rel.starts_with(\"us\")\n  assert rel.ends_with(\"libc.so\")\n  assert \"lib\" in rel\n  assert f\"{rel}\" == \"usr/lib/libc.so\"\n  assert rel.display() == \"usr/lib/libc.so\"\n  assert rel.bytes().len() == 15\n  let printed = run.text printf \"%s\" $rel\n  assert printed == \"usr/lib/libc.so\"\n\n  let kind = match rel {\n    \"usr/lib/libc.so\" => \"libc\",\n    else => \"other\",\n  }\n  assert kind == \"libc\"\n\n  var by_path: Map[Path, Int] = {}\n  by_path[rel] = 1\n  assert by_path[p\"usr/lib/libc.so\"] == 1\n\n  let sort_input: List[Path] = [rel, joined(\"a\", \"b\")]\n  let sorted = sort_input |> sort |> collect()\n  assert sorted.len() == 2\n}\n\n# The one runtime check runs at the conversion: `.require`, a type test, or a\n# type pattern. A failed validation is ordinary data.\ntest test_validation_runs_once_at_the_explicit_boundary {\n  let computed = p\"share/doc\"\n  let checked = computed.require(RelPath)?\n  assert checked.parent() == \"share\"\n\n  for rejected in [p\"\", p\"/\", p\"/etc\", p\"..\", p\"a/../..\", p\"a/b/../../../c\"] {\n    match rejected.require(RelPath) {\n      Ok(_) => assert false, f\"{rejected} was validated\"\n      Err(error) => assert \"expected RelPath, found a path that is empty, absolute, or climbs above where it starts\" in error.message, error.message\n    }\n\n    assert ! (rejected is RelPath)\n  }\n\n  for accepted in [p\".\", p\"a\", p\"a/..\", p\"./a//b/\", p\"...\"] {\n    assert accepted is RelPath, accepted.display()\n  }\n\n  if computed is RelPath {\n    let proven = computed.require(RelPath)?\n    assert proven.parent() == \"share\"\n  }\n\n  let described = if let known is RelPath = computed { known.normalize().display() } else { \"outside\" }\n  assert described == \"share/doc\"\n\n  assert validated(p\"a/b\")? == \"a/b\"\n  assert validated(p\"/a\") is Err(_)\n  assert validated(\"a/b\") is Err(_)\n\n  let word: Union[RelPath, Int] = checked\n  assert word is RelPath\n}\n\n# `strip_prefix` returns what is left beneath the prefix as a RelPath, and\n# fails wherever that remainder would not be confined.\ntest test_strip_prefix_returns_a_rel_path_or_fails {\n  let file = p\"/srv/tree/share/doc\"\n  let rel: RelPath = file.strip_prefix(\"/srv/tree\")?\n  assert rel == \"share/doc\"\n  let whole: RelPath = p\"/srv/tree\".strip_prefix(\"/srv/tree\")?\n  assert whole == \".\"\n  let beneath_root = file.strip_prefix(p\"/\")?\n  assert beneath_root == \"srv/tree/share/doc\"\n\n  # A `..` that stays beneath the prefix is kept as written.\n  let dotted: RelPath = p\"/srv/tree/a/../b\".strip_prefix(\"/srv/tree\")?\n  assert dotted == \"a/../b\"\n  assert dotted.normalize() == \"b\"\n\n  # An empty prefix would return an absolute path whole.\n  assert prefix_failure(file, p\"\") == \"prefix is empty\"\n  assert prefix_failure(p\"share/doc\", p\"\") == \"prefix is empty\"\n  # A `..` after the prefix would leave it.\n  assert prefix_failure(p\"/srv/tree/../../etc\", \"/srv\") == \"remainder climbs above the prefix\"\n  assert prefix_failure(p\"/srv/..\", \"/srv\") == \"remainder climbs above the prefix\"\n  assert prefix_failure(file, \"/srv/tr\") == \"path does not start with prefix\"\n\n  # The result is a plain path wherever one is expected.\n  let plain: Path = file.strip_prefix(\"/srv\")?\n  assert plain == \"tree/share/doc\"\n}\n\npure prefix_failure(whole: Path, prefix: Path) -> Str {\n  match whole.strip_prefix(prefix) {\n    Ok(rest) => f\"ok: {rest}\"\n    Err(error) => error.message\n  }\n}\n\ntest test_fs_root_takes_a_rel_path { |ctx|\n  let dir = test.temp_dir(ctx, name: \"rel-path-root\")?\n  let root = fs.open_root(dir)?\n  let entry = Entry(\"etc/app/config\", 0o600)\n  root.mkdir(entry.rel.parent(), parents: true)\n  root.write(entry.rel, \"key = 1\\n\")\n  root.chmod(entry.rel, entry.mode)\n  assert root.read_text(entry.rel)? == \"key = 1\\n\"\n  assert root.exists(joined(\"etc\", \"app\"))?\n  assert beneath(dir, entry.rel).read_text()? == \"key = 1\\n\"\n\n  let found = beneath(dir, entry.rel).strip_prefix(dir)?\n  assert found == entry.rel\n}\n\n# A dynamic call passes an unchecked value to a checked parameter, so the\n# parameter's type is tested where the call arrives.\ntest test_dynamic_call_tests_the_validation_at_the_parameter { |ctx|\n  let callee = takes_rel\n  assert callee.call(p\"a/b\")? == \"a/b\"\n\n  let output = test.run_script(\n    ctx,\n    r\"\"\"proc takes_rel(rel: RelPath) [error] -> Result[Str] {\n  Ok(rel.display())\n}\n\nlet callee: Proc = takes_rel\nlet result = callee.call(p\"/etc/passwd\")\nprint ${result is Err(_)}\n\"\"\",\n  )?\n  assert output.status == 3, f\"{output.stdout}{output.stderr}\"\n  assert \"expected RelPath, found Path\" in output.stderr, output.stderr\n}\n\nproc check_errors(ctx: TestContext, source: Str) [fs, process, env, error] -> Result[Str] {\n  let output = test.run_script(ctx, source)?\n  assert output.status == 2, f\"{output.stdout}{output.stderr}\"\n  assert output.stdout == \"\", output.stdout\n  output.stderr\n}\n\npure count(text: Str, needle: Str) -> Int {\n  text.split(needle).len() - 1\n}\n\ntest test_literal_that_is_not_a_rel_path_is_rejected { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"type Entry = {rel: RelPath, mode: Int}\n\npure fallback(rel: RelPath = \"/etc\") -> Path {\n  rel\n}\n\npure up() -> RelPath {\n  \"..\"\n}\n\nlet absolute: RelPath = \"/usr\"\nlet empty: RelPath = \"\"\nlet escaping: RelPath = p\"a/../../b\"\nlet entry = Entry(rel: \"../x\", mode: 1)\nlet literal: Entry = {rel: \"/x\", mode: 1}\nvar kept: RelPath = \"a\"\nkept = \"a/b/../../..\"\nprint ${fallback(\"/\")} ${up()} $absolute $empty $escaping ${entry.rel} ${literal.rel} $kept\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.validated-literal]\") == 9, stderr\n  assert count(stderr, \"err[\") == 9, stderr\n  assert \"this path is absolute, so it is not a RelPath\" in stderr, stderr\n  assert \"this path is empty, so it is not a RelPath\" in stderr, stderr\n  assert \"this path climbs above where it starts, so it is not a RelPath\" in stderr, stderr\n}\n\ntest test_interpolating_literal_that_may_escape_is_rejected { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"let dir: RelPath = \"srv\"\nlet name = \"notes\"\nlet plain = Path(name)\nlet text: RelPath = fp\"{dir}/{name}\"\nlet pathed: RelPath = fp\"{dir}/{plain}\"\nlet glued: RelPath = fp\"{dir}{dir}\"\nlet suffixed: RelPath = fp\"{dir}-old\"\nlet prefixed: RelPath = fp\"old-{dir}\"\nlet above: RelPath = fp\"{dir}/..\"\nlet rooted: RelPath = fp\"/{dir}\"\nprint $text $pathed $glued $suffixed $prefixed $above $rooted\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.validated-literal]\") == 7, stderr\n  assert count(stderr, \"err[\") == 7, stderr\n  assert \"this path interpolates a Str, so it is not a RelPath\" in stderr, stderr\n  assert \"this path interpolates a Path, so it is not a RelPath\" in stderr, stderr\n  assert count(stderr, \"this interpolation is not set off by `/`, so the path is not a RelPath\") == 3, stderr\n  assert \"this path climbs above where it starts, so it is not a RelPath\" in stderr, stderr\n  assert \"this path is absolute, so it is not a RelPath\" in stderr, stderr\n}\n\ntest test_constant_that_fails_the_validation_is_rejected { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"const OUTSIDE: RelPath = \"../etc\"\nprint $OUTSIDE\n\"\"\",\n  )?\n  assert \"err[check.validated-literal]\" in stderr, stderr\n  assert \"this path climbs above where it starts, so it is not a RelPath\" in stderr, stderr\n}\n\n# A path is never a `RelPath` without the validation, wherever it comes from.\ntest test_unvalidated_path_never_fits_rel_path { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"pure beneath(root: Path, rel: RelPath) -> Path {\n  fp\"{root}/{rel}\"\n}\n\nlet computed = Path(\"a\")\nlet rel: RelPath = \"a/b\"\nlet direct: RelPath = computed\nlet dynamic: Any = p\"a\"\nlet unchecked: RelPath = dynamic\nlet paths: List[Path] = [rel]\nlet rels: List[RelPath] = paths\nvar kept: RelPath = \"a\"\nkept = computed\nprint ${beneath(\"/\", computed)} $direct $unchecked ${rels.len()} $kept\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.type-mismatch]\") == 4, stderr\n  assert count(stderr, \"err[check.dynamic-boundary]\") == 1, stderr\n  assert count(stderr, \"err[\") == 5, stderr\n  assert \"expected RelPath, found Path\" in stderr, stderr\n  assert \"validate it with `.require(RelPath)?`\" in stderr, stderr\n  assert \"unchecked Any cannot establish RelPath\" in stderr, stderr\n}\n\ntest test_rel_path_type_is_well_formed_only_where_it_can_be_checked { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"type Both = Union[RelPath, Path]\n\ntype Keyed = Map[RelPath, Int]\n\nlet both: Both? = null\nlet keyed: Keyed? = null\nprint ${both == null} ${keyed == null}\n\"\"\",\n  )?\n  assert \"every `RelPath` already fits the member `Path`\" in stderr, stderr\n  assert \"err[check.map-key-type]\" in stderr, stderr\n}\n\ntype Inventory = {root: Path, files: List[Path]}\n\npure display_all(paths: List[Path]) -> List[Str] {\n  [entry.display() for entry in paths]\n}\n\npure named_paths(paths: Map[Path]) -> Int {\n  paths.len()\n}\n\npure or_root(found: Path?) -> Path {\n  found ?? p\"/\"\n}\n\npure beneath_prefix(file: Path, root: Path) -> Result[RelPath] {\n  file.strip_prefix(root)\n}\n\npure as_path(file: Path, root: Path) -> Result[Path] {\n  beneath_prefix(file, root)\n}\n\npure inventory_size(inventory: Inventory) -> Int {\n  inventory.files.len()\n}\n\npure text_or_paths(value: Union[Str, List[Path]]) -> Int {\n  match value {\n    text is Str => text.byte_len()\n    paths is List[Path] => paths.len()\n  }\n}\n\n# A validated value is stored as a value of its base and no structure is\n# shared once it is passed, so a structure of validated values is read as the\n# same structure of base values wherever that is expected.\ntest test_structure_of_rel_paths_fits_the_structure_of_paths {\n  let root = p\"/srv/tree\"\n  let files = [p\"/srv/tree/b/two\", p\"/srv/tree/a/one\"]\n  let manifest = files |> map .strip_prefix(root)? |> sort-by .display()\n  assert display_all(manifest) == [\"a/one\", \"b/two\"]\n\n  let rels: List[RelPath] = [\"x\", \"y/z\"]\n  let widened: List[Path] = rels\n  assert widened == rels\n  assert Inventory(root:, files: rels).files.len() == 2\n  assert inventory_size({root, files: rels}) == 2\n\n  let named: Map[RelPath] = {a: \"x\"}\n  assert named_paths(named) == 1\n  let maybe: RelPath? = \"opt\"\n  assert or_root(maybe) == \"opt\"\n  assert as_path(p\"/srv/tree/a\", root)? == \"a\"\n  assert text_or_paths(widened) == 2\n  let nested: List[List[Path]] = [rels]\n  assert nested[0][0] == \"x\"\n\n  # The widened copy is an ordinary list of paths; the original keeps its type.\n  var grown: List[Path] = rels\n  grown += [p\"/etc\"]\n  assert grown.len() == 3\n  assert rels.len() == 2\n}\n\n# A stream of validated items is pulled as a stream of base items, and a\n# dynamic call tests the list against the base element type.\ntest test_stream_and_dynamic_call_read_rel_paths_as_paths { |ctx|\n  let output = test.expect(\n    ctx,\n    r\"\"\"stream rel_items() [] -> Stream[RelPath] {\n  yield p\"x\"\n  yield p\"y/z\"\n}\n\nproc show(paths: Stream[Path]) [io, error] {\n  for entry in paths {\n    print ${entry.display()}\n  }\n}\n\npure size(paths: List[Path]) -> Result[Int] {\n  Ok(paths.len())\n}\n\nshow(rel_items())\nlet rels: List[RelPath] = [\"a\", \"b\"]\nlet dynamic: Pure = size\nmatch dynamic.call(rels) {\n  Ok(value) => print ${value.require(Int)?}\n  Err(error) => Err(error.require(Error)?)?\n}\n\"\"\",\n    status: 0,\n  )?\n  assert output.stdout == \"x\\ny/z\\n2\\n\", output.stdout\n}\n\n# Widening never runs the other way, at any depth.\ntest test_structure_of_paths_never_fits_the_structure_of_rel_paths { |ctx|\n  let stderr = check_errors(\n    ctx,\n    r\"\"\"let paths: List[Path] = [p\"a\"]\nlet rels: List[RelPath] = paths\nlet maybe: Path? = p\"a\"\nlet rel: RelPath? = maybe\nlet named: Map[Path] = {a: p\"a\"}\nlet rel_named: Map[RelPath] = named\nlet nested: List[List[RelPath]] = [paths]\nprint ${rels.len()} $rel ${rel_named.len()} ${nested.len()}\n\"\"\",\n  )?\n  assert count(stderr, \"err[check.type-mismatch]\") == 4, stderr\n  assert \"expected List[RelPath], found List[Path]\" in stderr, stderr\n  assert \"expected RelPath?, found Path?\" in stderr, stderr\n  assert \"expected Map[RelPath], found Map[Path]\" in stderr, stderr\n}\n",
+    "observations": [
+      {
+        "name": "rel-path-original",
+        "engine": "rust",
+        "forced": false,
+        "source_sha256": "5c89d4b863124993deb71263fac8a4f67ce0002b12a05d0f451c19d745478406",
+        "status": 0,
+        "stdout_b64": "",
+        "stderr_b64": "eHNodCBjaGVjazogMSBmaWxlIGluIDAuMDRzICh0aHJlYWQgdGltZSBieSBzdGFnZTogZGlzY292ZXIgMC4wMHMsIGxvYWQgMC4wMXMsIGNoZWNrIDAuMDJzLCBsb3dlciAwLjAxcykK"
+      },
+      {
+        "name": "rel-path-original",
+        "engine": "post218",
+        "forced": false,
+        "source_sha256": "5c89d4b863124993deb71263fac8a4f67ce0002b12a05d0f451c19d745478406",
+        "status": 2,
+        "stdout_b64": "",
+        "stderr_b64": "ZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXBhdGgtb3JpZ2luYWwueHNoOjExMDoxNwogICAgbGV0IHJlbmFtZWQgPSByZWwud2l0aF9leHQoImEiKQogICAgICAgICAgICAgICAgICBeXl5eXl5eXl5eXl5eXl5eXiB1bnN1cHBvcnRlZAoKZXJyW3p4c2gudW5zdXBwb3J0ZWRdOiB0aGlzIG1ldGhvZCBpcyBub3Qgc3VwcG9ydGVkIGJ5IHp4c2ggeWV0CiAgcmVsLXBhdGgtb3JpZ2luYWwueHNoOjExODoxMAogICAgYXNzZXJ0IHJlbC5leHQoKSA9PSAic28iCiAgICAgICAgICAgXl5eXl5eXl5eIHVuc3VwcG9ydGVkCgplcnJbY2hlY2suc3RyZWFtLXNvcnRdOiBTb3J0S2V5IGRvZXMgbm90IHN1cHBvcnQgUmVsUGF0aAogIHJlbC1wYXRoLW9yaWdpbmFsLnhzaDoxMzk6NDMKICAgIGxldCBzb3J0ZWQgPSBbcmVsLCBqb2luZWQoImEiLCAiYiIpXSB8PiBzb3J0IHw+IGNvbGxlY3QoKQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl4gU29ydEtleSBkb2VzIG5vdCBzdXBwb3J0IFJlbFBhdGgKCmVycltjaGVjay50eXBlLW1pc21hdGNoXTogdHlwZSBtaXNtYXRjaAogIHJlbC1wYXRoLW9yaWdpbmFsLnhzaDo0MjQ6MjQKICAgIGFzc2VydCB0ZXh0X29yX3BhdGhzKHJlbHMpID09IDIKICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl4gZXhwZWN0ZWQgVW5pb25bU3RyLCBMaXN0W1BhdGhdXSwgZm91bmQgTGlzdFtSZWxQYXRoXQp4c2h0IGNoZWNrOiAxIGZpbGUgaW4gMC4wMXMgKHRocmVhZCB0aW1lIGJ5IHN0YWdlOiBkaXNjb3ZlciAwLjAwcywgbG9hZCAwLjAwcywgY2hlY2sgMC4wMXMpCg=="
+      },
+      {
+        "name": "rel-path-typed-control",
+        "engine": "rust",
+        "forced": false,
+        "source_sha256": "4edb30c7f1bfeae99b92182a305bfe2e9c812a471a49d39ef2f93563f90625d5",
+        "status": 0,
+        "stdout_b64": "",
+        "stderr_b64": "eHNodCBjaGVjazogMSBmaWxlIGluIDAuMDNzICh0aHJlYWQgdGltZSBieSBzdGFnZTogZGlzY292ZXIgMC4wMHMsIGxvYWQgMC4wMHMsIGNoZWNrIDAuMDFzLCBsb3dlciAwLjAxcykK"
+      },
+      {
+        "name": "rel-path-typed-control",
+        "engine": "post218",
+        "forced": false,
+        "source_sha256": "4edb30c7f1bfeae99b92182a305bfe2e9c812a471a49d39ef2f93563f90625d5",
+        "status": 2,
+        "stdout_b64": "",
+        "stderr_b64": "ZXJyb3I6IGluZGV4ZWQgcHJvZ3JhbSBmYWlsZWQgdmVyaWZpY2F0aW9uOiBmdW5jdGlvbiAxMCwgaW5zdHJ1Y3Rpb24gODE6IGJhZCBwYXRoIG9wZXJhdGlvbgp6eHNodDogaW50ZXJuYWwgZXJyb3I6IHJlbC1wYXRoLXR5cGVkLWNvbnRyb2wueHNoIGZhaWxlZCB2ZXJpZmljYXRpb24KeHNodCBjaGVjazogMSBmaWxlIGluIDAuMDBzICh0aHJlYWQgdGltZSBieSBzdGFnZTogZGlzY292ZXIgMC4wMHMsIGxvYWQgMC4wMHMpCg=="
+      },
+      {
+        "name": "rel-path-five-controls",
+        "engine": "rust",
+        "forced": false,
+        "source_sha256": "8c295726134b20a1e49081d0be128f1ceb4c6906aef0cc4ad5d6ca47954877a1",
+        "status": 0,
+        "stdout_b64": "",
+        "stderr_b64": "eHNodCBjaGVjazogMSBmaWxlIGluIDAuMTFzICh0aHJlYWQgdGltZSBieSBzdGFnZTogZGlzY292ZXIgMC4wMHMsIGxvYWQgMC4wMXMsIGNoZWNrIDAuMDVzLCBsb3dlciAwLjA1cykK"
+      },
+      {
+        "name": "rel-path-five-controls",
+        "engine": "post218",
+        "forced": false,
+        "source_sha256": "8c295726134b20a1e49081d0be128f1ceb4c6906aef0cc4ad5d6ca47954877a1",
+        "status": 0,
+        "stdout_b64": "",
+        "stderr_b64": "eHNodCBjaGVjazogMSBmaWxlIGluIDAuMDJzICh0aHJlYWQgdGltZSBieSBzdGFnZTogZGlzY292ZXIgMC4wMHMsIGxvYWQgMC4wMHMsIGNoZWNrIDAuMDJzLCBsb3dlciAwLjAwcykK"
+      }
+    ]
+  }
+}
