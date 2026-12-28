@@ -8,6 +8,7 @@ pub const diag = @import("diag.zig");
 pub const eval = @import("eval.zig");
 pub const ir = @import("ir.zig");
 pub const lower = @import("lower.zig");
+pub const coverage_sites = @import("coverage_sites.zig");
 pub const loader = @import("loader.zig");
 pub const parser = @import("parser.zig");
 pub const prep_profile = @import("prep_profile.zig");
@@ -112,16 +113,26 @@ pub const Analysis = struct {
 };
 
 pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    return prepareCached(arena, io, env, path, text, purpose, analysis, null);
+    return prepareCached(arena, io, env, path, text, purpose, analysis, null, null);
+}
+
+pub const CoveragePreparation = struct {
+    loaded: ?loader.Loaded = null,
+    recorder: coverage_sites.Recorder = .{},
+};
+
+/// Observations belong only to this uncached test preparation.
+pub fn prepareTestCoverage(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, coverage: *CoveragePreparation) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    return prepareCached(arena, io, env, path, text, .tests, null, null, coverage);
 }
 
 /// `prepareScript` to run with `args`. From the prepared cache it may load only what the command
 /// they select can run.
 fn prepareInvocation(options: Options, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    return prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, options.args);
+    return prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, options.args, null);
 }
 
-fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8, coverage: ?*CoveragePreparation) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     const cache_key = if (purpose == .run and analysis == null)
         prepared_cache.buildKey(arena, io, env, path, text)
     else
@@ -159,7 +170,8 @@ fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.E
                 prep_profile.current.exprs = loaded.expr_count;
                 prep_profile.current.rss_after_load_kib = prep_profile.currentRssKib();
             }
-            const result = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis);
+            if (coverage) |sites| sites.loaded = loaded;
+            const result = try prepareLoadedWithCoverage(arena, loaded, purpose, analysis, if (coverage) |sites| &sites.recorder else null);
             if (cache_key) |key| {
                 if (result == .program) {
                     if (prepared_cache.describe(arena, key, loaded, result.program.source, result.program.ir, result.program.notes)) |entry| {
@@ -268,6 +280,10 @@ test "checking an import closure reuses the AST from import discovery" {
 /// The prepared program and analysis borrow `loaded` and objects allocated in
 /// `arena`; both backing lifetimes must outlive the returned value.
 pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    return prepareLoadedWithCoverage(arena, loaded, purpose, analysis, null);
+}
+
+fn prepareLoadedWithCoverage(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis, coverage: ?*coverage_sites.Recorder) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const source = loaded.source;
     var diags: diag.List = .{ .arena = arena };
     const modules = try arena.alloc(check.Module, loaded.files.len);
@@ -386,7 +402,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
     }
     if (purpose == .module) facts.main = null;
     const lower_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
-    const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
+    const lowered = lower.lowerWithCoverage(arena, source, modules, loaded.order, &facts, &diags, purpose == .module, coverage) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } },
     };

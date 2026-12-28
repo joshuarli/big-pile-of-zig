@@ -394,6 +394,8 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
 pub const TestCoverage = struct {
     code: []const ir.Inst,
     bits: []u8,
+    /// When set, only real source observation PCs are recorded.
+    source_pc_mask: ?[]const u8 = null,
 
     pub fn size(code: []const ir.Inst) usize {
         return (code.len + 7) / 8;
@@ -403,6 +405,14 @@ pub const TestCoverage = struct {
         if (code.ptr != self.code.ptr) return;
         const mask = @as(u8, 1) << @as(u3, @truncate(pc));
         _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+    }
+
+    fn markSource(self: TestCoverage, code: []const ir.Inst, pc: usize) void {
+        const source_mask = self.source_pc_mask orelse return;
+        if (code.ptr != self.code.ptr or code.len != self.code.len) return;
+        const mask = @as(u8, 1) << @as(u3, @truncate(pc));
+        if (source_mask[pc / 8] & mask != 0)
+            _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
     }
 };
 
@@ -25918,11 +25928,14 @@ const Machine = struct {
             try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
-            if (self.host.test_coverage) |hits| {
-                if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
+            const coverage = self.host.test_coverage;
+            if (coverage) |hits| {
+                if (hits.source_pc_mask == null and (inst.checkpoint or frame.pc == 0))
+                    hits.mark(self.p.code, f.code.start + frame.pc);
             }
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
+            if (coverage) |hits| hits.markSource(self.p.code, f.code.start + frame.pc);
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {

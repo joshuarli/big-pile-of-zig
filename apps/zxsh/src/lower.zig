@@ -9,6 +9,7 @@ const ir = @import("ir.zig");
 const types = @import("types.zig");
 const diag = @import("diag.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
+const coverage_sites = @import("coverage_sites.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
 
@@ -28,7 +29,11 @@ const TailIfs = struct { outer: []const TailIf, span: Span };
 /// Lowers the modules in `order`. The entry function runs every imported
 /// module's top level, imports first, then the entry script's.
 pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts, diags: *diag.List, dynamic_module: bool) Error!ir.Program {
-    var l: Lowerer = .{ .arena = arena, .source = source, .facts = facts, .diags = diags };
+    return lowerWithCoverage(arena, source, modules, order, facts, diags, dynamic_module, null);
+}
+
+pub fn lowerWithCoverage(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts, diags: *diag.List, dynamic_module: bool, coverage: ?*coverage_sites.Recorder) Error!ir.Program {
+    var l: Lowerer = .{ .arena = arena, .source = source, .facts = facts, .diags = diags, .coverage = coverage };
     var top: std.ArrayList(*const ast.Stmt) = .empty;
     for (order) |mi| {
         for (modules[mi].program.stmts) |stmt| {
@@ -334,6 +339,7 @@ const Lowerer = struct {
     source: Source,
     facts: *const check.Facts,
     diags: *diag.List,
+    coverage: ?*coverage_sites.Recorder = null,
     default_depth: u32 = 0,
     /// The value a statement is written with. Only there does the `?` of a status pipeline fail it.
     statement_run: ?u32 = null,
@@ -442,6 +448,15 @@ const Lowerer = struct {
     const DefaultReturn = struct { result: u32, ret: ir.Type, owner: u32, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
     const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type, owner: ?u32 };
     const FrameCheckTask = union(enum) { expression: *const ast.Expr, complete: u32 };
+
+    fn sourceSite(self: *Lowerer, offset: u32, source_span: Span, kind: coverage_sites.Kind) Error!void {
+        const recorder = self.coverage orelse return;
+        const pc = std.math.cast(u32, self.code.items.len + offset) orelse {
+            recorder.unsupported = true;
+            return;
+        };
+        try recorder.add(self.arena, .{ .pc = pc, .span = source_span, .kind = kind });
+    }
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         // `finish` copied the previous function out of these.
@@ -971,6 +986,8 @@ const Lowerer = struct {
         self.instance = instance;
         defer self.instance = null;
         try self.begin(instance.locals);
+        if (info.decl.kind != .stream and info.decl.signal == null)
+            try self.sourceSite(0, info.decl.span, .procedure);
         const returned = self.facts.table.desc(instance.ret);
         const returned_item: ir.Type = switch (returned) {
             .result => |item| item,
@@ -1035,6 +1052,7 @@ const Lowerer = struct {
                     _ = try self.expr(s.kind.expr);
                     break;
                 }
+                try self.sourceSite(self.here(), s.span, .statement);
                 var slot, const completion_span = try self.functionTailExpression(s.kind.expr);
                 slot = try self.returnedSuccess(slot, ret, s.kind.expr.span);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
@@ -3607,6 +3625,24 @@ const Lowerer = struct {
     }
 
     fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
+        if (self.coverage == null) return self.lowerStatement(s);
+        const first = self.here();
+        const written = !self.inner_stmt;
+        try self.lowerStatement(s);
+        if (!written) return;
+        switch (s.kind) {
+            .let, .assign, .expr, .@"fail", .@"return" => {
+                if (first == self.here()) {
+                    self.coverage.?.unsupported = true;
+                    return;
+                }
+                try self.sourceSite(first, s.span, .statement);
+            },
+            else => {},
+        }
+    }
+
+    fn lowerStatement(self: *Lowerer, s: *const ast.Stmt) Error!void {
         const first = self.here();
         const part = self.inner_stmt;
         self.inner_stmt = false;
@@ -4419,6 +4455,7 @@ const Lowerer = struct {
     }
 
     fn assertStmt(self: *Lowerer, cond_expr: *const ast.Expr, message: ?*const ast.Expr) Error!void {
+        try self.sourceSite(self.here(), cond_expr.span, .statement);
         if (self.recovery) |scope| if (scope.retry and ast.literalBool(cond_expr) == false) {
             return self.failAssertion(cond_expr, message, .condition);
         };
@@ -4500,7 +4537,10 @@ const Lowerer = struct {
     }
 
     fn failAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr, detail: ir.AssertionDetail) Error!void {
-        const message_slot = if (message) |m| try self.expr(m) else ir.none;
+        const message_slot = if (message) |m| blk: {
+            try self.sourceSite(self.here(), m.span, .statement);
+            break :blk try self.expr(m);
+        } else ir.none;
         const info: u32 = @intCast(self.assertions.items.len);
         try self.assertions.append(self.arena, .{ .text = try self.string(self.source.slice(cond.span)), .message = message_slot, .detail = detail });
         try self.emitAssertion(info, cond.span);
