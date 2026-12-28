@@ -14,8 +14,8 @@ defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 4874d0894f0ccd8f36e209575541c275896757c2
-  CANDIDATE_TREE: 610ed4ad497d0b77aa5cc72d1e017f5f3a1b5d4d
+  CANDIDATE_REVISION: 73ef7640f888135f95204c0c1908d6db9c448d5b
+  CANDIDATE_TREE: 13fc313e152b3b7abf716adfa1d008e192cdd374
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -30,7 +30,7 @@ jobs:
         with:
           path: candidate
           ref: ${{ env.CANDIDATE_REVISION }}
-          fetch-depth: 2
+          fetch-depth: 8
           persist-credentials: false
       - name: Authenticate exact future post-218 experimental candidate
         run: |

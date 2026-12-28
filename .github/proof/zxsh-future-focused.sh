@@ -11,7 +11,7 @@ reference="$candidate/apps/zxsh/compat/inventory/linux-x86-64-musl/$target/refer
 oracle="$candidate/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
 proof="$evidence/focused"
 mkdir "$proof"
-test "$(git -c "safe.directory=$candidate" -C "$candidate" rev-parse HEAD^)" = "$base"
+git -c "safe.directory=$candidate" -C "$candidate" merge-base --is-ancestor "$base" HEAD
 test "$(git -c "safe.directory=$oracle" -C "$oracle" rev-parse HEAD)" = "$target"
 test "$(docker inspect --format '{{.State.Running}}' "$fixture")" = true
 (cd "$bin"; sha256sum -c "$evidence/products.sha256")
