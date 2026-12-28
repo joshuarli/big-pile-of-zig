@@ -1,0 +1,115 @@
+{
+  "id": 18027959571,
+  "bytes": 53560994,
+  "sha256": "17ecf9b601db66ce650fc5c03c6a0227ca3723ae9636e4279becabc65e6f1741",
+  "crc": true,
+  "metadata": {
+    "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+    "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": true,
+    "runner": "GitHub Actions 1000072491",
+    "run": "52243238517",
+    "attempt": "1",
+    "mode": "first"
+  },
+  "products": {
+    "zxsh": {
+      "sha256": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294",
+      "bytes": 79111272,
+      "machine": 62,
+      "et": 2,
+      "PT_INTERP": false,
+      "DT_NEEDED": []
+    },
+    "zxsht": {
+      "sha256": "984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1",
+      "bytes": 94404712,
+      "machine": 62,
+      "et": 2,
+      "PT_INTERP": false,
+      "DT_NEEDED": []
+    },
+    "xsh-test-helper": {
+      "sha256": "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27",
+      "bytes": 4720152,
+      "machine": 62,
+      "et": 2,
+      "PT_INTERP": false,
+      "DT_NEEDED": []
+    }
+  },
+  "texts": {
+    "products.sha256": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294  zxsh\n984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1  zxsht\n9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  xsh-test-helper\n",
+    "product.json": "{\n  \"revision\": \"8dbf435a7395f410bd80535aa3b8144b60ff22da\",\n  \"tree\": \"6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887\",\n  \"reference\": \"b29303014216eda9e3ec3625f37d1b89d9003c34\",\n  \"install_path\": \"/srv/bpoz-q/bpoz/zig-out/bin\",\n  \"target\": \"x86_64-linux-musl\",\n  \"optimize\": \"ReleaseSafe\",\n  \"native_tests\": true,\n  \"runner\": \"GitHub Actions 1000072491\",\n  \"run\": \"52243238517\",\n  \"attempt\": \"1\",\n  \"mode\": \"first\"\n}\n",
+    "product-abi.log": "static Linux x86-64; zxsh and zxsht musl verified\n",
+    "bpoz": "8dbf435a7395f410bd80535aa3b8144b60ff22da\n",
+    "fixture": "bcb99c40d9f5e84d5274dcbc75d09786aaa36e5eb8d3010b85ed785a5032f846 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]\n",
+    "host": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux\n",
+    "reference-receipt.json": "{\n  \"command\": \"xsht test --events-jsonl EVENTS (verification profile, from the repository root)\",\n  \"counts\": {\n    \"cancelled\": 0,\n    \"failed\": 1,\n    \"not_executed\": 0,\n    \"passed\": 18584,\n    \"skipped\": 354,\n    \"timed_out\": 0\n  },\n  \"events_sha256\": \"c1cbc5e7d90c113105311a1a7fbd2bf662657d167dcbcdf4dd0dedf30ee84aee\",\n  \"platform\": \"linux-x86-64-musl\",\n  \"provenance\": {\n    \"build\": {\n      \"cargo_lock_sha256\": \"2c9aed860d734a947acf44a3b0ad9a27e84bc6a579d3e086e058cf92673ff278\",\n      \"command\": \"cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper\",\n      \"container_image\": \"oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f\",\n      \"container_platform\": \"linux/amd64\",\n      \"date\": \"2026-12-26\",\n      \"directory\": \"/srv/zxsh-reference/xsh\",\n      \"dockerfile\": \"Dockerfile.test\",\n      \"dockerfile_sha256\": \"3d56101fa395572fbdb4a2830a873d4200c7c504037a3bb9c865c01d759da234\",\n      \"environment\": {\n        \"CARGO_INCREMENTAL\": \"0\"\n      },\n      \"profile\": \"verification\",\n      \"script\": \"scripts/zxsh-reference.sh build\",\n      \"source\": \"clean detached git checkout at b29303014216eda9e3ec3625f37d1b89d9003c34\",\n      \"target\": \"x86_64-unknown-linux-musl\"\n    },\n    \"environment\": {\n      \"container_user\": \"compat (uid 1000, gid 1000)\",\n      \"libc\": \"musl 1.2.6-r3\",\n      \"native_run\": {\n        \"command\": \"TMPDIR=/srv/zxsh-reference/scratch ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS\",\n        \"cwd\": \"repository root\",\n        \"home\": \"/home/compat\",\n        \"script\": \"scripts/zxsh-reference.sh run\",\n        \"security_options\": [\n          \"apparmor=unconfined\"\n        ],\n        \"tmpdir\": \"/srv/zxsh-reference/scratch\",\n        \"umask\": \"0022\",\n        \"user\": \"compat (uid 1000, gid 1000, groups 1000)\"\n      },\n      \"os\": \"Alpine Linux 3.24.2\",\n      \"umask\": \"0022\"\n    },\n    \"revision\": \"b29303014216eda9e3ec3625f37d1b89d9003c34\",\n    \"toolchain\": {\n      \"cargo\": \"cargo 1.102.0-nightly (c07ac2c4d 2026-11-06)\",\n      \"host\": \"x86_64-unknown-linux-musl\",\n      \"linker\": \"rust-lld\",\n      \"llvm\": \"23.1.5\",\n      \"rustc\": \"rustc 1.102.0-nightly (5b7b37aef 2026-11-08)\",\n      \"rustc_commit\": \"5b7b37aefcb5b2fba3c2392bc9065b9e4602d494\"\n    }\n  },\n  \"revision\": \"b29303014216eda9e3ec3625f37d1b89d9003c34\",\n  \"selected\": 18939,\n  \"tests_sha256\": \"f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d\",\n  \"xsh_sha256\": \"f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc\",\n  \"xsh_test_helper_sha256\": \"dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1\",\n  \"xsht_sha256\": \"31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c\"\n}\n",
+    "reference.archive.sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5\n",
+    "gates.tsv": "build\t0\n",
+    "build-only.txt": "GRAPH BUILD ONLY: exact post-218 source; no native, consumer or promotion result inherited\n"
+  },
+  "members": [
+    [
+      "products/zxsh",
+      79111272
+    ],
+    [
+      "products/zxsht",
+      94404712
+    ],
+    [
+      "products/xsh-test-helper",
+      4720152
+    ],
+    [
+      "products.sha256",
+      225
+    ],
+    [
+      "product.json",
+      412
+    ],
+    [
+      "product-abi.log",
+      50
+    ],
+    [
+      "bpoz",
+      41
+    ],
+    [
+      "fixture",
+      257
+    ],
+    [
+      "host",
+      106
+    ],
+    [
+      "reference-receipt.json",
+      2782
+    ],
+    [
+      "reference.archive.sha256",
+      65
+    ],
+    [
+      "build.log",
+      0
+    ],
+    [
+      "gates.tsv",
+      8
+    ],
+    [
+      "build-only.txt",
+      91
+    ]
+  ]
+}

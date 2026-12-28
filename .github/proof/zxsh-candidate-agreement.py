@@ -66,7 +66,8 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     for name in ("product.json","products.sha256","product-abi.log","bpoz","fixture","host",
                  "reference-receipt.json","reference.archive.sha256","producer-product.json",
                  "producer-product-abi.log","producer-products.sha256","producer-artifact.sha256",
-                 "producer-artifact.id","producer-fixture","producer-host"):
+                 "producer-artifact.id","producer-fixture","producer-host",
+                 "producer-gates.tsv","producer-build-only.txt","producer-build.log"):
         require((early/name).read_bytes() == (run/name).read_bytes(), f"{run}: early product receipt differs: {name}")
     require((early/"product-abi.log").read_text().strip() == "static Linux x86-64; zxsh and zxsht musl verified",
             f"{run}: early native ABI admission missing")
@@ -74,23 +75,27 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
             and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
             and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode
-            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18023654482,
+            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18027959571,
             f'{run}: wrong product provenance')
     require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
     require(meta['install_path'] == '/srv/bpoz-q/bpoz/zig-out/bin', f'{run}: wrong source build install path')
     producer = read(early / 'producer-product.json')
     require(producer == {"revision": expected_revision, "tree": expected_tree, "reference": TARGET,
                          "install_path": "/srv/bpoz-q/bpoz/zig-out/bin", "target": "x86_64-linux-musl",
-                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000072237",
-                         "run": "52231748720", "attempt": "1", "mode": "first"},
+                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000072491",
+                         "run": "52243238517", "attempt": "1", "mode": "first"},
             f'{run}: frozen producer metadata differs')
-    require((early/'producer-artifact.id').read_text().strip() == '18023654482' and
+    require((early/'producer-artifact.id').read_text().strip() == '18027959571' and
             (early/'producer-artifact.sha256').read_text().strip() ==
-            '18d759c712768ddff818d679f9ef0a9ef91f7e6b6b54ee53f8013d1d3b8b784d',
+            '17ecf9b601db66ce650fc5c03c6a0227ca3723ae9636e4279becabc65e6f1741',
             f'{run}: wrong frozen build archive')
     require((early/'producer-product-abi.log').read_text().strip() ==
             'static Linux x86-64; zxsh and zxsht musl verified',
             f'{run}: original graph-build ABI missing')
+    require((early/'producer-gates.tsv').read_text() == 'build\t0\n' and
+            (early/'producer-build-only.txt').read_text().strip() ==
+            'GRAPH BUILD ONLY: exact post-218 source; no native, consumer or promotion result inherited',
+            f'{run}: original exact graph-build status missing')
     require((early/'producer-products.sha256').read_bytes() == (run/'products.sha256').read_bytes(),
             f'{run}: restored product differs from original graph build')
     require(meta['run'] != producer['run'] and meta['runner'] != producer['runner'],
@@ -100,8 +105,8 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
     hashes = {name: value for value,name in entries}
     require(hashes == {
-        "zxsh":"41452d06980d2e1605d618783c1799c508db046ade0f26aab9d3cea62b8ddd38",
-        "zxsht":"cd3507b4483619e8cbd2367183be0db7f4dba263287557719e44e578be9f251d",
+        "zxsh":"97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294",
+        "zxsht":"984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1",
         "xsh-test-helper":"9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"},
         f'{run}: actual product hashes differ from frozen candidate')
     for name in names:
@@ -244,12 +249,29 @@ for directory, result, archive_hash in ((first, a, '5ef7711bdd2defc8432443b31e52
 # Publish a NEW observation for owner review, not an historical allowlist or
 # an updated canonical ratchet. Writes are outside the checked-out candidate.
 gap_rows = [{"id":k,"verdict":v} for k,v in sorted(av.items()) if v not in ("passed","skipped")]
+# This is the older independently retained *observed* complete partition, not
+# a recovered historical #198 allowlist. Explicitly report new/removed IDs
+# to the owner, even when raw gap counts are unchanged.
+prior_path = Path(__file__).resolve().parent / "evidence" / "52219971823-candidate-second.gaps.tsv"
+prior_lines = [line for line in prior_path.read_text().splitlines() if line and not line.startswith("#")]
+require(prior_lines[0] == "case_id\tverdict", "wrong prior observed partition format")
+prior_items = [line.split("\t") for line in prior_lines[1:]]
+prior_gaps = dict(prior_items)
+require(len(prior_gaps) == len(prior_items) == 1164, "prior observed partition malformed")
+current_gaps = {row["id"]:row["verdict"] for row in gap_rows}
+added = [{"id":k, "verdict":v} for k,v in sorted(current_gaps.items()) if prior_gaps.get(k) != v]
+removed = [{"id":k, "verdict":v} for k,v in sorted(prior_gaps.items()) if current_gaps.get(k) != v]
+print("Delta against actual older observed partition (not historical #198):", len(added), "added/changed;",
+      len(removed), "removed/changed.")
 require(not output.exists(), "refusing to replace observation")
 output.write_text(json.dumps({"schema":"zxsh.reference-observed-gaps.v1","source":expected_revision,
                              "tree":expected_tree,"target":TARGET,"candidate_sha256":a_bins,
-                             "producer_artifact":18023654482,
+                             "producer_artifact":18027959571,
                              "native_receipts":[a["run"],b["run"]],"protected":len(protected),
-                             "historical_partition_available":False,"gaps":gap_rows}, indent=2)+"\n")
+                             "historical_partition_available":False,"gaps":gap_rows,
+                             "prior_observed_partition":{"source":"5ede56077bb4ad90232b7aa54f4775842647c6e4",
+                               "run":52219971823,"artifact":18022725654,
+                               "added_or_changed":added,"removed_or_changed":removed}}, indent=2)+"\n")
 print("New gap partition:", sha(output), Counter(row["verdict"] for row in gap_rows))
 for k in sorted(old_open_counts | {"needs_environment":1}):
     ids = [row["id"] for row in gap_rows if row["verdict"] == k]
