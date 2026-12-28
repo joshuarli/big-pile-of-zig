@@ -224,6 +224,8 @@ def check_sharded_record(root: Path, expected_revision: str, qualification_arch:
                 receipts.add(record_path.parent / "execution" / (name + ".json"))
     if set(root.glob("*/logs/tests-*.log")) != set(logs):
         raise failure("undeclared or missing test-lane logs")
+    if any(not log.is_file() for log in logs):
+        raise failure("missing or non-file test-lane log")
     if set(root.glob("*/execution/*.json")) - receipts:
         raise failure("undeclared execution receipts")
     structured_counts: dict[str, int] = {}

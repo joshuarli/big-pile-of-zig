@@ -326,6 +326,18 @@ def main() -> None:
         )
         expect_pass(presentation)
 
+        directory_log = temporary_path / "directory-at-log"
+        copy_fixture(valid, directory_log)
+        logfile = directory_log / "tests-compress/logs/tests-compress.log"
+        logfile.unlink()
+        logfile.mkdir()
+        expect_fail(directory_log, "missing or non-file test-lane log")
+
+        missing_log = temporary_path / "missing-log"
+        copy_fixture(valid, missing_log)
+        (missing_log / "tests-compress/logs/tests-compress.log").unlink()
+        expect_fail(missing_log, "undeclared or missing test-lane logs")
+
         wrong_architecture = temporary_path / "wrong-architecture"
         copy_fixture(valid, wrong_architecture)
         expect_fail(wrong_architecture, "expected aarch64-linux for arm64", "arm64")
