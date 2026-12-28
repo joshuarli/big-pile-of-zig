@@ -128,6 +128,9 @@ fi
 [ "$#" -gt 0 ] || die "no contract cases found under $cases_root"
 
 failures=0
+executed=0
+skipped_target=0
+needs_environment=0
 for argument in "$@"; do
   case $argument in
     /*) case_dir=$argument ;;
@@ -160,8 +163,14 @@ for argument in "$@"; do
   registered_profile=${registered_rest##*	}
   [ "$origin" = "$registered_origin" ] ||
     die "registry origin mismatch for $relative: $registered_origin"
+  if [ "$relative" = rootfs/metadata-sparse-copy-linux ] &&
+    { [ "$(uname -s):$(uname -m)" != Linux:x86_64 ] || [ "$host" != x86_64-unknown-linux-musl ]; }; then
+    printf 'skipped-target %s\n' "$relative"
+    skipped_target=$((skipped_target + 1))
+    continue
+  fi
   if [ "$registered_mode" = behavior ] && [ "$registered_profile" = required ] &&
-    rg -q '6e6f742d72756e3a' "$case_dir/expected.zon"; then
+    [ -f "$case_dir/expected.zon" ] && rg -q '6e6f742d72756e3a' "$case_dir/expected.zon"; then
     die "required behavior case compares a fixed not-run marker: $relative"
   fi
 
@@ -199,6 +208,13 @@ for argument in "$@"; do
     ''|*[!0-9]*) die "bad exit status recorded for $lib/$name" ;;
   esac
 
+  if [ "$relative" = rootfs/metadata-sparse-copy-linux ] && [ "$status" -eq 0 ] &&
+    [ "$(sed -n 1p "$run_dir/stdout")" = false ]; then
+    printf 'needs_environment %s (Rust observed no source data gap)\n' "$relative"
+    needs_environment=$((needs_environment + 1))
+    continue
+  fi
+  executed=$((executed + 1))
   stdout_hex=$(hex_file "$run_dir/stdout")
   sed "s|$xsh_bin|<xsh-bin>|g" "$run_dir/stderr" > "$run_dir/stderr.normalized"
   stderr_hex=$(hex_file "$run_dir/stderr.normalized")
@@ -235,9 +251,15 @@ done
 if [ "$failures" -ne 0 ]; then
   die "$failures case(s) did not reproduce their committed observation"
 fi
+if [ "$selected" -gt 0 ] && [ "$((skipped_target + needs_environment))" -ne 0 ]; then
+  die "explicitly requested observation was not measured"
+fi
+if [ "$((skipped_target + needs_environment))" -ne 0 ]; then
+  printf 'xsh-oracle: skipped-target=%s; needs_environment=%s\n' "$skipped_target" "$needs_environment"
+fi
 action=verified
 [ "$mode" = record ] && action=recorded
 printf 'xsh-oracle: %s: %s case(s) %s at %s\n' \
-  "$mode" "$#" "$action" "$baseline"
+  "$mode" "$executed" "$action" "$baseline"
 printf 'xsh-oracle: fixture-validation cases=%s; behavior-runner cases=%s; registry=%s\n' \
   "$fixture_cases" "$behavior_cases" "$registry"
