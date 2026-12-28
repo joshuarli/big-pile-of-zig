@@ -8,25 +8,25 @@ const Phase = enum(u8) { inactive, preparing, replacing };
 const Begin = union(enum) { inactive, replacing, interrupted: u8 };
 
 const State = struct {
-    phase: std.atomic.Value(u8) = .init(@intFromEnum(Phase.inactive)),
+    phase: std.atomic.Value(u8) = .init(@backingInt(Phase.inactive)),
     pending: std.atomic.Value(u8) = .init(0),
     claimed: std.atomic.Value(bool) = .init(false),
 
     fn start(self: *State) void {
         self.pending.store(0, .seq_cst);
         self.claimed.store(false, .seq_cst);
-        self.phase.store(@intFromEnum(Phase.preparing), .seq_cst);
+        self.phase.store(@backingInt(Phase.preparing), .seq_cst);
     }
 
     fn request(self: *State, signal: u8) ?u8 {
-        if (self.phase.load(.seq_cst) == @intFromEnum(Phase.inactive)) return null;
+        if (self.phase.load(.seq_cst) == @backingInt(Phase.inactive)) return null;
         const first = self.pending.cmpxchgStrong(0, signal, .seq_cst, .seq_cst) orelse signal;
-        return if (self.phase.load(.seq_cst) == @intFromEnum(Phase.preparing)) first else null;
+        return if (self.phase.load(.seq_cst) == @backingInt(Phase.preparing)) first else null;
     }
 
     fn beginReplace(self: *State) Begin {
-        if (self.phase.cmpxchgStrong(@intFromEnum(Phase.preparing), @intFromEnum(Phase.replacing), .seq_cst, .seq_cst)) |old| {
-            std.debug.assert(old == @intFromEnum(Phase.inactive));
+        if (self.phase.cmpxchgStrong(@backingInt(Phase.preparing), @backingInt(Phase.replacing), .seq_cst, .seq_cst)) |old| {
+            std.debug.assert(old == @backingInt(Phase.inactive));
             return .inactive;
         }
         const signal = self.pending.load(.seq_cst);
@@ -34,7 +34,7 @@ const State = struct {
     }
 
     fn endReplace(self: *State) ?u8 {
-        self.phase.store(@intFromEnum(Phase.preparing), .seq_cst);
+        self.phase.store(@backingInt(Phase.preparing), .seq_cst);
         return self.requested();
     }
 
@@ -54,7 +54,7 @@ var state: State = .{};
 /// no allocator, writer, locks, or ordinary runtime deinitialization. At
 /// this point there are no live edit-owned replacement files.
 fn exitClaimed(signal: u8) noreturn {
-    const message: []const u8 = if (signal == @intFromEnum(std.posix.SIG.INT))
+    const message: []const u8 = if (signal == @backingInt(std.posix.SIG.INT))
         "xsht: interrupted by SIGINT\n"
     else
         "xsht: interrupted by SIGTERM\n";
@@ -72,7 +72,7 @@ fn interrupt(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
     const saved_errno = errno.*;
     defer errno.* = saved_errno;
-    const requested = state.request(@intCast(@intFromEnum(signal))) orelse return;
+    const requested = state.request(@intCast(@backingInt(signal))) orelse return;
     if (state.claimExit()) exitClaimed(requested);
 }
 
@@ -96,7 +96,7 @@ pub const Scope = struct {
         if (state.requested()) |signal| exitRequested(signal);
         std.posix.sigaction(.INT, &self.previous_int, null);
         std.posix.sigaction(.TERM, &self.previous_term, null);
-        state.phase.store(@intFromEnum(Phase.inactive), .seq_cst);
+        state.phase.store(@backingInt(Phase.inactive), .seq_cst);
         if (state.requested()) |signal| exitRequested(signal);
     }
 };
