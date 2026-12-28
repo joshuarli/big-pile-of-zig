@@ -52,9 +52,18 @@ def require_object(value: Any, record: Path) -> dict[str, Any]:
     return value
 
 
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise failure("duplicate JSON key " + key)
+        result[key] = value
+    return result
+
+
 def read_record(path: Path) -> dict[str, Any]:
     try:
-        return require_object(json.loads(path.read_text()), path)
+        return require_object(json.loads(path.read_text(), object_pairs_hook=unique_object), path)
     except json.JSONDecodeError as error:
         raise failure("malformed JSON in " + str(path) + ": " + str(error)) from error
 

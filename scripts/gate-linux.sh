@@ -335,7 +335,7 @@ run_test_lanes() {
     receipt_invocation="${work##*/}:$shard"
     lane_selection=$(IFS=,; printf '%s' "$*")
     status=0
-    ./zig build "$@" qualification-test-receipt --summary all \
+    ./zig build qualification-test-receipt "$@" --summary all \
         "-Dqualification-lanes=$lane_selection" "-Dqualification-receipt=$receipt" \
         "-Dqualification-revision=$receipt_revision" "-Dqualification-target=$receipt_target" \
         "-Dqualification-profile=$shard" "-Dqualification-invocation=$receipt_invocation" \

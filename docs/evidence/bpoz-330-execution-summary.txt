@@ -1,0 +1,14 @@
+Build Summary: 9/9 steps succeeded; 2/2 tests passed
+test-unit-b success
++- run test second-receipt-executable 1 pass (1 total) 7ms MaxRSS:4M
+   +- compile test second-receipt-executable debug native cached 9ms MaxRSS:30M
+test-unit-a success
++- run test first-receipt-executable 1 pass (1 total) 6ms MaxRSS:4M
+|  +- compile test first-receipt-executable debug native cached 5ms MaxRSS:30M
++- run test second-receipt-executable (+1 more reused dependencies)
+qualification-test-receipt success
++- run sh success 7ms
+   +- WriteFile qualification.json success
+   +- test-unit-a (+2 more reused dependencies)
+   +- test-unit-b (+1 more reused dependencies)
+

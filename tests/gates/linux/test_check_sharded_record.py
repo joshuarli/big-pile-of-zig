@@ -262,6 +262,12 @@ def main() -> None:
         (truncated / receipt_name).write_text("{")
         expect_fail(truncated, "malformed JSON")
 
+        duplicate_key = temporary_path / "duplicate-key"
+        copy_fixture(valid, duplicate_key)
+        path = duplicate_key / receipt_name
+        path.write_text(path.read_text().replace('{"schema":', '{"schema":"wrong", "schema":', 1))
+        expect_fail(duplicate_key, "duplicate JSON key schema")
+
         presentation = temporary_path / "presentation-only"
         copy_fixture(valid, presentation)
         with (presentation / "tests-compress/logs/tests-compress.log").open("a") as handle:
