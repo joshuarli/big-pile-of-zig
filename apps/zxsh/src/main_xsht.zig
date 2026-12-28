@@ -1667,7 +1667,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     status = 1;
                     break :blk .{ .lint, r.source, &.{} };
                 }
-                break :blk .{ if (parseOnly(r.diagnostics)) .load else .check, r.source, r.diagnostics };
+                const reached_lowering = for (r.diagnostics) |finding| {
+                    if (std.mem.eql(u8, finding.code, "compact.indexed-build")) break true;
+                } else false;
+                break :blk .{ if (parseOnly(r.diagnostics)) .load else if (reached_lowering) .lower else .check, r.source, r.diagnostics };
             },
             .program => |p| blk: {
                 var visible_notes: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
@@ -1712,6 +1715,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(stage)));
         var first_in_file = true;
+        var first_reveal = true;
         var previous_identical_arms = false;
         var placed: std.ArrayList(Placed) = .empty;
         for (shown) |d| try placed.append(work, .{ .source = source, .finding = d });
@@ -1743,10 +1747,20 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             if (tool == .lint) {
                 if (d.severity == .note) lint_notes += 1 else lint_findings += 1;
             }
+            const reveal_note = tool == .check and std.mem.eql(u8, d.code, "check.reveal-type") and d.severity == .note;
+            if (reveal_note and annotate != null and prepared == .rejected) continue;
             var rendered: std.Io.Writer.Allocating = .init(work);
             try zxsh.diag.render(&rendered.writer, item.source, d);
             if (printed.contains(rendered.written())) continue;
             try printed.put(arena, try arena.dupe(u8, rendered.written()), {});
+            if (reveal_note) {
+                // The reference's type observations are stderr text even in
+                // JSON mode, not machine diagnostic rows or summary counts.
+                if (!first_reveal) try err.writeByte('\n');
+                first_reveal = false;
+                try err.writeAll(rendered.written());
+                continue;
+            }
             if (format == .json) {
                 try zxsh.diag.renderJson(out, item.source, d);
             } else {

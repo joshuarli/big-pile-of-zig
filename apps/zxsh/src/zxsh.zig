@@ -398,10 +398,29 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     }
     if (purpose == .module) facts.main = null;
+    // Checked reveal directives are observation-only. Build their diagnostic
+    // proof after the checker has accepted the program, but preserve any real
+    // lower/verify error rather than replacing its reason with the directive.
+    const reveal_observation = if (purpose == .check and facts.reveals.count() != 0) blk: {
+        const reveal = @import("nested_reveal.zig");
+        const views = try arena.alloc(reveal.Module, modules.len);
+        for (modules, views) |module, *view| view.* = .{ .statements = module.program.stmts };
+        const sites = try arena.alloc(reveal.Reveal, facts.reveals.count());
+        for (facts.reveals.keys(), facts.reveals.values(), sites) |id, value, *site| site.* = .{
+            .id = id, .call = value.call_span, .argument = value.argument_span, .type_name = value.type_name,
+        };
+        break :blk try reveal.observe(arena, source, views, loaded.order, sites);
+    } else @import("nested_reveal.zig").Observation{};
     const lower_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } },
+        error.Reported => {
+            const shown = if (reveal_observation.notes.len != 0)
+                try std.mem.concat(arena, diag.Diagnostic, &.{ reveal_observation.notes, diags.ordered() })
+            else
+                diags.ordered();
+            return .{ .rejected = .{ .source = source, .diagnostics = shown, .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
+        },
     };
     if (prep_profile.current.active) {
         prep_profile.current.lower_cpu_ns += prep_profile.cpuNs() -| lower_start;
@@ -425,15 +444,27 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         prep_profile.current.verify_cpu_ns += prep_profile.cpuNs() -| verify_start;
         prep_profile.current.rss_after_verify_kib = prep_profile.currentRssKib();
     }
-    const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count() + facts.dead_code.len);
-    for (facts.reveals.values(), notes[0..facts.reveals.count()]) |reveal, *note| note.* = .{
-        .severity = .note,
-        .code = "check.reveal-type",
-        .message = try diags.fmt("revealed type: {s}", .{reveal.type_name}),
-        .span = reveal.argument_span,
-        .label = "expression has this type",
+    if (reveal_observation.blocker) |blocker| {
+        return .{ .rejected = .{
+            .source = source,
+            .diagnostics = try std.mem.concat(arena, diag.Diagnostic, &.{ reveal_observation.notes, &.{blocker} }),
+            .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded },
+        } };
+    }
+    const reveal_count = if (purpose == .check) reveal_observation.notes.len else facts.reveals.count();
+    const notes = try arena.alloc(diag.Diagnostic, reveal_count + facts.dead_code.len);
+    if (purpose == .check) {
+        @memcpy(notes[0..reveal_observation.notes.len], reveal_observation.notes);
+    } else for (facts.reveals.values(), notes[0..reveal_count]) |reveal, *note| {
+        note.* = .{
+            .severity = .note,
+            .code = "check.reveal-type",
+            .message = try diags.fmt("revealed type: {s}", .{reveal.type_name}),
+            .span = reveal.argument_span,
+            .label = "expression has this type",
+        };
     };
-    for (facts.dead_code, notes[facts.reveals.count()..]) |span, *note| note.* = .{
+    for (facts.dead_code, notes[reveal_count..]) |span, *note| note.* = .{
         .severity = .warn,
         .code = "lint.dead-code",
         .message = "unreachable code",
@@ -688,5 +719,46 @@ pub fn runScript(options: Options) !u8 {
             }
             return status;
         },
+    }
+}
+
+test "checked nested reveal rejects preparation without losing real diagnostics" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const cases = [_]struct {
+        source: []const u8,
+        rejected: bool,
+        reason: []const u8 = "",
+        note: []const u8 = "",
+        primary: source_mod.Span = .{ .start = 0, .end = 0 },
+        secondary: source_mod.Span = .{ .start = 0, .end = 0 },
+    }{
+        .{ .source = "if true { reveal_type(1) }\n", .rejected = true, .reason = "compact.indexed-build", .note = "indexed IR could not encode `top_level_boundary_blocker`", .primary = .{ .start = 0, .end = 26 }, .secondary = .{ .start = 10, .end = 24 } },
+        .{ .source = "proc go() { reveal_type(1) }\n", .rejected = true, .reason = "compact.indexed-build", .note = "this function cannot be compiled yet: call `reveal_type`", .primary = .{ .start = 12, .end = 23 }, .secondary = .{ .start = 12, .end = 26 } },
+        .{ .source = "let value = reveal_type(1)\n", .rejected = true, .reason = "compact.indexed-build", .note = "indexed IR could not encode `top_level_boundary_blocker`", .primary = .{ .start = 0, .end = 27 }, .secondary = .{ .start = 12, .end = 26 } },
+        .{ .source = "if true { reveal_type(1) }\nlet value: Int = \"wrong\"\n", .rejected = true, .reason = "check.type-mismatch" },
+        .{ .source = "if true { reveal_type() }\n", .rejected = true, .reason = "check.arity" },
+        .{ .source = "reveal_type(reveal_type(1))\n", .rejected = false },
+        .{ .source = "let n = [1, 2]\nreveal_type(n)\n", .rejected = false },
+        .{ .source = "# reveal_type(1)\nprint \"reveal_type(1)\"\n", .rejected = false },
+    };
+    for (cases) |case| {
+        const prepared = try prepare(arena, "main.xsh", case.source, .check);
+        try std.testing.expectEqual(case.rejected, prepared == .rejected);
+        if (!case.rejected) continue;
+        const diagnostics = prepared.rejected.diagnostics;
+        if (case.note.len != 0) {
+            try std.testing.expectEqual(@as(usize, 2), diagnostics.len);
+            try std.testing.expectEqualStrings("check.reveal-type", diagnostics[0].code);
+            try std.testing.expectEqualStrings("revealed type: Int", diagnostics[0].message);
+            try std.testing.expectEqualStrings(case.reason, diagnostics[1].code);
+            try std.testing.expectEqualStrings(case.note, diagnostics[1].note.?);
+            try std.testing.expectEqual(case.primary, diagnostics[1].span);
+            try std.testing.expectEqual(case.secondary, diagnostics[1].secondary[0].span);
+        } else {
+            try std.testing.expectEqual(@as(usize, 1), diagnostics.len);
+            try std.testing.expectEqualStrings(case.reason, diagnostics[0].code);
+        }
     }
 }
