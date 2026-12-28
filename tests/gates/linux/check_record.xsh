@@ -42,15 +42,16 @@ pure check_payload(text: Str, record: Str, expected: Str) -> Decision {
     value is Int => value
     else => { return reject(f"malformed execution counts in {record}") }
   }
+  # The producer counts profile rows: both counts must be nonnegative and
+  # their sum must fit the same signed Int domain as the decoded fields.
+  if native < 0 or emulated < 0 {
+    return reject(f"negative execution counts in {record}")
+  }
+  if native > 9223372036854775807 - emulated {
+    return reject(f"execution count sum exceeds signed 64-bit range in {record}")
+  }
   if revision != expected { return reject(f"revision {revision} is not {expected}") }
   if compiler != "0.17.1" { return reject(f"compiler {compiler} is not the pinned 0.17.1") }
-  # Keep emitted records in the checked Int domain; do not let an overflow become a runtime abort.
-  if emulated > 0 and native > 9223372036854775807 - emulated {
-    return reject(f"malformed execution counts in {record}")
-  }
-  if emulated < 0 and native < (-9223372036854775807 - 1) - emulated {
-    return reject("no native or emulated profile executed")
-  }
   let executed = native + emulated
   if executed <= 0 { return reject("no native or emulated profile executed") }
   Decision(code: 0, message: f"check-record: {revision} with compiler {compiler}, {executed} executed profile(s)")

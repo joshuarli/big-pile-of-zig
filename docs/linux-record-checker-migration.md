@@ -94,3 +94,24 @@ unrelated JSON field, trailing comma, zero executed profiles and boolean
 native count. These are fail-closed controls for the proposed strict
 emitted-record contract, not evidence that the more permissive historical
 Python parser's malformed-input messages or acceptance were preserved.
+
+## Approved strict emitted-record contract
+
+The coordinator approved explicit malformed-record semantics. Producer-valid
+records and ordinary CLI behavior still require exact legacy status/stdout/
+stderr; only the program name in usage text is normalized. The two profile
+counts are nonnegative signed Int values whose sum also fits Int. A negative
+count or overflow is a malformed record. Duplicate JSON keys, integers
+outside i64, invalid JSON syntax, missing/incorrectly typed required data
+must fail closed with status 1, no stdout, a stable checker/path prefix and
+actionable details. Zero executed profiles, revision/compile mismatch and the
+legacy missing-file/usage behavior remain exact refusals. Unknown correctly
+encoded fields are ignored, as before. Parser-specific error location prose
+is not a compatibility contract.
+
+The migration harness now deliberately distinguishes those two categories
+and can exercise both the exact pinned Rust product and the diagnostic
+ZXSH source-build via `--zxsh`. It still compares the unchanged legacy
+checker for admitted records and CLI controls, and tests the explicit
+strict malformed contract instead of preserving Python's permissive
+duplicate/overflow behavior. Neither existing production caller changes.
