@@ -652,10 +652,10 @@ fn checkPadding(tail: []const u8) ParseError!void {
 
 /// The base64 body between the two PEM lines.
 fn findBody(text: []const u8) ParseError![]const u8 {
-    const begin = std.mem.indexOf(u8, text, pem_begin) orelse
+    const begin = std.mem.find(u8, text, pem_begin) orelse
         return error.PrivateKeyNotOpenSsh;
     const body_at = begin + pem_begin.len;
-    const end_offset = std.mem.indexOf(u8, text[body_at..], pem_end) orelse
+    const end_offset = std.mem.find(u8, text[body_at..], pem_end) orelse
         return error.PrivateKeyNotOpenSsh;
     return text[body_at..][0..end_offset];
 }

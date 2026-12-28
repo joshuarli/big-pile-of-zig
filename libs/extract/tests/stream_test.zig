@@ -466,6 +466,56 @@ fn peakFor(io: Io, holder: *Holder, tar: []const u8, limits: extract.budget.Limi
     return ledger.peak;
 }
 
+fn sweepStreamAllocation(gpa: std.mem.Allocator, gzip_bytes: []const u8, count: usize) !void {
+    var holder = try testRoot();
+    defer holder.deinit();
+    const io = testing.io;
+    const dir: Io.Dir = .{ .handle = holder.root.fd };
+    var source = Gated.init(io, dir, gzip_bytes, &.{});
+    var budget: extract.budget.Budget = .init(.{}, null);
+
+    const report = extract.extractFrom(io, gpa, .{
+        .root = holder.root,
+        .destination = "dest",
+        .compression = .gzip,
+        .budget = &budget,
+    }, &source.interface) catch |err| {
+        try testing.expectEqual(error.OutOfMemory, err);
+        try testing.expectEqual(@as(u64, 0), budget.workspace_bytes);
+        var left = dir.iterate();
+        try testing.expectEqual(null, try left.next(io));
+        return err;
+    };
+
+    try testing.expectEqual(@as(u64, 0), budget.workspace_bytes);
+    try testing.expectEqual(@as(u64, @intCast(count)), report.files);
+    try testing.expect(!try hasStage(io, dir));
+    var dest = try dir.openDir(io, "dest", .{ .iterate = true });
+    defer dest.close(io);
+    for (0..count) |index| {
+        var name: [16]u8 = undefined;
+        try expectFile(io, dest, try std.fmt.bufPrint(&name, "f{d:0>4}", .{index}), "x");
+    }
+    var entries = dest.iterate();
+    var found: usize = 0;
+    while (try entries.next(io)) |_| found += 1;
+    try testing.expectEqual(count, found);
+}
+
+test "every allocation failure releases streamed TAR extension workspace" {
+    const gpa = testing.allocator;
+    const count: usize = 8;
+    const comment = try gpa.alloc(u8, 4096);
+    defer gpa.free(comment);
+    @memset(comment, 'c');
+    const tar = try paxArchive(gpa, count, comment);
+    defer gpa.free(tar);
+    const gzip_bytes = try gzipPack(gpa, tar);
+    defer gpa.free(gzip_bytes);
+
+    try testing.checkAllAllocationFailures(gpa, sweepStreamAllocation, .{ gzip_bytes, count });
+}
+
 test "TAR extension headers are released per entry and charged to the workspace while live" {
     const io = testing.io;
     var holder = try testRoot();

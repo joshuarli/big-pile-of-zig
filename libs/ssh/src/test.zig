@@ -138,7 +138,7 @@ fn runLoopbackHandshakeAndRekey(
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
                             try client.write(s2c_buf[0..feed]);
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -150,7 +150,7 @@ fn runLoopbackHandshakeAndRekey(
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
                             try client.write(s2c_buf[0..feed]);
-                            std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
+                            @memmove(s2c_buf[0 .. s2c_len - feed], s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
@@ -186,7 +186,7 @@ fn runLoopbackHandshakeAndRekey(
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
                             try server.write(c2s_buf[0..feed]);
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
@@ -198,7 +198,7 @@ fn runLoopbackHandshakeAndRekey(
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
                             try server.write(c2s_buf[0..feed]);
-                            std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
+                            @memmove(c2s_buf[0 .. c2s_len - feed], c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },

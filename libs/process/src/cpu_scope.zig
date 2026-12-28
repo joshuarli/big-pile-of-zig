@@ -25,42 +25,42 @@ pub const CpuScope = struct {
         const temp = scratch.allocator();
         const root = override orelse blk: {
             const proc = std.Io.Dir.cwd().openFile(io, "/proc/self/cgroup", .{}) catch |err|
-                return .{ .failed = try std.fmt.allocPrint(diagnostics, "failed to read /proc/self/cgroup: {s}", .{@errorName(err)}) };
+                return .{ .failed = try diagnostics.print("failed to read /proc/self/cgroup: {s}", .{@errorName(err)}) };
             defer proc.close(io);
             // The file reports size zero even when the kernel has data.
             var buffer: [4096]u8 = undefined;
             var reader = proc.readerStreaming(io, &buffer);
             const membership = reader.interface.allocRemaining(temp, .limited(64 * 1024)) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return .{ .failed = try std.fmt.allocPrint(diagnostics, "failed to read /proc/self/cgroup: {s}", .{@errorName(err)}) },
+                else => return .{ .failed = try diagnostics.print("failed to read /proc/self/cgroup: {s}", .{@errorName(err)}) },
             };
             var lines = std.mem.splitScalar(u8, membership, '\n');
             while (lines.next()) |line| if (std.mem.startsWith(u8, line, "0::")) {
-                break :blk try std.fs.path.join(temp, &.{ "/sys/fs/cgroup", std.mem.trimStart(u8, line[3..], "/") });
+                break :blk try std.Io.Dir.path.join(temp, &.{ "/sys/fs/cgroup", std.mem.trimStart(u8, line[3..], "/") });
             };
             return .{ .failed = "current process is not in a cgroups v2 hierarchy" };
         };
         const separator = if (root.len == 0 or root[root.len - 1] == '/') "" else "/";
-        const controllers = try std.fmt.allocPrintSentinel(temp, "{s}{s}cgroup.controllers", .{ root, separator }, 0);
+        const controllers = try temp.printSentinel("{s}{s}cgroup.controllers", .{ root, separator }, 0);
         const real = c.access(controllers, c.F_OK) == 0;
         if (!real and override == null) {
-            return .{ .failed = try std.fmt.allocPrint(diagnostics, "cgroups v2 is not available at '{s}'", .{root}) };
+            return .{ .failed = try diagnostics.print("cgroups v2 is not available at '{s}'", .{root}) };
         }
         // The oracle accepts an explicit ordinary-directory root for its
         // fixture tests. The automatically discovered root must be cgroup v2.
         if (!real and root.len != 0) {
             std.Io.Dir.cwd().createDirPath(io, root) catch |err| return .{
-                .failed = try std.fmt.allocPrint(diagnostics, "failed to access cgroup root '{s}': {s}", .{ root, @errorName(err) }),
+                .failed = try diagnostics.print("failed to access cgroup root '{s}': {s}", .{ root, @errorName(err) }),
             };
         }
         const id = next_id.fetchAdd(1, .monotonic);
-        const path = try std.fmt.allocPrintSentinel(allocator, "{s}{s}xsh-{s}-{d}-{d}", .{
+        const path = try allocator.printSentinel("{s}{s}xsh-{s}-{d}-{d}", .{
             root, separator, @tagName(prefix), c.getpid(), id,
         }, 0);
         const mkdir = posix.errno(c.mkdir(path, 0o777));
         if (mkdir != .SUCCESS) {
             defer allocator.free(path);
-            const context = try std.fmt.allocPrint(temp, "failed to create cgroup '{s}'", .{path});
+            const context = try temp.print("failed to create cgroup '{s}'", .{path});
             return fromErrno(diagnostics, context, mkdir);
         }
 
@@ -75,7 +75,7 @@ pub const CpuScope = struct {
         if (cpu < 0) return fromErrno(diagnostics, "failed to write cpu.max", posix.errno(cpu));
         defer _ = c.close(cpu);
         var buffer: [32]u8 = undefined;
-        const config = std.fmt.bufPrint(&buffer, "{d} 100000\n", .{quota}) catch unreachable;
+        const config = std.mem.print(&buffer, "{d} 100000\n", .{quota}) catch unreachable;
         const written = writeControl(cpu, config);
         if (written != .SUCCESS) return fromErrno(diagnostics, "failed to write cpu.max", written);
         ready = true;
@@ -84,7 +84,7 @@ pub const CpuScope = struct {
 
     pub fn joinMessage(self: CpuScope, diagnostics: std.mem.Allocator) error{OutOfMemory}![]const u8 {
         const failure = self.join_failure.?;
-        const context = try std.fmt.allocPrint(diagnostics, "failed to move pid {d} into '{s}'", .{ failure.pid, self.path.? });
+        const context = try diagnostics.print("failed to move pid {d} into '{s}'", .{ failure.pid, self.path.? });
         return (try fromErrno(diagnostics, context, failure.errno)).failed;
     }
 
@@ -112,7 +112,7 @@ pub const CpuScope = struct {
 
 fn fromErrno(allocator: std.mem.Allocator, context: []const u8, errno: posix.E) error{OutOfMemory}!CpuScope.Preparation {
     const number = @backingInt(errno);
-    return .{ .failed = try std.fmt.allocPrint(allocator, "{s}: {s} (os error {d})", .{ context, std.mem.span(strerror(@intCast(number))), number }) };
+    return .{ .failed = try allocator.print("{s}: {s} (os error {d})", .{ context, std.mem.span(strerror(@intCast(number))), number }) };
 }
 
 /// Uses only the inherited scope descriptor, a stack buffer, and POSIX
@@ -122,7 +122,7 @@ pub fn join(directory: posix.fd_t, fixture: bool) posix.E {
     if (procs < 0) return posix.errno(procs);
     defer _ = c.close(procs);
     var buffer: [16]u8 = undefined;
-    const pid = std.fmt.bufPrint(&buffer, "{d}\n", .{c.getpid()}) catch unreachable;
+    const pid = std.mem.print(&buffer, "{d}\n", .{c.getpid()}) catch unreachable;
     return writeControl(procs, pid);
 }
 

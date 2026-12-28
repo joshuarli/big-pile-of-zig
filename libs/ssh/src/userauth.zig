@@ -172,7 +172,7 @@ test "a key file admitted through the seam signs with its own blob" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "key", .data = openssh_key.test_plain_key });
-    const rel = try std.fs.path.join(testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "key" });
+    const rel = try std.Io.Dir.path.join(testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "key" });
     defer testing.allocator.free(rel);
     try std.Io.Dir.cwd().setFilePermissions(testing.io, rel, std.Io.File.Permissions.fromMode(0o600), .{});
     var key: openssh_key.PrivateKey = undefined;

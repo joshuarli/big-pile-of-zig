@@ -220,7 +220,7 @@ pub const Channel = struct {
         std.debug.assert(sent <= self.write_buf_nbytes);
         const remaining = self.write_buf_nbytes - sent;
         if (remaining > 0) {
-            std.mem.copyForwards(u8, self.write_buf[0..remaining], self.write_buf[sent..self.write_buf_nbytes]);
+            @memmove(self.write_buf[0..remaining], self.write_buf[sent..self.write_buf_nbytes]);
         }
         std.crypto.secureZero(u8, self.write_buf[remaining..self.write_buf_nbytes]);
         self.write_buf_nbytes = remaining;
@@ -1048,6 +1048,24 @@ test "OpenWrite channel state is runnable" {
 
     const runnable = table.findNextRunnable().?;
     try std.testing.expectEqual(ch.local_id, runnable.local_id);
+}
+
+test "consumeWriteBuffer preserves overlap and clears only the consumed tail" {
+    var channel = Channel.init(0, 42, 32768, 32768);
+    @memcpy(channel.write_buf[0..6], "abcdef");
+    channel.write_buf_nbytes = 6;
+
+    channel.consumeWriteBuffer(0);
+    try std.testing.expectEqual(@as(usize, 6), channel.write_buf_nbytes);
+    try std.testing.expectEqualStrings("abcdef", channel.write_buf[0..6]);
+
+    channel.consumeWriteBuffer(2);
+    try std.testing.expectEqual(@as(usize, 4), channel.write_buf_nbytes);
+    try std.testing.expectEqualSlices(u8, "cdef\x00\x00", channel.write_buf[0..6]);
+
+    channel.consumeWriteBuffer(4);
+    try std.testing.expectEqual(@as(usize, 0), channel.write_buf_nbytes);
+    try std.testing.expectEqualSlices(u8, &@as([6]u8, @splat(0)), channel.write_buf[0..6]);
 }
 
 test "consumeLocalWindow decrements local_window" {

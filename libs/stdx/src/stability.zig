@@ -17,7 +17,7 @@
 
 const std = @import("std");
 
-const runtime_safety = std.debug.runtime_safety;
+const runtime_safety = @import("builtin").mode.runtimeSafety();
 const assert = std.debug.assert;
 const math = std.math;
 

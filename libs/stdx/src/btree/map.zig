@@ -1580,13 +1580,13 @@ test "iterate in order" {
     var map: Auto(u32, u32) = .empty;
     defer map.clearAndFree(gpa);
     var i: u32 = 0;
-    while (i < 1000) : (i += 1) try map.put(gpa, i * 7 % 1000, i);
+    while (i < 1000) : (i += 1) try map.put(gpa, (i * 7) % 1000, i);
     var it = map.iterator();
     var expected: u32 = 0;
     var seen: usize = 0;
     while (it.next()) |entry| {
         try testing.expectEqual(expected, entry.key_ptr.*);
-        try testing.expectEqual(entry.key_ptr.*, entry.value_ptr.* * 7 % 1000);
+        try testing.expectEqual(entry.key_ptr.*, (entry.value_ptr.* * 7) % 1000);
         expected += 1;
         seen += 1;
     }
@@ -1706,8 +1706,8 @@ test "a context without inline keys still orders" {
     };
     var map: Custom(u64, u64, plain, .{}) = .empty;
     defer map.clearAndFree(gpa);
-    for (0..300) |k| try map.put(gpa, k * 11 % 300, k);
-    for (0..300) |k| try testing.expectEqual(@as(?u64, k), map.get(k * 11 % 300));
+    for (0..300) |k| try map.put(gpa, (k * 11) % 300, k);
+    for (0..300) |k| try testing.expectEqual(@as(?u64, k), map.get((k * 11) % 300));
     try map.checkInvariants();
 }
 
@@ -1724,9 +1724,9 @@ test "everything ties: windows decide nothing" {
     };
     var map: Custom(u64, u64, ties, .{}) = .empty;
     defer map.clearAndFree(gpa);
-    for (0..400) |k| try map.put(gpa, k * 37 % 400, k);
-    for (0..400) |k| try testing.expectEqual(@as(?u64, k), map.get(k * 37 % 400));
-    for (0..400) |k| if (k % 3 == 0) try testing.expect(map.remove(gpa, k * 37 % 400));
+    for (0..400) |k| try map.put(gpa, (k * 37) % 400, k);
+    for (0..400) |k| try testing.expectEqual(@as(?u64, k), map.get((k * 37) % 400));
+    for (0..400) |k| if (k % 3 == 0) try testing.expect(map.remove(gpa, (k * 37) % 400));
     try map.checkInvariants();
 }
 
@@ -1906,7 +1906,7 @@ fn fuzzIntKeys(_: void, smith: *testing.Smith) anyerror!void {
     while (i < fuzz_op_count) : (i += 1) {
         const op = bytes[i * 3];
         const key: u16 = @as(u16, bytes[i * 3 + 1]) % fuzz_key_space;
-        const value: u32 = @as(u32, bytes[i * 3 + 1]) << 8 | bytes[i * 3 + 2];
+        const value: u32 = (@as(u32, bytes[i * 3 + 1]) << 8) | bytes[i * 3 + 2];
         switch (op % 6) {
             0, 1, 2 => {
                 const previous = try map.fetchPut(gpa, key, value);
@@ -1956,7 +1956,7 @@ fn fuzzStringKeys(_: void, smith: *testing.Smith) anyerror!void {
     while (i < fuzz_op_count) : (i += 1) {
         const op = bytes[i * 3];
         const key = pool[bytes[i * 3 + 1] % fuzz_key_space];
-        const value: u32 = @as(u32, bytes[i * 3 + 1]) << 8 | bytes[i * 3 + 2];
+        const value: u32 = (@as(u32, bytes[i * 3 + 1]) << 8) | bytes[i * 3 + 2];
         switch (op % 6) {
             0, 1, 2 => {
                 const previous = try map.fetchPut(gpa, key, value);
@@ -2019,7 +2019,7 @@ fn fuzzTiedWindows(_: void, smith: *testing.Smith) anyerror!void {
     while (i < fuzz_op_count) : (i += 1) {
         const op = bytes[i * 3];
         const key: u16 = @as(u16, bytes[i * 3 + 1]) % fuzz_key_space;
-        const value: u32 = @as(u32, bytes[i * 3 + 1]) << 8 | bytes[i * 3 + 2];
+        const value: u32 = (@as(u32, bytes[i * 3 + 1]) << 8) | bytes[i * 3 + 2];
         switch (op % 6) {
             0, 1, 2 => {
                 const previous = try map.fetchPut(gpa, key, value);

@@ -149,7 +149,7 @@ const Recorded = struct {
 };
 
 fn checkRecording(alloc: std.mem.Allocator, case: []const u8, origin: []const u8, actual: []const u8) !void {
-    const path = try std.fmt.allocPrint(alloc, "tests/xsh-contract/regex/{s}/expected.zon", .{case});
+    const path = try alloc.print("tests/xsh-contract/regex/{s}/expected.zon", .{case});
     const source = try std.Io.Dir.cwd().readFileAllocOptions(
         testing.io,
         path,
@@ -248,7 +248,7 @@ test "ported XSH case regex/module-basics matches the recorded observation" {
     var dynamic_cache = try dynamic.cache(a);
     defer dynamic_cache.deinit();
 
-    const actual = try std.fmt.allocPrint(a,
+    const actual = try a.print(
         "matches={s}\nc0={s} c1={s} c2={s}\nn={d} e0={d} s0={d}\nreplace={s}\ndynamic={s}\n",
         .{
             boolText(try re.isMatch(&cache, "ERR-42")),
@@ -298,7 +298,7 @@ test "ported XSH case regex/literals matches the recorded observation" {
     var extended_cache = try extended.cache(a);
     defer extended_cache.deinit();
 
-    const actual = try std.fmt.allocPrint(a,
+    const actual = try a.print(
         "size={s}\nc1={s}\nreplace={s}\nn={d} e0={d}\nescaped={s}\nextended={s}\n",
         .{
             boolText(try re.isMatch(&cache, "  SIZE=42")),
@@ -327,7 +327,7 @@ test "ported XSH case regex/utf8-defaults matches the recorded observation" {
     var dynamic_cache = try dynamic.cache(a);
     defer dynamic_cache.deinit();
 
-    const actual = try std.fmt.allocPrint(a, "utf8={s}\nend={d}\ndynamic={s}\n", .{
+    const actual = try a.print("utf8={s}\nend={d}\ndynamic={s}\n", .{
         boolText(try re.isMatch(&cache, "éé")),
         found.end,
         boolText(try dynamic.isMatch(&dynamic_cache, "42")),
@@ -372,7 +372,7 @@ test "ported XSH case regex/ascii-classes matches the recorded observation" {
     var ci_kelvin_cache = try ci_kelvin.cache(a);
     defer ci_kelvin_cache.deinit();
 
-    const actual = try std.fmt.allocPrint(a,
+    const actual = try a.print(
         "digit={d}:{d}:{d}\nword={d}:{d}:{d}\nspace={d}:{d}:{d} nbsp={d}\nci_ascii={s} ci_eacute={s} ci_kelvin={s}\n",
         .{
             d.count, d.first.?.start, d.first.?.end,
@@ -414,7 +414,7 @@ test "ported XSH case regex/ascii-boundaries matches the recorded observation" {
     var not_boundary_cache = try not_boundary.cache(a);
     defer not_boundary_cache.deinit();
 
-    const actual = try std.fmt.allocPrint(a,
+    const actual = try a.print(
         "ea={s} space_a={s}\na_e={s}\nword_ea={d}:{d}:{d} word_ae={d}:{d}:{d}\nnot_boundary={s}\n",
         .{
             boolText(try boundary.isMatch(&boundary_cache, "éa")),

@@ -801,12 +801,12 @@ fn refuseNul(options: SpawnOptions) error{ContainsNul}!void {
 }
 
 fn refuseNulIn(bytes: []const u8) error{ContainsNul}!void {
-    if (std.mem.indexOfScalar(u8, bytes, 0) != null) return error.ContainsNul;
+    if (std.mem.findScalar(u8, bytes, 0) != null) return error.ContainsNul;
 }
 
 fn resolveCandidates(arena: Allocator, options: SpawnOptions) ![]const [*:0]const u8 {
     const name = options.executable orelse options.argv[0];
-    if (std.mem.indexOfScalar(u8, name, '/') != null) {
+    if (std.mem.findScalar(u8, name, '/') != null) {
         const single = try arena.alloc([*:0]const u8, 1);
         single[0] = (try arena.dupeSentinel(u8, name, 0)).ptr;
         return single;
@@ -820,7 +820,7 @@ fn resolveCandidates(arena: Allocator, options: SpawnOptions) ![]const [*:0]cons
     var candidates: std.ArrayList([*:0]const u8) = .empty;
     var it = std.mem.splitScalar(u8, path_value, ':');
     while (it.next()) |directory| {
-        const joined = if (directory.len == 0) try arena.dupeSentinel(u8, name, 0) else try std.fmt.allocPrintSentinel(arena, "{s}/{s}", .{ directory, name }, 0);
+        const joined = if (directory.len == 0) try arena.dupeSentinel(u8, name, 0) else try arena.printSentinel("{s}/{s}", .{ directory, name }, 0);
         try candidates.append(arena, joined.ptr);
     }
     return candidates.toOwnedSlice(arena);
