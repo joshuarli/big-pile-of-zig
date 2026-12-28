@@ -1,0 +1,69 @@
+name: BPOZ305 post-218 evaluator counters
+# Deliberately inert on this staging ref. Coordinator alone creates the
+# distinct activation ref after exact fresh native checkpoints and capacity.
+on:
+  push:
+    branches: [dot/bpoz305-counter-post218-activate]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz305-counter-post218-native
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  BASELINE_REVISION: 8dbf435a7395f410bd80535aa3b8144b60ff22da
+  BASELINE_TREE: 6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887
+  OVERLAY_REVISION: 46335fec777d06bba18ba027c05fcf4219469b48
+  OVERLAY_TREE: f1f4cfd6c3d4b7e9bd3326ee14d699c7c1a9ac6b
+  BASELINE_ARCHIVE_SHA256: 17ecf9b601db66ce650fc5c03c6a0227ca3723ae9636e4279becabc65e6f1741
+  XSH_REFERENCE_ARCHIVE_SHA256: 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5
+  XSH_REFERENCE: b29303014216eda9e3ec3625f37d1b89d9003c34
+  FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+jobs:
+  counter-diagnostic:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: off
+          ref: ${{ env.OVERLAY_REVISION }}
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: on
+          ref: ${{ env.OVERLAY_REVISION }}
+          persist-credentials: false
+      - name: Download already verified exact graph-built baseline and reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18027959571/zip" > "$RUNNER_TEMP/baseline.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          test "$(wc -c < "$RUNNER_TEMP/baseline.zip")" = 53560994
+          printf '%s  %s\n' "$BASELINE_ARCHIVE_SHA256" "$RUNNER_TEMP/baseline.zip" | sha256sum -c -
+          printf '%s  %s\n' "$XSH_REFERENCE_ARCHIVE_SHA256" "$RUNNER_TEMP/reference.zip" | sha256sum -c -
+      - name: Authenticate source trees, verify baseline and build only two diagnostic arms
+        timeout-minutes: 75
+        run: bash controller/.github/proof/bpoz305-post218-counters.sh builds "$PWD/off" "$PWD/on" "$RUNNER_TEMP/baseline.zip" "$RUNNER_TEMP/reference.zip"
+      - name: Match native ABI, code section and functional counter observations
+        timeout-minutes: 10
+        run: bash controller/.github/proof/bpoz305-post218-counters.sh observe "$PWD/controller"
+      - name: Upload compact source, build, sections and functional receipts
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz305-counter-post218
+          path: /srv/bpoz-q/evidence/receipts/
+          if-no-files-found: error
+          compression-level: 6
+      - name: Remove only this disposable fixture
+        if: always()
+        run: bash controller/.github/proof/bpoz305-post218-counters.sh cleanup
