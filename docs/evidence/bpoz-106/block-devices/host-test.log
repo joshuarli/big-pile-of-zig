@@ -1,0 +1,6 @@
+1/5 host_block_devices.test.block device stream snapshots only sorted membership; attributes and partitions are live...OK
+2/5 host_block_devices.test.block device acquisition preserves missing, not-directory, symlink-loop errno...OK
+3/5 host_block_devices.test.block device acquisition and live pulls release every partial allocation...OK
+4/5 host_block_devices.test.closing a partially consumed device stream discards unread membership...OK
+5/5 source.test.scalar offsets agree with decoding from either end...OK
+All 5 tests passed.
