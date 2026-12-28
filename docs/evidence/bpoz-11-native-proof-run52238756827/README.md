@@ -24,4 +24,11 @@ Standalone shell-only locator controls: unique accepted; absent,
 multiple, wrong basename hash, symlink, and nonhex directory all refused.
 This is not a substitute for actual pinned native execution.
 
-ARM64 pending. Timing HELD and production owner sign-off separate.
+ARM64 original proof ZIP 18027413206 (9,813 bytes, SHA-256
+`bae9c348d91520ff9f13a383bd7823157d4950f492dc592688b6967159225dc4`)
+and all 7 manifest files independently verified. The exact existing QA
+image's package acquisition failed: `wget exited error 3`,
+`xz-5.8.5-r0: v2 package integrity error`. All native runtime,
+independent oracle and peer tests were skipped for ARM64. No bypass,
+substitution or unsupported toolchain change; retry normal pinned QA
+setup in the next exact locator-only workflow. Timing HELD and production owner sign-off separate.
