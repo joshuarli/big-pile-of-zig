@@ -1,0 +1,513 @@
+{
+  "schema": 1,
+  "source_revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+  "artifact_id": 18021779280,
+  "artifact_bytes": 52848,
+  "artifact_sha256": "64f19b45035ce3884169e9765d998fabde858a494997b5f12865e3e3031146ed",
+  "architectures": {
+    "amd64": {
+      "validator": "check-sharded-record: 9 shards passed with every required profile and test lane exactly once",
+      "shards": [
+        {
+          "shard": "qualification-linux-amd64-isolation-m0-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "isolation",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/isolation.log"
+            },
+            {
+              "profile": "M0",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M0.log"
+            }
+          ],
+          "results_sha256": "074708a5d7a34d9048e0e5a2da5d5c6bbb828f71731770a0b606eb4aaf09160a"
+        },
+        {
+          "shard": "qualification-linux-amd64-m1-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M1",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M1.log"
+            }
+          ],
+          "results_sha256": "cc2b344ef8ac5e0860598178d8bd9bab4d44d75b509451fab39b00a0f6ea2a6d"
+        },
+        {
+          "shard": "qualification-linux-amd64-m2-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M2",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M2.log"
+            }
+          ],
+          "results_sha256": "5af44ac9c7cbe279893e2fa65721b426b20766973a7774fba0a76cd23dbe4367"
+        },
+        {
+          "shard": "qualification-linux-amd64-m3-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M3",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M3.log"
+            }
+          ],
+          "results_sha256": "cbfaf7a72c3df8f1237458c5ed76fd308356f751a06a6f82cc68bfff8bdcd6d6"
+        },
+        {
+          "shard": "qualification-linux-amd64-m4-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M4",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M4.log"
+            }
+          ],
+          "results_sha256": "7bf928560cb32555a63838837e92cb01360dd72f64d0fd81fc18daf6fe1f9763"
+        },
+        {
+          "shard": "qualification-linux-amd64-offline-checkout-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "offline-checkout",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/offline-checkout.log"
+            }
+          ],
+          "results_sha256": "49cd8b2fe563f953419392f015befcbc370b8157dfade5b1bdf75f8c71a448cd"
+        },
+        {
+          "shard": "qualification-linux-amd64-offline-relocated-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "offline-relocated",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/offline-relocated.log"
+            }
+          ],
+          "results_sha256": "098e31c7d6e40fb4a5f64ec53d502a96bd8931f214c09100b3cef2676816f105"
+        },
+        {
+          "shard": "qualification-linux-amd64-tests-compress-network-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "tests-compress",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/tests-compress.log"
+            },
+            {
+              "profile": "tests-network",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/tests-network.log"
+            }
+          ],
+          "results_sha256": "f6b9e6fee7c5fd16c9ca9f541f583ad5545a259652055c16091b0a7bc1701474"
+        },
+        {
+          "shard": "qualification-linux-amd64-tests-system-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "x86_64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "tests-system",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/tests-system.log"
+            }
+          ],
+          "results_sha256": "97fc7f3b3664aabe3d3a5b13b75af804a5c34c8a22711fc13b7cded1fa4e67fa"
+        }
+      ],
+      "required_modules": [
+        "compress",
+        "cpio",
+        "csv",
+        "datetime",
+        "digest",
+        "dirs",
+        "extract",
+        "ini",
+        "json",
+        "net",
+        "patch",
+        "posix-regex",
+        "process",
+        "regex",
+        "rootfs",
+        "ssh",
+        "stdx",
+        "sys",
+        "text",
+        "toml",
+        "trust",
+        "walk",
+        "yaml"
+      ],
+      "fixed_steps": [
+        "test-component",
+        "test-xsh-contract",
+        "fuzz-http"
+      ],
+      "successful_steps": {
+        "test-unit-cpio": 1,
+        "test-unit-extract": 1,
+        "test-unit-compress": 1,
+        "test-component": 1,
+        "test-unit-json": 1,
+        "test-unit-ini": 1,
+        "test-unit-dirs": 1,
+        "test-unit-digest": 1,
+        "test-unit-datetime": 1,
+        "test-unit-csv": 1,
+        "test-unit-trust": 1,
+        "test-unit-toml": 1,
+        "test-unit-text": 1,
+        "test-unit-ssh": 1,
+        "test-unit-stdx": 1,
+        "fuzz-http": 1,
+        "test-unit-yaml": 1,
+        "test-unit-walk": 1,
+        "test-unit-rootfs": 1,
+        "test-unit-regex": 1,
+        "test-unit-process": 1,
+        "test-unit-posix-regex": 1,
+        "test-unit-patch": 1,
+        "test-unit-net": 1,
+        "test-unit-sys": 1,
+        "test-xsh-contract": 1
+      },
+      "nested_run_test": {
+        "test-unit-cpio": true,
+        "test-unit-extract": true,
+        "test-unit-compress": true,
+        "test-component": true,
+        "test-unit-json": true,
+        "test-unit-ini": true,
+        "test-unit-dirs": true,
+        "test-unit-digest": true,
+        "test-unit-datetime": true,
+        "test-unit-csv": true,
+        "test-unit-trust": true,
+        "test-unit-toml": true,
+        "test-unit-text": true,
+        "test-unit-ssh": true,
+        "test-unit-stdx": true,
+        "fuzz-http": true,
+        "test-unit-yaml": true,
+        "test-unit-walk": true,
+        "test-unit-rootfs": true,
+        "test-unit-regex": true,
+        "test-unit-process": true,
+        "test-unit-posix-regex": true,
+        "test-unit-patch": true,
+        "test-unit-net": true,
+        "test-unit-sys": true,
+        "test-xsh-contract": true
+      }
+    },
+    "arm64": {
+      "validator": "check-sharded-record: 10 shards passed with every required profile and test lane exactly once",
+      "shards": [
+        {
+          "shard": "qualification-linux-arm64-isolation-m0-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "isolation",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/isolation.log"
+            },
+            {
+              "profile": "M0",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M0.log"
+            }
+          ],
+          "results_sha256": "97fa4834066baa6ab4098370db4acab90961f5250aef292df376fdfbe93d5c53"
+        },
+        {
+          "shard": "qualification-linux-arm64-m1-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M1",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M1.log"
+            }
+          ],
+          "results_sha256": "84c60e19252b910feee5a3025edf93870ce89b8efff40b0d9a1debdde72bf813"
+        },
+        {
+          "shard": "qualification-linux-arm64-m2-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M2",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M2.log"
+            }
+          ],
+          "results_sha256": "59886225668c9acd101daa81004f77fbed103ee77955961cd97a5533cac39f88"
+        },
+        {
+          "shard": "qualification-linux-arm64-m3-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M3",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M3.log"
+            }
+          ],
+          "results_sha256": "01162d7a381da510febea0b1f5b0ba2b5b118f72d4a7c0373d8d94f38d78a568"
+        },
+        {
+          "shard": "qualification-linux-arm64-m4-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "M4",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/M4.log"
+            }
+          ],
+          "results_sha256": "4539baa8d2feedc26a93eeaf3afcd38b89ecc89ffd972181b60390e7cd2be9ca"
+        },
+        {
+          "shard": "qualification-linux-arm64-offline-checkout-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "offline-checkout",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/offline-checkout.log"
+            }
+          ],
+          "results_sha256": "2128e3b24e9fe91a0f39de0e1213c2b5d8c26e40bd4af3ea6fa2ccd26acfa0c0"
+        },
+        {
+          "shard": "qualification-linux-arm64-offline-relocated-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "offline-relocated",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/offline-relocated.log"
+            }
+          ],
+          "results_sha256": "685d43dc6c765335c0a00aa4d5e93c631e8435df07274e63a7585cd71131f3b6"
+        },
+        {
+          "shard": "qualification-linux-arm64-tests-compress-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "tests-compress",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/tests-compress.log"
+            }
+          ],
+          "results_sha256": "7f36d7e624300417eb423c6011a48a7aad6237656c6b5e4e65a03d24abd6e02d"
+        },
+        {
+          "shard": "qualification-linux-arm64-tests-network-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "tests-network",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/tests-network.log"
+            }
+          ],
+          "results_sha256": "2b2ae7d72291893ec75e89e067eb2ed13b6a632919c2a173cf7ec7b4484cbb94"
+        },
+        {
+          "shard": "qualification-linux-arm64-tests-system-b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "revision": "b58e94c22aaa4d86a59113d97cd9d5846b41c3df",
+          "compiler": "0.17.1",
+          "target": "aarch64-linux.7.0...7.0-musl",
+          "execution": "native",
+          "profiles": [
+            {
+              "profile": "tests-system",
+              "execution": "native",
+              "status": "pass",
+              "detail": "exit 0; see logs/tests-system.log"
+            }
+          ],
+          "results_sha256": "b9031db435c8ddf4e4a1f85a798e6e2c9cde7b4c83c1de89a268f6a5f9040e4f"
+        }
+      ],
+      "required_modules": [
+        "compress",
+        "cpio",
+        "csv",
+        "datetime",
+        "digest",
+        "dirs",
+        "extract",
+        "ini",
+        "json",
+        "net",
+        "patch",
+        "posix-regex",
+        "process",
+        "regex",
+        "rootfs",
+        "ssh",
+        "stdx",
+        "sys",
+        "text",
+        "toml",
+        "trust",
+        "walk",
+        "yaml"
+      ],
+      "fixed_steps": [
+        "test-component",
+        "test-xsh-contract",
+        "fuzz-http"
+      ],
+      "successful_steps": {
+        "test-unit-cpio": 1,
+        "test-unit-extract": 1,
+        "test-unit-compress": 1,
+        "test-component": 1,
+        "test-unit-json": 1,
+        "test-unit-ini": 1,
+        "test-unit-dirs": 1,
+        "test-unit-digest": 1,
+        "test-unit-datetime": 1,
+        "test-unit-csv": 1,
+        "test-unit-trust": 1,
+        "test-unit-toml": 1,
+        "test-unit-text": 1,
+        "test-unit-ssh": 1,
+        "test-unit-stdx": 1,
+        "fuzz-http": 1,
+        "test-unit-yaml": 1,
+        "test-unit-walk": 1,
+        "test-unit-rootfs": 1,
+        "test-unit-regex": 1,
+        "test-unit-process": 1,
+        "test-unit-posix-regex": 1,
+        "test-unit-patch": 1,
+        "test-unit-net": 1,
+        "test-unit-sys": 1,
+        "test-xsh-contract": 1
+      },
+      "nested_run_test": {
+        "test-unit-cpio": true,
+        "test-unit-extract": true,
+        "test-unit-compress": true,
+        "test-component": true,
+        "test-unit-json": true,
+        "test-unit-ini": true,
+        "test-unit-dirs": true,
+        "test-unit-digest": true,
+        "test-unit-datetime": true,
+        "test-unit-csv": true,
+        "test-unit-trust": true,
+        "test-unit-toml": true,
+        "test-unit-text": true,
+        "test-unit-ssh": true,
+        "test-unit-stdx": true,
+        "fuzz-http": true,
+        "test-unit-yaml": true,
+        "test-unit-walk": true,
+        "test-unit-rootfs": true,
+        "test-unit-regex": true,
+        "test-unit-process": true,
+        "test-unit-posix-regex": true,
+        "test-unit-patch": true,
+        "test-unit-net": true,
+        "test-unit-sys": true,
+        "test-xsh-contract": true
+      }
+    }
+  }
+}
