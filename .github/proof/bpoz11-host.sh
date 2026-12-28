@@ -118,7 +118,7 @@ oracle)
       "$compiler" --target="$RUST_TARGET" "-B$crt" "-L$crt" --ld-path="$linker" -static /tmp/musl-link-probe.c -o /tmp/musl-link-probe
       verify-static-elf /tmp/musl-link-probe
       /tmp/musl-link-probe
-      export RUSTFLAGS="-L native=$crt -L native=/usr/lib -C linker=$compiler -C link-arg=-B$crt -C link-arg=--ld-path=$linker -C target-feature=+crt-static"
+      export RUSTFLAGS="-C link-self-contained=no -L native=$crt -L native=/usr/lib -C linker=$compiler -C link-arg=-B$crt -C link-arg=--ld-path=$linker -C target-feature=+crt-static"
       rustup run "$TC" rustc -vV
       rustup run "$TC" cargo build --locked --offline --release --target "$RUST_TARGET" \
         --manifest-path /src-ro/tools/qualification/oracle/Cargo.toml
@@ -152,13 +152,26 @@ peer)
       ;;
     *) exit 2 ;;
   esac
+  # The verified native Zig archive already carries Linux UAPI headers.
+  # Mount only those headers, never Zig's libc, into the LLVM-musl peer.
+  case "$ARCH" in
+    amd64) zig_archive=zig-0.17.1-x86_64-unknown-linux-musl.tar.xz; zig_digest=ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335; uapi_arch=x86-linux-any ;;
+    arm64) zig_archive=zig-0.17.1-aarch64-unknown-linux-musl.tar.xz; zig_digest=263b3f16a3625a3dcd676424bfebfe12a6b3ef41dd192a44f520c69cc02b5641; uapi_arch=aarch64-linux-any ;;
+    *) exit 2 ;;
+  esac
+  printf '%s  %s\n' "$zig_digest" "$state/checkout/toolchain/$zig_archive" | sha256sum -c -
+  zig_uapi="$state/checkout/.work/toolchain/linux-$EXPECTED_UNAME-$zig_digest/lib/zig/libc/include"
+  test -f "$zig_uapi/any-linux-any/linux/mman.h"
+  test -f "$zig_uapi/$uapi_arch/asm/mman.h"
+  (cd "$zig_uapi"; sha256sum any-linux-any/linux/mman.h "$uapi_arch/asm/mman.h") > "$out/openssl-uapi.sha256"
   docker image inspect "$rust" >/dev/null 2>&1 || docker pull --platform "$platform" "$rust"
   # No package-manager changes on the GitHub host, no glibc and no
   # network access in the disposable peer build. Signature or package
   # admission failure is an explicit TLS peer blocker.
   docker run --rm --pull never --platform "$platform" --network none \
-    -e ARCH -e EXPECTED_UNAME -e RUST_TARGET \
-    -v "$state/inputs:/inputs:ro" -v "$out:/out" "$rust" sh -ec '
+    -e ARCH -e EXPECTED_UNAME -e RUST_TARGET -e UAPI_ARCH="$uapi_arch" \
+    -v "$state/inputs:/inputs:ro" -v "$zig_uapi/$uapi_arch:/uapi/$uapi_arch:ro" \
+    -v "$zig_uapi/any-linux-any:/uapi/any-linux-any:ro" -v "$out:/out" "$rust" sh -ec '
       test "$(uname -m)" = "$EXPECTED_UNAME"
       apk add --no-network /inputs/perl-5.42.3-r0.apk /inputs/libbz2-1.0.8-r6.apk /inputs/zlib-1.4-r0.apk
       command -v perl; perl -v; command -v make
@@ -179,7 +192,11 @@ peer)
       tar -xzf /inputs/openssl-3.6.5.tar.gz
       cd openssl-3.6.5
       if [ "$ARCH" = amd64 ]; then target=linux-x86_64; else target=linux-aarch64; fi
-      CC="$compiler" AR=/opt/llvm-musl/bin/llvm-ar RANLIB=/opt/llvm-musl/bin/llvm-ranlib LDFLAGS="-B$crt -L$crt --ld-path=$linker" ./Configure "$target" no-shared no-tests no-docs no-dso no-module no-legacy -static \
+      (cd /uapi; sha256sum -c /out/openssl-uapi.sha256)
+      uapi_flags="-isystem/uapi/$UAPI_ARCH -isystem/uapi/any-linux-any"
+      printf "%s\n" "#include <sys/mman.h>" "#include <linux/mman.h>" "int main(void) { return 0; }" > /tmp/linux-uapi-probe.c
+      "$compiler" --target="$RUST_TARGET" $uapi_flags -fsyntax-only /tmp/linux-uapi-probe.c
+      CPPFLAGS="$uapi_flags" CC="$compiler" AR=/opt/llvm-musl/bin/llvm-ar RANLIB=/opt/llvm-musl/bin/llvm-ranlib LDFLAGS="-B$crt -L$crt --ld-path=$linker" ./Configure "$target" no-shared no-tests no-docs no-dso no-module no-legacy -static \
         --prefix=/opt/bpoz-peer
       make -j4 build_sw
       verify-static-elf apps/openssl
