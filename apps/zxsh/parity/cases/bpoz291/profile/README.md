@@ -31,3 +31,17 @@ make a comparison unreliable. It does not rewrite or rerun either report.
 Malformed-input diagnostic details, additional control cases and non-integer
 threshold serialization still need targeted oracle qualification. Native
 zxsht qualification is not claimed by the Rust reference receipt.
+
+## Additional exact controls
+
+The deliberately altered **input fixture** `compare-unqualified.json` is a
+qualification control, not a measured candidate. Pinned Rust comparison
+returns 3 (inconclusive) even though its matched row has a regression:
+workload exit statuses differ, the new profile is incomplete, its
+attribution is dropped or unknown, and it has no calibration. Raw JSON
+SHA-256 is
+`98f504df042f0fbad2693a3a2bd158784b0849cb8e4e7b40089a59fccf614a20`.
+
+Three invalid-input controls all return 2 with empty stdout and no report:
+unsupported format, nonexistent input file and negative threshold. Their
+actual Rust stderr is preserved in `oracles/`, not inferred from Zig errors.
