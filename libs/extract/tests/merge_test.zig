@@ -416,6 +416,30 @@ const Merging = struct {
     }
 };
 
+fn sweepMergeAllocation(gpa: std.mem.Allocator, bytes: []const u8) !void {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try unpack(tmp.dir, .{}, &before_members);
+    var budget: extract.budget.Budget = .init(.{}, null);
+
+    _ = run(testing.io, gpa, tmp.dir, bytes, replace, &budget) catch |err| {
+        try testing.expectEqual(error.OutOfMemory, err);
+        try testing.expectEqual(@as(u64, 0), budget.workspace_bytes);
+        // Unlike I/O fault injection, an allocation failure must roll back
+        // without leaving an aside directory or a partial destination.
+        try expectTree(tmp.dir, before_tree);
+        return err;
+    };
+    try testing.expectEqual(@as(u64, 0), budget.workspace_bytes);
+    try expectTree(tmp.dir, after_tree);
+}
+
+test "every allocation failure restores the existing destination during a merge" {
+    const bytes = try tarOf(testing.allocator, &after_members);
+    defer testing.allocator.free(bytes);
+    try testing.checkAllAllocationFailures(testing.allocator, sweepMergeAllocation, .{bytes});
+}
+
 test "a fault at every site of a merge leaves the old tree or the new one" {
     const rt = try zio.Runtime.init(testing.allocator, .{});
     defer rt.deinit();
