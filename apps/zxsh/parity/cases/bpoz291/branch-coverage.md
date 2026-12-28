@@ -14,8 +14,14 @@ Both commands exited 0:
   branch arms `arm:0=1`, `else=0`. Raw JSON SHA-256
   `5de78b227275391cac761d6bc9279cc37f8d9b70adf5aff0f1b5fd9df267125f`.
 
-The repeated-arm control separately distinguishes actual dispatch counts from
-boolean coverage and is not claimed before its reference and native runs.
+The repeated-arm control separately distinguishes actual dispatch counts
+from boolean coverage: on unchanged `tests/branch-repeat-coverage.xsh`,
+`xsht test --cov --cov-json report.json --jobs 1 tests/branch-repeat-coverage.xsh`
+actually returned 0 with one complete trace, 6/8 lines, 2/2 procedure
+entries, `arm:0=2`, `else=1`, same line 2 and exact offsets 35..85.
+Raw JSON SHA-256
+`6fc2719aec786cec75f57b923007846a708051eb26723d5f3051784470ab5d94`.
+Native repeated-arm execution remains unqualified.
 
 The cumulative candidate reuses the optional counted dispatches already
 implemented for the child-source producer. The new source-only sidecar
