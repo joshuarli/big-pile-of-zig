@@ -93,7 +93,7 @@ pub fn niceBy(increment: i32) Outcome {
 }
 
 pub fn validSysctlKey(key: []const u8) bool {
-    if (std.mem.indexOfAny(u8, key, "\x00/") != null) return false;
+    if (std.mem.findAny(u8, key, "\x00/") != null) return false;
     var parts = std.mem.splitScalar(u8, key, '.');
     while (parts.next()) |part| if (part.len == 0) return false;
     return true;

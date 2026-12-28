@@ -63,9 +63,9 @@ pub fn durationCompact(allocator: std.mem.Allocator, seconds: i64) error{OutOfMe
     rest = @divTrunc(rest, 60);
     const hh = @mod(rest, 24);
     const dd = @divTrunc(rest, 24);
-    if (dd > 0) return std.fmt.allocPrint(allocator, "{d:>3}d{d:0>2}h", .{ dd, hh });
-    if (hh > 0) return std.fmt.allocPrint(allocator, "  {d:>2}h{d:0>2}m", .{ hh, mm });
-    return std.fmt.allocPrint(allocator, "   {d:>2}:{d:0>2}", .{ mm, ss });
+    if (dd > 0) return allocator.print("{d:>3}d{d:0>2}h", .{ dd, hh });
+    if (hh > 0) return allocator.print("  {d:>2}h{d:0>2}m", .{ hh, mm });
+    return allocator.print("   {d:>2}:{d:0>2}", .{ mm, ss });
 }
 
 pub fn executionUnits() Observation(ExecutionUnits) {
@@ -108,19 +108,19 @@ fn parseMeminfo(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!O
     var found: [names.len]?i64 = @splat(null);
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+        const colon = std.mem.findScalar(u8, line, ':') orelse continue;
         const key = line[0..colon];
         var fields = std.mem.tokenizeAny(u8, line[colon + 1 ..], " \t\n\r\x0b\x0c");
         const number = fields.next() orelse continue;
         const unit = fields.next() orelse continue;
         if (!std.mem.eql(u8, unit, "kB")) continue;
-        const value = std.fmt.parseInt(i64, number, 10) catch return .{ .failure = .{ .kind = "system-memory", .message = try std.fmt.allocPrint(arena, "invalid numeric value for `{s}` in /proc/meminfo", .{key}) } };
+        const value = std.fmt.parseInt(i64, number, 10) catch return .{ .failure = .{ .kind = "system-memory", .message = try arena.print("invalid numeric value for `{s}` in /proc/meminfo", .{key}) } };
         for (names, &found) |name, *slot| {
             if (std.mem.eql(u8, name, key)) slot.* = std.math.mul(i64, value, 1024) catch if (value < 0) std.math.minInt(i64) else std.math.maxInt(i64);
         }
     }
     for (names, found) |name, slot| {
-        if (slot == null) return .{ .failure = .{ .kind = "system-memory", .message = try std.fmt.allocPrint(arena, "missing `{s}` in /proc/meminfo", .{name}) } };
+        if (slot == null) return .{ .failure = .{ .kind = "system-memory", .message = try arena.print("missing `{s}` in /proc/meminfo", .{name}) } };
     }
     return .{ .value = .{ .total = found[0].?, .available = found[1].?, .free = found[2].?, .swap_total = found[3].?, .swap_free = found[4].? } };
 }
@@ -131,7 +131,7 @@ pub fn osRelease(arena: std.mem.Allocator) error{OutOfMemory}!Observation(OsRele
             .value => |bytes| try @import("source.zig").lossyUtf8(arena, bytes),
             .failure => "",
         };
-        const pretty = if (version.len == 0) "macOS" else try std.fmt.allocPrint(arena, "macOS {s}", .{version});
+        const pretty = if (version.len == 0) "macOS" else try arena.print("macOS {s}", .{version});
         return .{ .value = .{ .name = "macOS", .pretty_name = pretty, .version = version, .version_id = version, .id = "macos" } };
     }
     const text = switch (try readFile(arena, "/etc/os-release")) {
@@ -150,7 +150,7 @@ pub fn osRelease(arena: std.mem.Allocator) error{OutOfMemory}!Observation(OsRele
     while (lines.next()) |raw| {
         const line = std.mem.trim(u8, raw, " \t\r\x0b\x0c");
         if (line.len == 0 or line[0] == '#') continue;
-        const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+        const equals = std.mem.findScalar(u8, line, '=') orelse continue;
         const key = line[0..equals];
         const value = try unquote(arena, line[equals + 1 ..]);
         if (std.mem.eql(u8, key, "NAME")) name = value;

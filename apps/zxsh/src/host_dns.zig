@@ -26,18 +26,18 @@ fn fail(kind: []const u8, message: []const u8) Answer {
 
 fn osMessage(arena: std.mem.Allocator, code: std.posix.E) Error![]const u8 {
     const number = @intFromEnum(code);
-    return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
+    return arena.print("{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
 
 fn nameFailure(name: []const u8) ?Answer {
     if (name.len == 0) return fail("dns-name", "name cannot be empty");
-    if (std.mem.indexOfScalar(u8, name, 0) != null) return fail("dns-name", "name cannot contain NUL");
+    if (std.mem.findScalar(u8, name, 0) != null) return fail("dns-name", "name cannot contain NUL");
     return null;
 }
 
 fn resolverFailure(arena: std.mem.Allocator, kind: []const u8, diagnostic: net.resolver.Diagnostic) Error!Answer {
     return switch (diagnostic) {
-        .resolver => |text| fail(kind, try std.fmt.allocPrint(arena, "failed to lookup address information: {s}", .{text})),
+        .resolver => |text| fail(kind, try arena.print("failed to lookup address information: {s}", .{text})),
         .system => |code| fail(if (kind.len != 0) kind else switch (code) {
             .TIMEDOUT => "dns-timeout",
             .NOENT => "dns-not-found",
@@ -137,7 +137,7 @@ fn lookupServer(arena: std.mem.Allocator, io: Io, name: []const u8, kind: net.dn
         error.Truncated => fail("dns-truncated", "truncated DNS response"),
         error.NotFound => fail("dns-not-found", "no records found"),
         error.ServerFailure => fail("dns-server", "DNS server failure"),
-        error.ResponseCode => fail("dns-response", try std.fmt.allocPrint(arena, "DNS response code {d}", .{buffer[3] & 0x0f})),
+        error.ResponseCode => fail("dns-response", try arena.print("DNS response code {d}", .{buffer[3] & 0x0f})),
         error.QuestionMismatch => fail("dns-response", "DNS response question mismatch"),
         error.SocketFailed, error.InvalidServer => fail("dns-server", "DNS socket failed"),
         error.InvalidName, error.LabelTooLong, error.NameTooLong, error.QueryTooLong => fail("dns-name", "DNS name is too long"),

@@ -86,7 +86,7 @@ const Driver = struct {
     failure: Failure = undefined,
 
     fn stop(self: *Driver, variant: host_ssh.Variant, comptime format: []const u8, args: anytype) (Stop || error{OutOfMemory}) {
-        self.failure = .{ .variant = variant, .message = try std.fmt.allocPrint(self.arena, format, args) };
+        self.failure = .{ .variant = variant, .message = try self.arena.print(format, args) };
         return error.Stopped;
     }
 
@@ -196,7 +196,7 @@ fn establish(driver: *Driver, connection: *Connection) (Stop || error{OutOfMemor
                 },
                 .EndSession => |reason| return switch (reason) {
                     .AuthFailure => authenticationStop(driver, connection),
-                    .ServerDisconnect => |disconnect| driver.transport(try std.fmt.allocPrint(driver.arena, "server disconnected (reason {d}): {s}", .{ disconnect.code, disconnect.description })),
+                    .ServerDisconnect => |disconnect| driver.transport(try driver.arena.print("server disconnected (reason {d}): {s}", .{ disconnect.code, disconnect.description })),
                     .HostKeyRejected, .Disconnect => driver.transport("connection closed"),
                 },
                 else => client.clearEvent(code) catch |err| return protocolStop(driver, err),
@@ -334,7 +334,7 @@ extern "c" fn gai_strerror(code: c_int) [*:0]const u8;
 
 fn openStream(driver: *Driver) (Stop || error{OutOfMemory})!std.c.fd_t {
     const host = try driver.arena.dupeSentinel(u8, driver.config.host, 0);
-    const service = try std.fmt.allocPrintSentinel(driver.arena, "{d}", .{driver.config.port}, 0);
+    const service = try driver.arena.printSentinel("{d}", .{driver.config.port}, 0);
     const hints: std.c.addrinfo = .{
         .flags = .{},
         .family = std.c.AF.UNSPEC,
@@ -347,7 +347,7 @@ fn openStream(driver: *Driver) (Stop || error{OutOfMemory})!std.c.fd_t {
     };
     var found: ?*std.c.addrinfo = null;
     const resolved = std.c.getaddrinfo(host, service, &hints, &found);
-    if (@intFromEnum(resolved) != 0) return driver.transport(try std.fmt.allocPrint(driver.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(resolved)))}));
+    if (@intFromEnum(resolved) != 0) return driver.transport(try driver.arena.print("failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(resolved)))}));
     defer if (found) |list| std.c.freeaddrinfo(list);
     var last: ?std.posix.E = null;
     var timed_out = false;
@@ -365,7 +365,7 @@ fn openStream(driver: *Driver) (Stop || error{OutOfMemory})!std.c.fd_t {
     }
     if (timed_out) return driver.timeout();
     if (last) |code| return driver.transport(try host_ssh.osError(driver.arena, code));
-    return driver.transport(try std.fmt.allocPrint(driver.arena, "no address resolved for {s}:{d}", .{ driver.config.host, driver.config.port }));
+    return driver.transport(try driver.arena.print("no address resolved for {s}:{d}", .{ driver.config.host, driver.config.port }));
 }
 
 const Attempt = union(enum) { fd: std.c.fd_t, errno: std.posix.E, timed_out };

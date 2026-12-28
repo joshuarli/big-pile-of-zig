@@ -65,7 +65,7 @@ const Reader = struct {
     }
 
     fn refuse(self: *Reader, variant: host_ssh.Variant, comptime format: []const u8, args: anytype) (Refusal || error{OutOfMemory}) {
-        self.failure = .{ .variant = variant, .message = try std.fmt.allocPrint(self.arena, format, args) };
+        self.failure = .{ .variant = variant, .message = try self.arena.print(format, args) };
         return error.Refused;
     }
 
@@ -113,7 +113,7 @@ fn admit(reader: *Reader) (Refusal || error{OutOfMemory})!Request {
 fn debugQuoted(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.append(arena, '"');
-    const view = std.unicode.Utf8View.init(text) catch return std.fmt.allocPrint(arena, "\"{s}\"", .{text});
+    const view = std.unicode.Utf8View.init(text) catch return arena.print("\"{s}\"", .{text});
     var it = view.iterator();
     while (it.nextCodepoint()) |code| switch (code) {
         '"' => try out.appendSlice(arena, "\\\""),
@@ -143,17 +143,17 @@ fn portableName(name: []const u8) bool {
 
 fn environmentRefusal(arena: std.mem.Allocator, env: []const EnvEntry) error{OutOfMemory}!?[]const u8 {
     if (env.len > ssh.exec.max_environment) {
-        const message = try std.fmt.allocPrint(arena, "invalid environment: more than {d} variables", .{ssh.exec.max_environment});
+        const message = try arena.print("invalid environment: more than {d} variables", .{ssh.exec.max_environment});
         return message;
     }
     for (env) |entry| {
         if (!portableName(entry.name)) {
-            const message = try std.fmt.allocPrint(arena, "invalid environment: {s} is not a portable variable name", .{try debugQuoted(arena, entry.name)});
+            const message = try arena.print("invalid environment: {s} is not a portable variable name", .{try debugQuoted(arena, entry.name)});
             return message;
         }
         const value = entry.value.?;
-        if (std.mem.indexOfScalar(u8, value, 0) != null or value.len > ssh.exec.max_environment_value) {
-            const message = try std.fmt.allocPrint(arena, "invalid environment: the value of {s} has a NUL byte or exceeds {d} bytes", .{ entry.name, ssh.exec.max_environment_value });
+        if (std.mem.findScalar(u8, value, 0) != null or value.len > ssh.exec.max_environment_value) {
+            const message = try arena.print("invalid environment: the value of {s} has a NUL byte or exceeds {d} bytes", .{ entry.name, ssh.exec.max_environment_value });
             return message;
         }
     }
@@ -243,7 +243,7 @@ pub fn exec(gpa: std.mem.Allocator, arena: std.mem.Allocator, connection: *Conne
 }
 
 fn local(arena: std.mem.Allocator, comptime format: []const u8, path: []const u8, code: std.posix.E) error{OutOfMemory}!Outcome {
-    return .{ .failure = .{ .variant = .Local, .message = try std.fmt.allocPrint(arena, format, .{ path, try host_ssh.osError(arena, code) }) } };
+    return .{ .failure = .{ .variant = .Local, .message = try arena.print(format, .{ path, try host_ssh.osError(arena, code) }) } };
 }
 
 fn now() u64 {
@@ -307,7 +307,7 @@ const Driver = struct {
     }
 
     fn stop(self: *Driver, variant: host_ssh.Variant, certainty_: host_ssh.Certainty, comptime format: []const u8, args: anytype) (Stop || error{OutOfMemory}) {
-        self.failure = .{ .variant = variant, .certainty = certainty_, .message = try std.fmt.allocPrint(self.arena, format, args) };
+        self.failure = .{ .variant = variant, .certainty = certainty_, .message = try self.arena.print(format, args) };
         return error.Stopped;
     }
 
@@ -419,7 +419,7 @@ const Driver = struct {
                 self.phase = .closed;
             },
             .EndSession => |reason| return switch (reason) {
-                .ServerDisconnect => |disconnect| self.transport(try std.fmt.allocPrint(self.arena, "server disconnected (reason {d}): {s}", .{ disconnect.code, disconnect.description })),
+                .ServerDisconnect => |disconnect| self.transport(try self.arena.print("server disconnected (reason {d}): {s}", .{ disconnect.code, disconnect.description })),
                 else => self.transport("connection closed"),
             },
             else => {},
@@ -544,7 +544,7 @@ const Driver = struct {
             const code = std.posix.errno(count);
             if (code == .INTR) continue;
             if (code == .AGAIN) return;
-            if (code != .SUCCESS) return self.transport(try std.fmt.allocPrint(self.arena, "stdin read failed: {s}", .{try host_ssh.osError(self.arena, code)}));
+            if (code != .SUCCESS) return self.transport(try self.arena.print("stdin read failed: {s}", .{try host_ssh.osError(self.arena, code)}));
             if (count == 0) self.stdin_eof = true;
             self.pending.items.len = @intCast(count);
             return;
