@@ -165,8 +165,7 @@ Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.
 CONFIG
 
 note "generating pinned Dropbear host key"
-if ! timeout 120 docker run --rm --entrypoint dropbearkey -v "$keys:/keys" \
-    "$dropbear_image" -t ed25519 -f /keys/dropbear_host_ed25519 \
+if ! sh "$peers_dir/keygen-dropbear.sh" "$dropbear_image" "$keys" dropbear_host_ed25519 \
     > "$logs/dropbear-keygen.log" 2>&1; then
     cat "$logs/dropbear-keygen.log" >&2
     note "FAIL generating Dropbear host key"

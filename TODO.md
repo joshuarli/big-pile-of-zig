@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 338
+Next: 339
 
 `baskingspot/bs` stays out of scope.
 
@@ -121,13 +121,14 @@ Next: 338
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-337 · P2 · Repair the pinned Dropbear peer fixture's authentication failure
+### BPOZ-338 · P2 · Qualify immediate post-exec Dropbear cancellation without a readiness race
 
 - **Area:** Native SSH peer qualification
-- **Where:** scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; peer entrypoint
-- **Problem:** Actual focused native musl package/parser/local OpenSSH and isolated M4 gates passed. Supplemental peer test failed three Dropbear handshake/exec/cancel scenarios with AccessDenied, both pristine main a07d7a84 and the curated lint candidate; identical all nine result rows (6 pass, 3 fail, 0 skip) on the exact same image ID c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588 in run 52239342096. Root credential field was locked in both disposable images, but daemon logs did not establish causation; no rekey result.
-- **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
-- **Fix with:** reference-parity
+- **Where:** tests/peers/ssh/src/main.zig; scripts/verify-ssh-peers.sh; pinned Dropbear 2026.91 donor
+- **Problem:** After BPOZ-337 repaired key ownership and special rekey admission, actual run 52242915728 passed eight peer scenarios and all four rekey scenarios, but original immediate-on-exec-ack Dropbear cancellation still explicitly skipped. Separate diagnostic waited for actual first RxData before the same one TERM and bounded close and passed. The pinned donor's pre-exec child inherits a TERM handler that only sets server exit state, while parent can acknowledge exec before the child's execv resets the disposition; this is a strong race hypothesis, not a traced delivery proof. Current upstream 2026.95 and main 30af0777 retain the source path.
+- **Recommendation:** Reproduce signal delivery before and after exec deterministically on the pinned donor, and qualify a narrowly corrected donor or applicable upstream fix through normal fleet pin policy. Preserve the original immediate cancellation case, one TERM and bounded close contract, explicit uncertainty on refusal, and all key-only/host-key/rekey controls. No account or password change, no readiness requirement substituted into the original case, no expanded timeout or skip-as-pass.
+- **Acceptance:** Original immediate cancellation passes on the approved pinned peer under repeated actual native controls, including deliberate pre-exec scheduling and separate post-RxData witness. All other original peer and four rekey cases remain green, no skips. Capture exact donor source/package/image identity and before/after evidence; if upstream is not fixable, record an explicit owner disposition rather than pretending the peer qualified.
+- **Fix with:** root-cause
 - **Effort:** M
 
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
