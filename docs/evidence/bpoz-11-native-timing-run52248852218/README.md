@@ -35,6 +35,33 @@ Do not filter or retry: the declared overall result is
 aggregate timing is useful diagnostic evidence, but not an admitted
 quiet-host pass or a claim of no leakage.
 
-ARM64 one sequential attempt pending. Production owner signoff, formal
+## ARM64
+
+Original artifact 18029684347, 77,261 bytes, SHA-256
+`734dee9e2b5eca9ae0685ffa8fade58c4a2fec5e0880f047a6c13ade3b4726fa`.
+All 41 manifest members independently verified. Exact prior static binary
+SHA `f8c0199ae5ac00dda6536d7391776f874a66df00d26afb85c8f28e4ed28f4c98`,
+source/manifest and native ELF verified in the pinned QA image.
+Same predeclared schedule; target guest CPU0, monitor CPU1, visible
+siblings list [0]. All ten runs produce four complete finite passing
+rows; maximum absolute t X25519 1.809, ChaCha20-Poly1305 1.014,
+AES-256-GCM 1.266, SHA repeatability 2.195. All sixteen same-arm
+drift controls pass, worst pairwise drift 1.10%.
+
+**Only 4/10 attempts passed all guest-admission gates** (attempts5,8,9,10,
+all batch size1). Six exceeded the declared involuntary context-switch
+threshold (size8: 7–16 switches; one batch size1 had 64).
+All other guest gates passed; actual process CPU/wall ratio
+98.90–99.87%. No admitted dual-batch proof. Overall
+`HOLD_GUEST_NOISE_OR_SCREEN_FAILURE`.
+
+Both architectures completed the exactly scheduled 20 process attempts;
+all 80 operation summaries passed the in-tree bounded threshold and all
+32 same-arm drift comparisons passed. Nevertheless only 6/20 attempts
+met all admission criteria (none at size8), so no hosted quiet timing
+acceptance or selective subset inference is made. No retries or filtered
+samples. Timing evidence remains explicitly held pending a genuinely
+quiet physical deployment host under unchanged or independently
+predeclared controls. Production owner signoff, formal
 dudect/security audit and physically quiet deployment-host timing
 remain held.
