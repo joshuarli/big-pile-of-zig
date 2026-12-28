@@ -1,0 +1,10 @@
+test_differential_exact_values (__main__.ComparisonTests.test_differential_exact_values) ... ok
+test_differential_rejects_changed_values_even_when_ids_agree (__main__.ComparisonTests.test_differential_rejects_changed_values_even_when_ids_agree) ... ok
+test_differential_rejects_identically_malformed_or_incomplete_outputs (__main__.ComparisonTests.test_differential_rejects_identically_malformed_or_incomplete_outputs) ... ok
+test_vectors_preserve_skip_dispositions (__main__.ComparisonTests.test_vectors_preserve_skip_dispositions) ... ok
+test_vectors_reject_failure_and_incomplete_or_reclassified_rows (__main__.ComparisonTests.test_vectors_reject_failure_and_incomplete_or_reclassified_rows) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.004s
+
+OK
