@@ -1,0 +1,31 @@
+const std = @import("std");
+const csv = @import("host_csv.zig");
+const users = @import("host_user_dirs.zig");
+const tui = @import("host_tui.zig");
+const table = @import("table.zig");
+const scalar = @import("host_scalar.zig");
+const close = @import("close_matches.zig");
+const cpu = @import("host_cpu.zig");
+comptime {
+    _ = csv;
+    _ = users;
+    _ = tui;
+    _ = table;
+    _ = scalar;
+}
+test "isolated typed score and native feature bounds" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var matcher = try close.Matcher.init(arena, "abc", 0.0);
+    try matcher.consider(arena, "abc");
+    const scores: []const close.Scored = matcher.best(1);
+    try std.testing.expectEqual(@as(usize, 1), scores.len);
+    try std.testing.expectEqualStrings("abc", scores[0].text);
+    var features: [6][]const u8 = undefined;
+    const live = cpu.features(&features);
+    try std.testing.expect(live.len <= features.len);
+    for (live, 0..) |name,i| for (live[0..i]) |earlier| {
+        try std.testing.expect(!std.mem.eql(u8, name, earlier));
+    };
+}

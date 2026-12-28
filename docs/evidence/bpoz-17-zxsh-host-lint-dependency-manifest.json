@@ -1,0 +1,107 @@
+[
+  {
+    "path": "libs/csv/src/allocs.zig",
+    "sha": "b917915fae02327eaeb0caa6386129ec9867ab6c",
+    "size": 150
+  },
+  {
+    "path": "libs/csv/src/allocs/column.zig",
+    "sha": "0cdbf431e08cb82d98c8c12a968b77f1be9b32c9",
+    "size": 15585
+  },
+  {
+    "path": "libs/csv/src/allocs/map.zig",
+    "sha": "bc8d1587fb0e652052f5a42a2ced5c350951e7b9",
+    "size": 9212
+  },
+  {
+    "path": "libs/csv/src/allocs/map_temp.zig",
+    "sha": "01a4df69de9375b4bce1d167527d7dd5bc2c4f98",
+    "size": 8974
+  },
+  {
+    "path": "libs/csv/src/builder.zig",
+    "sha": "697da311d9862ce449731ac3439175a218e5b8be",
+    "size": 8415
+  },
+  {
+    "path": "libs/csv/src/common.zig",
+    "sha": "a29f8fabcae47d5676ddebb68dcfcbe2d698e7da",
+    "size": 9157
+  },
+  {
+    "path": "libs/csv/src/decode.zig",
+    "sha": "4a59ecf1ca8b7d901ed1171f125f7f84499604a2",
+    "size": 5664
+  },
+  {
+    "path": "libs/csv/src/root.zig",
+    "sha": "12003a4fe88ce5dadd8cc40211283ab5f8fb0616",
+    "size": 1764
+  },
+  {
+    "path": "libs/csv/src/writer.zig",
+    "sha": "699f8351a049325dc61e848baa2870a82ff2a2d8",
+    "size": 18650
+  },
+  {
+    "path": "libs/csv/src/xsh.zig",
+    "sha": "b93b3ce6dd9d09f5926c074375949b2ebd01c1b8",
+    "size": 14352
+  },
+  {
+    "path": "libs/csv/src/zero_allocs.zig",
+    "sha": "2cbd6e93c0f0a4267674a7b06f81fad74e915b2c",
+    "size": 106
+  },
+  {
+    "path": "libs/csv/src/zero_allocs/slice.zig",
+    "sha": "e188b1c0ef223700f588992ce71912037a44ee66",
+    "size": 29273
+  },
+  {
+    "path": "libs/csv/src/zero_allocs/stream.zig",
+    "sha": "f8dfc5e4fffd92a9a5629903779f7423b1006d58",
+    "size": 19813
+  },
+  {
+    "path": "libs/text/src/bidi.zig",
+    "sha": "7f383d7b5027e539eafe0809ef0b92006879ed78",
+    "size": 35732
+  },
+  {
+    "path": "libs/text/src/normalize.zig",
+    "sha": "7335e4d786119bae3d6fb0ba4e4ace4441237d2e",
+    "size": 11944
+  },
+  {
+    "path": "libs/text/src/root.zig",
+    "sha": "11eb4a6b73d53b24843c33a1081a2b857ed8ac44",
+    "size": 852
+  },
+  {
+    "path": "libs/text/src/segment.zig",
+    "sha": "0afeae574e529b63f4851a062814d4cb7971d3df",
+    "size": 27037
+  },
+  {
+    "path": "libs/text/src/tables.zig",
+    "sha": "264696c3d43e91639863e2fe7923e1cc4f2ddde4",
+    "size": 3849923
+  },
+  {
+    "path": "libs/text/src/unicode.zig",
+    "sha": "5bacee22b2e9265549ea3952ae1f2baac440a5a1",
+    "size": 24129
+  },
+  {
+    "path": "libs/text/src/xsh.zig",
+    "sha": "a2305d9b6f73c2cb6b50572b47f88864fbaaeecb",
+    "size": 14157
+  },
+  {
+    "path": "libs/text/src/xsh_contract_test.zig",
+    "sha": "1457b1625f917fcc079a80642461c1f234e00196",
+    "size": 10986
+  }
+]

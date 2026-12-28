@@ -1,0 +1,29 @@
+{
+  "removed": [
+    "Z011: src/host_csv.zig:45: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z011: src/host_csv.zig:73: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z011: src/host_csv.zig:112: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z039: src/host_csv.zig:130: and and or have no defined order; put the and expression in parentheses",
+    "Z039: src/host_csv.zig:130: and and or have no defined order; put the and expression in parentheses",
+    "Z011: src/host_csv.zig:159: 'indexOfAny' is deprecated: Deprecated in favor of `findAny`.",
+    "Z011: src/host_csv.zig:177: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z011: src/host_csv.zig:197: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z011: src/host_csv.zig:205: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z011: src/host_csv.zig:224: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z011: src/host_csv.zig:225: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z011: src/host_csv.zig:231: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+    "Z039: src/host_cpu.zig:15: << and | have no defined order; put the << expression in parentheses",
+    "Z039: src/host_cpu.zig:15: << and | have no defined order; put the << expression in parentheses",
+    "Z011: src/host_user_dirs.zig:76: 'utf8Decode' is deprecated: Deprecated. This function has an awkward API that is too easy to use incorrectly.",
+    "Z011: src/host_user_dirs.zig:136: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+    "Z011: src/host_tui.zig:74: 'utf8Decode' is deprecated: Deprecated. This function has an awkward API that is too easy to use incorrectly.",
+    "Z011: src/table.zig:29: 'utf8Decode' is deprecated: Deprecated. This function has an awkward API that is too easy to use incorrectly.",
+    "Z011: src/host_scalar.zig:67: 'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+    "Z011: src/host_scalar.zig:69: 'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+    "Z012: src/close_matches.zig:58: public function exposes private type 'Scored'"
+  ],
+  "added": [],
+  "remaining": [
+    "Z011: src/host_scalar.zig:84: 'utf8Decode' is deprecated: Deprecated. This function has an awkward API that is too easy to use incorrectly."
+  ]
+}

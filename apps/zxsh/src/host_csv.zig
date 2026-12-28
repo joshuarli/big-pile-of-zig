@@ -252,12 +252,12 @@ test "single null and empty text have distinct CSV and TSV record encodings" {
     var state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    const csv: EncodeOptions = .{ .format = .csv, .delimiter = ',' };
-    const tsv: EncodeOptions = .{ .format = .tsv, .delimiter = '\t' };
+    const csv_options: EncodeOptions = .{ .format = .csv, .delimiter = ',' };
+    const tsv_options: EncodeOptions = .{ .format = .tsv, .delimiter = '\t' };
     const null_row: []const Row = &.{.{ .list = &.{.null} }};
     const empty_row: []const Row = &.{.{ .list = &.{.{ .text = "" }} }};
-    try std.testing.expectEqualStrings("\"\"\n", (try encode(arena, null_row, csv)).text);
-    try std.testing.expectEqualStrings("\"\"\n", (try encode(arena, empty_row, csv)).text);
-    try std.testing.expectEqualStrings("\\N\n", (try encode(arena, null_row, tsv)).text);
-    try std.testing.expectEqualStrings("a record with a single empty field needs quotes", (try encode(arena, empty_row, tsv)).failed.message);
+    try std.testing.expectEqualStrings("\"\"\n", (try encode(arena, null_row, csv_options)).text);
+    try std.testing.expectEqualStrings("\"\"\n", (try encode(arena, empty_row, csv_options)).text);
+    try std.testing.expectEqualStrings("\\N\n", (try encode(arena, null_row, tsv_options)).text);
+    try std.testing.expectEqualStrings("a record with a single empty field needs quotes", (try encode(arena, empty_row, tsv_options)).failed.message);
 }
