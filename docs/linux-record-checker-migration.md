@@ -63,3 +63,26 @@ CPython-specific line/column wording need not be the wire contract. Keep
 valid canonical payloads and CLI behavior exactly compatible. These are
 proposed constraints, not a changed production policy; coordinate with the
 BPOZ-330 owner before switching or removing any caller.
+
+## Native diagnostic dogfood (December 28)
+
+Replayed the four unchanged producer-shaped JSON controls generated through
+the actual committed `results.jq` using host jq against the staged
+`check_payload` itself. The pinned published Rust b2930301 executable and
+the diagnostic ZXSH build from exact BPOZ source
+`5ede56077bb4ad90232b7aa54f4775842647c6e4` (tree d5a3d6c3, artifact
+18023137733 from run 52228230093, ReleaseSafe/native-tests) matched 4/4 on
+exit code, stdout and stderr. Both executable SHA-256 values were checked
+immediately before replay: Rust
+`4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f`,
+ZXSH `85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8`.
+The latter is a rebuilt diagnostic binary, **not** the byte-identical
+candidate of the preceding native proof or a qualified release.
+
+Cases: two native passing profiles, native failure, emulated unavailable,
+and repeated native profile row. All retain the legacy positive executed
+count decision; fail/unavailable rejection belongs to the separate producer
+gate and must remain enforced. This was direct `/dev/stdin` function replay
+of actual staged source, not the full real-file CLI harness, not native
+qualification, and not a performance measurement. No caller or malformed
+record contract changed.
