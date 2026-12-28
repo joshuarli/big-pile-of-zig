@@ -1,0 +1,160 @@
+{
+  "schema": 1,
+  "run": 52239192365,
+  "job": 161544513917,
+  "proof": "c7a5e8ffb656ac58a97b423f4e5dcbdfbaa50aee",
+  "artifact": {
+    "id": 18026989332,
+    "size": 10730,
+    "sha256": "90844a654be699fbcfd68b6334d6625544050bc020eff8ce951eb3cecc03c2f7"
+  },
+  "source": "fefd25f37f2c9f11fe947a8984f938696b216d54",
+  "source_tree": "507f1d5b38d2153963973de9ef0a142b919e4765",
+  "reference": "88c37ad65c5261e6b0ca11ace62347496119a425",
+  "historical_image_recipe": "42373ea5a6f081e189c5202e5e9f3d10029bf429",
+  "expected_sha256": "20858a3d8345effa6fc5eb0895411a80e71ca87616ef9970d92b76fa4387a4c1",
+  "receipt_files": {
+    "bpoz-revision": {
+      "sha256": "88d2a4a5f7a93e600d77c7e6efe9424cdfdc023df0e4e5e1e87b27254d5996c7",
+      "bytes": 41
+    },
+    "bpoz-tree": {
+      "sha256": "e07316e2683b473efd066989f937b2894f82b763f1f61b7f18a918b3abee348a",
+      "bytes": 41
+    },
+    "cargo": {
+      "sha256": "9d5d03890ac5a271a2e04f2c45096fcee6ee530c39acbbf0c3812bba3fe29212",
+      "bytes": 45
+    },
+    "clang-version": {
+      "sha256": "2a6ae63b4ea8a3c176ec1ce66a1147cc462a24cce21f98f87bdd2f4cec0f77c2",
+      "bytes": 147
+    },
+    "container-host": {
+      "sha256": "5f0d1afe664cf4d594fb275394ad20c6a236c750d46a25d7f69cf3b79ef590f1",
+      "bytes": 101
+    },
+    "container.status": {
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+      "bytes": 2
+    },
+    "expected.zon": {
+      "sha256": "20858a3d8345effa6fc5eb0895411a80e71ca87616ef9970d92b76fa4387a4c1",
+      "bytes": 353
+    },
+    "filesystem": {
+      "sha256": "0e2a8558d58b582d766eb3ee5200409e9acc3fec648a44de5d0eb635f682c2b2",
+      "bytes": 52
+    },
+    "foundation-build.log": {
+      "sha256": "279f202839309fb0854439ba9a75a53c7bc1312410b176253495c06973939217",
+      "bytes": 16390
+    },
+    "foundation-image-recipe.diff": {
+      "sha256": "ec864bfcad92c1c9cafd4b072724f2e0c1648dfdc4270cc2ac4e7172549aaafd",
+      "bytes": 1049
+    },
+    "foundation-inputs.sha256": {
+      "sha256": "8531b74322aaab63721304dae8a946d8108b5129347a37c11a80b0102a828523",
+      "bytes": 327
+    },
+    "foundation-product-version": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "foundation-recheck-build.log": {
+      "sha256": "4b395c9c76c7f7fb5221d30df7320c7a2387ff3842c426dbee6a59a54b5cffab",
+      "bytes": 60
+    },
+    "foundation-revision": {
+      "sha256": "b969ca378547afaa5c1a2eb1278590212afc6a4660fda9ecac9676c0c6c6b6b0",
+      "bytes": 41
+    },
+    "foundation-rustflags": {
+      "sha256": "e922103669adbd351658099efd7df4d88515ba35185cf4c20b208026a54f01a7",
+      "bytes": 118
+    },
+    "foundation-tree": {
+      "sha256": "b21df5ab0f743389bb57c6e43306a2540de5ddf7a2d98b53a207765ff7072c4f",
+      "bytes": 41
+    },
+    "git-version": {
+      "sha256": "0eff67955296e123526d7f9b9146fff8d8dc8d6dbf4f49ba5f838923d2b4af71",
+      "bytes": 19
+    },
+    "historical-image-recipe.revision": {
+      "sha256": "1f51a6431b5e24e7461493958442095f03eeea51dd829152817b3ca349e984c5",
+      "bytes": 41
+    },
+    "historical-image-recipe.sha256": {
+      "sha256": "b47e388bfe3335689fc8e2267f8177b1a4d7604ebb8b931db02229d37567662a",
+      "bytes": 164
+    },
+    "host": {
+      "sha256": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a",
+      "bytes": 106
+    },
+    "image": {
+      "sha256": "73b01ab83a503064e2f2631617495480575756ee51c0c00142af15285e7f3249",
+      "bytes": 184
+    },
+    "mac-before.sha256": {
+      "sha256": "adfe1603cd3baf3f940f1644d71a4e91f3946e0864a487bba87c236cde8e0d3a",
+      "bytes": 320
+    },
+    "oracle-check.log": {
+      "sha256": "ade32b43ec5cd6cd58b0aa31ce78fe13c856d0074d1edaaa171b3563be6480ae",
+      "bytes": 295
+    },
+    "oracle-record.log": {
+      "sha256": "dbbb05e270486e7324b606cba1da20f6047e871760ae8f8f27659b76aa057c4f",
+      "bytes": 258
+    },
+    "proof.log": {
+      "sha256": "d9486e609c86a4968230ee0e99e10af9cd708389506049ab086fba9b63d386e1",
+      "bytes": 611
+    },
+    "proof.status": {
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+      "bytes": 2
+    },
+    "rust-libdir": {
+      "sha256": "8db08f8500518680088b35844b307fe9bd70509020c9cbaaaee4fd127a135da8",
+      "bytes": 112
+    },
+    "rust-sysroot": {
+      "sha256": "272bf4daf4ba5c07b23210f6aeda456be48ae0ceebfad7180d535224dd172790",
+      "bytes": 70
+    },
+    "rustc": {
+      "sha256": "7b29f27c125794b88332817ee0d9dcaaaa327961dc83eff05c164e4386822b76",
+      "bytes": 215
+    },
+    "sparse-preflight.json": {
+      "sha256": "62f262746059ca51e56d88140db11bf54c2dd53bb0185256b0d1cef4df6a6865",
+      "bytes": 83
+    },
+    "zig": {
+      "sha256": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2",
+      "bytes": 7
+    },
+    "zig-before.log": {
+      "sha256": "b82da7e2ddc1f8286a6aa5f67c3075ad38609006c174dc69b78977d3865a52ca",
+      "bytes": 2409
+    },
+    "zig-before.status": {
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    }
+  },
+  "oracle_record": "recorded rootfs/metadata-sparse-copy-linux (status 0)\nxsh-oracle: record: 1 case(s) recorded at 88c37ad65c5261e6b0ca11ace62347496119a425\nxsh-oracle: fixture-validation cases=11; behavior-runner cases=146; registry=/proof/bpoz/tests/xsh-contract/registry.tsv\n",
+  "oracle_check": "scripts/xsh-oracle.sh: line 185: rg: command not found\nok rootfs/metadata-sparse-copy-linux\nxsh-oracle: check: 1 case(s) verified at 88c37ad65c5261e6b0ca11ace62347496119a425\nxsh-oracle: fixture-validation cases=11; behavior-runner cases=146; registry=/proof/bpoz/tests/xsh-contract/registry.tsv\n",
+  "extent": {
+    "size": 4194304,
+    "device": 66305,
+    "hole": 4096,
+    "data": 4190208,
+    "capable": true
+  },
+  "status": "2\n"
+}
