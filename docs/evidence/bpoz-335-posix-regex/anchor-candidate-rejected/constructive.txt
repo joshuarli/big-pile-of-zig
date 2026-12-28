@@ -1,0 +1,3 @@
+{"group": "constructive-accepted", "total": 2200, "old_diffs": 0, "new_diffs": 0, "fixes": 0, "introduced": 0, "newly_changed_but_wrong": 0, "sample": [], "input_sha256": "d5de791ed428709eff85e9aee5165a19a20457c831a7a42982a4c51cc3571c8e"}
+{"group": "nearby-edits", "total": 8800, "old_diffs": 0, "new_diffs": 0, "fixes": 0, "introduced": 0, "newly_changed_but_wrong": 0, "sample": [], "input_sha256": "8426fc14a9b288f89267f888bf58d9a3c992de10c3e819a8cc1af45594311be0"}
+{"group": "zero-count-sibling-holes", "total": 243, "old_diffs": 0, "new_diffs": 0, "fixes": 0, "introduced": 0, "newly_changed_but_wrong": 0, "sample": [], "input_sha256": "3594c46ee3a7d552d024bd576c272611a82317901a8e2e30ad88ce73997abf80"}
