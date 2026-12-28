@@ -1,0 +1,245 @@
+{
+  "totals": {
+    "all": 42631,
+    "files": 176,
+    "outside_src": 3435,
+    "src_other": 35431,
+    "test_declarations": 514,
+    "test_blocks": 12950,
+    "comment_blank_non_test": 8172,
+    "residual_code": 14309,
+    "bench": 3765
+  },
+  "modules": {
+    "BoundedWriter": {
+      "lines": 261,
+      "test_blocks": 107,
+      "non_test_nonblank_comment": 106
+    },
+    "Uuid": {
+      "lines": 175,
+      "test_blocks": 56,
+      "non_test_nonblank_comment": 81
+    },
+    "base32": {
+      "lines": 178,
+      "test_blocks": 58,
+      "non_test_nonblank_comment": 63
+    },
+    "base64": {
+      "lines": 1240,
+      "test_blocks": 154,
+      "non_test_nonblank_comment": 786
+    },
+    "bit_set": {
+      "lines": 120,
+      "test_blocks": 38,
+      "non_test_nonblank_comment": 45
+    },
+    "bloom": {
+      "lines": 363,
+      "test_blocks": 111,
+      "non_test_nonblank_comment": 122
+    },
+    "bounded_array_hash_map": {
+      "lines": 1602,
+      "test_blocks": 744,
+      "non_test_nonblank_comment": 583
+    },
+    "btree": {
+      "lines": 2235,
+      "test_blocks": 364,
+      "non_test_nonblank_comment": 1303
+    },
+    "buffer": {
+      "lines": 717,
+      "test_blocks": 281,
+      "non_test_nonblank_comment": 254
+    },
+    "count_min": {
+      "lines": 447,
+      "test_blocks": 131,
+      "non_test_nonblank_comment": 186
+    },
+    "ct": {
+      "lines": 646,
+      "test_blocks": 269,
+      "non_test_nonblank_comment": 240
+    },
+    "cuckoo": {
+      "lines": 488,
+      "test_blocks": 124,
+      "non_test_nonblank_comment": 227
+    },
+    "dotenv": {
+      "lines": 2297,
+      "test_blocks": 838,
+      "non_test_nonblank_comment": 1046
+    },
+    "enums": {
+      "lines": 457,
+      "test_blocks": 174,
+      "non_test_nonblank_comment": 164
+    },
+    "fmt": {
+      "lines": 677,
+      "test_blocks": 260,
+      "non_test_nonblank_comment": 228
+    },
+    "hash": {
+      "lines": 1137,
+      "test_blocks": 247,
+      "non_test_nonblank_comment": 564
+    },
+    "heap": {
+      "lines": 939,
+      "test_blocks": 342,
+      "non_test_nonblank_comment": 395
+    },
+    "intern": {
+      "lines": 236,
+      "test_blocks": 88,
+      "non_test_nonblank_comment": 82
+    },
+    "json": {
+      "lines": 504,
+      "test_blocks": 92,
+      "non_test_nonblank_comment": 333
+    },
+    "jsonc": {
+      "lines": 707,
+      "test_blocks": 367,
+      "non_test_nonblank_comment": 210
+    },
+    "log": {
+      "lines": 1907,
+      "test_blocks": 687,
+      "non_test_nonblank_comment": 851
+    },
+    "lru": {
+      "lines": 495,
+      "test_blocks": 195,
+      "non_test_nonblank_comment": 202
+    },
+    "mem": {
+      "lines": 540,
+      "test_blocks": 284,
+      "non_test_nonblank_comment": 143
+    },
+    "multi_array": {
+      "lines": 806,
+      "test_blocks": 303,
+      "non_test_nonblank_comment": 332
+    },
+    "net": {
+      "lines": 914,
+      "test_blocks": 329,
+      "non_test_nonblank_comment": 359
+    },
+    "once": {
+      "lines": 382,
+      "test_blocks": 100,
+      "non_test_nonblank_comment": 197
+    },
+    "pages": {
+      "lines": 162,
+      "test_blocks": 54,
+      "non_test_nonblank_comment": 52
+    },
+    "posix": {
+      "lines": 248,
+      "test_blocks": 86,
+      "non_test_nonblank_comment": 108
+    },
+    "prefix_map": {
+      "lines": 559,
+      "test_blocks": 148,
+      "non_test_nonblank_comment": 326
+    },
+    "priority_queue": {
+      "lines": 650,
+      "test_blocks": 306,
+      "non_test_nonblank_comment": 236
+    },
+    "random": {
+      "lines": 101,
+      "test_blocks": 18,
+      "non_test_nonblank_comment": 52
+    },
+    "root": {
+      "lines": 77,
+      "test_blocks": 3,
+      "non_test_nonblank_comment": 50
+    },
+    "set": {
+      "lines": 688,
+      "test_blocks": 241,
+      "non_test_nonblank_comment": 247
+    },
+    "shell": {
+      "lines": 801,
+      "test_blocks": 176,
+      "non_test_nonblank_comment": 375
+    },
+    "slot": {
+      "lines": 828,
+      "test_blocks": 288,
+      "non_test_nonblank_comment": 317
+    },
+    "slot_ring": {
+      "lines": 3467,
+      "test_blocks": 1836,
+      "non_test_nonblank_comment": 865
+    },
+    "sort": {
+      "lines": 307,
+      "test_blocks": 60,
+      "non_test_nonblank_comment": 184
+    },
+    "stability": {
+      "lines": 99,
+      "test_blocks": 14,
+      "non_test_nonblank_comment": 52
+    },
+    "static_map": {
+      "lines": 232,
+      "test_blocks": 73,
+      "non_test_nonblank_comment": 100
+    },
+    "stdio": {
+      "lines": 131,
+      "test_blocks": 47,
+      "non_test_nonblank_comment": 41
+    },
+    "swiss": {
+      "lines": 1864,
+      "test_blocks": 993,
+      "non_test_nonblank_comment": 493
+    },
+    "time": {
+      "lines": 1544,
+      "test_blocks": 519,
+      "non_test_nonblank_comment": 593
+    },
+    "timers": {
+      "lines": 486,
+      "test_blocks": 210,
+      "non_test_nonblank_comment": 129
+    },
+    "ultraloglog": {
+      "lines": 808,
+      "test_blocks": 184,
+      "non_test_nonblank_comment": 453
+    },
+    "utf8": {
+      "lines": 468,
+      "test_blocks": 210,
+      "non_test_nonblank_comment": 139
+    },
+    "wire": {
+      "lines": 1441,
+      "test_blocks": 741,
+      "non_test_nonblank_comment": 395
+    }
+  }
+}
