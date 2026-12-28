@@ -21,7 +21,7 @@ const FileWriter = struct {
     fd: std.c.fd_t,
     code: std.posix.E = .SUCCESS,
 
-    pub fn writeAt(self: *FileWriter, offset: u64, bytes: []const u8) error{WriteError, ShortWrite}!void {
+    pub fn writeAt(self: *FileWriter, offset: u64, bytes: []const u8) error{ WriteError, ShortWrite }!void {
         var done: usize = 0;
         while (done < bytes.len) {
             const n = std.c.pwrite(self.fd, bytes[done..].ptr, bytes.len - done, @intCast(offset + done));
