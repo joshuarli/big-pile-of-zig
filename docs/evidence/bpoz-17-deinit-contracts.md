@@ -65,3 +65,23 @@ d995e99f2995b4016da3d2b4b431fab5c0d5b9071f1f2098161f068c8d8d169c  Z011 log
 
 The native linter unit suite and native library/peer/platform gates still need
 their actual integrated run. The curated catalog stays untouched until then.
+
+## Native focused linter unit qualification
+
+The exact Linter source from this overlay and independent rationale-boundary
+source `445f86cd52f7e71e1b72795c1bd8f9bbe2f7b5eb` combine to source blob
+`bc4a2faca3963d9eea49503bded72d23ddd35e03`. All other sources and stdx
+are exact baseline `9decd4a6cbade1e78235ef3d85b0fccfa15f2ba6`.
+The pinned launcher verified Zig 0.17.1 payload before native execution:
+
+```text
+./zig test -target x86_64-linux-musl -O Debug \
+  --test-filter "inline ignore" --test-filter "Z030" \
+  --dep stdx -Mroot=tools/ziglint/src/Linter.zig -Mstdx=libs/stdx/src/root.zig
+```
+
+**40/40 tests passed**, including the new declaration-line contract test,
+all selected lifetime-diagnostic controls, and prior ignore rules. Static
+binary SHA-256 `c6eb4a38835c4246ea66178bc80b87f333a2ebf6080eae719e0cda94471c7626`;
+log SHA-256 `fd934216b0f934e2d93f84912fcdb3bc97680eee27e6ecba741c2125d560c2c2`.
+The full package and native library verification remain required.
