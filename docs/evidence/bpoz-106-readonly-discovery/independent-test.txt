@@ -1,0 +1,2 @@
+1/1 independent-block-discovery.test.block discovery independent counter and partition matrix...OK
+All 1 tests passed.
