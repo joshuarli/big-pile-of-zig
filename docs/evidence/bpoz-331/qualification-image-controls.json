@@ -1,0 +1,660 @@
+{
+  "ordinary": [
+    {
+      "case": "save",
+      "arm": "legacy",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "final": "7061727469616c2d696d616765",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "save",
+      "arm": "reference",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "final": "7061727469616c2d696d616765",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "save",
+      "arm": "zxsh",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "final": "7061727469616c2d696d616765",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "replace",
+      "arm": "legacy",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "final": "7061727469616c2d696d616765",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "replace",
+      "arm": "reference",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "final": "7061727469616c2d696d616765",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "replace",
+      "arm": "zxsh",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "final": "7061727469616c2d696d616765",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "failed-save",
+      "arm": "legacy",
+      "rc": 7,
+      "stdout": "",
+      "stderr": "",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "failed-save",
+      "arm": "reference",
+      "rc": 7,
+      "stdout": "",
+      "stderr": "",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "failed-save",
+      "arm": "zxsh",
+      "rc": 7,
+      "stdout": "",
+      "stderr": "",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "failed-replace",
+      "arm": "legacy",
+      "rc": 7,
+      "stdout": "",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "failed-replace",
+      "arm": "reference",
+      "rc": 7,
+      "stdout": "",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "failed-replace",
+      "arm": "zxsh",
+      "rc": 7,
+      "stdout": "",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty",
+      "arm": "legacy",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: docker save produced an empty image tar: CASE/image.tar.tmp.PID\n",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty",
+      "arm": "reference",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: docker save produced an empty image tar: CASE/image.tar.tmp.PID\n",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty",
+      "arm": "zxsh",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: docker save produced an empty image tar: CASE/image.tar.tmp.PID\n",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-output",
+      "arm": "legacy",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: docker save produced an empty image tar: CASE/image.tar.tmp.PID\n",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-output",
+      "arm": "reference",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: docker save produced an empty image tar: CASE/image.tar.tmp.PID\n",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-output",
+      "arm": "zxsh",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: docker save produced an empty image tar: CASE/image.tar.tmp.PID\n",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load",
+      "arm": "legacy",
+      "rc": 0,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load",
+      "arm": "reference",
+      "rc": 0,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load",
+      "arm": "zxsh",
+      "rc": 0,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load-fail",
+      "arm": "legacy",
+      "rc": 9,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load-fail",
+      "arm": "reference",
+      "rc": 9,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load-fail",
+      "arm": "zxsh",
+      "rc": 9,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-tar",
+      "arm": "legacy",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: missing cached image tar: CASE/image.tar\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-tar",
+      "arm": "reference",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: missing cached image tar: CASE/image.tar\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-tar",
+      "arm": "zxsh",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: missing cached image tar: CASE/image.tar\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-env",
+      "arm": "legacy",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: QUALIFICATION_IMAGE_TAR is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-env",
+      "arm": "reference",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: QUALIFICATION_IMAGE_TAR is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-env",
+      "arm": "zxsh",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: QUALIFICATION_IMAGE_TAR is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-image",
+      "arm": "legacy",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: BPOZ_LINUX_QUALIFICATION_IMAGE is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-image",
+      "arm": "reference",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: BPOZ_LINUX_QUALIFICATION_IMAGE is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "missing-image",
+      "arm": "zxsh",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: BPOZ_LINUX_QUALIFICATION_IMAGE is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "invalid-mode",
+      "arm": "legacy",
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: PROGRAM load|save\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "invalid-mode",
+      "arm": "reference",
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: PROGRAM load|save\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "invalid-mode",
+      "arm": "zxsh",
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: PROGRAM load|save\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "no-args",
+      "arm": "legacy",
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: PROGRAM load|save\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "no-args",
+      "arm": "reference",
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: PROGRAM load|save\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "no-args",
+      "arm": "zxsh",
+      "rc": 2,
+      "stdout": "",
+      "stderr": "usage: PROGRAM load|save\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "child-signaled",
+      "arm": "legacy",
+      "rc": 241,
+      "stdout": "",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "child-signaled",
+      "arm": "reference",
+      "rc": 241,
+      "stdout": "",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "child-signaled",
+      "arm": "zxsh",
+      "rc": 241,
+      "stdout": "",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty-tar-env",
+      "arm": "legacy",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: QUALIFICATION_IMAGE_TAR is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty-tar-env",
+      "arm": "reference",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: QUALIFICATION_IMAGE_TAR is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty-tar-env",
+      "arm": "zxsh",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: QUALIFICATION_IMAGE_TAR is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty-image-env",
+      "arm": "legacy",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: BPOZ_LINUX_QUALIFICATION_IMAGE is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty-image-env",
+      "arm": "reference",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: BPOZ_LINUX_QUALIFICATION_IMAGE is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "empty-image-env",
+      "arm": "zxsh",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "qualification-image: BPOZ_LINUX_QUALIFICATION_IMAGE is not set\n",
+      "final": null,
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load-no-image",
+      "arm": "legacy",
+      "rc": 0,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load-no-image",
+      "arm": "reference",
+      "rc": 0,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    },
+    {
+      "case": "load-no-image",
+      "arm": "zxsh",
+      "rc": 0,
+      "stdout": "loaded\n",
+      "stderr": "",
+      "final": "6f6c64",
+      "temps": [],
+      "pass": true
+    }
+  ],
+  "signals": [
+    {
+      "signal": "SIGINT",
+      "arm": "legacy",
+      "parent_rc": -2,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGINT",
+      "arm": "reference",
+      "parent_rc": 130,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGINT",
+      "arm": "zxsh",
+      "parent_rc": 130,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGTERM",
+      "arm": "legacy",
+      "parent_rc": -15,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGTERM",
+      "arm": "reference",
+      "parent_rc": 143,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGTERM",
+      "arm": "zxsh",
+      "parent_rc": 143,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGHUP",
+      "arm": "legacy",
+      "parent_rc": -1,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGHUP",
+      "arm": "reference",
+      "parent_rc": 129,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGHUP",
+      "arm": "zxsh",
+      "parent_rc": 129,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGQUIT",
+      "arm": "legacy",
+      "parent_rc": -3,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGQUIT",
+      "arm": "reference",
+      "parent_rc": 131,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "signal": "SIGQUIT",
+      "arm": "zxsh",
+      "parent_rc": 131,
+      "timed_out": false,
+      "child_alive": false,
+      "final_bytes": "6f6c64",
+      "temps": 0,
+      "stdout": "",
+      "stderr": "",
+      "pass": true
+    }
+  ]
+}
