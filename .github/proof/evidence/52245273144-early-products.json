@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "scope": "verified restored exact graph product bytes / distinct source-bound native executors, no native verdict yet",
+  "driver": "af92e9de453831faa45d53becaf2d14c4b1e0f9e",
+  "run": 52245273144,
+  "product_archive": 18027959571,
+  "distinct_runner": true,
+  "distinct_fixture": true,
+  "exact_product_bytes_identical": true,
+  "first": {
+    "id": 18029647920,
+    "sha256": "e5c13148df641bc0cde881128076a80b0b2cd9d602bc2febcd516749c2636c95",
+    "size": 53562828,
+    "crc": true,
+    "product": {
+      "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+      "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+      "target": "x86_64-linux-musl",
+      "optimize": "ReleaseSafe",
+      "native_tests": true,
+      "origin": "restored-exact-build-artifact",
+      "producer_artifact": 18027959571,
+      "runner": "GitHub Actions 1000072507",
+      "run": "52245273144",
+      "attempt": "1",
+      "mode": "first"
+    },
+    "producer": {
+      "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+      "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+      "target": "x86_64-linux-musl",
+      "optimize": "ReleaseSafe",
+      "native_tests": true,
+      "runner": "GitHub Actions 1000072491",
+      "run": "52243238517",
+      "attempt": "1",
+      "mode": "first"
+    },
+    "fixture": "925e9eae1e9a9ff8726cb6913094369360812f969d329772c640b29c867270c7 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]",
+    "products_sha256": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294  zxsh\n984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1  zxsht\n9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  xsh-test-helper\n"
+  },
+  "second": {
+    "id": 18030615152,
+    "sha256": "2176abb22929fc6045180819447a354a8067b1f328a8ebb0453bc1ac09c18e59",
+    "size": 53562833,
+    "crc": true,
+    "product": {
+      "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+      "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+      "target": "x86_64-linux-musl",
+      "optimize": "ReleaseSafe",
+      "native_tests": true,
+      "origin": "restored-exact-build-artifact",
+      "producer_artifact": 18027959571,
+      "runner": "GitHub Actions 1000072508",
+      "run": "52245273144",
+      "attempt": "1",
+      "mode": "second"
+    },
+    "producer": {
+      "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+      "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+      "target": "x86_64-linux-musl",
+      "optimize": "ReleaseSafe",
+      "native_tests": true,
+      "runner": "GitHub Actions 1000072491",
+      "run": "52243238517",
+      "attempt": "1",
+      "mode": "first"
+    },
+    "fixture": "f02427d0ba223c2e4791bfd7b194cad76a266a2f95c8d2fd56fbee87cc078b09 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]",
+    "products_sha256": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294  zxsh\n984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1  zxsht\n9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  xsh-test-helper\n"
+  }
+}
