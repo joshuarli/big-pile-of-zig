@@ -1,5 +1,17 @@
 # Native crypto qualification evidence (BPOZ-11)
 
+> **Qualification erratum (2026-12-28):** The historical differential
+> comparator ignored the actual second-field result emitted by both
+> drivers, so the reported 3,611 agreements below are not validated
+> agreement evidence. They establish only the expected row denominator.
+> The timing harness also did not vary the AEAD secret between classes
+> and did not execute its reported iteration count. See the [current
+> native qualification plan](../../docs/evidence/bpoz-11-native-qualification-plan.md)
+> for corrected gates. The dated Rust pin's independently checked
+> manifest identifies rustc 1.102.0-nightly (5b7b37aef), unlike the version
+> string in the historical receipt. Do not reinterpret these historical
+> results as exact-current qualification or production sign-off.
+
 This file records measured technical evidence for the pure-Zig native crypto
 backend. It is not a production-readiness approval, a release note, or an
 owner sign-off. `PRODUCTION_READINESS.md` remains the tls readiness spine and
