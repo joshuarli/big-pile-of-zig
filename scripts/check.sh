@@ -44,19 +44,7 @@ check_no_match "active packages must pin Zig 0.17.1" \
 check_no_match "active package manifests must use local path dependencies" \
     '^\s*\.url\s*=' "$@"
 
-# Code that allocates has a test that fails its allocations (docs/testing.md).
-# The list holds the packages that still lack one, and may only get shorter.
-debt=scripts/allocation-test-debt
-for package in libs/* apps/* tools/*; do
-    rg -q --glob '*.zig' --glob '!test*/**' 'std\.mem\.Allocator|\bgpa: Allocator|allocator: Allocator' "$package" || continue
-    listed=0
-    if grep -qx "$package" "$debt"; then listed=1; fi
-    if rg -q --glob '*.zig' 'checkAllAllocationFailures\(|FailingAllocator' "$package"; then
-        [ "$listed" = 0 ] || { echo "check: $package has an allocation-failure test, remove it from $debt" >&2; exit 1; }
-    else
-        [ "$listed" = 1 ] || { echo "check: $package allocates and has no allocation-failure test (docs/testing.md)" >&2; exit 1; }
-    fi
-done
+sh scripts/ci/allocation-test-debt.sh scan
 
 set +e
 assets=$(rg --files -g '*.png' -g '*.svg' -g '*.jpg' -g '*.jpeg' -g '*.gif' -g '*.ico' libs tools support 2>&1)

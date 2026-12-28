@@ -39,6 +39,20 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
           sparse-checkout: scripts/ci
+      - name: Ratchet allocation-test debt
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=HEAD^1
+          else
+            base="${PUSH_BEFORE:?push event has no previous main tip}"
+            if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$base"
+            fi
+          fi
+          sh scripts/ci/allocation-test-debt.sh compare "$base"
+          sh scripts/ci/test-allocation-test-debt.sh
       - name: Map the changed paths to job groups
         id: paths
         uses: laputa-systems/buildlib/ci-filter@v0.16.1

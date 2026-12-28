@@ -128,3 +128,11 @@ test "a failed allocation leaves nothing behind" {
   then `appendAssumeCapacity(try gpa.dupe(...))`.
 - A function that may survive a failed allocation needs its own loop, which runs
   until no failure was induced, and a comment that says why.
+
+`./zig build check` uses a cheap package-level source scan to flag allocating
+packages without an allocation-failure test marker. A marker is not proof that
+the test executes or covers every public allocating function; reviewers and
+the native unit lanes still establish that. The checked-in
+`scripts/allocation-test-debt` list records existing exceptions. CI compares
+package names to the base revision, not just the count, so an entry can be
+removed but never added or traded for another package.
