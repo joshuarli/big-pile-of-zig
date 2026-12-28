@@ -20335,7 +20335,7 @@ const Machine = struct {
         const child_types: ir.types.View = .{ .descs = program.types };
         for (methods) |method| {
             while (value_index < values.len and std.mem.order(u8, values[value_index].name, method.name) == .lt) : (value_index += 1) {
-                try self.checkChildContractValue(program, values[value_index], arena, &reasons, span);
+                try self.checkChildContractValue(child.machine, values[value_index], arena, &reasons, span);
             }
             const expected = self.methodSignature(arena, method) catch return error.OutOfMemory;
             const found = for (program.exports) |exported| {
@@ -20403,7 +20403,7 @@ const Machine = struct {
             }
             if (difference) |detail| try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `{s}` ({s})", .{ method.name, expected, signature, detail });
         }
-        for (values[value_index..]) |value| try self.checkChildContractValue(program, value, arena, &reasons, span);
+        for (values[value_index..]) |value| try self.checkChildContractValue(child.machine, value, arena, &reasons, span);
         if (contract.exact) for (exports) |exported| {
             const found = for (contract.methods) |method| {
                 if (std.mem.eql(u8, method.name, exported.name)) break true;
@@ -20414,7 +20414,10 @@ const Machine = struct {
                 const signature = self.exportSignature(arena, program, exported) catch return error.OutOfMemory;
                 try reasons.add(arena, .unexpected_export, "unexpected export `{s}`: `{s}` is not in the exact contract", .{ exported.name, signature });
             } else if (!found and exported.kind == .value) {
-                const value_type = try (ir.types.View{ .descs = program.types }).name(arena, exported.value_type.?);
+                const value_type = if (child.machine.exportedModuleValue(exported)) |slot|
+                    slotTypeName(slot)
+                else
+                    try (ir.types.View{ .descs = program.types }).name(arena, exported.value_type.?);
                 try reasons.add(arena, .unexpected_export, "unexpected export `{s}`: `export let {s}: {s}` is not in the exact contract", .{ exported.name, exported.name, value_type });
             } else if (!found) {
                 return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
@@ -20425,7 +20428,45 @@ const Machine = struct {
         return .{ .kind = .schema, .detail = .fromText(message), .facets = reasons.facets };
     }
 
-    fn checkChildContractValue(self: *Machine, program: ir.Program, value: ir.ModuleValue, arena: std.mem.Allocator, reasons: *ContractViolations, span: u32) (Error || error{Failed})!void {
+    fn exportedModuleValue(self: *const Machine, exported: ir.ModuleExport) ?Slot {
+        const global = exported.valueGlobal(self.p) orelse return null;
+        return if (self.initialized[global]) self.globals[global] else null;
+    }
+
+    fn moduleValueMatches(self: *Machine, slot: Slot, wanted: ir.Type, depth: usize) bool {
+        if (depth > @import("types.zig").max_type_depth) return false;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return switch (view.desc(wanted)) {
+            .optional => |inner| slot == .none or self.moduleValueMatches(slot, inner, depth + 1),
+            .list => |item| slot == .list and for (slot.list.items.items) |part| {
+                if (!self.moduleValueMatches(part, item, depth + 1)) break false;
+            } else true,
+            .record => |members| slot == .record and for (members) |member| {
+                const index = for (slot.record.names, 0..) |field, i| {
+                    if (std.mem.eql(u8, field.name, member.name)) break i;
+                } else break false;
+                if (slot.record.unavailable(index) or !self.moduleValueMatches(slot.record.values[index], member.ty, depth + 1)) break false;
+            } else true,
+            else => self.holds(slot, wanted),
+        };
+    }
+
+    fn isClosedModuleValue(value: Slot, depth: usize) bool {
+        if (depth > @import("types.zig").max_type_depth) return false;
+        return switch (value) {
+            .none, .int, .str, .boolean, .path, .bytes, .float, .duration => true,
+            .list => |list| for (list.items.items) |item| {
+                if (!isClosedModuleValue(item, depth + 1)) break false;
+            } else true,
+            .record => |record| for (record.values) |item| {
+                if (!isClosedModuleValue(item, depth + 1)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
+    fn checkChildContractValue(self: *Machine, child: *const Machine, value: ir.ModuleValue, arena: std.mem.Allocator, reasons: *ContractViolations, span: u32) (Error || error{Failed})!void {
+        const program = child.p;
         const expected: ir.types.View = .{ .descs = self.p.types };
         const actual: ir.types.View = .{ .descs = program.types };
         const wanted = try expected.name(arena, value.ty);
@@ -20438,8 +20479,20 @@ const Machine = struct {
         };
         if (found.kind == .value) {
             const ty = found.value_type.?;
-            if ((expected.isOptional(value.ty) or !actual.isOptional(ty)) and expected.present(value.ty) == actual.present(ty)) return;
-            const type_name = try actual.name(arena, ty);
+            const type_name = if (child.exportedModuleValue(found)) |slot| name: {
+                if (self.moduleValueMatches(slot, value.ty, 0)) {
+                    if (!isClosedModuleValue(slot, 0)) return self.unsupportedModuleData(span);
+                    return;
+                }
+                break :name slotTypeName(slot);
+            } else name: {
+                // An erased or union declaration can hide a value which the
+                // contract would accept. Until that data has a verified
+                // getter, don't diagnose a known-inexact type mismatch.
+                const shape = actual.present(ty);
+                if (shape == .any or actual.desc(shape) == .@"union") return self.unsupportedModuleData(span);
+                break :name try actual.name(arena, ty);
+            };
             try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the value type differs)", .{ value.name, declaration, found.name, type_name });
             return;
         }
@@ -20453,9 +20506,8 @@ const Machine = struct {
         child: *ChildModule,
         name: []const u8,
         mode: ModuleAccess,
-        inst: ir.Inst,
-    ) (Error || error{Failed})!?Slot {
-        const span = inst.span;
+        span: u32,
+    ) (Error || error{Failed})!Slot {
         try self.checkModuleDepth(span);
         const index = child.exportIndex(name) orelse {
             if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
@@ -20464,32 +20516,17 @@ const Machine = struct {
             return .{ .result_fail = failure };
         };
         const exported = child.machine.p.exports[index];
-        if (mode == .erased_result) {
-            if (exported.kind == .callable) {
-                const callable = try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
-                return callable;
-            }
-            const ty = exported.value_type orelse .poison;
-            const view: ir.types.View = .{ .descs = child.machine.p.types };
-            if (ty != .null and !view.supportsModuleValue(ty)) {
-                return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
-            }
+        if (mode == .erased_result and exported.kind == .callable) {
+            return self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
         }
-        const invocation = try self.instantiateModule(child.image, child.machine, span);
-        errdefer self.release(.{ .module_handle = invocation });
-        try invocation.machine.newFrame(exported.function.?, ir.none, ir.none);
-        self.delegate(invocation, inst, .{ .value = mode });
-        return null;
-    }
-
-    fn takeModuleValue(self: *Machine, owner: *Machine, direct: bool) (Error || error{Failed})!Slot {
-        const value_slot = try self.takeChildReturn(owner);
-        const detached = switch (value_slot) {
-            .str => |str| if (str.obj == null) try self.ownStr(try self.heap.dupe(u8, str.bytes)) else value_slot,
-            .path => |path| if (path.obj == null) try self.ownPath(try self.heap.dupe(u8, path.bytes)) else value_slot,
-            else => value_slot,
+        const value = child.machine.exportedModuleValue(exported) orelse {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
         };
-        return if (direct) detached else self.successValue(detached);
+        if (!isClosedModuleValue(value, 0)) return self.unsupportedModuleData(span);
+        // Borrowed data and descriptor-backed record keys may refer into
+        // the child image, which a later module.load can evict.
+        const detached = try self.copyModuleData(child.machine, self, value, span, 0);
+        return if (mode == .direct) detached else self.successValue(detached);
     }
 
     fn propagatePath(self: *Machine, kind: []const u8, message: []const u8, path: []const u8, span: u32) (Error || error{Failed})!noreturn {
@@ -23920,7 +23957,6 @@ const Machine = struct {
         raised: ?enum { failure, exiting } = null,
         action: union(enum) {
             initialize,
-            value: ModuleAccess,
             call: struct {
                 export_index: u32,
                 resolved: []Slot,
@@ -24095,7 +24131,6 @@ const Machine = struct {
                 try (self.module_root orelse self).rememberModule(task.child);
                 self.store(dest, try self.successValue(share(.{ .module_handle = task.child })));
             },
-            .value => |mode| self.store(dest, try self.takeModuleValue(owner, mode == .direct)),
             .call => |call| {
                 if (call.awaiting) |index| {
                     call.resolved[index] = try self.takeChildReturn(owner);
@@ -27493,11 +27528,11 @@ const Machine = struct {
                     const slots = self.p.slot_types[function.slots.start..function.slots.end()];
                     const contract = self.p.types[@intFromEnum(slots[inst.b])].module_handle;
                     const value = self.p.module_contracts[contract].values[inst.c];
-                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst) orelse return .next;
+                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .module_get => {
-                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst) orelse return .next;
+                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .module_callable => {

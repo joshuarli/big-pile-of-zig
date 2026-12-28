@@ -1293,10 +1293,19 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    /// An export can carry closed data, not child-local callable or
+    /// resource handles. An erased Record still needs a runtime data check.
     pub fn supportsModuleValue(self: Self, t: Type) bool {
-        return switch (self.present(t)) {
-            .int, .str, .bool, .path => true,
-            else => false,
+        if (!self.valid(t)) return false;
+        return switch (t) {
+            .int, .uint, .str, .bool, .path, .bytes, .float, .duration, .null, .erased_record => true,
+            else => switch (self.desc(t)) {
+                .optional, .list => |item| self.supportsModuleValue(item),
+                .record => |members| for (members) |member| {
+                    if (!self.supportsModuleValue(member.ty)) break false;
+                } else true,
+                else => false,
+            },
         };
     }
 

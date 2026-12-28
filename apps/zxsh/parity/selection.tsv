@@ -1569,6 +1569,7 @@ local/module-static-values	local:cases/module-values/static-values.xsh	[]
 local/module-static-value-missing	local:cases/module-values/static-missing.xsh	[]
 local/module-static-value-mismatch	local:cases/module-values/static-value-mismatch.xsh	[]
 local/module-dynamic-values	local:cases/module-values/dynamic-values.xsh	[]
+local/bpoz289/module-closed-data	local:cases/module-values/closed-data.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/module-dynamic-value-missing	local:cases/module-values/dynamic-missing.xsh	[]
 local/module-dynamic-data-type-mismatch	local:cases/module-values/dynamic-value-mismatch.xsh	[]
 local/module-dynamic-value-callable	local:cases/module-values/dynamic-value-callable.xsh	[]

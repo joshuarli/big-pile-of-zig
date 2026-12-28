@@ -15,6 +15,7 @@ const Span = @import("source.zig").Span;
 pub const Error = error{ OutOfMemory, Reported };
 
 const SelectedBinding = struct { ref: check.Ref, slot: u32 };
+const ConstantExport = struct { index: u32, global: u32, name: []const u8, ty: ir.Type };
 
 /// The result slot of one `if` in a function's tail, and the span its value
 /// converts at when it flows into the enclosing tail `if`.
@@ -42,7 +43,22 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     try l.slot_types.ensureTotalCapacityPrecise(arena, expressions + expressions / 4);
     try l.spans.ensureTotalCapacityPrecise(arena, expressions - expressions / 4);
     const entry = modules[0].program.stmts;
-    try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
+    // Materialize exported constants in the initialized snapshot as well as
+    // ordinary lets, so require can test the actual value without running IR.
+    var constant_exports: std.AutoArrayHashMapUnmanaged(*const ast.Stmt, ConstantExport) = .empty;
+    if (dynamic_module) for (entry) |stmt| {
+        if (stmt.kind != .let or !stmt.kind.let.exported or !stmt.kind.let.constant) continue;
+        const name = stmt.kind.let.name orelse continue;
+        const exported = facts.constant_exports.get(stmt).?;
+        if (!facts.table.view().supportsModuleValue(exported.ty)) continue;
+        try constant_exports.put(arena, stmt, .{
+            .index = exported.index,
+            .global = @intCast(facts.globals.items.len + constant_exports.count()),
+            .name = name,
+            .ty = irType(exported.ty),
+        });
+    };
+    try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null, constant_exports.values());
     const late = try arena.alloc([]const u32, facts.instances.items.len);
     for (facts.instances.items, late) |*instance, *globals_read| {
         try l.lowerFunc(facts.funcs[instance.func], instance);
@@ -79,8 +95,17 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .@"union" => |members| .{ .@"union" = members },
         .enumeration => |e| .{ .enumeration = .{ .module = e.module, .origin = if (e.module < modules.len) modules[e.module].file.absolute else null, .name = e.name, .variants = e.variants, .wire_values = e.wire_values, .payloads = e.payloads } },
     };
-    const globals = try arena.alloc(ir.Type, facts.globals.items.len);
-    for (facts.globals.items, globals) |t, *g| g.* = irType(t);
+    const globals = try arena.alloc(ir.Type, facts.globals.items.len + constant_exports.count());
+    for (facts.globals.items, globals[0..facts.globals.items.len]) |t, *g| g.* = irType(t);
+    var global_names = facts.global_names.items;
+    if (constant_exports.count() != 0) {
+        global_names = try arena.alloc([]const u8, globals.len);
+        @memcpy(global_names[0..facts.global_names.items.len], facts.global_names.items);
+        for (constant_exports.values()) |item| {
+            globals[item.global] = item.ty;
+            global_names[item.global] = item.name;
+        }
+    }
     const contracts = try arena.alloc(ir.ModuleContract, facts.dynamic_contracts.items.len);
     for (facts.dynamic_contracts.items, contracts) |contract, *out| {
         const methods = try arena.alloc(ir.ModuleMethod, contract.methods.len);
@@ -127,11 +152,10 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
                     break :blk .{ global, facts.globals.items[global.global] };
                 };
                 const getter = if (facts.table.view().supportsModuleValue(ty)) blk: {
-                    const index = try l.lowerExportedValue(name, ref, ty, stmt.span);
-                    if (ref == .global) {
-                        l.functions.items[index].captures = .{ .start = @intCast(captures.items.len), .len = 1 };
-                        try captures.append(arena, ref.global);
-                    }
+                    const global = if (ref == .global) ref.global else constant_exports.get(stmt).?.global;
+                    const index = try l.lowerExportedValue(name, global, ty, stmt.span);
+                    l.functions.items[index].captures = .{ .start = @intCast(captures.items.len), .len = 1 };
+                    try captures.append(arena, global);
                     break :blk index;
                 } else null;
                 try exports.append(arena, .{ .name = name, .kind = .value, .function = getter, .value_type = ty });
@@ -173,7 +197,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .code = l.code.items,
         .slot_types = l.slot_types.items,
         .global_types = globals,
-        .global_names = facts.global_names.items,
+        .global_names = global_names,
         .ints = l.ints.items,
         .strings = l.strings.items,
         .extra = l.extra.items,
@@ -485,7 +509,7 @@ const Lowerer = struct {
 
     /// `first` is the entry script's first statement, where XSH locates an
     /// out-of-range final status.
-    fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
+    fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt, constant_exports: []const ConstantExport) Error!void {
         defer self.entry_statement_span = null;
         try self.begin(self.facts.entry_locals.items);
         for (self.facts.entry_locals.items) |ty| if (self.holdsStream(ty)) {
@@ -537,6 +561,10 @@ const Lowerer = struct {
             }
             try self.stmt(s);
             if (endsAsBlock(s)) try self.lookForStop();
+        }
+        for (constant_exports) |exported| {
+            const value = try self.constantValue(self.facts.constants.items[exported.index]);
+            try self.emit(.{ .op = .store_global, .a = exported.global, .b = value });
         }
         if (self.facts.main) |main| return self.callMain(main);
         try self.emit(.{ .op = .halt, .a = ir.none });
@@ -843,9 +871,10 @@ const Lowerer = struct {
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
     }
 
-    fn lowerExportedValue(self: *Lowerer, name: []const u8, ref: check.Ref, ty: check.Type, at: Span) Error!u32 {
+    fn lowerExportedValue(self: *Lowerer, name: []const u8, global: u32, ty: check.Type, at: Span) Error!u32 {
         try self.begin(&.{});
-        const value = try self.read(ref, at);
+        const value = try self.temp(irType(ty));
+        try self.emit(.{ .op = .load_global, .a = value, .b = global, .span = try self.span(at) });
         try self.emit(.{ .op = .ret, .a = value });
         const index: u32 = @intCast(self.functions.items.len);
         try self.finish(name, .pure, 0, irType(ty));

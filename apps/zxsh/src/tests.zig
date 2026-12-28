@@ -14402,6 +14402,61 @@ test "module identity keeps initialized handles across reentry and reloads chang
     try runDynamicModuleUnderAllocator(testing.allocator, p, root, "1\n1\n2\n1\n");
 }
 
+test "module value getters cannot read a different captured global" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\##! Verified stored module values.
+        \\## Compile-time binding.
+        \\export const first: List[Str] = ["first"]
+        \\## Ordinary binding.
+        \\export let second: List[Str] = ["second"]
+    ;
+    const loaded = try zxsh.loader.alone(arena, "module.xsh", source);
+    var program = switch (try zxsh.prepareLoaded(arena, loaded, .{ .module = .text })) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 2), program.exports.len);
+    const first = program.exports[0];
+    const second = program.exports[1];
+    const first_global = first.valueGlobal(program) orelse return error.TestUnexpectedResult;
+    const second_global = second.valueGlobal(program) orelse return error.TestUnexpectedResult;
+    try testing.expect(first_global != second_global);
+    const mutated = try arena.dupe(ir.Inst, program.code);
+    mutated[program.functions[first.function.?].code.start].b = second_global;
+    program.code = mutated;
+    try expectRejected(arena, program, "module value getter must read its declared global");
+}
+
+test "closed module exports release detached aggregates on allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! A stored row.
+        \\## A nested, borrowed string and its field names.
+        \\export const row = {label: "old", nested: [{payload: "retained"}]}
+    });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const prepared_module = try zxsh.prepare(arena, "test.xsh",
+        \\type Nested = {payload: Str}
+        \\type Row = {label: Str, nested: List[Nested]}
+        \\type Api = module { export let row: Row }
+        \\let child = module.load(Path(args[0]))?.require(Api)?
+        \\let row = child.row
+        \\assert row.label == "old"
+        \\assert row.nested[0].payload == "retained"
+        \\let copied: Row = child.get("row")?
+        \\assert copied.nested[0].payload == "retained"
+    , .run);
+    try testing.expect(prepared_module == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ prepared_module, file, "" });
+}
+
 test "dynamic modules match nested data by shape and wire enums by declaration" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
