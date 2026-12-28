@@ -6070,3 +6070,5 @@ local/bpoz288/alternative-mismatch	local:cases/bpoz288-list-pattern/alternative-
 local/bpoz288/invalid-subject	local:cases/bpoz288-list-pattern/invalid-subject.xsh	[]	{}	xsht-check
 local/bpoz288/invalid-nested-subject	local:cases/bpoz288-list-pattern/invalid-nested-subject.xsh	[]	{}	xsht-check
 local/bpoz288/invalid-record-subject	local:cases/bpoz288-list-pattern/invalid-record-subject.xsh	[]	{}	xsht-check
+local/bpoz288/rest-middle	local:cases/bpoz288-list-pattern/rest-middle.xsh	[]	{}	xsht-check
+local/bpoz288/rest-duplicate	local:cases/bpoz288-list-pattern/rest-duplicate.xsh	[]	{}	xsht-check

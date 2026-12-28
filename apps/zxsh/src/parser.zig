@@ -1017,6 +1017,7 @@ const Parser = struct {
         if (err == error.OutOfMemory) return error.OutOfMemory;
         for (self.diags.items.items[first..]) |item| {
             if (std.mem.eql(u8, item.code, "parse.pattern-alias-name") or
+                std.mem.eql(u8, item.code, "parse.list-pattern-rest") or
                 (std.mem.eql(u8, item.code, "parse.expected-ident") and
                     std.mem.startsWith(u8, item.message, pattern_alias_name_expected))) return error.Reported;
         }
@@ -7658,7 +7659,10 @@ const Parser = struct {
                     self.skipNewlines();
                     if (self.tok.tag != .rbracket) {
                         const message = "list rest must occur once, at the end";
-                        return self.fail("parse.list-pattern-rest", message, self.tok.span, message);
+                        const bad: Span = if (self.tok.tag == .dotdot)
+                            .{ .start = self.tok.span.start, .end = self.tok.span.start + 1 }
+                        else self.tok.span;
+                        return self.fail("parse.list-pattern-rest", message, bad, message);
                     }
                 }
                 break;
