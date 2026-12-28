@@ -5178,6 +5178,9 @@ local/bpoz291-test-exact-partial	local:cases/bpoz291/tool.xsh	["test","--list","
 local/bpoz291-test-list-exact	local:cases/bpoz291/tool.xsh	["test","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
 local/bpoz291-test-list-conflict	local:cases/bpoz291/tool.xsh	["test","--list","--list-json"]	{}	xsht-cli
 local/bpoz291-test-exact-missing	local:cases/bpoz291/tool.xsh	["test","--exact","checks/listing.xsh::missing"]	{}	xsht-cli
+local/bpoz291-profile-regressed	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold","10","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-clean	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-base.json","--threshold","10","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-large-threshold	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold","130","--json","report.json"]	{}	xsht-cli
 local/bpoz291-test-cov-list	local:cases/bpoz291/tool.xsh	["test","--cov","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
 local/bpoz291-test-api-requires-cov	local:cases/bpoz291/tool.xsh	["test","--api","--list"]	{}	xsht-cli
 local/bpoz302-check-discover	local:cases/bpoz302/entry.xsh	["check","--summary"]	{}	xsht-cli
