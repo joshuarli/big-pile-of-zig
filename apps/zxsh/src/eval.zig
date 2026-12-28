@@ -433,6 +433,8 @@ pub const ScriptHost = struct {
     temp_root: []const u8,
     /// XSH_MODULE_PATH for the test and nested scripts, before their own overrides.
     module_path: ?[]const u8 = null,
+    /// Parent-authenticated persistent child for one measured test.
+    coverage_child: ?struct { path: []const u8, directory: []const u8 } = null,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
     deadline: std.Io.Timeout,
@@ -31827,7 +31829,8 @@ const Machine = struct {
         const relaying = !observing and self.host.preparation_observation != null;
         var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
         defer trace_env.deinit(self.heap);
-        if (flags.overlays != 0 or observing or relaying) {
+        const coverage_child = if (self.host.scripts) |scripts| scripts.coverage_child else null;
+        if (flags.overlays != 0 or observing or relaying or coverage_child != null) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
@@ -31847,6 +31850,17 @@ const Machine = struct {
         else
             null;
         const executable = try self.resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
+        if (coverage_child) |coverage| {
+            // The supervisor admits only a direct, bound run.text child. Do
+            // not export the reserved trace directory to any other process.
+            const script_host = self.host.scripts.?;
+            if (form != .text or argv.len != 2 or !std.mem.eql(u8, target, script_host.xsh_bin) or
+                !std.mem.eql(u8, argv[1], coverage.path) or !std.mem.eql(u8, self.cwd, self.process_cwd) or
+                !std.fs.path.isAbsolute(coverage.directory) or executable != .path or
+                !(try sameExecutable(scratch.allocator(), script_host.xsh_bin, executable.path)))
+                return self.fail(.{ .test_stop = .{ .skip = false, .message = "child coverage invocation does not match admitted source" } });
+            try environment.?.put(@import("coverage_child_wire.zig").env_name, coverage.directory);
+        }
         if (executable != .path) {
             if (unchecked_status) {
                 self.store(&s[inst.a], try self.execStatus(scratch.allocator(), executable, target));

@@ -10,8 +10,8 @@ const wire = @import("coverage_child_wire.zig");
 
 const Allocator = std.mem.Allocator;
 const Span = source_mod.Span;
-const Procedure = struct { kind: wire.Kind, name: []const u8, span: Span };
-const Facts = struct {
+pub const Procedure = struct { kind: wire.Kind, name: []const u8, span: Span };
+pub const Facts = struct {
     statements: std.AutoHashMapUnmanaged(u32, Span) = .empty,
     procedures: std.AutoHashMapUnmanaged(u32, Procedure) = .empty,
 };
@@ -66,7 +66,7 @@ fn registerStatement(arena: Allocator, source: source_mod.Source, facts: *Facts,
     try facts.statements.put(arena, observed, throughTerminator(source.text, stmt.span));
 }
 
-fn sourceFacts(arena: Allocator, loaded: loader.Loaded) !Facts {
+pub fn sourceFacts(arena: Allocator, loaded: loader.Loaded) !Facts {
     if (loaded.files.len != 1 or loaded.source.files.len != 1 or loaded.files[0].imports.len != 0 or loaded.files[0].invalid_utf8_offset != null or loaded.files[0].embedded_template or loaded.parsed[0].diagnostics.len != 0)
         return error.UnsupportedCoverage;
     const parsed = loaded.parsed[0].program orelse return error.UnsupportedCoverage;
@@ -82,7 +82,7 @@ fn sourceFacts(arena: Allocator, loaded: loader.Loaded) !Facts {
             return error.UnsupportedCoverage;
         for (func.params) |param| if (param.default != null) return error.UnsupportedCoverage;
         const kind: wire.Kind = if (func.kind == .pure) .@"pure.enter" else .@"proc.enter";
-        try facts.procedures.put(arena, func.span.start, .{ .kind = kind, .name = func.name, .span = func.span });
+        try facts.procedures.put(arena, func.span.start, .{ .kind = kind, .name = try arena.dupe(u8, func.name), .span = func.span });
         for (func.body.stmts) |statement| {
             // This first slice does not infer coverage of discarded dead tails.
             try registerStatement(arena, source, &facts, statement);
@@ -104,7 +104,7 @@ pub const Capture = struct {
         if (program.cli != null or program.code.len > sites.max_sites) return error.UnsupportedCoverage;
         for (program.code) |inst| switch (inst.op) {
             .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable,
-            .test_script, .test_script_io, .run, .run_stream => return error.UnsupportedCoverage,
+            .test_script, .test_script_io, .run, .run_stream, .run_capture, .run_pipeline_capture => return error.UnsupportedCoverage,
             else => {},
         };
         const facts = try sourceFacts(arena, loaded);

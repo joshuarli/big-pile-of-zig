@@ -18,6 +18,7 @@ const handler_tools = @import("handler_tools.zig");
 const process = @import("process");
 const test_select = @import("test_select.zig");
 const Coverage = @import("Coverage.zig");
+const child_wire = @import("coverage_child_wire.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
 const xsht_exports = @import("xsht_exports.zig");
@@ -405,6 +406,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     // scripts must see the same environment as an ordinary test run.
     const frontier = events != null and stop_on_refusal and std.mem.eql(u8, env.get("ZXSH_FRONTIER_FAILURES") orelse "", "1");
     if (frontier) _ = env.orderedRemove("ZXSH_FRONTIER_FAILURES");
+    if (coverage or coverage_json != null) _ = env.orderedRemove(child_wire.env_name);
     const temp_base = env.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
     var collector: ?Coverage = if (coverage or coverage_json != null) .{
@@ -2199,6 +2201,7 @@ const TestResult = struct {
     skip_reason: []const u8 = "",
     cleanup_failure: []const u8 = "",
     hits: []const u8 = "",
+    child_trace: []const u8 = "",
 };
 
 const Selected = struct { function: u32, name: []const u8, id: []const u8 };
@@ -2322,7 +2325,8 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
             const root = try makeTempRoot(run, item.selection.name, first_root + index);
             item.root = root;
             slot.running = index;
-            sendTest(slot.channel, item.selection.function, root) catch {
+            const child_path: ?[]const u8 = if (run.coverage) |coverage| coverage.childPath(item.selection.id) orelse "" else null;
+            sendTest(slot.channel, item.selection.function, root, child_path) catch {
                 queue.active -= 1;
                 item.result = try lostResult(run, slot, root);
             };
@@ -2342,7 +2346,9 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
             const index = slot.running.?;
             queues[slot.file].active -= 1;
             const trace_size = if (run.coverage) |coverage| coverage.traceSize(files[slot.file].path) else 0;
-            if (readResult(run.arena, slot.channel, trace_size)) |result| {
+            const child_limit = if (run.coverage) |coverage| if (coverage.childPath(cases[index].selection.id) != null) coverage.remaining_child_bytes else 0 else 0;
+            if (readResult(run.arena, slot.channel, trace_size, child_limit)) |result| {
+                if (run.coverage) |coverage| coverage.remaining_child_bytes -= result.child_trace.len;
                 slot.running = null;
                 cases[index].result = result;
                 if (result.cleanup_failure.len != 0) {
@@ -2368,7 +2374,12 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
 }
 
 fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
-    if (run.coverage) |coverage| try coverage.observe(id, result.hits);
+    if (run.coverage) |coverage| {
+        // This first direct-child contract qualifies successful joined runs.
+        // A failed/canceled child must not become a complete child receipt.
+        const payload = if (coverage.childPath(id) != null and result.verdict != .passed) "" else result.child_trace;
+        try coverage.observe(id, result.hits, payload);
+    }
     switch (result.verdict) {
         .passed => {
             totals.passed += 1;
@@ -2546,12 +2557,18 @@ fn receiveAll(channel: std.c.fd_t, buffer: []u8) error{ChannelClosed}!void {
     }
 }
 
-fn sendTest(channel: std.c.fd_t, function: u32, root: []const u8) error{ChannelClosed}!void {
+fn sendTest(channel: std.c.fd_t, function: u32, root: []const u8, child_path: ?[]const u8) error{ChannelClosed}!void {
     var header: [8]u8 = undefined;
     std.mem.writeInt(u32, header[0..4], function, .little);
     std.mem.writeInt(u32, header[4..8], std.math.cast(u32, root.len) orelse return error.ChannelClosed, .little);
     try sendAll(channel, &header);
     try sendAll(channel, root);
+    if (child_path) |path| {
+        var size: [4]u8 = undefined;
+        std.mem.writeInt(u32, &size, std.math.cast(u32, path.len) orelse return error.ChannelClosed, .little);
+        try sendAll(channel, &size);
+        try sendAll(channel, path);
+    }
 }
 
 fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !void {
@@ -2568,10 +2585,16 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
     // Only instrumented, joined evaluators send a bitmap.
     if (result.hits.len != 0) try frame.writer.writeInt(u32, @intCast(result.hits.len), .little);
     try sendAll(channel, frame.written());
-    if (result.hits.len != 0) try sendAll(channel, result.hits);
+    if (result.hits.len != 0) {
+        try sendAll(channel, result.hits);
+        var size: [4]u8 = undefined;
+        std.mem.writeInt(u32, &size, std.math.cast(u32, result.child_trace.len) orelse return error.ResultTooLarge, .little);
+        try sendAll(channel, &size);
+        try sendAll(channel, result.child_trace);
+    }
 }
 
-fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) !TestResult {
+fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, child_limit: usize) !TestResult {
     var head: [18]u8 = undefined;
     try receiveAll(channel, &head);
     var parts: [5][]const u8 = undefined;
@@ -2591,6 +2614,15 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) 
         try receiveAll(channel, bytes);
         break :blk bytes;
     } else "";
+    const child_trace: []const u8 = if (trace_size != 0 and verdict != .forced) blk: {
+        var size: [4]u8 = undefined;
+        try receiveAll(channel, &size);
+        const count = std.mem.readInt(u32, &size, .little);
+        if (count > child_limit or count > child_wire.max_trace_bytes) return error.ChannelClosed;
+        const bytes = try arena.alloc(u8, count);
+        try receiveAll(channel, bytes);
+        break :blk bytes;
+    } else "";
     return .{
         .verdict = verdict,
         .failure_kind = std.enums.fromInt(zxsh.eval.TestFailureKind, head[17]) orelse return error.ChannelClosed,
@@ -2602,6 +2634,7 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) 
         .skip_reason = parts[3],
         .cleanup_failure = parts[4],
         .hits = hits,
+        .child_trace = child_trace,
     };
 }
 
@@ -2668,12 +2701,23 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         receiveAll(channel, &header) catch return 0;
         const root = try arena.alloc(u8, std.mem.readInt(u32, header[4..8], .little));
         receiveAll(channel, root) catch return 2;
-        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask);
+        const child_path: ?[]const u8 = if (collect) blk: {
+            var size: [4]u8 = undefined;
+            receiveAll(channel, &size) catch return 2;
+            const length = std.mem.readInt(u32, &size, .little);
+            if (length > 255) return 2;
+            if (length == 0) break :blk null;
+            const bytes = try arena.alloc(u8, length);
+            receiveAll(channel, bytes) catch return 2;
+            break :blk bytes;
+        } else null;
+        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask, child_path);
     }
 }
 
 /// Runs one test in a supervised thread, as `zxsht test` once did in its own process.
-fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8) !void {
+fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8, child_path: ?[]const u8) !void {
+    const child_directory = if (child_path != null) try std.fs.path.join(run.arena, &.{ temp_root, "coverage-child" }) else null;
     const name = program.ir.functions[function].name;
     const hits: []u8 = if (source_mask) |mask| try run.gpa.alloc(u8, mask.len) else &.{};
     defer if (source_mask != null) run.gpa.free(hits);
@@ -2711,6 +2755,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
             .test_file = path,
             .temp_root = temp_root,
             .module_path = module_path,
+            .coverage_child = if (child_directory) |directory| .{ .path = child_path.?, .directory = directory } else null,
             .stop_on_refusal = run.stop_on_refusal,
             .records = if (run.keep_temp or run.stop_on_refusal) &records else null,
             .deadline = clock.deadline(),
@@ -2756,6 +2801,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         .failure = failure.written(),
         .failure_kind = failure_kind,
         .hits = hits,
+        .child_trace = if (child_directory) |dir| try readChildTrace(run, dir) else "",
     };
     switch (outcome) {
         .passed => {},
@@ -2774,6 +2820,23 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         result.cleanup_failure = try std.fmt.allocPrint(run.arena, "cannot remove native test directory {s}: {s}", .{ temp_root, detail });
     };
     try sendResult(run.gpa, channel, result);
+}
+
+/// A single direct child publishes one bounded file after execution. Read
+/// before deleting the test root; missing, extra, foreign or invalid receipts
+/// remain incomplete coverage rather than changing the test's true verdict.
+fn readChildTrace(run: Run, path: []const u8) ![]const u8 {
+    var dir = std.Io.Dir.cwd().openDir(run.io, path, .{ .iterate = true, .follow_symlinks = false }) catch return "";
+    defer dir.close(run.io);
+    var iterator = dir.iterate();
+    const entry = (iterator.next(run.io) catch return "") orelse return "";
+    if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".jsonl")) return "";
+    const name = try run.arena.dupe(u8, entry.name);
+    if ((iterator.next(run.io) catch return "") != null) return "";
+    return dir.readFileAlloc(run.io, name, run.arena, .limited(child_wire.max_trace_bytes)) catch |failure| switch (failure) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => "",
+    };
 }
 
 fn removeTestDirectory(io: std.Io, root: []const u8) !void {
