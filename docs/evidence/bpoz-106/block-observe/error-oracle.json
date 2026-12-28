@@ -1,0 +1,86 @@
+[
+  {
+    "operation": "block_signatures",
+    "path_case": "owned.img",
+    "status": 0,
+    "stdout": "ok\n",
+    "stderr": ""
+  },
+  {
+    "operation": "block_signatures",
+    "path_case": "alias",
+    "status": 0,
+    "stdout": "ok\n",
+    "stderr": ""
+  },
+  {
+    "operation": "block_signatures",
+    "path_case": "missing",
+    "status": 0,
+    "stdout": "{\"errno\":2,\"message\":\"No such file or directory (os error 2)\",\"not_found\":true}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "block_signatures",
+    "path_case": ".",
+    "status": 0,
+    "stdout": "{\"errno\":null,\"message\":\"path must be a regular file or block device\",\"not_found\":false}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "block_signatures",
+    "path_case": "owned.fifo",
+    "status": 0,
+    "stdout": "{\"errno\":null,\"message\":\"path must be a regular file or block device\",\"not_found\":false}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "block_signatures",
+    "path_case": "loop",
+    "status": 0,
+    "stdout": "{\"errno\":40,\"message\":\"Symbolic link loop (os error 40)\",\"not_found\":false}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "blockdev_info",
+    "path_case": "owned.img",
+    "status": 0,
+    "stdout": "{\"errno\":25,\"message\":\"Not a tty (os error 25)\",\"not_found\":false}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "blockdev_info",
+    "path_case": "alias",
+    "status": 0,
+    "stdout": "{\"errno\":25,\"message\":\"Not a tty (os error 25)\",\"not_found\":false}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "blockdev_info",
+    "path_case": "missing",
+    "status": 0,
+    "stdout": "{\"errno\":2,\"message\":\"No such file or directory (os error 2)\",\"not_found\":true}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "blockdev_info",
+    "path_case": ".",
+    "status": 0,
+    "stdout": "{\"errno\":25,\"message\":\"Not a tty (os error 25)\",\"not_found\":false}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "blockdev_info",
+    "path_case": "owned.fifo",
+    "status": 0,
+    "stdout": "{\"errno\":25,\"message\":\"Not a tty (os error 25)\",\"not_found\":false}\n",
+    "stderr": ""
+  },
+  {
+    "operation": "blockdev_info",
+    "path_case": "loop",
+    "status": 0,
+    "stdout": "{\"errno\":40,\"message\":\"Symbolic link loop (os error 40)\",\"not_found\":false}\n",
+    "stderr": ""
+  }
+]
