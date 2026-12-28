@@ -140,6 +140,7 @@ fi
 grep -F 'xsh-contract: case rootfs/metadata-sparse-copy-linux passed' "$evidence/zig-after.log"
 ./zig build test-xsh-contract -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe \
     >"$evidence/registry.log" 2>&1 || { cat "$evidence/registry.log"; exit 1; }
+printf '%s\n' 0 >"$evidence/registry.status"
 (cd "$old_path"; find . -type f -print | LC_ALL=C sort | xargs sha256sum) >"$evidence/mac-after.sha256"
 cmp "$evidence/mac-before.sha256" "$evidence/mac-after.sha256"
 git diff --exit-code HEAD -- "$old_path"
@@ -154,7 +155,7 @@ if [[ "$status" == 0 ]]; then
     # old fixture. The first attempt omitted -i and returned false green.
     for file in expected.zon gate.complete sparse-preflight.json rustc rust-sysroot \
         foundation-product.sha256 foundation-product-elf.txt oracle-record.log \
-        oracle-check.log zig-before.log zig-after.log registry.log \
+        oracle-check.log zig-before.log zig-after.log registry.status \
         generated.sha256 mac-before.sha256 mac-after.sha256; do
         if [[ ! -s "$root/evidence/$file" ]]; then
             printf 'proof: missing actual execution receipt %s\n' "$file" >&2
@@ -163,6 +164,7 @@ if [[ "$status" == 0 ]]; then
     done
     if [[ "$status" == 0 ]]; then
         test "$(cat "$root/evidence/gate.complete")" = record-check-rootfs-registry-mac-preserved || status=1
+        test -f "$root/evidence/registry.log" && test "$(cat "$root/evidence/registry.status")" = 0 || status=1
         cmp "$root/evidence/mac-before.sha256" "$root/evidence/mac-after.sha256" || status=1
         cmp "$root/evidence/expected.zon" "$candidate/tests/xsh-contract/rootfs/metadata-sparse-copy-linux/expected.zon" || status=1
         grep -F 'xsh-contract: case rootfs/metadata-sparse-copy-linux passed' "$root/evidence/zig-after.log" || status=1
