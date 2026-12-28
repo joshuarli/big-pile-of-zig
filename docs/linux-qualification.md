@@ -61,8 +61,8 @@ live probe records `not-run` when the kernel denies access, but a required
 module count still has to be positive and every registered case has to emit its
 `xsh-contract: case <case> pass` marker. A pre-existing null-value failure in
 `walk` (BPOZ-84) must remain visible rather than be removed from coverage. The
-fuzz mutation lane's known zero-exit model mismatch (BPOZ-21) stays a separate
-open finding; the corpus lane's own exit status is recorded here.
+root fuzz mutation lane reports failures independently of the corpus lane
+(BPOZ-21, #178); the corpus lane's own exit status is recorded here.
 
 ## Host capabilities
 
@@ -142,9 +142,11 @@ shard record directory trees together as `qualification-linux-<sha>`.
   container: the lane passes with executed tests. It remains in the `tests`
   profile, so a recurrence stays visible instead of being removed from
   coverage.
-- The HTTP fuzz mutation lane can report a model mismatch and still exit zero
-  (BPOZ-21). This lane records the corpus lane's own exit status; the mutation
-  defect remains a separate open finding.
+- The root HTTP fuzz mutation lane fails on target errors, crashes, hangs,
+  unavailable execution, and short mutation budgets (BPOZ-21, #178). The
+  qualification lane records corpus replay and deliberately failing mutation
+  controls separately; the pinned compiler's own `--fuzz` flag and standalone
+  package builds retain the upstream limitation described in `docs/commands.md`.
 - Rosetta kills every compiler invocation on an Apple Silicon host, so an
   emulated linux/amd64 run records eight `unavailable` profiles with zero
   executed lanes, never a pass. Native x86_64 runs in CI.
