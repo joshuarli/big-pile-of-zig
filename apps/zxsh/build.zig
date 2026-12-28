@@ -28,6 +28,7 @@ pub fn build(b: *std.Build) void {
     const native_tests = b.option(bool, "native-tests", "Enable fixture account paths in the native verification build") orelse false;
     const build_options = b.addOptions();
     build_options.addOption(bool, "native_tests", native_tests);
+    build_options.addOption(bool, "eval_counters", b.option(bool, "eval-counters", "Compile opt-in entry-thread evaluator counters (diagnostic only)") orelse false);
     const source_revision = b.option([]const u8, "source-revision", "Source revision that `zxsh --version` names: 40 lowercase hex digits");
     if (source_revision) |revision| {
         if (revision.len != 40 or std.mem.indexOfNone(u8, revision, "0123456789abcdef") != null)

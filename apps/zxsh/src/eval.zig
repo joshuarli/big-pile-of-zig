@@ -85,6 +85,7 @@ const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const table = @import("table.zig");
 const ir = @import("ir.zig");
+const eval_counts = @import("eval_counts.zig");
 const BinaryOp = @import("ast.zig").BinaryOp;
 const loader = @import("loader.zig");
 const cli = @import("cli.zig");
@@ -2784,6 +2785,8 @@ pub const Error = error{ OutOfMemory, WriteFailed, Canceled };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
+    const counted_entry = eval_counts.begin(host.env);
+    defer eval_counts.finish(counted_entry);
     var cli_values: []const cli.Value = &.{};
     var selected: u32 = 0;
     if (p.cli) |params| switch (try cli.route(arena, params, p.cli_entries, p.cli_description, host.cliPath(), host.args, host.out, host.err)) {
@@ -2926,6 +2929,8 @@ pub const TestOutcome = union(enum) {
 /// Runs one test of a verified program in a fresh machine: the module's
 /// top level, then the test. Output goes to the host's writers.
 pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32, name: []const u8) Error!TestOutcome {
+    const counted_entry = eval_counts.begin(host.env);
+    defer eval_counts.finish(counted_entry);
     var counting: Counting = .{ .child = host.gpa };
     const module_path = if (host.scripts) |scripts| scripts.module_path else null;
     var configured = if (module_path != null) try host.env.clone(counting.allocator()) else null;
@@ -3963,8 +3968,19 @@ const Machine = struct {
 
     // Values ------------------------------------------------------------
 
+    /// Classification of observed common ownership operations, not a claim
+    /// that every other_tag operation mutates a reference count.
+    fn countedSlotClass(v: Slot) eval_counts.SlotClass {
+        return switch (v) {
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => .nonref_slot,
+            .str, .bytes, .path, .regex, .digest => |text| if (text.obj != null) .owned_text else .borrowed_text,
+            else => .other_tag,
+        };
+    }
+
     /// `v` with one more reference, for a second slot to hold.
     fn share(v: Slot) Slot {
+        if (comptime eval_counts.enabled) eval_counts.slot(.share, countedSlotClass(v));
         switch (v) {
             .str, .bytes, .path, .regex, .digest => |text| if (text.obj) |o| {
                 o.refs += 1;
@@ -4313,6 +4329,7 @@ const Machine = struct {
     }
 
     fn release(self: *Machine, v: Slot) void {
+        if (comptime eval_counts.enabled) eval_counts.slot(.release, countedSlotClass(v));
         switch (v) {
             .tag => |tag| if (tag.payload) |payload| self.release(.{ .list = payload }),
             .str, .bytes, .path, .regex, .digest => |text| if (text.obj) |o| {
@@ -4555,6 +4572,7 @@ const Machine = struct {
     /// Moves `v`, whose reference the caller owns, into `dst`.
     fn store(self: *Machine, dst: *Slot, v: Slot) void {
         const old = dst.*;
+        if (comptime eval_counts.enabled) eval_counts.slot(.store_old, countedSlotClass(old));
         dst.* = v;
         self.release(old);
     }
@@ -4885,9 +4903,18 @@ const Machine = struct {
     fn newList(self: *Machine, parts: []const []const Slot, spare: usize) Error!*ListObj {
         var total: usize = spare;
         for (parts) |part| total += part.len;
+        if (comptime eval_counts.enabled) {
+            eval_counts.bump(.new_list_attempt);
+            eval_counts.add(.new_list_requested_slots, @intCast(total));
+        }
         const l = try self.heap.create(ListObj);
+        eval_counts.bump(.new_list_object_success);
         errdefer self.heap.destroy(l);
         l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, total) };
+        if (comptime eval_counts.enabled) {
+            eval_counts.bump(.new_list_initialization_success);
+            eval_counts.add(.new_list_initial_capacity, @intCast(l.items.capacity));
+        }
         for (parts) |part| {
             for (part) |v| l.items.appendAssumeCapacity(share(v));
         }
@@ -8194,14 +8221,24 @@ const Machine = struct {
     /// Appends `other`'s first `count` items to the list in `dst`, copying
     /// that list first if anything else holds it.
     fn extend(self: *Machine, dst: *Slot, other: *ListObj, count: usize) Error!void {
+        if (comptime eval_counts.enabled) {
+            eval_counts.bump(.extend_calls);
+            eval_counts.add(.extend_requested_items, @intCast(count));
+        }
         var target = dst.list;
         if (target.refs > 1) {
+            eval_counts.bump(.extend_cow_attempt);
             const copy = try self.newList(&.{target.items.items}, count);
+            eval_counts.bump(.extend_cow_success);
             target.refs -= 1;
             dst.* = .{ .list = copy };
             target = copy;
         }
+        const prior_capacity = if (comptime eval_counts.enabled) target.items.capacity else 0;
         try target.items.ensureUnusedCapacity(self.heap, count);
+        if (comptime eval_counts.enabled) {
+            if (target.items.capacity > prior_capacity) eval_counts.bump(.extend_capacity_grew);
+        }
         // `other` may be `target` itself; its first `count` items stay put.
         for (0..count) |i| target.items.appendAssumeCapacity(share(other.items.items[i]));
     }
@@ -26423,6 +26460,7 @@ const Machine = struct {
     }
 
     fn checkWithin(self: *Machine) error{WithinExpired}!void {
+        eval_counts.bump(.deadline_check_calls);
         if (self.nearestWithin()) |scope| if (deadlineReached(self.host.io, scope.when)) return error.WithinExpired;
     }
 
@@ -26521,7 +26559,9 @@ const Machine = struct {
     }
 
     fn checkWorkerStopAt(self: *Machine, pc: ?u32) error{Failed}!void {
+        eval_counts.bump(.worker_stop_queries);
         const worker = self.stageWorker() orelse return;
+        eval_counts.bump(.worker_present);
         if (!worker.stopped()) {
             // Only the script's own machine answers a stop signal, and it may be
             // waiting for this stage, so a worker gives up its item here.
@@ -27205,7 +27245,9 @@ const Machine = struct {
     /// of a loop. `statement` is between two statements of the script itself.
     /// At a `value` nothing ends: what looks there gives a value where it stops.
     fn stopPoint(self: *Machine) ?StopPoint {
+        eval_counts.bump(.stop_point_queries);
         if (!shutdown.requested()) return null;
+        eval_counts.bump(.stop_signal_pending);
         const frame = self.frames.items[self.frames.items.len - 1];
         const function = self.p.functions[frame.func];
         const inst = self.p.code[function.code.start + frame.pc];
@@ -27554,12 +27596,20 @@ const Machine = struct {
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
             if (self.host.test_coverage) |hits| {
-                if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
+                eval_counts.bump(.coverage_path);
+                if (inst.checkpoint or frame.pc == 0) {
+                    eval_counts.bump(.coverage_mark);
+                    hits.mark(self.p.code, f.code.start + frame.pc);
+                }
             }
-            if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
+            if (self.host.trace != null and self.p.trace_stages.len != 0) {
+                eval_counts.bump(.trace_path);
+                try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
+            }
             if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
+            eval_counts.dispatch(inst.op);
             switch (inst.op) {
                 .register_hook => {
                     if (self.signal_capture != null) return self.fail(.{ .runtime_error = .{
@@ -29975,11 +30025,14 @@ const Machine = struct {
                 .list_new => {
                     const items = self.operands(inst.b);
                     if (items.len == 1 and items[0] != inst.a and s[inst.a] == .list and s[inst.a].list.refs == 1 and s[inst.a].list.items.items.len == 1) {
+                        eval_counts.bump(.singleton_list_reuse);
                         const value = share(s[items[0]]);
                         self.store(&s[inst.a].list.items.items[0], value);
                         continue;
                     }
+                    eval_counts.bump(.list_new_fresh_attempt);
                     const l = try self.newList(&.{}, items.len);
+                    eval_counts.bump(.list_new_fresh_success);
                     for (items) |op| l.items.appendAssumeCapacity(share(s[op]));
                     self.store(&s[inst.a], .{ .list = l });
                 },

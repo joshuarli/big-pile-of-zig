@@ -119,12 +119,24 @@ pub fn build(b: *std.Build) void {
     const zxsh_revision = b.option([]const u8, "zxsh-source-revision", "Source revision that `zxsh --version` names: 40 lowercase hex digits");
     const zxsh_dep = zxshDependency(b, target, optimize, zxsh_native_tests, zxsh_revision);
     const zxsh_exe = zxsh_dep.artifact("zxsh");
-    const zxsht_exe = zxsh_dep.artifact("zxsht");
-    const test_helper_exe = zxsh_dep.artifact("xsh-test-helper");
+    // Detached diagnostic only: leave ordinary, endings, parity, cross and
+    // trial dependency construction exactly as before. Only installation
+    // consumes the separately enabled dependency.
+    const eval_counters = b.option(bool, "zxsh-eval-counters", "Diagnostic-only evaluator counters in zxsh-build products") orelse false;
+    const zxsh_install_dep = if (eval_counters)
+        b.dependency("zxsh", .{
+            .target = target,
+            .optimize = optimize,
+            .@"native-tests" = zxsh_native_tests,
+            .@"source-revision" = zxsh_revision orelse @panic("diagnostic build requires -Dzxsh-source-revision"),
+            .@"eval-counters" = true,
+        })
+    else
+        zxsh_dep;
     const zxsh_build = b.step("zxsh-build", "Install the zxsh interpreter, native test runner and test helper");
-    zxsh_build.dependOn(&b.addInstallArtifact(zxsh_exe, .{}).step);
-    zxsh_build.dependOn(&b.addInstallArtifact(zxsht_exe, .{}).step);
-    zxsh_build.dependOn(&b.addInstallArtifact(test_helper_exe, .{}).step);
+    zxsh_build.dependOn(&b.addInstallArtifact(zxsh_install_dep.artifact("zxsh"), .{}).step);
+    zxsh_build.dependOn(&b.addInstallArtifact(zxsh_install_dep.artifact("zxsht"), .{}).step);
+    zxsh_build.dependOn(&b.addInstallArtifact(zxsh_install_dep.artifact("xsh-test-helper"), .{}).step);
 
     const zxsh_endings = b.step("zxsh-endings", "Check how zxsh ends scripts against the model of XSH (-- --full for every set)");
     const endings_run = b.addSystemCommand(&.{ "python3", "-I", "scripts/zxsh-endings.py" });
