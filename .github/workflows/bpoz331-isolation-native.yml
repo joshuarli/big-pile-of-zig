@@ -1,0 +1,88 @@
+name: BPOZ-331 review-only native isolation alternative
+on:
+  push:
+    branches: [proof/bpoz331-isolation-native]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz331-isolation-native
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  witness:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+          ref: a07d7a84c503e6099de165be6060439abe3bd890
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: probe
+          ref: e67a4fce1bae6b1270fdfa7c69e404e6d43cabf4
+          sparse-checkout: tests/gates/linux
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          persist-credentials: false
+          path: reference
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+          sparse-checkout: |
+            /Dockerfile.test
+            /Cargo.lock
+            /dev/images.lock
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35
+          sparse-checkout: apps/zxsh/compat
+      - name: Restore only exact already-qualified image cache
+        id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-amd64.tar
+          key: linux-qualification-image-amd64-45e0108b86cb868fb4246bb7d4254ca48715b3a4978bc972c2aec7b2c4a905cf
+      - name: Require existing exact image
+        env:
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-amd64.tar
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          out="$RUNNER_TEMP/bpoz331-isolation"
+          mkdir -p "$out/receipts"
+          if [ "$CACHE_HIT" != true ]; then
+            echo 'needs_environment: exact qualification cache missing; no rebuild or substitute' | tee "$out/receipts/cache-status"
+            exit 77
+          fi
+          sha256sum "$QUALIFICATION_IMAGE_TAR" | tee "$out/receipts/cache-tar.sha256"
+          python3 source/tests/gates/linux/qualification_image.py load
+          actual=$(docker image inspect --format '{{.Id}}' bpoz-linux-qualification:amd64)
+          printf '%s\n' "$actual" >"$out/receipts/cache-image"
+          test "$actual" = sha256:61dc9a578997fdf35d5ece06cc73a49e9757a842c9ac096a250cce2760ef30ba
+      - name: Download exact already built source-native products
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18023654482/zip" > "$RUNNER_TEMP/candidate.zip"
+      - name: Preserve original isolation and verify named stream alternative
+        run: |
+          bash driver/.github/proof/bpoz331-isolation-native.sh "$PWD/driver" "$PWD/source" "$PWD/probe" "$PWD/reference" "$PWD/candidate" "$RUNNER_TEMP" "$RUNNER_TEMP/bpoz331-isolation"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-isolation-native-alternative
+          path: ${{ runner.temp }}/bpoz331-isolation/
+          if-no-files-found: error
