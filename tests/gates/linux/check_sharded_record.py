@@ -52,9 +52,18 @@ def require_object(value: Any, record: Path) -> dict[str, Any]:
     return value
 
 
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise failure("duplicate JSON key " + key)
+        result[key] = value
+    return result
+
+
 def read_record(path: Path) -> dict[str, Any]:
     try:
-        return require_object(json.loads(path.read_text()), path)
+        return require_object(json.loads(path.read_text(), object_pairs_hook=unique_object), path)
     except json.JSONDecodeError as error:
         raise failure("malformed JSON in " + str(path) + ": " + str(error)) from error
 
@@ -98,6 +107,67 @@ def merged_steps(logs: list[Path]) -> tuple[dict[str, int], dict[str, tuple[Path
     return counts, run_tests
 
 
+def validate_execution_receipt(
+    shard_dir: Path, record: dict[str, Any], profile: dict[str, Any]
+) -> None:
+    name = profile["profile"]
+    path = shard_dir / "execution" / (name + ".json")
+    if not path.is_file():
+        raise failure("missing execution receipt " + str(path))
+    receipt = read_record(path)
+    if set(receipt) != {"schema", "revision", "target", "profile", "invocation", "lanes", "runs"}:
+        raise failure("invalid execution receipt fields in " + str(path))
+    nonce = profile.get("receipt_invocation")
+    if not isinstance(nonce, str) or not nonce or (
+        receipt["schema"], receipt["revision"], receipt["target"], receipt["profile"], receipt["invocation"]
+    ) != ("bpoz.linux.test-execution.v1", record["revision"], record["target"], name, nonce):
+        raise failure("execution receipt identity mismatch in " + str(path))
+    runs = receipt["runs"]
+    lanes = receipt["lanes"]
+    if not isinstance(runs, list) or not runs or not isinstance(lanes, list) or not lanes:
+        raise failure("empty or malformed execution graph in " + str(path))
+    kinds: dict[int, str] = {}
+    for run in runs:
+        if (
+            not isinstance(run, dict)
+            or set(run) != {"id", "name", "kind", "disposition", "cached"}
+            or type(run["id"]) is not int
+            or run["id"] != len(kinds)
+            or not isinstance(run["name"], str)
+            or not run["name"]
+            or run["kind"] not in ("test", "driver", "command")
+            or run["disposition"] != "accepted"
+            or run["cached"] is not False
+        ):
+            raise failure("unexecuted or malformed run in " + str(path))
+        kinds[run["id"]] = run["kind"]
+    lane_names: set[str] = set()
+    referenced: set[int] = set()
+    for lane in lanes:
+        if not isinstance(lane, dict) or set(lane) != {"name", "runs"} or not isinstance(lane["name"], str):
+            raise failure("malformed lane in " + str(path))
+        lane_name = lane["name"]
+        ids = lane["runs"]
+        if lane_name in lane_names or not isinstance(ids, list) or not ids:
+            raise failure("duplicate or empty lane in " + str(path))
+        if any(type(index) is not int or index not in kinds for index in ids) or len(set(ids)) != len(ids):
+            raise failure("missing or duplicate run reference in " + str(path))
+        acceptable = ("test", "driver") if lane_name == "fuzz-http" else ("test",)
+        if not any(kinds[index] in acceptable for index in ids):
+            raise failure("lane lacks a test execution in " + str(path))
+        lane_names.add(lane_name)
+        referenced.update(ids)
+    if referenced != set(kinds):
+        raise failure("unreferenced run in " + str(path))
+    # Keep the legacy acceptance check throughout the shadow migration.
+    log = shard_dir / "logs" / (name + ".log")
+    if not log.is_file():
+        raise failure("missing test-lane log " + str(log))
+    counts, _ = successful_steps(log)
+    if set(counts) != lane_names or any(count != 1 for count in counts.values()):
+        raise failure("structured and legacy lane coverage disagree in " + str(path))
+
+
 def validate_record(shard_dir: Path, expected_revision: str, expected_target_prefix: str) -> list[str]:
     record_path = shard_dir / "results.json"
     try:
@@ -126,16 +196,16 @@ def validate_record(shard_dir: Path, expected_revision: str, expected_target_pre
         names.append(name)
         if profile.get("status") != "pass":
             not_passed.append(name)
+
     if not_passed:
         raise failure(shard_dir.name + ": profiles did not pass: " + ",".join(not_passed))
     return names
 
 
-def validate_lanes(root: Path) -> None:
+def validate_lanes(logs: list[Path]) -> None:
     modules = required_modules()
     if not modules:
         raise failure("no required contract modules found for the test lanes")
-    logs = sorted(root.glob("*/logs/tests-*.log"))
     counts, run_tests = merged_steps(logs)
 
     for module in modules:
@@ -188,7 +258,26 @@ def check_sharded_record(root: Path, expected_revision: str, qualification_arch:
         extra = sorted(set(profiles) - set(EXPECTED_PROFILES))
         raise failure("sharded profiles do not match the required profile set; missing=" + ",".join(missing) + " extra=" + ",".join(extra))
 
-    validate_lanes(root)
+    # Only declared profiles may contribute legacy or structured execution.
+    # A stray log in another shard must never satisfy a missing required lane.
+    declared: list[tuple[Path, dict[str, Any], dict[str, Any]]] = []
+    logs: list[Path] = []
+    receipts: set[Path] = set()
+    for record_path in record_paths:
+        record = read_record(record_path)
+        for profile in record["profiles"]:
+            name = profile["profile"]
+            if name in ("tests-compress", "tests-system", "tests-network"):
+                declared.append((record_path.parent, record, profile))
+                logs.append(record_path.parent / "logs" / (name + ".log"))
+                receipts.add(record_path.parent / "execution" / (name + ".json"))
+    if set(root.glob("*/logs/tests-*.log")) != set(logs):
+        raise failure("undeclared or missing test-lane logs")
+    if set(root.glob("*/execution/*.json")) - receipts:
+        raise failure("undeclared execution receipts")
+    validate_lanes(sorted(logs))
+    for shard_dir, record, profile in declared:
+        validate_execution_receipt(shard_dir, record, profile)
     return "check-sharded-record: " + str(len(record_paths)) + " shards passed with every required profile and test lane exactly once"
 
 

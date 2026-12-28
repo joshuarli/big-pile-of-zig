@@ -85,6 +85,23 @@ def valid_fixture(root: Path) -> None:
         for module in assignments[shard]:
             lines.extend(["test-unit-" + module + " success\n", "+- run test success 1ms\n"])
         (root / shard / "logs" / (shard + ".log")).write_text("".join(lines))
+        lane_names = [FIXED_STEPS[shard]] + ["test-unit-" + module for module in assignments[shard]]
+        runs = [{"id": i, "name": "run " + lane, "kind": "driver" if lane == "fuzz-http" else "test",
+                 "disposition": "accepted", "cached": False} for i, lane in enumerate(lane_names)]
+        lanes = [{"name": lane, "runs": [i]} for i, lane in enumerate(lane_names)]
+        # Shared Run graph node, referenced by both lanes; not a duplicated record.
+        if len(runs) > 1:
+            lanes[0]["runs"].append(1)
+        result_path = root / shard / "results.json"
+        result = json.loads(result_path.read_text())
+        nonce = "fixture:" + shard
+        result["profiles"][0]["receipt_invocation"] = nonce
+        result_path.write_text(json.dumps(result))
+        receipt = {"schema": "bpoz.linux.test-execution.v1", "revision": REVISION, "target": result["target"],
+                   "profile": shard, "invocation": nonce, "lanes": lanes, "runs": runs}
+        directory = root / shard / "execution"
+        directory.mkdir()
+        (directory / (shard + ".json")).write_text(json.dumps(receipt))
 
 
 def run_validator(root: Path, arch: str = "amd64") -> subprocess.CompletedProcess[str]:
@@ -191,6 +208,7 @@ def main() -> None:
         target = combined_shard / "isolation-m0-tests-network"
         source.rename(target)
         network = combined_shard / "tests-network"
+        (network / "execution").rename(target / "execution")
         for log in (network / "logs").iterdir():
             log.rename(target / "logs" / log.name)
         result_path = target / "results.json"
@@ -202,6 +220,86 @@ def main() -> None:
         result_path.write_text(json.dumps(combined_result))
         shutil.rmtree(network)
         expect_pass(combined_shard)
+
+        receipt_name = Path("tests-compress/execution/tests-compress.json")
+        for name, field, value, needle in [
+            ("stale-revision", "revision", "a" * 40, "execution receipt identity mismatch"),
+            ("stale-invocation", "invocation", "wrong", "execution receipt identity mismatch"),
+            ("wrong-profile", "profile", "tests-network", "execution receipt identity mismatch"),
+        ]:
+            destination = temporary_path / name
+            copy_fixture(valid, destination)
+            path = destination / receipt_name
+            data = json.loads(path.read_text())
+            data[field] = value
+            path.write_text(json.dumps(data))
+            expect_fail(destination, needle)
+
+        for name, mutation, needle in [
+            ("cached", lambda d: d["runs"][0].update(cached=True), "unexecuted or malformed run"),
+            ("failed", lambda d: d["runs"][0].update(disposition="failure"), "unexecuted or malformed run"),
+            ("duplicate-run", lambda d: d["runs"].append(d["runs"][0]), "unexecuted or malformed run"),
+            ("missing-run", lambda d: d["lanes"][0]["runs"].append(999), "missing or duplicate run reference"),
+            ("duplicate-reference", lambda d: d["lanes"][0]["runs"].append(0), "missing or duplicate run reference"),
+            ("unexpected-lane", lambda d: d["lanes"][0].update(name="fake"), "structured and legacy lane coverage disagree"),
+            ("unreferenced-run", lambda d: d["runs"].append({**d["runs"][0], "id": len(d["runs"])}), "unreferenced run"),
+        ]:
+            destination = temporary_path / name
+            copy_fixture(valid, destination)
+            path = destination / receipt_name
+            data = json.loads(path.read_text())
+            mutation(data)
+            path.write_text(json.dumps(data))
+            expect_fail(destination, needle)
+
+        missing_receipt = temporary_path / "missing-receipt"
+        copy_fixture(valid, missing_receipt)
+        (missing_receipt / receipt_name).unlink()
+        expect_fail(missing_receipt, "missing execution receipt")
+
+        truncated = temporary_path / "truncated-receipt"
+        copy_fixture(valid, truncated)
+        (truncated / receipt_name).write_text("{")
+        expect_fail(truncated, "malformed JSON")
+
+        duplicate_key = temporary_path / "duplicate-key"
+        copy_fixture(valid, duplicate_key)
+        path = duplicate_key / receipt_name
+        path.write_text(path.read_text().replace('{"schema":', '{"schema":"wrong", "schema":', 1))
+        expect_fail(duplicate_key, "duplicate JSON key schema")
+
+        stray = temporary_path / "stray-log"
+        copy_fixture(valid, stray)
+        source_log = stray / "tests-compress/logs/tests-compress.log"
+        lines = source_log.read_text().splitlines(keepends=True)
+        first = lines.index("test-component success\n")
+        moved = lines[first:first + 2]
+        del lines[first:first + 2]
+        source_log.write_text("".join(lines))
+        (stray / "m2/logs/tests-stray.log").write_text("".join(moved))
+        path = stray / receipt_name
+        data = json.loads(path.read_text())
+        del data["lanes"][0]
+        del data["runs"][0]
+        for row in data["runs"]:
+            row["id"] -= 1
+        for lane in data["lanes"]:
+            lane["runs"] = [index - 1 for index in lane["runs"]]
+        path.write_text(json.dumps(data))
+        # A rogue log is forbidden even if its names would make the old global
+        # regex inventory look complete.
+        expect_fail(stray, "undeclared or missing test-lane logs")
+
+        stray_receipt = temporary_path / "stray-receipt"
+        copy_fixture(valid, stray_receipt)
+        shutil.copyfile(stray_receipt / receipt_name, stray_receipt / "tests-compress/execution/stray.json")
+        expect_fail(stray_receipt, "undeclared execution receipts")
+
+        presentation = temporary_path / "presentation-only"
+        copy_fixture(valid, presentation)
+        with (presentation / "tests-compress/logs/tests-compress.log").open("a") as handle:
+            handle.write("arbitrary changed build-summary presentation\n")
+        expect_pass(presentation)
 
         wrong_architecture = temporary_path / "wrong-architecture"
         copy_fixture(valid, wrong_architecture)
