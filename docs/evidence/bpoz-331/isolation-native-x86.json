@@ -1,0 +1,347 @@
+{
+  "schema": 1,
+  "run": 52240973756,
+  "job": 161550122508,
+  "driver": "04806560579a5c2fb47ac5a7309e3c87af2b40fb",
+  "artifact": {
+    "id": 18026409731,
+    "size": 14363,
+    "sha256": "1624ab35750139045f9fa0adf7e699d81577560f0c75906783bac27ea10857da"
+  },
+  "candidate_probe_source": "e67a4fce1bae6b1270fdfa7c69e404e6d43cabf4",
+  "original_gate_source": "a07d7a84c503e6099de165be6060439abe3bd890",
+  "reference_source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "candidate_source": "a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35",
+  "member_hashes": {
+    "actual/alternative/gate.complete": {
+      "sha256": "60a499f153d7af4dd5bfe63d79cff1c14c0eea83a9a8dc1b6f9315c4bfc80dbe",
+      "bytes": 47
+    },
+    "actual/alternative/inner-addresses": {
+      "sha256": "23f14109baeacc2888b7bae1ca514bc6a0236f2025975cc86a13703436326b15",
+      "bytes": 169
+    },
+    "actual/alternative/inner-ipv4-routes": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/inner-ipv6-route.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/inner-links": {
+      "sha256": "a5cbea0eb3a9e731130312f3ed60b0210fe376093a39cfbf8b4f645ca6bd3e6a",
+      "bytes": 136
+    },
+    "actual/alternative/inner-mntns": {
+      "sha256": "54fd36538548250cb20c53480b7edde6a375ffc4adc6653cf8fa1bdde1b4d7c0",
+      "bytes": 17
+    },
+    "actual/alternative/inner-netns": {
+      "sha256": "05d2210a305c8c05633e22de6c356684513aadf86173c9c9741514b6841859dc",
+      "bytes": 17
+    },
+    "actual/alternative/inner-ipv6-routes": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/inner-route-get.status": {
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+      "bytes": 2
+    },
+    "actual/alternative/inner-route-get.stdout": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/inner-route-get.stderr": {
+      "sha256": "eb6d7247ad401a9cd7df097e2bcfa5e77d1312d589b73529ec0a5a97763e58ae",
+      "bytes": 43
+    },
+    "actual/alternative/inner.complete": {
+      "sha256": "1000915e1f1ae678fb1ea65d800c2f4c57658a14ecf72e6648e1aa31006f9472",
+      "bytes": 45
+    },
+    "actual/alternative/inner.log": {
+      "sha256": "2ec568be42b64c0d302bca5fc4d5f1429ea52e8a00f9ad2d89fda7530d4ee0f2",
+      "bytes": 228
+    },
+    "actual/alternative/inner.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "actual/alternative/named-python.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "actual/alternative/named-python.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/named-python.stdout": {
+      "sha256": "b97b73fa583e22ef03571d716237a638e989258d2fd1b55205f51facf7dff140",
+      "bytes": 64
+    },
+    "actual/alternative/original.log": {
+      "sha256": "969d42baa4d8285d34bc905d13b6ba6bab1d9cab795dae22c2b23a65cdec3b87",
+      "bytes": 400
+    },
+    "actual/alternative/outer-links": {
+      "sha256": "a5cbea0eb3a9e731130312f3ed60b0210fe376093a39cfbf8b4f645ca6bd3e6a",
+      "bytes": 136
+    },
+    "actual/alternative/outer-mntns": {
+      "sha256": "0ac22779dc0c4cf1ccc773fd0a80a59afa3d4eeeeb89cbd9b297d70782487999",
+      "bytes": 17
+    },
+    "actual/alternative/outer-netns": {
+      "sha256": "00ab369dd4825c50c590d137c7b7eabaa75a96a02f13f9576e40eb7415b1d67e",
+      "bytes": 17
+    },
+    "actual/alternative/python.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "actual/alternative/original.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "actual/alternative/python.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/python.stdout": {
+      "sha256": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "bytes": 82
+    },
+    "actual/alternative/rust-no-opt-in.status": {
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    },
+    "actual/alternative/rust-no-opt-in.stderr": {
+      "sha256": "a0375a452a86a946544dd05fdad944f2c8b4f887c7e8ce2eb83d0894dd6db79c",
+      "bytes": 69
+    },
+    "actual/alternative/rust-version": {
+      "sha256": "89a29349ceafc100d01d7274378e66878811b9224f580c8ddc5c568d0dd323c6",
+      "bytes": 10
+    },
+    "actual/alternative/rust-no-opt-in.stdout": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/rust-visible.status": {
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    },
+    "actual/alternative/rust-visible.stdout": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/rust-visible.stderr": {
+      "sha256": "ee0cf062e50642b491081e6333c2d8b29472734e87c1dd23eb206fdb96adf713",
+      "bytes": 77
+    },
+    "actual/alternative/rust.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/rust.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "actual/alternative/rust.stdout": {
+      "sha256": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "bytes": 82
+    },
+    "actual/alternative/zig-no-opt-in.status": {
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    },
+    "actual/alternative/zig-no-opt-in.stderr": {
+      "sha256": "a0375a452a86a946544dd05fdad944f2c8b4f887c7e8ce2eb83d0894dd6db79c",
+      "bytes": 69
+    },
+    "actual/alternative/zig-no-opt-in.stdout": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/zig-version": {
+      "sha256": "67c9597b91b04396435367c1798bc824b7de9424cb311ac839a639b1cc7c96f1",
+      "bytes": 53
+    },
+    "actual/alternative/zig-visible.status": {
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    },
+    "actual/alternative/zig-visible.stderr": {
+      "sha256": "ee0cf062e50642b491081e6333c2d8b29472734e87c1dd23eb206fdb96adf713",
+      "bytes": 77
+    },
+    "actual/alternative/zig-visible.stdout": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/zig.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "actual/alternative/zig.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "actual/alternative/zig.stdout": {
+      "sha256": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "bytes": 82
+    },
+    "actual/linux-qualification/logs/isolation.log": {
+      "sha256": "ef0db3f6b6c95de745b72284a97fd0981c5f4dd5dd0dc5ef734c4ce858096553",
+      "bytes": 144
+    },
+    "actual/linux-qualification/logs/outer-isolation.log": {
+      "sha256": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "bytes": 82
+    },
+    "actual/linux-qualification/results.json": {
+      "sha256": "8e26e47c10669e832d74bf2cdeb721403f9c51a7b49c95a0ee1f909554ab6c66",
+      "bytes": 695
+    },
+    "container.log": {
+      "sha256": "026f063539f9d3013903de44f9c3a0eb799e3a07a3602776d522b05fa0fe8458",
+      "bytes": 710
+    },
+    "container.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "receipts/archives": {
+      "sha256": "2d0c39ad4def4c381e08c0ea6f6b23fb99091171776caacca97c1974cb64e4e6",
+      "bytes": 84
+    },
+    "receipts/cache-image": {
+      "sha256": "fd586b6c091f9a090275364e89ab86a553cb322c3bbe3b8b7303303065770bb3",
+      "bytes": 72
+    },
+    "receipts/cache-key": {
+      "sha256": "4f53de764ab2530fc5ec23927b66ad6bd94977a66d19d86157a81ca4a52a668e",
+      "bytes": 97
+    },
+    "receipts/cache-tar.sha256": {
+      "sha256": "155372543169c0d6e1a9d856ae53d76212fd36f8328cbfa4a5b4369e4de8f5fd",
+      "bytes": 120
+    },
+    "receipts/host": {
+      "sha256": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a",
+      "bytes": 106
+    },
+    "receipts/image": {
+      "sha256": "472575295bbf6d2892c08cfc1a8746c177fa50997b8e35a122350e221974dfd8",
+      "bytes": 117
+    },
+    "receipts/producer.json": {
+      "sha256": "e4249431b0b2ec96920cd855687187763c9075702e295126b62721e56e6a7014",
+      "bytes": 412
+    },
+    "receipts/products.sha256": {
+      "sha256": "3b2156b43e4c94f613d586c4b0c84c44f1803b2f8d74b47241e6ce4cc8f3cd60",
+      "bytes": 475
+    },
+    "receipts/reference.json": {
+      "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c",
+      "bytes": 2782
+    },
+    "receipts/source-blobs": {
+      "sha256": "2e50c50692d3329b2bc59f9869c0886b3aff9b84a041e54b19eab472e7d34d83",
+      "bytes": 435
+    }
+  },
+  "receipts": {
+    "receipts/archives": "/home/runner/work/_temp/reference.zip: OK\n/home/runner/work/_temp/candidate.zip: OK\n",
+    "receipts/cache-image": "sha256:61dc9a578997fdf35d5ece06cc73a49e9757a842c9ac096a250cce2760ef30ba\n",
+    "receipts/cache-key": "linux-qualification-image-amd64-45e0108b86cb868fb4246bb7d4254ca48715b3a4978bc972c2aec7b2c4a905cf\n",
+    "receipts/cache-tar.sha256": "2bf2d0f2cb34be28204181f00420ef42f85a8d19ffb87afe027e2d707d00d3d4  /home/runner/work/_temp/qualification-image-amd64.tar\n",
+    "receipts/host": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux\n",
+    "receipts/image": "sha256:61dc9a578997fdf35d5ece06cc73a49e9757a842c9ac096a250cce2760ef30ba linux amd64 [bpoz-linux-qualification:amd64]\n",
+    "receipts/producer.json": "{\n  \"revision\": \"a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35\",\n  \"tree\": \"5a03b1b766cc8b6379b568dc2dea16c69929cd17\",\n  \"reference\": \"b29303014216eda9e3ec3625f37d1b89d9003c34\",\n  \"install_path\": \"/srv/bpoz-q/bpoz/zig-out/bin\",\n  \"target\": \"x86_64-linux-musl\",\n  \"optimize\": \"ReleaseSafe\",\n  \"native_tests\": true,\n  \"runner\": \"GitHub Actions 1000072237\",\n  \"run\": \"52231748720\",\n  \"attempt\": \"1\",\n  \"mode\": \"first\"\n}\n",
+    "receipts/products.sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc  rust/xsh\ndae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1  rust/xsh-test-helper\n31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c  rust/xsht\n9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  zig/xsh-test-helper\n41452d06980d2e1605d618783c1799c508db046ade0f26aab9d3cea62b8ddd38  zig/zxsh\ncd3507b4483619e8cbd2367183be0db7f4dba263287557719e44e578be9f251d  zig/zxsht\n",
+    "receipts/reference.json": "{\n  \"command\": \"xsht test --events-jsonl EVENTS (verification profile, from the repository root)\",\n  \"counts\": {\n    \"cancelled\": 0,\n    \"failed\": 1,\n    \"not_executed\": 0,\n    \"passed\": 18584,\n    \"skipped\": 354,\n    \"timed_out\": 0\n  },\n  \"events_sha256\": \"c1cbc5e7d90c113105311a1a7fbd2bf662657d167dcbcdf4dd0dedf30ee84aee\",\n  \"platform\": \"linux-x86-64-musl\",\n  \"provenance\": {\n    \"build\": {\n      \"cargo_lock_sha256\": \"2c9aed860d734a947acf44a3b0ad9a27e84bc6a579d3e086e058cf92673ff278\",\n      \"command\": \"cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper\",\n      \"container_image\": \"oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f\",\n      \"container_platform\": \"linux/amd64\",\n      \"date\": \"2026-12-26\",\n      \"directory\": \"/srv/zxsh-reference/xsh\",\n      \"dockerfile\": \"Dockerfile.test\",\n      \"dockerfile_sha256\": \"3d56101fa395572fbdb4a2830a873d4200c7c504037a3bb9c865c01d759da234\",\n      \"environment\": {\n        \"CARGO_INCREMENTAL\": \"0\"\n      },\n      \"profile\": \"verification\",\n      \"script\": \"scripts/zxsh-reference.sh build\",\n      \"source\": \"clean detached git checkout at b29303014216eda9e3ec3625f37d1b89d9003c34\",\n      \"target\": \"x86_64-unknown-linux-musl\"\n    },\n    \"environment\": {\n      \"container_user\": \"compat (uid 1000, gid 1000)\",\n      \"libc\": \"musl 1.2.6-r3\",\n      \"native_run\": {\n        \"command\": \"TMPDIR=/srv/zxsh-reference/scratch ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS\",\n        \"cwd\": \"repository root\",\n        \"home\": \"/home/compat\",\n        \"script\": \"scripts/zxsh-reference.sh run\",\n        \"security_options\": [\n          \"apparmor=unconfined\"\n        ],\n        \"tmpdir\": \"/srv/zxsh-reference/scratch\",\n        \"umask\": \"0022\",\n        \"user\": \"compat (uid 1000, gid 1000, groups 1000)\"\n      },\n      \"os\": \"Alpine Linux 3.24.2\",\n      \"umask\": \"0022\"\n    },\n    \"revision\": \"b29303014216eda9e3ec3625f37d1b89d9003c34\",\n    \"toolchain\": {\n      \"cargo\": \"cargo 1.102.0-nightly (c07ac2c4d 2026-11-06)\",\n      \"host\": \"x86_64-unknown-linux-musl\",\n      \"linker\": \"rust-lld\",\n      \"llvm\": \"23.1.5\",\n      \"rustc\": \"rustc 1.102.0-nightly (5b7b37aef 2026-11-08)\",\n      \"rustc_commit\": \"5b7b37aefcb5b2fba3c2392bc9065b9e4602d494\"\n    }\n  },\n  \"revision\": \"b29303014216eda9e3ec3625f37d1b89d9003c34\",\n  \"selected\": 18939,\n  \"tests_sha256\": \"f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d\",\n  \"xsh_sha256\": \"f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc\",\n  \"xsh_test_helper_sha256\": \"dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1\",\n  \"xsht_sha256\": \"31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c\"\n}\n",
+    "receipts/source-blobs": "5b1d125c106688faec861091af4b16d1de122b05  tests/peers/ssh/Dockerfile.openssh\n02bb72e48343a497404894ab023c9c46bc4710a0  tests/gates/linux/probe.py\n4b6992ce76708b40b70c545fe9bea4d4c179ad3b  tests/gates/linux/sandbox-exec\n13f01ca70279e3ae6590f2edcbdcef86fb6b3a3f  tests/gates/linux/src/main.zig\n01f423bbd1c5d8dab1fab137d4ec3211e5f8fca1  tests/gates/linux/container-inner.sh\ncbbba941497581c342a826afcb2d6cd5e9ad43c9  scripts/gate-linux.sh\n"
+  },
+  "alternative": {
+    "gate.complete": "original-and-alternative-native-isolation-pass\n",
+    "inner-addresses": "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever\n",
+    "inner-ipv4-routes": "",
+    "inner-ipv6-route.stderr": "",
+    "inner-links": "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n",
+    "inner-mntns": "mnt:[4026532365]\n",
+    "inner-netns": "net:[4026532419]\n",
+    "inner-ipv6-routes": "",
+    "inner-route-get.status": "2\n",
+    "inner-route-get.stdout": "",
+    "inner-route-get.stderr": "ip: RTNETLINK answers: Network unreachable\n",
+    "inner.complete": "python-socketpair-named-stream-rust-zig-pass\n",
+    "inner.status": "0\n",
+    "named-python.status": "0\n",
+    "named-python.stderr": "",
+    "named-python.stdout": "independent named abstract AF_UNIX stream exchanged exact bytes\n",
+    "outer-links": "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n",
+    "outer-mntns": "mnt:[4026532297]\n",
+    "outer-netns": "net:[4026532310]\n",
+    "python.status": "0\n",
+    "original.status": "0\n",
+    "python.stderr": "",
+    "python.stdout": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable\n",
+    "rust-no-opt-in.status": "1\n",
+    "rust-no-opt-in.stderr": "gate linux: FAIL; isolation probe requires the qualified gate opt-in\n",
+    "rust-version": "xsh 0.0.1\n",
+    "rust-no-opt-in.stdout": "",
+    "rust-visible.status": "1\n",
+    "rust-visible.stdout": "",
+    "rust-visible.stderr": "gate linux: FAIL; the denied source is visible inside the isolated namespace\n",
+    "rust.stderr": "",
+    "rust.status": "0\n",
+    "rust.stdout": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable\n",
+    "zig-no-opt-in.status": "1\n",
+    "zig-no-opt-in.stderr": "gate linux: FAIL; isolation probe requires the qualified gate opt-in\n",
+    "zig-no-opt-in.stdout": "",
+    "zig-version": "xsh 0.0.1 (a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35)\n",
+    "zig-visible.status": "1\n",
+    "zig-visible.stderr": "gate linux: FAIL; the denied source is visible inside the isolated namespace\n",
+    "zig-visible.stdout": "",
+    "zig.status": "0\n",
+    "zig.stderr": "",
+    "zig.stdout": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable\n"
+  },
+  "original_results": {
+    "revision": "a07d7a84c503e6099de165be6060439abe3bd890",
+    "host": "Linux x86_64",
+    "target": "x86_64-linux.7.0...7.0-musl",
+    "compiler": "0.17.1",
+    "execution": "native",
+    "capabilities": {
+      "abi": "x86_64",
+      "filesystem_available_blocks": 21853072,
+      "filesystem_block_bytes": 4096,
+      "kernel": "7.0.0-1024-azure",
+      "libc": "musl",
+      "libc_version": "1"
+    },
+    "counts": {
+      "native": 1,
+      "emulated": 0,
+      "cross_compiled": 0,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "unavailable": 0
+    },
+    "profiles": [
+      {
+        "profile": "isolation",
+        "execution": "native",
+        "status": "pass",
+        "detail": "exit 0; see logs/isolation.log"
+      }
+    ]
+  },
+  "original_outer_probe": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable\n"
+}
