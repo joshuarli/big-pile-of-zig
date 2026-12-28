@@ -24,7 +24,16 @@ and 10/10 fixture tests, all six required explicit Ed25519 and ML-DSA
 interoperability cases. Timing HELD on shared hosted runner; neither a
 side-channel proof nor owner sign-off.
 
-ARM64 pending. Current main/compiled TLS dependency closure and QA
+ARM64 native job 161552520342 fully passed. Original ZIP artifact
+18029482037 (7,983,030 bytes; SHA-256
+`b39acef8b9fc30ce348d6a5a347a1217ab24cb5a6304d5a4dfc8a6e77691d7c6`)
+and all 34 manifest files independently verified. Native provider/ACVP/CAVP
+72 passed/4 explicit skips; same 4742 +294 vector verdicts, both HKDF
+boundary tests and strict value comparison 3611/3611 passed. Exact four
+raw wires (input protocol, native results, independent oracle results,
+vector verdicts) and independent HKDF logs match AMD64 byte-for-byte.
+Actual native pinned OpenSSL/TLS peer tests likewise all fully passed
+(1087/15 skips, 28/1 skip, 10/10; six explicit interoperabilities). Current main/compiled TLS dependency closure and QA
 image have drifted from the frozen base1911; this exact qualification
 supports that base's implementation, not a claim of an identical
 unmeasured current product. Follow with one exact rebased test-only proof
