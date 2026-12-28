@@ -1,0 +1,522 @@
+{
+  "schema": 1,
+  "source": "a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35",
+  "tree": "5a03b1b766cc8b6379b568dc2dea16c69929cd17",
+  "run": 52235382779,
+  "job": 161532393056,
+  "frozen_product_artifact": 18023654482,
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "raw_decoded_log_sha256": "138c260af8aeb1951143429340b45901363f07115322b1a43358e9c86c110e0a",
+  "raw_tar_artifact": null,
+  "artifact_refusal": "GitHub upload rejected colon in original nested frontier evidence filename; complete per-ID supported/unsupported partition not available",
+  "observed_differ_spurious_source": "actual completed job log (failure rows)",
+  "prior_actual_complete_gaps": {
+    "run": 52219971823,
+    "artifact": 18022725654,
+    "source": "5ede56077bb4ad90232b7aa54f4775842647c6e4"
+  },
+  "exact_differ_spurious_pairs_agree": true,
+  "historical_partition_available": false,
+  "gates": {
+    "artifact_admission": 0,
+    "native": 1,
+    "frontier": 0,
+    "workflow_lint": 0,
+    "buildlib": 0,
+    "repomod": 0
+  },
+  "differ_spurious": [
+    {
+      "id": "dev/tests/test-ssh-crypto.xsh::test_the_ssh_client_has_one_crypto_provider",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/assertion-report-message.xsh::test_comparison_assertion_prints_what_a_result_error_or_variant_holds",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/cache-wrapper-modules.xsh::test_cache_wrapper_static_and_dynamic_modules_across_cache_policies",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/checked-producer-contracts.xsh::test_equality_of_different_item_types_is_still_refused",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/checker-control-flow.xsh::test_dynamic_loop_projections_keep_conservative_stream_origins",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/checker-streams.xsh::test_checker_names_the_untyped_empty_list_fold_seed",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/display-strings.xsh::test_missing_f_prefix_lint_sees_names_reached_through_a_module",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/effects.xsh::test_failing_call_that_ends_a_branch_needs_no_effect_clause",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/full-inference-argument-closure.xsh::test_full_inference_names_an_empty_list_without_an_item_type",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/full-inference-bodies.xsh::test_full_inference_body_calls_a_local_annotated_callable",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/full-inference-bodies.xsh::test_full_inference_error_handler_returns_from_the_body",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/full-inference-bodies.xsh::test_full_inference_parameter_is_an_archive_source",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/full-inference-bodies.xsh::test_named_generic_list_arguments_use_the_contextual_type",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/full-inference-safety.xsh::test_full_inference_shared_mutable_capture_through_record_stays_monomorphic",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/ground-producer-contracts.xsh::test_map_comprehension_takes_the_wider_value_type_of_its_function",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/ground-producer-contracts.xsh::test_null_test_does_not_let_a_record_reach_a_stricter_parameter_later",
+      "verdict": "spurious"
+    },
+    {
+      "id": "tests/xsh/isolation-admission-cli.xsh::test_isolation_refuses_only_listing",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/isolation-admission-cli.xsh::test_isolation_without_workers_preserves_discovery_results",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-cache-trace.xsh::test_lint_trace_validator_accepts_two_roots_reusing_one_shared_module",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-collections.xsh::test_prefer_set_withholds_fix_under_a_constructor_shadow",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-command-signature.xsh::test_command_signature_checks_complete_and_incomplete_versions",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-command-signature.xsh::test_command_signature_handles_absent_tool_and_no_configuration",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-local-capture.xsh::test_try_capture_keeps_bounded_expression_walk",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-local-capture.xsh::test_try_capture_local_read_preserves_fallback_results",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-local-capture.xsh::test_try_capture_repairs_scalar_and_retains_unicode_comments",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-locals.xsh::test_lint_marks_bare_path_redirection_bindings_as_used",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-paths.xsh::test_path_display_sink_uses_bound_argument_slots",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-private-signature-boundaries.xsh::test_inferred_private_effects_keep_bounds_entrypoints_exports_and_cycles",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-private-signature-boundaries.xsh::test_private_signature_positive_controls_preserve_execution_and_converge",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-returns.xsh::test_lint_tail_return_keeps_a_leading_dot_on_its_own_line",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-typed-advice.xsh::test_list_any_union_advice_covers_closed_writes",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-typed-advice.xsh::test_typed_callable_advice_covers_closed_callers",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint-unused-export.xsh::test_lint_reports_no_finding_inside_an_embedded_library",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint2-statements.xsh::test_proc_bool_statements_keep_qualified_and_generic_calls_unedited",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/lint2-statements.xsh::test_proc_bool_statements_require_a_choice_between_discard_and_assert",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/local-inference.xsh::direct_nested_list_for_preserves_type_controls",
+      "verdict": "spurious"
+    },
+    {
+      "id": "tests/xsh/local-inference.xsh::nested_script_empty_list_update_preserves_typed_and_literal_uses",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/local-inference.xsh::nested_script_other_material_list_methods_keep_existing_errors",
+      "verdict": "spurious"
+    },
+    {
+      "id": "tests/xsh/mixed-coverage-cli.xsh::test_coverage_decisions_and_pipeline_files_on_forced_frames",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/mock-workers.xsh::test_only_one_parallel_item_consumes_a_single_mock",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/mock-workers.xsh::test_parallel_spawns_use_the_same_mock_registry",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/mock-workers.xsh::test_workers_share_mock_budget_and_calls",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/module-match-fallthrough.xsh::test_module_match_controls",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/module-match-fallthrough.xsh::test_module_match_leading_exit_completes_after_later_arms",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/module-match-fallthrough.xsh::test_module_match_leading_exit_in_inferred_signatures",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/module-match-fallthrough.xsh::test_module_match_leading_exit_in_loops_and_stages",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/module-match-fallthrough.xsh::test_module_match_nested_leading_exit_completes",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/narrowed-reads.xsh::test_a_condition_does_not_narrow_a_loop_that_overwrites_the_value",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/native-path-arguments.xsh::test_path_interpolation_keeps_native_filename_and_redirection_bytes",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/par-map-thread-limit.xsh::test_a_stage_goes_on_with_the_workers_it_has",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/par-map-thread-limit.xsh::test_a_stage_without_workers_fails_after_cleanup",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/parser-diagnostics.xsh::test_stream_stage_flag_migration_offers_no_fix_when_ambiguous",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/parser-forms.xsh::test_a_computed_key_without_brackets_is_named",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/prepared-cache-policy-cli.xsh::test_prepared_cache_default_home_and_xdg_policy",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/prepared-cache-resolution-cli.xsh::test_prepared_cache_reuses_an_absolute_entry_from_another_working_directory",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/prepared-cache-unit-receipts.xsh::test_prepared_cache_declines_inferred_schema_unit_without_changing_results",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/prepared-cache-unit-receipts.xsh::test_prepared_cache_receipt_counts_units_shared_between_loads",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/prepared-cache-unit-receipts.xsh::test_prepared_cache_shares_units_for_qualified_enum_constructors",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/prepared-cache-verification-receipts.xsh::test_prepared_cache_installs_schema_typed_module_interfaces_without_checking",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/process-byte-cli.xsh::test_bytes_stdin_owned_spawn_feeds_before_wait_and_closes_on_timeout_or_cancel",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/project-module-path.xsh::test_symlinked_entry_resolves_imports_beside_target",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/project-module-path.xsh::xsh_runs_a_script_below_a_config_it_may_not_read",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/redundant-parens.xsh::test_a_grouping_with_two_readings_is_still_an_error",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/regex-literals.xsh::test_regex_searches_stop_at_a_deadline_inside_one_call",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/result-contexts.xsh::test_optional_result_constructor_retains_checked_any_list_context",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/run.xsh::test_status_of_a_program_that_cannot_start_is_exec_data",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/scalar-routes-live-contexts.xsh::test_an_owned_child_is_fed_and_its_signal_is_served_during_scalar_work",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/signal-hook-pipelines.xsh::test_self_send_checkpoint_preserves_effect_trace",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/signal-hooks.xsh::test_signal_hook_failure_kept_as_a_value_still_ends_the_script",
+      "verdict": "spurious"
+    },
+    {
+      "id": "tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_declines_multiple_captured_int_slots",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_declines_non_int_captured_root",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_exit_zero_preserves_captured_int_cleanup",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_preserves_captured_int_snapshot_and_live_defer",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/signal-materialized-map.xsh::test_signal_before_materialized_map_fault_owns_outcome",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/signal-materialized-map.xsh::test_signal_exit_zero_before_map_fault_preserves_root_cleanup_policy",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_xsh_starts_below_an_unreadable_project_config",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/stdlib/stage-engine-oracles.xsh::test_stage_engine_nested_map_in_par_map_error_keeps_inner_attribution",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/stored-callable-calls.xsh::test_an_alias_of_main_takes_only_a_splice_of_known_length",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/stream-options.xsh::test_stream_option_migration_is_fatal_and_tooling_fix_is_narrow",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/test-selection-cli.xsh::test_event_write_failure_preserves_failed_case_status",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/test-selection-cli.xsh::test_exact_inventory_keeps_colon_and_newline_paths_opaque",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/test-selection-cli.xsh::test_selection_refuses_duplicate_discovered_ids_before_listing_or_execution",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/test-selection-cli.xsh::test_selection_refuses_to_run_with_an_unmatched_filter",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/tooling-check.xsh::test_check_explains_nested_reveal_type_preparation_failures",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/tooling-check.xsh::test_check_nested_reveal_type_preserves_other_diagnostics",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/tooling-edit-cancellation.xsh::test_fmt_cancellation_during_one_large_file_is_prompt_and_writes_no_file",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/tooling-edit-cancellation.xsh::test_lint_fix_cancellation_writes_no_file",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/uint-mutation.xsh::test_owned_uint_record_append_keeps_snapshots_and_aliased_rhs",
+      "verdict": "differ"
+    },
+    {
+      "id": "tests/xsh/uint-mutation.xsh::test_owned_uint_record_append_rejects_suffix_after_rhs_without_mutation",
+      "verdict": "differ"
+    }
+  ],
+  "exact_observed_lines": [
+    "2026-12-28T06:28:23.4909439Z   dev/tests/test-ssh-crypto.xsh::test_the_ssh_client_has_one_crypto_provider: differ",
+    "2026-12-28T06:28:23.4910505Z zxsh-parity: formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home: the reference run of the same staged file: failed; scored needs_environment",
+    "2026-12-28T06:28:23.4912727Z   tests/xsh/assertion-report-message.xsh::test_comparison_assertion_prints_what_a_result_error_or_variant_holds: differ",
+    "2026-12-28T06:28:23.4913635Z   tests/xsh/cache-wrapper-modules.xsh::test_cache_wrapper_static_and_dynamic_modules_across_cache_policies: differ",
+    "2026-12-28T06:28:23.4914526Z   tests/xsh/checked-producer-contracts.xsh::test_equality_of_different_item_types_is_still_refused: differ",
+    "2026-12-28T06:28:23.4915343Z   tests/xsh/checker-control-flow.xsh::test_dynamic_loop_projections_keep_conservative_stream_origins: differ",
+    "2026-12-28T06:28:23.4916126Z   tests/xsh/checker-streams.xsh::test_checker_names_the_untyped_empty_list_fold_seed: differ",
+    "2026-12-28T06:28:23.4916876Z   tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in: differ",
+    "2026-12-28T06:28:23.4917642Z   tests/xsh/display-strings.xsh::test_missing_f_prefix_lint_sees_names_reached_through_a_module: differ",
+    "2026-12-28T06:28:23.4918628Z   tests/xsh/effects.xsh::test_failing_call_that_ends_a_branch_needs_no_effect_clause: differ",
+    "2026-12-28T06:28:23.4919845Z   tests/xsh/full-inference-argument-closure.xsh::test_full_inference_names_an_empty_list_without_an_item_type: differ",
+    "2026-12-28T06:28:23.4920736Z   tests/xsh/full-inference-bodies.xsh::test_full_inference_body_calls_a_local_annotated_callable: differ",
+    "2026-12-28T06:28:23.4921282Z   tests/xsh/full-inference-bodies.xsh::test_full_inference_error_handler_returns_from_the_body: differ",
+    "2026-12-28T06:28:23.4921805Z   tests/xsh/full-inference-bodies.xsh::test_full_inference_parameter_is_an_archive_source: differ",
+    "2026-12-28T06:28:23.4922328Z   tests/xsh/full-inference-bodies.xsh::test_named_generic_list_arguments_use_the_contextual_type: differ",
+    "2026-12-28T06:28:23.4923182Z   tests/xsh/full-inference-safety.xsh::test_full_inference_shared_mutable_capture_through_record_stays_monomorphic: differ",
+    "2026-12-28T06:28:23.4925525Z   tests/xsh/ground-producer-contracts.xsh::test_map_comprehension_takes_the_wider_value_type_of_its_function: differ",
+    "2026-12-28T06:28:23.4926146Z   tests/xsh/ground-producer-contracts.xsh::test_null_test_does_not_let_a_record_reach_a_stricter_parameter_later: spurious",
+    "2026-12-28T06:28:23.4928093Z   tests/xsh/isolation-admission-cli.xsh::test_isolation_refuses_only_listing: differ",
+    "2026-12-28T06:28:23.4928620Z   tests/xsh/isolation-admission-cli.xsh::test_isolation_without_workers_preserves_discovery_results: differ",
+    "2026-12-28T06:28:23.4929453Z   tests/xsh/lint-cache-trace.xsh::test_lint_trace_validator_accepts_two_roots_reusing_one_shared_module: differ",
+    "2026-12-28T06:28:23.4930426Z   tests/xsh/lint-collections.xsh::test_prefer_set_withholds_fix_under_a_constructor_shadow: differ",
+    "2026-12-28T06:28:23.4931244Z   tests/xsh/lint-command-signature.xsh::test_command_signature_checks_complete_and_incomplete_versions: differ",
+    "2026-12-28T06:28:23.4931827Z   tests/xsh/lint-command-signature.xsh::test_command_signature_handles_absent_tool_and_no_configuration: differ",
+    "2026-12-28T06:28:23.4932590Z   tests/xsh/lint-local-capture.xsh::test_try_capture_keeps_bounded_expression_walk: differ",
+    "2026-12-28T06:28:23.4933075Z   tests/xsh/lint-local-capture.xsh::test_try_capture_local_read_preserves_fallback_results: differ",
+    "2026-12-28T06:28:23.4933596Z   tests/xsh/lint-local-capture.xsh::test_try_capture_repairs_scalar_and_retains_unicode_comments: differ",
+    "2026-12-28T06:28:23.4934320Z   tests/xsh/lint-locals.xsh::test_lint_marks_bare_path_redirection_bindings_as_used: differ",
+    "2026-12-28T06:28:23.4935007Z   tests/xsh/lint-paths.xsh::test_path_display_sink_uses_bound_argument_slots: differ",
+    "2026-12-28T06:28:23.4936036Z   tests/xsh/lint-private-signature-boundaries.xsh::test_inferred_private_effects_keep_bounds_entrypoints_exports_and_cycles: differ",
+    "2026-12-28T06:28:23.4936888Z   tests/xsh/lint-private-signature-boundaries.xsh::test_private_signature_positive_controls_preserve_execution_and_converge: differ",
+    "2026-12-28T06:28:23.4937727Z   tests/xsh/lint-returns.xsh::test_lint_tail_return_keeps_a_leading_dot_on_its_own_line: differ",
+    "2026-12-28T06:28:23.4938454Z   tests/xsh/lint-typed-advice.xsh::test_list_any_union_advice_covers_closed_writes: differ",
+    "2026-12-28T06:28:23.4938922Z   tests/xsh/lint-typed-advice.xsh::test_typed_callable_advice_covers_closed_callers: differ",
+    "2026-12-28T06:28:23.4939807Z   tests/xsh/lint-unused-export.xsh::test_lint_reports_no_finding_inside_an_embedded_library: differ",
+    "2026-12-28T06:28:23.4940775Z   tests/xsh/lint2-statements.xsh::test_proc_bool_statements_keep_qualified_and_generic_calls_unedited: differ",
+    "2026-12-28T06:28:23.4941359Z   tests/xsh/lint2-statements.xsh::test_proc_bool_statements_require_a_choice_between_discard_and_assert: differ",
+    "2026-12-28T06:28:23.4948367Z   tests/xsh/local-inference.xsh::direct_nested_list_for_preserves_type_controls: spurious",
+    "2026-12-28T06:28:23.4948892Z   tests/xsh/local-inference.xsh::nested_script_empty_list_update_preserves_typed_and_literal_uses: differ",
+    "2026-12-28T06:28:23.4949430Z   tests/xsh/local-inference.xsh::nested_script_other_material_list_methods_keep_existing_errors: spurious",
+    "2026-12-28T06:28:23.4955945Z   tests/xsh/mixed-coverage-cli.xsh::test_coverage_decisions_and_pipeline_files_on_forced_frames: differ",
+    "2026-12-28T06:28:23.4956674Z   tests/xsh/mock-workers.xsh::test_only_one_parallel_item_consumes_a_single_mock: differ",
+    "2026-12-28T06:28:23.4957123Z   tests/xsh/mock-workers.xsh::test_parallel_spawns_use_the_same_mock_registry: differ",
+    "2026-12-28T06:28:23.4957552Z   tests/xsh/mock-workers.xsh::test_workers_share_mock_budget_and_calls: differ",
+    "2026-12-28T06:28:23.4958240Z   tests/xsh/module-match-fallthrough.xsh::test_module_match_controls: differ",
+    "2026-12-28T06:28:23.4958741Z   tests/xsh/module-match-fallthrough.xsh::test_module_match_leading_exit_completes_after_later_arms: differ",
+    "2026-12-28T06:28:23.4959297Z   tests/xsh/module-match-fallthrough.xsh::test_module_match_leading_exit_in_inferred_signatures: differ",
+    "2026-12-28T06:28:23.4960047Z   tests/xsh/module-match-fallthrough.xsh::test_module_match_leading_exit_in_loops_and_stages: differ",
+    "2026-12-28T06:28:23.4960598Z   tests/xsh/module-match-fallthrough.xsh::test_module_match_nested_leading_exit_completes: differ",
+    "2026-12-28T06:28:23.4961368Z   tests/xsh/narrowed-reads.xsh::test_a_condition_does_not_narrow_a_loop_that_overwrites_the_value: differ",
+    "2026-12-28T06:28:23.4962218Z   tests/xsh/native-path-arguments.xsh::test_path_interpolation_keeps_native_filename_and_redirection_bytes: differ",
+    "2026-12-28T06:28:23.4963033Z   tests/xsh/par-map-thread-limit.xsh::test_a_stage_goes_on_with_the_workers_it_has: differ",
+    "2026-12-28T06:28:23.4963519Z   tests/xsh/par-map-thread-limit.xsh::test_a_stage_without_workers_fails_after_cleanup: differ",
+    "2026-12-28T06:28:23.4964315Z   tests/xsh/parser-diagnostics.xsh::test_stream_stage_flag_migration_offers_no_fix_when_ambiguous: differ",
+    "2026-12-28T06:28:23.4965034Z   tests/xsh/parser-forms.xsh::test_a_computed_key_without_brackets_is_named: differ",
+    "2026-12-28T06:28:23.4965791Z   tests/xsh/prepared-cache-policy-cli.xsh::test_prepared_cache_default_home_and_xdg_policy: differ",
+    "2026-12-28T06:28:23.4966712Z   tests/xsh/prepared-cache-resolution-cli.xsh::test_prepared_cache_reuses_an_absolute_entry_from_another_working_directory: differ",
+    "2026-12-28T06:28:23.4967681Z   tests/xsh/prepared-cache-unit-receipts.xsh::test_prepared_cache_declines_inferred_schema_unit_without_changing_results: differ",
+    "2026-12-28T06:28:23.4968324Z   tests/xsh/prepared-cache-unit-receipts.xsh::test_prepared_cache_receipt_counts_units_shared_between_loads: differ",
+    "2026-12-28T06:28:23.4968949Z   tests/xsh/prepared-cache-unit-receipts.xsh::test_prepared_cache_shares_units_for_qualified_enum_constructors: differ",
+    "2026-12-28T06:28:23.4970093Z   tests/xsh/prepared-cache-verification-receipts.xsh::test_prepared_cache_installs_schema_typed_module_interfaces_without_checking: differ",
+    "2026-12-28T06:28:23.4971168Z   tests/xsh/process-byte-cli.xsh::test_bytes_stdin_owned_spawn_feeds_before_wait_and_closes_on_timeout_or_cancel: differ",
+    "2026-12-28T06:28:23.4972096Z   tests/xsh/project-module-path.xsh::test_symlinked_entry_resolves_imports_beside_target: differ",
+    "2026-12-28T06:28:23.4972603Z   tests/xsh/project-module-path.xsh::xsh_runs_a_script_below_a_config_it_may_not_read: differ",
+    "2026-12-28T06:28:23.4973324Z   tests/xsh/redundant-parens.xsh::test_a_grouping_with_two_readings_is_still_an_error: differ",
+    "2026-12-28T06:28:23.4974040Z   tests/xsh/regex-literals.xsh::test_regex_searches_stop_at_a_deadline_inside_one_call: differ",
+    "2026-12-28T06:28:23.4974796Z   tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts: differ",
+    "2026-12-28T06:28:23.4975354Z   tests/xsh/result-contexts.xsh::test_optional_result_constructor_retains_checked_any_list_context: differ",
+    "2026-12-28T06:28:23.4976063Z   tests/xsh/run.xsh::test_status_of_a_program_that_cannot_start_is_exec_data: differ",
+    "2026-12-28T06:28:23.4976899Z   tests/xsh/scalar-routes-live-contexts.xsh::test_an_owned_child_is_fed_and_its_signal_is_served_during_scalar_work: differ",
+    "2026-12-28T06:28:23.4977731Z   tests/xsh/signal-hook-pipelines.xsh::test_self_send_checkpoint_preserves_effect_trace: differ",
+    "2026-12-28T06:28:23.4990774Z   tests/xsh/signal-hooks.xsh::test_signal_hook_failure_kept_as_a_value_still_ends_the_script: spurious",
+    "2026-12-28T06:28:23.5001712Z   tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_declines_multiple_captured_int_slots: differ",
+    "2026-12-28T06:28:23.5002313Z   tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_declines_non_int_captured_root: differ",
+    "2026-12-28T06:28:23.5002934Z   tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_exit_zero_preserves_captured_int_cleanup: differ",
+    "2026-12-28T06:28:23.5003567Z   tests/xsh/signal-materialized-map.xsh::test_materialized_map_signal_preserves_captured_int_snapshot_and_live_defer: differ",
+    "2026-12-28T06:28:23.5004158Z   tests/xsh/signal-materialized-map.xsh::test_signal_before_materialized_map_fault_owns_outcome: differ",
+    "2026-12-28T06:28:23.5004740Z   tests/xsh/signal-materialized-map.xsh::test_signal_exit_zero_before_map_fault_preserves_root_cleanup_policy: differ",
+    "2026-12-28T06:28:23.5005593Z   tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_xsh_starts_below_an_unreadable_project_config: differ",
+    "2026-12-28T06:28:23.5006743Z   tests/xsh/stdlib/stage-engine-oracles.xsh::test_stage_engine_nested_map_in_par_map_error_keeps_inner_attribution: differ",
+    "2026-12-28T06:28:23.5007599Z   tests/xsh/stored-callable-calls.xsh::test_an_alias_of_main_takes_only_a_splice_of_known_length: differ",
+    "2026-12-28T06:28:23.5008401Z   tests/xsh/stream-options.xsh::test_stream_option_migration_is_fatal_and_tooling_fix_is_narrow: differ",
+    "2026-12-28T06:28:23.5009167Z   tests/xsh/test-selection-cli.xsh::test_event_write_failure_preserves_failed_case_status: differ",
+    "2026-12-28T06:28:23.5009766Z   tests/xsh/test-selection-cli.xsh::test_exact_inventory_keeps_colon_and_newline_paths_opaque: differ",
+    "2026-12-28T06:28:23.5010364Z   tests/xsh/test-selection-cli.xsh::test_selection_refuses_duplicate_discovered_ids_before_listing_or_execution: differ",
+    "2026-12-28T06:28:23.5010954Z   tests/xsh/test-selection-cli.xsh::test_selection_refuses_to_run_with_an_unmatched_filter: differ",
+    "2026-12-28T06:28:23.5011713Z   tests/xsh/tooling-check.xsh::test_check_explains_nested_reveal_type_preparation_failures: differ",
+    "2026-12-28T06:28:23.5012210Z   tests/xsh/tooling-check.xsh::test_check_nested_reveal_type_preserves_other_diagnostics: differ",
+    "2026-12-28T06:28:23.5013095Z   tests/xsh/tooling-edit-cancellation.xsh::test_fmt_cancellation_during_one_large_file_is_prompt_and_writes_no_file: differ",
+    "2026-12-28T06:28:23.5013669Z   tests/xsh/tooling-edit-cancellation.xsh::test_lint_fix_cancellation_writes_no_file: differ",
+    "2026-12-28T06:28:23.5014401Z   tests/xsh/uint-mutation.xsh::test_owned_uint_record_append_keeps_snapshots_and_aliased_rhs: differ",
+    "2026-12-28T06:28:23.5014953Z   tests/xsh/uint-mutation.xsh::test_owned_uint_record_append_rejects_suffix_after_rhs_without_mutation: differ",
+    "2026-12-28T06:28:23.5015923Z zxsh-parity: native tests at b29303014216eda9e3ec3625f37d1b89d9003c34, against recorded linux-x86-64-musl outcomes: 18939 tests in 1338 files: 17421 passed as recorded, 354 skipped as recorded, 1072 unsupported, 87 differ, 0 in rejected files, 0 missing, 0 extra, 4 spurious",
+    "2026-12-28T06:28:23.5017060Z zxsh-parity: native cases needing environment: 1",
+    "2026-12-28T06:28:23.5017399Z zxsh-parity: native upstream races: 0; passed but excluded from ratchet: 0",
+    "2026-12-28T06:28:23.5017743Z zxsh-parity: native files slow in the reference: 0",
+    "2026-12-28T06:28:23.5018059Z zxsh-parity: ratchet: 17774 ids in the baseline, 0 lost, 1 new",
+    "2026-12-28T06:56:10.7264935Z zxsh-parity: frontier: 1338 native files; files by gap count (11 means 11 or more): 0: 1069, 1: 187, 2: 36, 3: 21, 4: 4, 5: 6, 6: 3, 7: 1, 8: 1, 9: 3, 11: 7",
+    "2026-12-28T06:56:10.7268765Z zxsh-parity: frontier: 1307 check clean (baseline 1307); 583 gaps in total (baseline 583); 0 files fewer, 0 files more",
+    "2026-12-28T06:56:10.7269411Z zxsh-parity: frontier: 1006 files with all tests passed",
+    "2026-12-28T06:57:46.3184101Z Buildlib 27b1edeac487e88a971552f7f458ea6c3d38c63a: 579 of 579 native test cases and 10 of 10 commands match.",
+    "2026-12-28T06:57:46.3185017Z GONE: command stage-xsh-release now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3185809Z GONE: test src/buildlib/xsh/c_build_test.xsh now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3186653Z GONE: test src/buildlib/xsh/safe_extract_test.xsh::test_a_link_that_escapes_once_another_is_removed_is_removed_too now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3187520Z GONE: test src/buildlib/xsh/safe_extract_test.xsh::test_a_refused_archive_leaves_no_chained_link_out_of_the_destination now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3188417Z GONE: test src/buildlib/xsh/safe_extract_test.xsh::test_an_archive_cannot_lead_an_existing_link_out_of_the_destination now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3189260Z GONE: test src/buildlib/xsh/safe_extract_test.xsh::test_chained_symlinks_cannot_leave_the_destination now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3190322Z GONE: test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_deeper_than_the_open_file_limit now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3191213Z GONE: test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_from_a_destination_that_is_a_symlink now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3192063Z GONE: test src/buildlib/xsh/safe_extract_test.xsh::test_removing_an_escaping_link_touches_nothing_outside now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3192882Z GONE: test src/buildlib/xsh/tool_install_test.xsh::test_install_follows_link_chains_when_checking_containment now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3193547Z GONE: test tests/xsh/bootstrap_test.xsh now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3194056Z GONE: test tests/xsh/package_test.xsh now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3194718Z GONE: test tests/xsh/tasks_test.xsh::test_an_interrupt_stops_the_running_step_starts_no_other_and_is_reported now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3195557Z GONE: test tests/xsh/zxsh_test.xsh::test_compare_accepts_equal_runtimes_and_reports_a_stale_entry now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3196336Z GONE: test tests/xsh/zxsh_test.xsh::test_compare_names_each_new_difference_and_passes_listed_ones now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3197053Z GONE: test tests/xsh/zxsh_test.xsh::test_compare_refuses_an_unexplained_entry now matches; remove it from scripts/zxsh-differences.txt",
+    "2026-12-28T06:57:46.3273967Z Buildlib 27b1edeac487e88a971552f7f458ea6c3d38c63a: 579 of 579 native test cases and 10 of 10 commands match.",
+    "2026-12-28T07:01:32.5741773Z Repomod: all 1396 pinned cases passed",
+    "2026-12-28T07:01:33.1672537Z artifact-admission\t0",
+    "2026-12-28T07:01:33.1672793Z native\t1",
+    "2026-12-28T07:01:33.1672988Z frontier\t0",
+    "2026-12-28T07:01:33.1673166Z workflow-lint\t0",
+    "2026-12-28T07:01:33.1673353Z buildlib\t0",
+    "2026-12-28T07:01:33.1673544Z repomod\t0",
+    "2026-12-28T07:01:33.8256816Z ##[error]The path for one of the files in artifact is not valid: /gate-receipts/frontier/20261228T062825Z-frontier-262129/core__tests__test-btop-cli.xsh::test_btop_headless_replay_syscall_trace_has_no_child_or_sleep/candidate.json. Contains the following character:  Colon :"
+  ]
+}
