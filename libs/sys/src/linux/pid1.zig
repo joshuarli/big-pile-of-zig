@@ -376,8 +376,8 @@ test "pid1 wait scheduler bounded poll and recheck retain exact ordering" {
         &.{ .check, .drain, .signal, .clock, .wait, .check, .drain, .signal, .clock, .wait, .check, .drain, .signal, .clock, .wait },
         &.{ 100, 51, 0 },
     );
-    try expectWait(&.{ .{ .elapsed_ns = 99_999_999, .wake = .ready } }, 100_000_000, .poll, &.{ .check, .drain, .signal, .clock, .wait }, &.{1});
-    try expectWait(&.{ .{ .wake = .ready } }, null, .poll, &.{ .check, .drain, .signal, .wait }, &.{100});
+    try expectWait(&.{.{ .elapsed_ns = 99_999_999, .wake = .ready }}, 100_000_000, .poll, &.{ .check, .drain, .signal, .clock, .wait }, &.{1});
+    try expectWait(&.{.{ .wake = .ready }}, null, .poll, &.{ .check, .drain, .signal, .wait }, &.{100});
 }
 
 test "pid1 wait scheduler stops on cancellation without further observations" {
