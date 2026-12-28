@@ -1,0 +1,51 @@
+name: BPOZ-314 source-bound loaded tee replay
+# Separate experiment on an owned disposable x86 hosted VM.
+on:
+  push:
+    branches: [proof/bpoz314-loaded-native]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz314-loaded-native
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  loaded:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          persist-credentials: false
+          path: reference
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35
+          sparse-checkout: apps/zxsh/compat
+      - name: Download exact source-built products
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18023654482/zip" > "$RUNNER_TEMP/candidate.zip"
+      - name: Run exact four-CPU 40-worker 30-hog cohorts
+        run: |
+          bash driver/.github/proof/bpoz314-loaded.sh "$PWD/driver" "$PWD/reference" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/bpoz314-evidence"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz314-b293-loaded-native
+          path: ${{ runner.temp }}/bpoz314-evidence/
+          if-no-files-found: error
