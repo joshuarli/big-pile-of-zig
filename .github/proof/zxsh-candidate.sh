@@ -243,8 +243,9 @@ jq -n --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     # Early artifact has actually passed the same ELF/musl checks used by
     # the native fixture gate, even before native semantic qualification.
     docker exec --user 1000:1000 --workdir "$PWD" "$ZXSH_PARITY_FIXTURE_CONTAINER" \
-        python3.15 -I -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from zxsh_native import require_musl, require_static_linux; require_musl(Path(sys.argv[1])); require_musl(Path(sys.argv[2])); require_static_linux(Path(sys.argv[3])); print("static Linux x86-64; zxsh and zxsht musl verified")' \
+        python3.15 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from zxsh_native import require_musl, require_static_linux; require_musl(Path(sys.argv[1])); require_musl(Path(sys.argv[2])); require_static_linux(Path(sys.argv[3])); print("static Linux x86-64; zxsh and zxsht musl verified")' \
         "$bin/zxsh" "$bin/zxsht" "$bin/xsh-test-helper" >"$evidence/product-abi.log" 2>&1
+    test -z "$(git status --porcelain --untracked-files=all)"
     exit 0
 fi
 

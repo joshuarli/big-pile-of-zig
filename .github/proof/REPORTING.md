@@ -123,3 +123,14 @@ runner and the aggregate. This is the reviewed-source proposal; original
 canonical main and #198 remain unchanged. The coordinator must verify the
 final source and explicitly authorize moving the activation ref. No
 activation from this draft branch.
+
+### Prepare bytecode hygiene
+
+The native source gate and inventory scripts explicitly disable Python
+bytecode. The separate early ABI check imports `zxsh_native` directly,
+so it also passes Python's `-B` flag. It then checks the exact source
+checkout is still clean before succeeding. This prevents generated
+`scripts/__pycache__` from contaminating the source-bound gate phase.
+No source candidate, reference, product flags or gate semantics changed.
+The already-started proof run retains its original workflow/behavior;
+a dirty-source refusal must be recorded as such, never bypassed.
