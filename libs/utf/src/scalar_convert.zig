@@ -23,7 +23,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
-const Endian = std.builtin.Endian;
+const Endian = std.lang.Endian;
 const result = @import("result.zig");
 const Error = result.Error;
 const ConvertResult = result.ConvertResult;
@@ -83,14 +83,14 @@ inline fn decodeUtf8(src: []const u8, i: usize) Char {
 inline fn decodeValidUtf8(src: []const u8, i: usize) Char {
     const lead: u32 = src[i];
     if (lead < 0x80) return .{ .cp = lead, .len = 1 };
-    if (lead < 0xE0) return .{ .cp = (lead & 0x1F) << 6 | (src[i + 1] & 0x3F), .len = 2 };
+    if (lead < 0xE0) return .{ .cp = ((lead & 0x1F) << 6) | (src[i + 1] & 0x3F), .len = 2 };
     if (lead < 0xF0) return .{
-        .cp = (lead & 0x0F) << 12 | @as(u32, src[i + 1] & 0x3F) << 6 | (src[i + 2] & 0x3F),
+        .cp = ((lead & 0x0F) << 12) | (@as(u32, src[i + 1] & 0x3F) << 6) | (src[i + 2] & 0x3F),
         .len = 3,
     };
     return .{
-        .cp = (lead & 0x07) << 18 | @as(u32, src[i + 1] & 0x3F) << 12 |
-            @as(u32, src[i + 2] & 0x3F) << 6 | (src[i + 3] & 0x3F),
+        .cp = ((lead & 0x07) << 18) | (@as(u32, src[i + 1] & 0x3F) << 12) |
+            (@as(u32, src[i + 2] & 0x3F) << 6) | (src[i + 3] & 0x3F),
         .len = 4,
     };
 }
@@ -103,14 +103,14 @@ inline fn decodeUtf16(comptime e: Endian, src: []const u16, i: usize) Char {
     if (w >= 0xDC00 or i + 1 >= src.len) return .{ .err = .surrogate };
     const next = swap16(e, src[i + 1]);
     if (next & 0xFC00 != 0xDC00) return .{ .err = .surrogate };
-    return .{ .cp = 0x10000 + ((@as(u32, w) - 0xD800) << 10 | (next - 0xDC00)), .len = 2 };
+    return .{ .cp = 0x10000 + (((@as(u32, w) - 0xD800) << 10) | (next - 0xDC00)), .len = 2 };
 }
 
 inline fn decodeValidUtf16(comptime e: Endian, src: []const u16, i: usize) Char {
     const w = swap16(e, src[i]);
     if (w & 0xF800 != 0xD800) return .{ .cp = w, .len = 1 };
     const next = swap16(e, src[i + 1]);
-    return .{ .cp = 0x10000 + ((@as(u32, w) - 0xD800) << 10 | (next - 0xDC00)), .len = 2 };
+    return .{ .cp = 0x10000 + (((@as(u32, w) - 0xD800) << 10) | (next - 0xDC00)), .len = 2 };
 }
 
 inline fn checkUtf32(cp: u32) Error {
@@ -132,17 +132,17 @@ inline fn encodeUtf8(cp: u32, dst: []u8, o: usize) usize {
         return 1;
     }
     if (cp < 0x800) {
-        dst[o] = @intCast(0xC0 | cp >> 6);
+        dst[o] = @intCast(0xC0 | (cp >> 6));
         dst[o + 1] = @intCast(0x80 | (cp & 0x3F));
         return 2;
     }
     if (cp < 0x10000) {
-        dst[o] = @intCast(0xE0 | cp >> 12);
+        dst[o] = @intCast(0xE0 | (cp >> 12));
         dst[o + 1] = @intCast(0x80 | ((cp >> 6) & 0x3F));
         dst[o + 2] = @intCast(0x80 | (cp & 0x3F));
         return 3;
     }
-    dst[o] = @intCast(0xF0 | cp >> 18);
+    dst[o] = @intCast(0xF0 | (cp >> 18));
     dst[o + 1] = @intCast(0x80 | ((cp >> 12) & 0x3F));
     dst[o + 2] = @intCast(0x80 | ((cp >> 6) & 0x3F));
     dst[o + 3] = @intCast(0x80 | (cp & 0x3F));
@@ -155,7 +155,7 @@ inline fn encodeUtf16(comptime e: Endian, cp: u32, dst: []u16, o: usize) usize {
         return 1;
     }
     const v = cp - 0x10000;
-    dst[o] = swap16(e, @intCast(0xD800 | v >> 10));
+    dst[o] = swap16(e, @intCast(0xD800 | (v >> 10)));
     dst[o + 1] = swap16(e, @intCast(0xDC00 | (v & 0x3FF)));
     return 2;
 }
@@ -674,7 +674,7 @@ test "the replacing conversion matches std.unicode.fmtUtf8 on random bytes" {
         const s = src[0..r.uintAtMost(usize, src.len)];
         for (s) |*b| b.* = pool[r.uintLessThan(usize, pool.len)];
         const n = utf8ToUtf32Replacing(s, &got);
-        const want = try std.fmt.bufPrint(&text, "{f}", .{std.unicode.fmtUtf8(s)});
+        const want = try std.mem.print(&text, "{f}", .{std.unicode.fmtUtf8(s)});
         var it = std.unicode.Utf8View.initUnchecked(want).iterator();
         for (got[0..n]) |cp| try testing.expectEqual(cp, it.nextCodepoint() orelse return error.TooLong);
         try testing.expectEqual(null, it.nextCodepoint());

@@ -8,7 +8,6 @@ const std = @import("std");
 const testing = std.testing;
 
 const atoi_mod = @import("fmt/atoi.zig");
-const static_map = @import("static_map.zig");
 
 pub const atoi = atoi_mod.atoi;
 pub const atoiUnchecked = atoi_mod.atoiUnchecked;
@@ -67,7 +66,7 @@ test "comptimeHex: a long literal" {
 /// `T`, `TRUE`, `true`, `True`, and the same set for false. Returns null for
 /// anything else.
 pub fn parseBool(raw: []const u8) ?bool {
-    return static_map.String(bool, .{
+    return std.StaticStringMap(bool).initComptime(.{
         .{ "true", true },
         .{ "TRUE", true },
         .{ "True", true },

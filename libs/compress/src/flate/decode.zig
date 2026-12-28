@@ -353,7 +353,7 @@ pub fn HuffmanDecoder(
                         const head: u16 = @truncate(self.lookup[index]);
                         const next = if (head == 0xFFFF) chain_end else (head >> 4) & symbol_mask;
                         self.chain[symbol] = .{ .wire = wire, .len = l, .next = next };
-                        self.lookup[index] = symbol << 4 | fast.exceptional(kind);
+                        self.lookup[index] = (symbol << 4) | fast.exceptional(kind);
                     }
                 }
             }
@@ -447,7 +447,7 @@ pub const fast = struct {
 
     /// The entry for a code of `len` bits for `symbol`.
     pub fn entry(comptime kind: TreeKind, symbol: u16, len: u4) if (kind == .precode) u16 else u32 {
-        const low = symbol << 4 | len;
+        const low = (symbol << 4) | len;
         switch (kind) {
             .precode => return low,
             .literal_length => {
@@ -455,12 +455,12 @@ pub const fast = struct {
                 if (symbol == 256 or symbol > 285) return exceptional(kind) | low;
                 const i = symbol - 257;
                 const total: u32 = @as(u32, len) + length_extra[i];
-                return @as(u32, length_base[i]) << 21 | total << 16 | low;
+                return (@as(u32, length_base[i]) << 21) | (total << 16) | low;
             },
             .distance => {
                 if (symbol > 29) return exceptional(kind) | low;
                 const total: u32 = @as(u32, len) + distance_extra[symbol];
-                return @as(u32, distance_base[symbol]) << 16 | total << 9 | low;
+                return (@as(u32, distance_base[symbol]) << 16) | (total << 9) | low;
             },
         }
     }

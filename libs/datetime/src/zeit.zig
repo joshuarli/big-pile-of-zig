@@ -27,7 +27,6 @@ const ns_per_day = std.time.ns_per_day;
 const s_per_min = std.time.s_per_min;
 const s_per_hour = std.time.s_per_hour;
 const s_per_day = std.time.s_per_day;
-const days_per_era = 365 * 400 + 97;
 
 pub const utc: TimeZone = .{ .fixed = .{
     .name = "UTC",
@@ -346,8 +345,7 @@ test "instantFromText" {
     } };
     // ^ not a real TZ but close enough (only offset matters here)
     const round_trip_instant = try instantFromText(.iso8601, original_text, &original_tz);
-    const round_trip_text = try std.fmt.allocPrint(
-        std.testing.allocator,
+    const round_trip_text = try std.testing.allocator.print(
         "{f}",
         .{round_trip_instant.time().timeFmt(.strftime, "%Y-%m-%dT%H:%M:%S%z")},
     );
@@ -690,7 +688,7 @@ pub const Time = struct {
                     }
                 },
                 .month_or_ordinal => {
-                    const token_end = std.mem.indexOfAnyPos(u8, iso, i, "- T") orelse iso.len;
+                    const token_end = std.mem.findAnyPos(u8, iso, i, "- T") orelse iso.len;
                     const token = digitsAt(iso, i, token_end - i) orelse return error.InvalidISO8601;
                     switch (token_end - i) {
                         2 => {
@@ -764,7 +762,7 @@ pub const Time = struct {
                         },
                         '.' => {
                             i += 1;
-                            const frac_end = std.mem.indexOfAnyPos(u8, iso, i, "Z+-") orelse iso.len;
+                            const frac_end = std.mem.findAnyPos(u8, iso, i, "Z+-") orelse iso.len;
                             if (frac_end == i) return error.InvalidISO8601;
                             // A time keeps nine digits
                             var nanos: u32 = 0;
@@ -774,7 +772,7 @@ pub const Time = struct {
                             }
                             for (@min(frac_end - i, 9)..9) |_| nanos *= 10;
                             time.millisecond = @intCast(nanos / ns_per_ms);
-                            time.microsecond = @intCast(nanos / ns_per_us % 1000);
+                            time.microsecond = @intCast((nanos / ns_per_us) % 1000);
                             time.nanosecond = @intCast(nanos % 1000);
                             i = frac_end;
                         },
@@ -1079,7 +1077,7 @@ pub const Time = struct {
             };
             for (tests) |t| {
                 var buf: [64]u8 = undefined;
-                const rfc5322_str = std.fmt.bufPrint(&buf, "Thu, 13 Feb 1969 23:32:54 {s}", .{t.name}) catch unreachable;
+                const rfc5322_str = std.mem.print(&buf, "Thu, 13 Feb 1969 23:32:54 {s}", .{t.name}) catch unreachable;
                 const time = try Time.fromRFC5322(rfc5322_str);
                 try std.testing.expectEqual(1969, time.year);
                 try std.testing.expectEqual(.feb, time.month);
@@ -1119,7 +1117,7 @@ pub const Time = struct {
 
         // The day follows the name of the weekday
         while (i < text.len and !std.ascii.isDigit(text[i])) : (i += 1) {}
-        const day_end = std.mem.indexOfScalarPos(u8, text, i, ' ') orelse return error.InvalidFormat;
+        const day_end = std.mem.findScalarPos(u8, text, i, ' ') orelse return error.InvalidFormat;
         if (day_end - i > 2) return error.InvalidFormat;
         const day = digitsAt(text, i, day_end - i);
         i = day_end + 1;
@@ -1136,7 +1134,7 @@ pub const Time = struct {
         i += 4;
 
         while (i < text.len and !std.ascii.isDigit(text[i])) : (i += 1) {}
-        const hour_end = std.mem.indexOfScalarPos(u8, text, i, ':') orelse return error.InvalidFormat;
+        const hour_end = std.mem.findScalarPos(u8, text, i, ':') orelse return error.InvalidFormat;
         if (hour_end == i or hour_end - i > 2) return error.InvalidFormat;
         time.hour = clockField(u5, digitsAt(text, i, hour_end - i), 23) orelse return error.InvalidFormat;
         i = hour_end + 1;
@@ -1149,9 +1147,9 @@ pub const Time = struct {
 
     test "malformed dates are errors" {
         for ([_][]const u8{
-            "20241234567890", "2024-00-10", "2024-13-01", "2024-02-30", "2023-02-29",  "2024-000",      "2023-366",      "2024-1",
-            "2024-02-1",  "20240010",   "2024-02-12T24", "2024-02-12T1", "2024-02-12T11:60", "2024-02-12T11:5", "2024-02-12T11:22:",
-            "2024-02-12T11:22:61", "2024-02-12T11:22:33.", "2024-02-12T11:22:33.x", "2024-02-12T11:22:33+", "2024-02-12T11:22:33+1", "2024-02-12T11:22:33+01:6", "+123-01-01",
+            "20241234567890",       "2024-00-10",            "2024-13-01",           "2024-02-30",            "2023-02-29",               "2024-000",        "2023-366",          "2024-1",
+            "2024-02-1",            "20240010",              "2024-02-12T24",        "2024-02-12T1",          "2024-02-12T11:60",         "2024-02-12T11:5", "2024-02-12T11:22:", "2024-02-12T11:22:61",
+            "2024-02-12T11:22:33.", "2024-02-12T11:22:33.x", "2024-02-12T11:22:33+", "2024-02-12T11:22:33+1", "2024-02-12T11:22:33+01:6", "+123-01-01",
         }) |text| {
             try std.testing.expectError(error.InvalidISO8601, Time.fromISO8601(text));
         }
@@ -1164,7 +1162,7 @@ pub const Time = struct {
             try std.testing.expectError(error.InvalidFormat, Time.fromRFC1123(header[0..length]));
         }
         for ([_][]const u8{
-            "31 Feb 1969 23:32:54 GMT", "0 Feb 1969 23:32:54 GMT", "13 Feb 1969 24:32:54 GMT",
+            "31 Feb 1969 23:32:54 GMT", "0 Feb 1969 23:32:54 GMT",  "13 Feb 1969 24:32:54 GMT",
             "13 Feb 1969 23:60:54 GMT", "13 Feb 1969 23:32:61 GMT", "13 Feb 1969 :32:54 GMT",
         }) |text| {
             try std.testing.expectError(error.InvalidFormat, Time.fromRFC5322(text));
@@ -1206,7 +1204,7 @@ pub const Time = struct {
             .rfc3339 => {
                 if (self.year < 0) return error.InvalidTime;
                 if (self.offset == 0)
-                    return std.fmt.bufPrint(
+                    return std.mem.print(
                         buf,
                         "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}Z",
                         .{
@@ -1223,7 +1221,7 @@ pub const Time = struct {
                     const h = @divFloor(@abs(self.offset), s_per_hour);
                     const min = @divFloor(@abs(self.offset) - h * s_per_hour, s_per_min);
                     const sign: u8 = if (self.offset > 0) '+' else '-';
-                    return std.fmt.bufPrint(
+                    return std.mem.print(
                         buf,
                         "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}{c}{d:0>2}:{d:0>2}",
                         .{
@@ -1244,7 +1242,7 @@ pub const Time = struct {
             .rfc3339Nano => {
                 if (self.year < 0) return error.InvalidTime;
                 if (self.offset == 0)
-                    return std.fmt.bufPrint(
+                    return std.mem.print(
                         buf,
                         "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}{d:0>3}{d:0>3}Z",
                         .{
@@ -1263,7 +1261,7 @@ pub const Time = struct {
                     const h = @divFloor(@abs(self.offset), s_per_hour);
                     const min = @divFloor(@abs(self.offset) - h * s_per_hour, s_per_min);
                     const sign: u8 = if (self.offset > 0) '+' else '-';
-                    return std.fmt.bufPrint(
+                    return std.mem.print(
                         buf,
                         "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}{d:0>3}{d:0>3}{c}{d:0>2}:{d:0>2}",
                         .{
@@ -1295,7 +1293,7 @@ pub const Time = struct {
         };
     }
 
-    const TimeFmt = struct {
+    pub const TimeFmt = struct {
         time: Time,
         kind: FmtKind,
         str: []const u8,
@@ -1314,7 +1312,7 @@ pub const Time = struct {
         var i: usize = 0;
         while (i < fmt.len) {
             const last = i;
-            i = std.mem.indexOfScalarPos(u8, fmt, i, '%') orelse {
+            i = std.mem.findScalarPos(u8, fmt, i, '%') orelse {
                 try writer.writeAll(fmt[i..]);
                 i = fmt.len;
                 break;
@@ -1347,7 +1345,7 @@ pub const Time = struct {
                     if (self.year > 9999 or self.year < -9999) return error.Overflow;
                     var buf: [5]u8 = undefined;
                     // year is an i64, which gets printed with a + or a -
-                    _ = try std.fmt.bufPrint(&buf, "{d:0>4}", .{self.year});
+                    _ = try std.mem.print(&buf, "{d:0>4}", .{self.year});
                     try writer.writeAll(buf[1..3]);
                 },
                 'd' => try writer.print("{d:0>2}", .{self.day}),
@@ -1458,7 +1456,7 @@ pub const Time = struct {
                 'X' => try self.strftime(writer, "%H:%M:%S"),
                 'y' => {
                     var buf: [16]u8 = undefined;
-                    _ = try std.fmt.bufPrint(&buf, "{d:0>16}", .{self.year});
+                    _ = try std.mem.print(&buf, "{d:0>16}", .{self.year});
                     try writer.writeAll(buf[14..16]);
                 },
                 'Y' => try writer.print("{d}", .{self.year}),
@@ -1543,7 +1541,7 @@ pub const Time = struct {
                         '5' => try writer.print("{d:0>2}", .{self.second}),
                         '6' => {
                             var buf: [16]u8 = undefined;
-                            _ = try std.fmt.bufPrint(&buf, "{d:0>16}", .{self.year});
+                            _ = try std.mem.print(&buf, "{d:0>16}", .{self.year});
                             try writer.writeAll(buf[14..16]);
                         },
                         else => {
@@ -1689,7 +1687,7 @@ pub const Time = struct {
                             i += j + n;
 
                             var buf: [9]u8 = undefined;
-                            const str = try std.fmt.bufPrint(
+                            const str = try std.mem.print(
                                 &buf,
                                 "{d:0>3}{d:0>3}{d:0>3}",
                                 .{ self.millisecond, self.microsecond, self.nanosecond },
@@ -1709,7 +1707,7 @@ pub const Time = struct {
                             i += j + n;
 
                             var buf: [9]u8 = undefined;
-                            const str = try std.fmt.bufPrint(
+                            const str = try std.mem.print(
                                 &buf,
                                 "{d:0>3}{d:0>3}{d:0>3}",
                                 .{ self.millisecond, self.microsecond, self.nanosecond },
@@ -1879,14 +1877,14 @@ pub fn civilFromDays(days: Days) Date {
 
     // Adjust for 100/400 leap year rule, reverse day count
     const rev: u64 = d_shift -% @as(u64, @bitCast(@as(i64, days)));
-    const cen: u64 = @truncate(@as(u128, c1) * rev >> 64);
+    const cen: u64 = @truncate((@as(u128, c1) * rev) >> 64);
     const jul: u64 = rev +% cen -% cen / 4;
 
     // Determine year and year-part
     const num: u128 = @as(u128, c2) * jul;
     const yrs: u64 = y_shift -% @as(u64, @truncate(num >> 64));
     const low: u64 = @truncate(num);
-    const ypt: u64 = @truncate(@as(u128, 24451 * scale) * low >> 64);
+    const ypt: u64 = @truncate((@as(u128, 24451 * scale) * low) >> 64);
 
     // Year-modulo-bitshift for leap years
     const bump: u64, const shift: u64, const month: u64 = if (is_arm) blk: {
@@ -1902,7 +1900,7 @@ pub fn civilFromDays(days: Days) Date {
     };
 
     const n: u64 = (yrs % 4) * (16 * scale) +% shift -% ypt;
-    const day: u64 = @truncate(@as(u128, c3) * (n % (2048 * scale)) >> 64);
+    const day: u64 = @truncate((@as(u128, c3) * (n % (2048 * scale))) >> 64);
 
     return .{
         .year = @intCast(@as(i64, @bitCast(yrs)) + @as(i64, @intCast(bump))),
@@ -2181,7 +2179,7 @@ test "Time.timeFmt" {
 }
 
 test Instant {
-    // ziglint-ignore: Z022 -- donor test binds @This() to the module under test.
+    // Donor test binds @This() to the module under test.
     const zeit = @This();
 
     const alloc = std.testing.allocator;

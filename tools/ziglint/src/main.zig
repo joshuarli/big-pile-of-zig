@@ -44,6 +44,7 @@ pub fn main(init: std.process.Init) !u8 {
     var stderr_buf: [4096]u8 = undefined;
     var stderr_writer = stderr_file.writer(io, &stderr_buf);
     const stderr = &stderr_writer.interface;
+    // ziglint-ignore: Z026 -- there is nowhere left to report a lost stderr
     defer stderr.flush() catch {};
 
     // `initAllocator`, not `init`: this ships a Windows build, and the
@@ -82,7 +83,7 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
 
-    const zig_lib_path = config.zig_lib_path orelse detectZigLibPath(allocator, io, stderr) catch null;
+    const zig_lib_path = (config.zig_lib_path orelse detectZigLibPath(allocator, io, stderr)) catch null;
 
     const total_timer = timerStart(io, config.verbose);
 
@@ -176,7 +177,7 @@ fn parseArgs(allocator: Allocator, args: *cli.Args, writer: *Io.Writer) !Config 
                 try named_imports.append(allocator, mapping);
             } else if (opt.is("only", null)) {
                 const raw = args.takeValue(opt) orelse {
-                    try writer.writeAll("error: --only requires a rule code (e.g., Z001)\n");
+                    try writer.writeAll("error: --only requires a rule code (e.g., Z011)\n");
                     return error.InvalidArgs;
                 };
                 const rule = parseRuleCode(raw) orelse {
@@ -186,7 +187,7 @@ fn parseArgs(allocator: Allocator, args: *cli.Args, writer: *Io.Writer) !Config 
                 try only_rules.append(allocator, rule);
             } else if (opt.is("ignore", null)) {
                 const raw = args.takeValue(opt) orelse {
-                    try writer.writeAll("error: --ignore requires a rule code (e.g., Z001)\n");
+                    try writer.writeAll("error: --ignore requires a rule code (e.g., Z011)\n");
                     return error.InvalidArgs;
                 };
                 const rule = parseRuleCode(raw) orelse {
@@ -196,7 +197,7 @@ fn parseArgs(allocator: Allocator, args: *cli.Args, writer: *Io.Writer) !Config 
                 try ignored_rules.append(allocator, rule);
             } else if (opt.is("explain", null)) {
                 const raw = args.takeValue(opt) orelse {
-                    try writer.writeAll("error: --explain requires a rule code (e.g., Z024)\n");
+                    try writer.writeAll("error: --explain requires a rule code (e.g., Z026)\n");
                     return error.InvalidArgs;
                 };
                 config.explain_rule = parseRuleCode(raw) orelse {
@@ -333,10 +334,10 @@ fn lintDirectory(allocator: Allocator, io: Io, path: []const u8, zig_lib_path: ?
     while (true) {
         // A failed `next` used to end the walk silently, which reports success
         // for the files it never reached.
-        const entry = walker.next(io) catch |err| {
+        const entry = (walker.next(io) catch |err| {
             try writer.print("error: cannot walk directory '{s}': {}\n", .{ path, err });
             return 1;
-        } orelse break;
+        }) orelse break;
         if (shouldSkip(entry.path, gitignore)) continue;
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
@@ -521,7 +522,6 @@ fn lintFileSimple(allocator: Allocator, io: Io, path: []const u8, config: *const
 
     var linter: Linter = .init(allocator, source, path, &config.file_config);
     defer linter.deinit();
-    linter.io = io;
     linter.lint();
     return writeDiagnostics(linter.diagnostics.items, config, use_color, project_root, writer);
 }
@@ -537,10 +537,6 @@ fn lintFileWithGraph(allocator: Allocator, io: Io, path: []const u8, graph: *Mod
 
     var linter: Linter = .initWithSemantics(allocator, mod.source, mod.path, resolver, mod.path, &config.file_config);
     defer linter.deinit();
-
-    linter.io = io;
-    linter.verbose = config.verbose;
-    linter.use_color = use_color;
 
     const timer = timerStart(io, config.verbose);
     linter.lint();
@@ -620,13 +616,13 @@ fn printRuleHelp(io: Io, config: *const Config, environ_map: *const std.process.
     var buf: [8192]u8 = undefined;
     var writer = stdout_file.writer(io, &buf);
     const out = &writer.interface;
-    defer out.flush() catch {};
 
     if (config.explain_rule) |rule| {
         try explain.printRule(out, rule, &config.file_config, use_color);
     } else {
         try explain.printIndex(out, use_color);
     }
+    try out.flush();
 
     return 0;
 }
@@ -638,11 +634,11 @@ fn printUsage(writer: *Io.Writer) !void {
         \\Lint Zig source files for style and correctness issues.
         \\
         \\Options:
-        \\  --explain <rule>      Print documentation for a rule (e.g., Z024).
+        \\  --explain <rule>      Print documentation for a rule (e.g., Z026).
         \\  --list-rules          List all rules with their titles.
-        \\  --only <rule>         Lint only this rule (e.g., Z001). Can be repeated.
+        \\  --only <rule>         Lint only this rule (e.g., Z011). Can be repeated.
         \\                        Runs the rule even if the config disables it.
-        \\  --ignore <rule>       Ignore a rule (e.g., Z001). Can be repeated.
+        \\  --ignore <rule>       Ignore a rule (e.g., Z011). Can be repeated.
         \\  --fix                 Apply the fixes rules offer, then report what is left.
         \\                        Only rewrites a file whose result still parses.
         \\  --zig-lib-path <path> Override the path to the Zig standard library.
@@ -719,10 +715,10 @@ test "parseLibDirFromZigEnv: missing field" {
 test "--explain parses a rule code" {
     var buf: [256]u8 = undefined;
     var writer = Io.Writer.fixed(&buf);
-    var args = cli.Args.fromSlice(&.{ "--explain", "Z024" });
+    var args = cli.Args.fromSlice(&.{ "--explain", "Z026" });
     const config = try parseArgs(testing.allocator, &args, &writer);
 
-    try testing.expectEqual(rules.Rule.Z024, config.explain_rule.?);
+    try testing.expectEqual(rules.Rule.Z026, config.explain_rule.?);
     try testing.expect(!config.list_rules);
 }
 
@@ -764,25 +760,59 @@ test "--list-rules sets the flag" {
 
 test "applyOnlyRules enables selected rules" {
     var config: Config = .{
-        .only_rules = &.{ .Z001, .Z033 },
+        .only_rules = &.{ .Z005, .Z007 },
     };
 
     applyOnlyRules(&config);
 
-    try testing.expect(config.file_config.isRuleEnabled(.Z001));
-    try testing.expect(config.file_config.isRuleEnabled(.Z033));
-    try testing.expect(!config.file_config.isRuleEnabled(.Z002));
+    try testing.expect(config.file_config.isRuleEnabled(.Z005));
+    try testing.expect(config.file_config.isRuleEnabled(.Z007));
+    try testing.expect(!config.file_config.isRuleEnabled(.Z009));
 }
 
 test "applyOnlyRules keeps ignore precedence" {
     var config: Config = .{
-        .only_rules = &.{ .Z001, .Z002 },
-        .ignored_rules = &.{.Z002},
+        .only_rules = &.{ .Z005, .Z009 },
+        .ignored_rules = &.{.Z009},
     };
 
     applyOnlyRules(&config);
 
-    try testing.expect(config.file_config.isRuleEnabled(.Z001));
-    try testing.expect(!config.file_config.isRuleEnabled(.Z002));
+    try testing.expect(config.file_config.isRuleEnabled(.Z005));
+    try testing.expect(!config.file_config.isRuleEnabled(.Z009));
     try testing.expect(!config.file_config.isRuleEnabled(.Z003));
+}
+
+test "Z011 reads the deprecations of the pinned std" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var output: Io.Writer.Allocating = .init(arena);
+    const zig_lib_path = (try detectZigLibPath(arena, testing.io, &output.writer)).?;
+
+    // A name that std drops or stops deprecating leaves this list; its
+    // successor joins it.
+    const deprecated = [_][]const u8{
+        "std.mem.indexOf",
+        "std.fs.path",
+        "std.fmt.allocPrint",
+        "std.ArrayListUnmanaged",
+        "std.StaticBitSet",
+        "std.builtin",
+        "std.lang.OptimizeMode",
+    };
+    var tmp_dir = testing.tmpDir(.{});
+    defer tmp_dir.cleanup();
+    var source: Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("const std = @import(\"std\");\n");
+    for (deprecated, 0..) |name, i| try source.writer.print("pub const d{d} = {s};\n", .{ i, name });
+    try source.writer.writeAll("pub const current = std.mem.find;\n");
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source.written() });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", arena);
+
+    var config: Config = .{ .only_rules = &.{.Z011} };
+    applyOnlyRules(&config);
+    const count = try lintFile(arena, testing.io, path, zig_lib_path, &config, false, null, &output.writer);
+    errdefer print("{s}", .{output.written()});
+    try testing.expectEqual(deprecated.len, count);
 }

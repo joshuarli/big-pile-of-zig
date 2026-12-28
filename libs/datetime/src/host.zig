@@ -140,7 +140,7 @@ pub fn formatWidthMessage(alloc: std.mem.Allocator, fmt: []const u8) std.mem.All
             continue;
         }
         index += 1;
-        while (index < fmt.len and std.mem.indexOfScalar(u8, "_-0^#+", fmt[index]) != null) index += 1;
+        while (index < fmt.len and std.mem.findScalar(u8, "_-0^#+", fmt[index]) != null) index += 1;
         const width_start = index;
         while (index < fmt.len and std.ascii.isDigit(fmt[index])) index += 1;
         const width = fmt[width_start..index];
@@ -148,7 +148,7 @@ pub fn formatWidthMessage(alloc: std.mem.Allocator, fmt: []const u8) std.mem.All
             const value = std.fmt.parseInt(usize, width, 10) catch return null;
             if (value > format_limit) {
                 const specifier = if (index < fmt.len) fmt[index..@min(index + codepointLength(fmt[index..]), fmt.len)] else "?";
-                const message = try std.fmt.allocPrint(alloc, "format modifier width '{s}' is too large for specifier '%{s}'", .{ width, specifier });
+                const message = try alloc.print("format modifier width '{s}' is too large for specifier '%{s}'", .{ width, specifier });
                 return message;
             }
         }
@@ -166,7 +166,7 @@ pub fn formatWidthMessage(alloc: std.mem.Allocator, fmt: []const u8) std.mem.All
 
 fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []const u8, utc: bool) CalendarError![]u8 {
     if (fmt.len > format_limit) return error.FormatTooLarge;
-    if (std.mem.indexOfScalar(u8, fmt, 0) != null) return error.FormatContainsNul;
+    if (std.mem.findScalar(u8, fmt, 0) != null) return error.FormatContainsNul;
 
     var tm = try calendarTmSeconds(seconds, utc);
     var out: std.ArrayList(u8) = .empty;
@@ -186,7 +186,7 @@ fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []
 
         var flags: std.ArrayList(u8) = .empty;
         defer flags.deinit(alloc);
-        while (index < fmt.len and std.mem.indexOfScalar(u8, "_-0^#+", fmt[index]) != null) : (index += 1) {
+        while (index < fmt.len and std.mem.findScalar(u8, "_-0^#+", fmt[index]) != null) : (index += 1) {
             try flags.append(alloc, fmt[index]);
         }
 
@@ -232,9 +232,9 @@ fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []
             @memcpy(piece[0..kept], digits[0..kept]);
             @memset(piece[kept..], '0');
         } else if (std.mem.eql(u8, spec, "s") and colons == 0) {
-            piece = try std.fmt.allocPrint(alloc, "{d}", .{seconds});
+            piece = try alloc.print("{d}", .{seconds});
         } else if (std.mem.eql(u8, spec, "q") and colons == 0) {
-            piece = try std.fmt.allocPrint(alloc, "{d}", .{@divTrunc(tm.tm_mon, 3) + 1});
+            piece = try alloc.print("{d}", .{@divTrunc(tm.tm_mon, 3) + 1});
         } else if (std.mem.eql(u8, spec, "z") and colons == 0) {
             const offset = tm.tm_gmtoff;
             const sign: u8 = if (offset < 0) '-' else '+';
@@ -243,7 +243,7 @@ fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []
             defer alloc.free(hours);
             const minutes = try paddedDecimal(alloc, @mod(@divTrunc(magnitude, 60), 60), 2, '0');
             defer alloc.free(minutes);
-            piece = try std.fmt.allocPrint(alloc, "{c}{s}{s}", .{ sign, hours, minutes });
+            piece = try alloc.print("{c}{s}{s}", .{ sign, hours, minutes });
         } else if (std.mem.eql(u8, spec, "z") and colons >= 1 and colons <= 3) {
             const offset = tm.tm_gmtoff;
             const sign: u8 = if (offset < 0) '-' else '+';
@@ -255,17 +255,17 @@ fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []
             const seconds_part = try paddedDecimal(alloc, @mod(magnitude, 60), 2, '0');
             defer alloc.free(seconds_part);
             if (colons == 1) {
-                piece = try std.fmt.allocPrint(alloc, "{c}{s}:{s}", .{ sign, hours, minutes });
+                piece = try alloc.print("{c}{s}:{s}", .{ sign, hours, minutes });
             } else if (colons == 2 or @mod(magnitude, 60) != 0) {
-                piece = try std.fmt.allocPrint(alloc, "{c}{s}:{s}:{s}", .{ sign, hours, minutes, seconds_part });
+                piece = try alloc.print("{c}{s}:{s}:{s}", .{ sign, hours, minutes, seconds_part });
             } else if (@mod(magnitude, 3600) != 0) {
-                piece = try std.fmt.allocPrint(alloc, "{c}{s}:{s}", .{ sign, hours, minutes });
+                piece = try alloc.print("{c}{s}:{s}", .{ sign, hours, minutes });
             } else {
-                piece = try std.fmt.allocPrint(alloc, "{c}{s}", .{ sign, hours });
+                piece = try alloc.print("{c}{s}", .{ sign, hours });
             }
         } else if (colons >= 1) {
             piece = try alloc.dupe(u8, fmt[start..consumed_end]);
-        } else if (spec.len != 1 or std.mem.indexOfScalar(u8, "aAbBcCdDeFgGhHIjklmMnpPrRStTuUVwWxXyYzZ%+", spec[0]) == null) {
+        } else if (spec.len != 1 or std.mem.findScalar(u8, "aAbBcCdDeFgGhHIjklmMnpPrRStTuUVwWxXyYzZ%+", spec[0]) == null) {
             piece = try alloc.dupe(u8, fmt[start..consumed_end]);
         } else if (std.mem.eql(u8, spec, "P")) {
             const upper = try strftimePiece(alloc, &tm, "%p");
@@ -277,26 +277,26 @@ fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []
         } else if (std.mem.eql(u8, spec, "l")) {
             piece = try paddedDecimal(alloc, @mod(tm.tm_hour + 11, 12) + 1, 2, ' ');
         } else {
-            const directive = try std.fmt.allocPrint(alloc, "%{s}", .{spec});
+            const directive = try alloc.print("%{s}", .{spec});
             defer alloc.free(directive);
             piece = try strftimePiece(alloc, &tm, directive);
         }
         defer alloc.free(piece);
 
-        if (std.mem.indexOfScalar(u8, flags.items, '^') != null) {
+        if (std.mem.findScalar(u8, flags.items, '^') != null) {
             for (piece) |*byte| byte.* = std.ascii.toUpper(byte.*);
-        } else if (std.mem.indexOfScalar(u8, flags.items, '#') != null) {
+        } else if (std.mem.findScalar(u8, flags.items, '#') != null) {
             const lower = spec.len == 1 and (spec[0] == 'p' or spec[0] == 'P' or spec[0] == 'Z');
             for (piece) |*byte| byte.* = if (lower) std.ascii.toLower(byte.*) else std.ascii.toUpper(byte.*);
         }
 
         if (!std.mem.eql(u8, spec, "N") and colons == 0) {
-            const numeric = spec.len == 1 and std.mem.indexOfScalar(u8, "CdeGgHIkjlmMSuUVwWyYs q", spec[0]) != null;
+            const numeric = spec.len == 1 and std.mem.findScalar(u8, "CdeGgHIkjlmMSuUVwWyYs q", spec[0]) != null;
             var padding: ?u8 = null;
             var i = flags.items.len;
             while (i > 0) {
                 i -= 1;
-                if (std.mem.indexOfScalar(u8, "_-0+", flags.items[i]) != null) {
+                if (std.mem.findScalar(u8, "_-0+", flags.items[i]) != null) {
                     padding = flags.items[i];
                     break;
                 }
@@ -361,7 +361,7 @@ fn appendPadTo(target: []u8, piece: []const u8, width: usize, pad: u8) !void {
 }
 
 pub fn paddedDecimal(alloc: std.mem.Allocator, value: i64, width: usize, pad: u8) CalendarError![]u8 {
-    const digits = try std.fmt.allocPrint(alloc, "{d}", .{value});
+    const digits = try alloc.print("{d}", .{value});
     defer alloc.free(digits);
     const result = try alloc.alloc(u8, @max(width, digits.len));
     errdefer alloc.free(result);

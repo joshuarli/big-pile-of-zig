@@ -407,7 +407,7 @@ test "C.2.4: an indexed field borrows nothing and returns a copy (RFC 7541 §6.1
     try expectFields(headers, &.{.{ .name = ":method", .value = "GET" }});
     try testing.expect(!flags[0]);
     try testing.expect(decoder.table.isEmpty());
-    try testing.expect(std.mem.startsWith(u8, headers.items[0].name, ":method"));
+    try testing.expectStringStartsWith(headers.items[0].name, ":method");
     try testing.expectEqual(
         @intFromPtr(&out_bytes),
         @intFromPtr(headers.items[0].name.ptr),

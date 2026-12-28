@@ -98,7 +98,7 @@ pub fn flgFor(level: Level, fdict: bool) u8 {
         else => 3,
     };
     const fdict_bit: u8 = if (fdict) decode.flg_fdict else 0;
-    return flevel << 6 | fdict_bit | fcheck(flevel, fdict);
+    return (flevel << 6) | fdict_bit | fcheck(flevel, fdict);
 }
 
 /// The minimal FCHECK for `flevel` and `fdict`: `(31 - r) % 31` with `r` the

@@ -130,10 +130,10 @@ pub const Decoder = struct {
                     const k: u6 = @intCast((63 - nbits) / 8);
                     if (old) {
                         const w = std.mem.readInt(u64, avail[0..8], .little);
-                        bits |= (w & ((@as(u64, 1) << 8 * k) - 1)) << @intCast(nbits);
+                        bits |= (w & ((@as(u64, 1) << (8 * k)) - 1)) << @intCast(nbits);
                     } else {
                         const w = std.mem.readInt(u64, avail[0..8], .big);
-                        bits = bits << 8 * k | w >> @intCast(64 - @as(u7, 8) * k);
+                        bits = (bits << (8 * k)) | (w >> @intCast(64 - @as(u7, 8) * k));
                     }
                     d.src.toss(k);
                     nbits += 8 * @as(u7, k);
@@ -145,7 +145,7 @@ pub const Decoder = struct {
                     if (old) {
                         bits |= @as(u64, b) << @intCast(nbits);
                     } else {
-                        bits = bits << 8 | b;
+                        bits = (bits << 8) | b;
                     }
                     nbits += 8;
                 }
@@ -156,7 +156,7 @@ pub const Decoder = struct {
             if (old) {
                 code = @intCast(bits & mask);
                 bits >>= width;
-            } else code = @intCast(bits >> @intCast(nbits) & mask);
+            } else code = @intCast((bits >> @intCast(nbits)) & mask);
             if (code < 256 and prev != none) {
                 // A literal, the common case.
                 if (next < table_len) {
@@ -187,7 +187,7 @@ pub const Decoder = struct {
                 prev_first = @intCast(code);
                 continue;
             }
-            if (code > next or code == next and next == table_len) return error.BadLzw;
+            if (code > next or (code == next and next == table_len)) return error.BadLzw;
             // The new entry is the previous string and the first byte of
             // this one; when this code is that entry, its first byte is the
             // previous string's.
@@ -282,7 +282,7 @@ pub fn testEncode(gpa: std.mem.Allocator, data: []const u8, old: bool) ![]u8 {
                     n.* -= 8;
                 }
             } else {
-                b.* = b.* << w | c;
+                b.* = (b.* << w) | c;
                 n.* += w;
                 while (n.* >= 8) {
                     n.* -= 8;
@@ -301,7 +301,7 @@ pub fn testEncode(gpa: std.mem.Allocator, data: []const u8, old: bool) ![]u8 {
     const late: u16 = if (old) 1 else 0;
     for (data) |b| {
         if (cur) |c| {
-            const key = @as(u32, c) << 8 | b;
+            const key = (@as(u32, c) << 8) | b;
             if (dict.get(key)) |e| {
                 cur = e;
                 continue;

@@ -292,7 +292,7 @@ const DnsFixture = struct {
             const incoming = self.socket.receive(self.io, &query) catch return;
             // A separate name is answered by silence so a component check can
             // prove the deadline while the composed transfer uses the A answer.
-            if (std.mem.indexOf(u8, incoming.data, "silent") != null) continue;
+            if (std.mem.find(u8, incoming.data, "silent") != null) continue;
             const reply = buildAResponse(incoming.data) catch return;
             self.socket.send(self.io, &incoming.from, &reply) catch return;
         }
@@ -685,11 +685,11 @@ fn runPooledTransfer(
     pool_open = true;
 
     var payload_url: [160]u8 = undefined;
-    const payload_text = try std.fmt.bufPrint(&payload_url, "https://{s}:{d}/payload", .{ h2_host, address.getPort() });
+    const payload_text = try std.mem.print(&payload_url, "https://{s}:{d}/payload", .{ h2_host, address.getPort() });
     var big_url: [160]u8 = undefined;
-    const big_text = try std.fmt.bufPrint(&big_url, "https://{s}:{d}/big", .{ h2_host, address.getPort() });
+    const big_text = try std.mem.print(&big_url, "https://{s}:{d}/big", .{ h2_host, address.getPort() });
     var tampered_url: [160]u8 = undefined;
-    const tampered_text = try std.fmt.bufPrint(&tampered_url, "https://{s}:{d}/tampered", .{ h2_host, address.getPort() });
+    const tampered_text = try std.mem.print(&tampered_url, "https://{s}:{d}/tampered", .{ h2_host, address.getPort() });
 
     const exchange = runOverlapStage(
         allocator,
@@ -836,7 +836,7 @@ fn runTls12Peer(
     key_path: []const u8,
 ) !void {
     const port = try freePort(io);
-    const port_text = try std.fmt.allocPrint(allocator, "{d}", .{port});
+    const port_text = try allocator.print("{d}", .{port});
     defer allocator.free(port_text);
     var server = try std.process.spawn(io, .{
         .argv = &.{
@@ -903,21 +903,21 @@ fn runTls12Peer(
                 else => {},
             }
         }
-        if (std.mem.indexOf(u8, response[0..used], "HTTP/1.0 200") != null) break;
+        if (std.mem.find(u8, response[0..used], "HTTP/1.0 200") != null) break;
     }
-    if (std.mem.indexOf(u8, response[0..used], "HTTP/1.0 200") == null) return error.Tls12ResponseMissing;
+    if (std.mem.find(u8, response[0..used], "HTTP/1.0 200") == null) return error.Tls12ResponseMissing;
     const term = try server.wait(io);
     if (term != .exited or term.exited != 0) return error.Tls12PeerFailed;
 }
 
 fn verifyExtracted(io: Io, allocator: std.mem.Allocator, root: rootfs.Root) !void {
-    const manifest_path = try std.fs.path.join(allocator, &.{ "out", manifest_name });
+    const manifest_path = try std.Io.Dir.path.join(allocator, &.{ "out", manifest_name });
     defer allocator.free(manifest_path);
     const manifest = try root.readAlloc(io, allocator, manifest_path, 4096);
     defer allocator.free(manifest);
     try expectStrings(manifest_bytes, manifest);
 
-    const data_path = try std.fs.path.join(allocator, &.{ "out", data_name });
+    const data_path = try std.Io.Dir.path.join(allocator, &.{ "out", data_name });
     defer allocator.free(data_path);
     const data = try root.readAlloc(io, allocator, data_path, 4096);
     defer allocator.free(data);
@@ -1015,7 +1015,7 @@ fn streamedExtraction(
         response.body.close();
         if (report.entries != 3 or report.files != 2) return error.ReportMismatch;
         if (verified.seen != payload.len or verified.mismatch) return error.StreamedHashMismatch;
-        const manifest_path = try std.fs.path.join(allocator, &.{ "streamed", manifest_name });
+        const manifest_path = try std.Io.Dir.path.join(allocator, &.{ "streamed", manifest_name });
         defer allocator.free(manifest_path);
         const manifest = try root.readAlloc(io, allocator, manifest_path, 4096);
         defer allocator.free(manifest);

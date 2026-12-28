@@ -37,8 +37,6 @@ const content_length = @import("../../content_length.zig");
 
 pub fn Client(comptime limits: quic_io.SizingLimits) type {
     return struct {
-        const Self = @This();
-
         pub const Endpoint = quic_io.Endpoint(quic_io.Sizing(limits));
         pub const Connect = Endpoint.Connect;
 

@@ -67,6 +67,7 @@ pub fn ArrayHashMap(comptime T: type) type {
         /// Frees the map's storage (not the keys or values it points at).
         pub fn deinit(self: *Self, gpa: Allocator) void {
             self.map.deinit(gpa);
+            self.* = undefined;
         }
     };
 }

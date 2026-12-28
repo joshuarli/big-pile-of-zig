@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const Metadata = struct {
+pub const Metadata = struct {
     decimal_point: []const u8,
     thousands_separator: []const u8,
     abbreviated_months: [12][]const u8,

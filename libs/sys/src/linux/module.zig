@@ -17,7 +17,7 @@ pub fn parseInfo(alloc: std.mem.Allocator, text: []const u8) ![]Field {
     while (lines.next()) |line| {
         const trimmed = std.mem.trimEnd(u8, line, "\r");
         if (trimmed.len == 0) continue;
-        const equals = std.mem.indexOfScalar(u8, trimmed, '=') orelse continue;
+        const equals = std.mem.findScalar(u8, trimmed, '=') orelse continue;
         try fields.append(alloc, .{
             .key = try alloc.dupe(u8, trimmed[0..equals]),
             .value = try alloc.dupe(u8, trimmed[equals + 1 ..]),
@@ -47,7 +47,7 @@ fn result(rc: usize) Error!void {
 
 pub fn insert(alloc: std.mem.Allocator, image: []const u8, params: []const u8) Error!void {
     if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
-    if (std.mem.indexOfScalar(u8, params, 0) != null) return error.InvalidArgument;
+    if (std.mem.findScalar(u8, params, 0) != null) return error.InvalidArgument;
     const params_z = try alloc.dupeSentinel(u8, params, 0);
     defer alloc.free(params_z);
     const rc = std.os.linux.syscall3(
@@ -61,7 +61,7 @@ pub fn insert(alloc: std.mem.Allocator, image: []const u8, params: []const u8) E
 
 pub fn insertFile(alloc: std.mem.Allocator, fd: std.posix.fd_t, params: []const u8, flags: u32) Error!void {
     if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
-    if (std.mem.indexOfScalar(u8, params, 0) != null) return error.InvalidArgument;
+    if (std.mem.findScalar(u8, params, 0) != null) return error.InvalidArgument;
     const params_z = try alloc.dupeSentinel(u8, params, 0);
     defer alloc.free(params_z);
     const rc = std.os.linux.syscall4(

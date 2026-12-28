@@ -521,7 +521,6 @@ const Core = handshake_core.Client;
 const Suite = suite_state.Suite;
 const CoreError = handshake_core.Error;
 const Level = level.Level;
-const max_leaf_pub_key = 1024;
 const SelectedAlpnBuffer = buffer.Array(u8, 255);
 const HandshakeBuffer = buffer.Slice(u8);
 
@@ -1456,12 +1455,12 @@ fn processFlightBytes(self: *ClientHandshake, payload: []const u8) FlightError!v
     if (payload.len == 0) return error.UnexpectedMessage;
     var reader: HandshakeReader = .init(payload);
     while (true) {
-        const msg = reader.next() catch |err| switch (err) {
+        const msg = (reader.next() catch |err| switch (err) {
             error.UnexpectedEof => {
                 try self.stashHandshakeFragment(payload[reader.r.end..]);
                 return;
             },
-        } orelse return;
+        }) orelse return;
         try self.processFlightMessage(msg);
         if (self.state() == .send_finished) {
             if (reader.r.remaining().len != 0) return error.UnexpectedMessage;
@@ -1473,13 +1472,13 @@ fn processFlightBytes(self: *ClientHandshake, payload: []const u8) FlightError!v
 fn processFlightBuffer(self: *ClientHandshake) FlightError!void {
     var reader: HandshakeReader = .init(self.handshake_buf.constSlice());
     while (true) {
-        const msg = reader.next() catch |err| switch (err) {
+        const msg = (reader.next() catch |err| switch (err) {
             error.UnexpectedEof => {
                 const partial = self.handshake_buf.constSlice()[reader.r.end..];
                 self.handshake_buf.retainFrom(partial) catch unreachable;
                 return;
             },
-        } orelse {
+        }) orelse {
             self.handshake_buf.clear();
             return;
         };
@@ -2194,7 +2193,7 @@ test "processServerHello: rejects unoffered cipher suite" {
 // module never requires the fixtures module (test-only, not in the published
 // tarball). Issue #66.
 fn rfc8448Fixture(comptime name: []const u8, out: []u8) []u8 {
-    // ziglint-ignore: Z028 -- test-only import; the published tls module
+    // Test-only import; the published tls module
     // must not require the fixtures module (#66).
     const bytes = @import("fixtures").rfc8448.b64(name);
     @memcpy(out[0..bytes.len], bytes);
@@ -2202,7 +2201,7 @@ fn rfc8448Fixture(comptime name: []const u8, out: []u8) []u8 {
 }
 
 fn serverEcdsaCertDerForTest() []const u8 {
-    // ziglint-ignore: Z028, Z007
+    // ziglint-ignore: Z007
     return &@import("fixtures").server_ecdsa_cert_der;
 }
 
@@ -3629,11 +3628,7 @@ test "handleRecord: server KeyUpdate(update_not_requested) surfaces key_update r
         rx_ktls_0.key[0..rx_ktls_0.key_len],
         rx_ktls_1.key[0..rx_ktls_1.key_len],
     ));
-    try testing.expect(mem.eql(
-        u8,
-        tx_ktls_0.key[0..tx_ktls_0.key_len],
-        tx_ktls_1.key[0..tx_ktls_1.key_len],
-    ));
+    try testing.expectEqualStrings(tx_ktls_1.key[0..tx_ktls_1.key_len], tx_ktls_0.key[0..tx_ktls_0.key_len]);
     try testing.expectEqualSlices(u8, &(@as([8]u8, @splat(0))), &rx_ktls_1.rec_seq);
 }
 

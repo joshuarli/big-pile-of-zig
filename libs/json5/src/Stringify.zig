@@ -326,7 +326,9 @@ pub fn objectField(self: *Stringify, key: []const u8) Error!void {
 pub fn objectFieldRaw(self: *Stringify, quoted_key: []const u8) Error!void {
     if (build_mode_has_safety) assert(self.raw_streaming_mode == .none);
     assert(quoted_key.len >= 2);
-    assert(quoted_key[0] == '"' and quoted_key[quoted_key.len - 1] == '"'); // quoted_key should be "quoted".
+    // quoted_key should be "quoted".
+    assert(quoted_key[0] == '"');
+    assert(quoted_key[quoted_key.len - 1] == '"');
     try self.objectFieldStart();
     try self.writer.writeAll(quoted_key);
     self.next_punctuation = .colon;
@@ -756,6 +758,7 @@ pub fn encodeJsonStringChars(chars: []const u8, options: Options, writer: *Write
                 0x7F...0xFF => {
                     try writer.writeAll(chars[write_cursor..i]);
                     const ulen = std.unicode.utf8ByteSequenceLength(chars[i]) catch unreachable;
+                    // ziglint-ignore: Z011 -- std has no replacement
                     const codepoint = std.unicode.utf8Decode(chars[i..][0..ulen]) catch unreachable;
                     try outputUnicodeEscape(codepoint, writer);
                     i += ulen - 1;

@@ -888,144 +888,110 @@ fn verifySignature(
 // unless a test calls these — the published tarball doesn't include
 // the fixtures module. Issue #66.
 fn fixtureCertDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").server_cert_der;
 }
 fn fixtureCvSig() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").cv_sig;
 }
 fn fixtureRsaPssCertDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").rsa_pss_cert_der;
 }
 fn fixtureMldsaLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").mldsa65_leaf_mldsa_der;
 }
 fn fixtureMldsaCvSig() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").mldsa65_cv_sig;
 }
 fn fixtureMldsaCvHash() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").mldsa65_cv_transcript_hash;
 }
 fn fixtureRsaPssCvSig() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").rsa_pss_cv_sig;
 }
 fn fixtureRsaPssCvSalt20Sig() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").rsa_pss_cv_salt20_sig;
 }
 const chain_root_pem = "tests/fixtures/chain/root.crt";
 fn chainLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").chain_leaf_der;
 }
 fn ed25519CertDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").ed25519_cert_der;
 }
 fn ed25519CvCertDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").ed25519_cv_cert_der;
 }
 fn chainIntermediateDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").chain_intermediate_der;
 }
 const crosssigned_root_pem = "tests/fixtures/crosssigned/root.crt";
 fn crosssignedLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").crosssigned_leaf_der;
 }
 fn crosssignedIntermediateDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").crosssigned_intermediate_der;
 }
 fn crosssignedRootCrossDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").crosssigned_root_cross_der;
 }
 fn auditS5LeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").audit_s5_leaf_der;
 }
 fn auditS5IssuerDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").audit_s5_issuer_der;
 }
 fn nameConstraintsDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").name_constraints_der;
 }
 fn nameConstraintsNoncriticalDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").name_constraints_noncritical_der;
 }
 const nc_root_pem = "tests/fixtures/nameconstraints/root.crt";
 fn ncIntermediateDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").nc_intermediate_der;
 }
 fn ncLeafAllowedDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").nc_leaf_allowed_der;
 }
 fn ncLeafExcludedDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").nc_leaf_excluded_der;
 }
 fn ncLeafOutsideDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").nc_leaf_outside_der;
 }
 const eku_root_pem = "tests/fixtures/eku/root.crt";
 const eku_root_email_only_pem = "tests/fixtures/eku/root_email_only.crt";
 fn ekuInterEmailDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_inter_email_der;
 }
 fn ekuLeafServerDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_leaf_server_der;
 }
 fn ekuInterAnyDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_inter_any_der;
 }
 fn ekuLeafAnyDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_leaf_any_der;
 }
 fn ekuInterServerauthDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_inter_serverauth_der;
 }
 fn ekuLeafClientDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_leaf_client_der;
 }
 fn ekuInterPlainDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_inter_plain_der;
 }
 fn ekuLeafPlainDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_leaf_plain_der;
 }
 fn ekuLeafClientPlainDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_leaf_client_plain_der;
 }
 fn ekuAnchorEmailInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_anchor_email_inter_der;
 }
 fn ekuAnchorEmailLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").eku_anchor_email_leaf_der;
 }
 const pathlen_root_pem = "tests/fixtures/pathlen/root.crt";
@@ -1033,127 +999,96 @@ const pathlen_root_plc1_pem = "tests/fixtures/pathlen/root_plc1.crt";
 const pathlen_crosssign_root_pem = "tests/fixtures/pathlen/crosssign_root.crt";
 const pathlen_crosssign_untrusted_pem = "tests/fixtures/pathlen/crosssign_untrusted.crt";
 fn pathlenZeroInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_zero_inter_der;
 }
 fn pathlenBelowZeroInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_below_zero_inter_der;
 }
 fn pathlenSelfIssuedInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_self_issued_inter_der;
 }
 fn pathlenBelowSiInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_below_si_inter_der;
 }
 fn pathlenBelowZeroLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_below_zero_leaf_der;
 }
 fn pathlenSelfIssuedLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_self_issued_leaf_der;
 }
 fn pathlenBelowSiLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_below_si_leaf_der;
 }
 fn pathlenCaTargetDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_ca_target_der;
 }
 fn pathlenClientBelowZeroLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_client_below_zero_leaf_der;
 }
 fn pathlenClientZeroLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_client_zero_leaf_der;
 }
 fn pathlenOneInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_one_inter_der;
 }
 fn pathlenOneMidInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_one_mid_inter_der;
 }
 fn pathlenOneDeepInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_one_deep_inter_der;
 }
 fn pathlenOneLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_one_leaf_der;
 }
 fn pathlenOneDeepLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_one_deep_leaf_der;
 }
 fn pathlenMultiOuterInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_multi_outer_inter_der;
 }
 fn pathlenMultiInnerInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_multi_inner_inter_der;
 }
 fn pathlenMultiDeepInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_multi_deep_inter_der;
 }
 fn pathlenMultiLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_multi_leaf_der;
 }
 fn pathlenMultiDeepLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_multi_deep_leaf_der;
 }
 fn pathlenAbsentAInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_absent_a_inter_der;
 }
 fn pathlenAbsentBInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_absent_b_inter_der;
 }
 fn pathlenAbsentLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_absent_leaf_der;
 }
 fn pathlenAnchorMidInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_anchor_mid_inter_der;
 }
 fn pathlenAnchorDeepInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_anchor_deep_inter_der;
 }
 fn pathlenAnchorLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_anchor_leaf_der;
 }
 fn pathlenAnchorDeepLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_anchor_deep_leaf_der;
 }
 fn pathlenCrossRootCrossDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_cross_root_cross_der;
 }
 fn pathlenCrossMidInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_cross_mid_inter_der;
 }
 fn pathlenCrossDeepInterDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_cross_deep_inter_der;
 }
 fn pathlenCrossLeafDer() []const u8 {
-    // ziglint-ignore: Z028
     return &@import("fixtures").pathlen_cross_leaf_der;
 }
 

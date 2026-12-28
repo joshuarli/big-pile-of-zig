@@ -75,7 +75,7 @@ fn recursivelyExpandBraces(allocator: Allocator, pattern: []const u8, results: *
 
     // For each alternative, construct new pattern and recursively expand
     for (alternatives) |alt| {
-        const new_pattern = try std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ prefix, alt, suffix });
+        const new_pattern = try allocator.print("{s}{s}{s}", .{ prefix, alt, suffix });
         defer allocator.free(new_pattern);
         try recursivelyExpandBraces(allocator, new_pattern, results);
     }
@@ -206,10 +206,10 @@ pub const BracedPattern = struct {
 };
 
 fn splitBraceContent(allocator: Allocator, content: []const u8) ![][]const u8 {
-    var alternatives = std.array_list.AlignedManaged([]const u8, null).init(allocator);
+    var alternatives: std.ArrayList([]const u8) = .empty;
     errdefer {
         for (alternatives.items) |alt| allocator.free(alt);
-        alternatives.deinit();
+        alternatives.deinit(allocator);
     }
 
     var start: usize = 0;
@@ -232,21 +232,21 @@ fn splitBraceContent(allocator: Allocator, content: []const u8) ![][]const u8 {
         }
         // Only split on commas at depth 0 (top-level)
         if (ch == ',' and brace_depth == 0) {
-            try alternatives.ensureUnusedCapacity(1);
+            try alternatives.ensureUnusedCapacity(allocator, 1);
             alternatives.appendAssumeCapacity(try allocator.dupe(u8, content[start..i]));
             start = i + 1;
         }
     }
 
-    try alternatives.ensureUnusedCapacity(1);
+    try alternatives.ensureUnusedCapacity(allocator, 1);
     alternatives.appendAssumeCapacity(try allocator.dupe(u8, content[start..]));
 
-    const owned = try alternatives.toOwnedSlice();
+    const owned = try alternatives.toOwnedSlice(allocator);
     return owned;
 }
 
 fn expandBracesAsAlternatives(allocator: Allocator, component: []const u8) !?[][]const u8 {
-    const brace_start = mem.indexOf(u8, component, "{") orelse return null;
+    const brace_start = mem.find(u8, component, "{") orelse return null;
     const brace_end_abs = findClosingBrace(component, brace_start + 1) orelse return null;
 
     const prefix = component[0..brace_start];
@@ -259,20 +259,20 @@ fn expandBracesAsAlternatives(allocator: Allocator, component: []const u8) !?[][
         allocator.free(inner_alts);
     }
 
-    var alternatives = std.array_list.AlignedManaged([]const u8, null).init(allocator);
+    var alternatives: std.ArrayList([]const u8) = .empty;
     errdefer {
         for (alternatives.items) |alt| allocator.free(alt);
-        alternatives.deinit();
+        alternatives.deinit(allocator);
     }
 
     for (inner_alts) |inner| {
-        try alternatives.ensureUnusedCapacity(1);
-        const full = try std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ prefix, inner, suffix });
-        if (mem.indexOf(u8, full, "{") != null) {
+        try alternatives.ensureUnusedCapacity(allocator, 1);
+        const full = try allocator.print("{s}{s}{s}", .{ prefix, inner, suffix });
+        if (mem.find(u8, full, "{") != null) {
             defer allocator.free(full);
             const exps = try expandBracesAsAlternatives(allocator, full) orelse continue;
             defer allocator.free(exps);
-            alternatives.appendSlice(exps) catch |err| {
+            alternatives.appendSlice(allocator, exps) catch |err| {
                 for (exps) |exp| allocator.free(exp);
                 return err;
             };
@@ -281,7 +281,7 @@ fn expandBracesAsAlternatives(allocator: Allocator, component: []const u8) !?[][
         }
     }
 
-    const owned = try alternatives.toOwnedSlice();
+    const owned = try alternatives.toOwnedSlice(allocator);
     return owned;
 }
 

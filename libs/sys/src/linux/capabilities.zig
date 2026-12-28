@@ -67,7 +67,7 @@ pub fn parseStatus(text: []const u8) Error!Status {
     var found: u8 = 0;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+        const colon = std.mem.findScalar(u8, line, ':') orelse continue;
         const name = line[0..colon];
         const value = std.mem.trim(u8, line[colon + 1 ..], " \t\r");
         if (std.mem.eql(u8, name, "CapInh")) {
@@ -94,7 +94,7 @@ pub fn parseStatus(text: []const u8) Error!Status {
 pub fn maskNumbers(writer: anytype, mask: u64) !void {
     var first = true;
     for (0..capability_bits) |bit| {
-        if (mask >> @intCast(bit) & 1 == 0) continue;
+        if ((mask >> @intCast(bit)) & 1 == 0) continue;
         if (!first) try writer.writeByte(',');
         try writer.print("{d}", .{bit});
         first = false;

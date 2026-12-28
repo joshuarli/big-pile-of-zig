@@ -1132,7 +1132,7 @@ fn friendlyName(name: []const u8) []const u8 {
 // testing.fuzz requires this parameter order.
 pub fn fuzz(
     context: anytype,
-    comptime testOne: fn (@TypeOf(context), *testing.Smith) anyerror!void, // ziglint-ignore: Z023
+    comptime testOne: fn (@TypeOf(context), *testing.Smith) anyerror!void,
     options: testing.FuzzInputOptions,
 ) anyerror!void {
     @disableInstrumentation();

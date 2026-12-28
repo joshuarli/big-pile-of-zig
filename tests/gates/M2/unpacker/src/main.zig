@@ -220,7 +220,7 @@ fn clearDestination(io: Io, root: rootfs.Root, destination: []const u8) !void {
 }
 
 fn pathIn(allocator: std.mem.Allocator, destination: []const u8, name: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ destination, name });
+    return std.Io.Dir.path.join(allocator, &.{ destination, name });
 }
 
 fn verifyExtracted(io: Io, allocator: std.mem.Allocator, root: rootfs.Root, destination: []const u8) !void {
@@ -493,7 +493,7 @@ pub fn main(init: std.process.Init) !void {
         defer decoded.deinit(allocator);
         try expectCorruptTrailerRejected(allocator, codec, decoded.encoded, tar.len);
 
-        const destination = try std.fmt.allocPrint(allocator, "out-{s}", .{@tagName(codec)});
+        const destination = try allocator.print("out-{s}", .{@tagName(codec)});
         defer allocator.free(destination);
         try clearDestination(io, root, destination);
         const report = try extractInto(io, allocator, root, destination, decoded.plain, .plain, .{}, null);

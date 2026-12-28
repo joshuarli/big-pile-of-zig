@@ -73,7 +73,7 @@ pub const Info = struct {
                 else => .other,
             },
             .family = base_family + if (extended) (raw.leaf1_eax >> 20) & 0xff else 0,
-            .model = (raw.leaf1_eax >> 4) & 0xf | extended_model << 4,
+            .model = ((raw.leaf1_eax >> 4) & 0xf) | (extended_model << 4),
             .features = .{
                 .leaf1_ecx = raw.leaf1_ecx,
                 .leaf7_ebx = raw.leaf7_ebx,

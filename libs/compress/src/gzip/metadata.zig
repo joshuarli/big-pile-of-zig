@@ -126,7 +126,7 @@ pub fn writeHeader(w: *std.Io.Writer, header: Header, xfl: u8) WriteError!void {
     }
     for ([_]?[]const u8{ header.name, header.comment }) |field| {
         if (field) |text| {
-            if (std.mem.indexOfScalar(u8, text, 0) != null) return error.InvalidHeader;
+            if (std.mem.findScalar(u8, text, 0) != null) return error.InvalidHeader;
         }
     }
     var fixed: [10]u8 = undefined;
@@ -213,13 +213,13 @@ pub fn parse(in: []const u8, fields: *Fields) ParseError!Parsed {
         cursor += extra_len;
     }
     if (flags & flag_name != 0) {
-        const end = std.mem.indexOfScalarPos(u8, in, cursor, 0) orelse return error.Truncated;
+        const end = std.mem.findScalarPos(u8, in, cursor, 0) orelse return error.Truncated;
         fields.bytes(.name, in[cursor..end]);
         crc = crc32.crc32(crc, in[cursor .. end + 1]);
         cursor = end + 1;
     }
     if (flags & flag_comment != 0) {
-        const end = std.mem.indexOfScalarPos(u8, in, cursor, 0) orelse return error.Truncated;
+        const end = std.mem.findScalarPos(u8, in, cursor, 0) orelse return error.Truncated;
         fields.bytes(.comment, in[cursor..end]);
         crc = crc32.crc32(crc, in[cursor .. end + 1]);
         cursor = end + 1;

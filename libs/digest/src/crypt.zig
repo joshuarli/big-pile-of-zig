@@ -103,9 +103,9 @@ fn renderXshHash(gpa: std.mem.Allocator, password: []const u8, scheme: Scheme, s
         .des => unreachable,
     };
     return if (rounds == 5000)
-        std.fmt.allocPrint(gpa, "{s}{s}${s}", .{ scheme.prefix(), salt, buffer[0..size] })
+        gpa.print("{s}{s}${s}", .{ scheme.prefix(), salt, buffer[0..size] })
     else
-        std.fmt.allocPrint(gpa, "{s}rounds={d}${s}${s}", .{ scheme.prefix(), rounds, salt, buffer[0..size] });
+        gpa.print("{s}rounds={d}${s}${s}", .{ scheme.prefix(), rounds, salt, buffer[0..size] });
 }
 
 fn putChecksum(buffer: []u8, checksum: anytype) usize {

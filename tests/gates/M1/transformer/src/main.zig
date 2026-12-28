@@ -169,14 +169,14 @@ const JsonFrame = struct {
     /// delivered line stays valid while the caller parses it.
     fn next(self: *JsonFrame, out: []u8, line_number: *usize) !?[]const u8 {
         while (true) {
-            if (std.mem.indexOfScalar(u8, self.storage[0..self.used], '\n')) |at| {
+            if (std.mem.findScalar(u8, self.storage[0..self.used], '\n')) |at| {
                 var text: []const u8 = self.storage[0..at];
                 if (text.len != 0 and text[text.len - 1] == '\r') text = text[0 .. text.len - 1];
                 text = std.mem.trim(u8, text, " \t");
                 if (text.len > out.len) return error.Limit;
                 @memcpy(out[0..text.len], text);
                 const left = self.used - (at + 1);
-                std.mem.copyForwards(u8, &self.storage, self.storage[at + 1 ..][0..left]);
+                @memmove(self.storage[0..left], self.storage[at + 1 ..][0..left]);
                 self.used = left;
                 line_number.* += 1;
                 if (text.len == 0) continue;

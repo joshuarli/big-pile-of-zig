@@ -609,7 +609,7 @@ const Generator = struct {
         if (!isRelativeZigPath(import_path)) return null;
         const dir = Io.Dir.path.dirname(file_path) orelse ".";
         const joined = try Io.Dir.path.join(gen.allocator, &.{ dir, import_path });
-        const resolved = try Io.Dir.path.resolve(gen.allocator, &.{joined});
+        const resolved = try Io.Dir.path.resolveAlloc(gen.allocator, &.{joined});
         return resolved;
     }
 };
@@ -668,7 +668,7 @@ pub fn extract(allocator: Allocator, io: Io, options: ExtractOptions) !Document 
         .stack = .empty,
         .alias_stack = .empty,
     };
-    const root_path = try Io.Dir.path.resolve(allocator, &.{options.root_path});
+    const root_path = try Io.Dir.path.resolveAlloc(allocator, &.{options.root_path});
     const root = try gen.parseFile(root_path, "");
 
     var symbols: std.ArrayList(model.Symbol) = .empty;

@@ -38,7 +38,7 @@ pub const Decoder = struct {
     }
 
     inline fn unitOf(d: *const Decoder, first: u8, second: u8) u16 {
-        return if (d.big_endian) @as(u16, first) << 8 | second else @as(u16, second) << 8 | first;
+        return if (d.big_endian) (@as(u16, first) << 8) | second else (@as(u16, second) << 8) | first;
     }
 
     pub fn decode(

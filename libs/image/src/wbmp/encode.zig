@@ -64,7 +64,7 @@ fn putInt(out: []u8, v: u32) usize {
     while (n < 5 and v >> @intCast(7 * n) != 0) n += 1;
     for (0..n) |i| {
         const shift: u5 = @intCast(7 * (n - 1 - i));
-        out[i] = @as(u8, @truncate(v >> shift)) & 0x7f | if (i + 1 < n) @as(u8, 0x80) else 0;
+        out[i] = (@as(u8, @truncate(v >> shift)) & 0x7f) | if (i + 1 < n) @as(u8, 0x80) else 0;
     }
     return n;
 }
@@ -120,7 +120,7 @@ test "encode" {
     try testing.expectEqual(4 + 2 * 9, out.len);
     for (0..2) |y| {
         for (0..70) |x| {
-            const bit = out[4 + y * 9 + x / 8] >> @intCast(7 - x % 8) & 1;
+            const bit = (out[4 + y * 9 + x / 8] >> @intCast(7 - x % 8)) & 1;
             try testing.expectEqual(@intFromBool(px[y * 70 + x] >= 128), bit);
         }
         // Padding bits are zero.

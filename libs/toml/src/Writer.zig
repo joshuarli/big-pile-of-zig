@@ -141,8 +141,8 @@ pub fn writeKey(self: *Writer, key: []const u8) Error!void {
 
 fn writeString(self: *Writer, text: []const u8) Error!void {
     if (self.style == .generic) return self.writeBasicString(text);
-    if (mem.indexOfScalar(u8, text, '\n') != null) return self.writeMultilineString(text);
-    if (mem.indexOfAny(u8, text, "\"\\") != null and mem.indexOfScalar(u8, text, '\'') == null) {
+    if (mem.findScalar(u8, text, '\n') != null) return self.writeMultilineString(text);
+    if (mem.findAny(u8, text, "\"\\") != null and mem.findScalar(u8, text, '\'') == null) {
         var literal = true;
         for (text, 0..) |c, i| {
             if ((c < 0x20 and c != '\t') or c == 0x7f or (c == 0xc2 and i + 1 < text.len and text[i + 1] >= 0x80 and text[i + 1] <= 0x9f)) {
@@ -216,7 +216,7 @@ fn writeFloat(self: *Writer, number: f64) Error!void {
     }
     var scientific: [64]u8 = undefined;
     const sci = mem.print(&scientific, "{e}", .{number}) catch unreachable;
-    const e = mem.indexOfScalar(u8, sci, 'e').?;
+    const e = mem.findScalar(u8, sci, 'e').?;
     const exponent = std.fmt.parseInt(i16, sci[e + 1 ..], 10) catch unreachable;
     if (exponent < -5 or exponent > 15) {
         return self.writer.print("{s}e{s}{d}", .{ sci[0..e], if (exponent >= 0) "+" else "", exponent });

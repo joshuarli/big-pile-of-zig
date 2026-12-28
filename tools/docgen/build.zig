@@ -19,14 +19,9 @@ pub fn build(b: *std.Build) void {
     const want_exe = is_root or (b.option(bool, "exe", "Build the docgen executable") orelse false);
     if (!want_exe) return;
 
-    // The executable's parser and buffered stdio. These are eager: a nested
-    // dependency does not get the build runner's second configure pass, so a
-    // lazy dependency would leave the artifact unbuilt.
+    // The executable's argument parser is eager: a nested dependency does not
+    // get the build runner's second configure pass.
     const cli_dep = b.dependency("cli", .{
-        .target = target,
-        .optimize = optimize,
-    });
-    const stdx_dep = b.dependency("stdx", .{
         .target = target,
         .optimize = optimize,
     });
@@ -40,7 +35,6 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "docgen", .module = mod },
                 .{ .name = "cli", .module = cli_dep.module("cli") },
-                .{ .name = "stdx", .module = stdx_dep.module("stdx") },
             },
         }),
     });

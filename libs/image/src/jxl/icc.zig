@@ -111,7 +111,7 @@ fn varint(in: []const u8, pos: *usize) Error!u64 {
     const b = in[pos.*];
     pos.* += 1;
     if (b & 0x80 != 0 or b & 0x7e != 0) return error.BadIcc;
-    return ret | @as(u64, b & 1) << 63;
+    return ret | (@as(u64, b & 1) << 63);
 }
 
 fn inBounds(a: u64, b: u64, size: u64) Error!void {

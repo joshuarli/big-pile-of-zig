@@ -442,18 +442,18 @@ pub const Into = struct {
 };
 
 fn isComponent(name: []const u8) bool {
-    if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null) return false;
+    if (name.len == 0 or std.mem.findScalar(u8, name, 0) != null) return false;
     return !std.mem.eql(u8, name, ".") and !std.mem.eql(u8, name, "..") and
-        std.mem.indexOfScalar(u8, name, '/') == null;
+        std.mem.findScalar(u8, name, '/') == null;
 }
 
 fn basenameOf(path: []const u8) ?[]const u8 {
-    if (path.len == 0 or std.mem.indexOfScalar(u8, path, 0) != null) return null;
+    if (path.len == 0 or std.mem.findScalar(u8, path, 0) != null) return null;
     var end = path.len;
     while (end > 0 and path[end - 1] == '/') end -= 1;
     if (end == 0) return null;
     var start: usize = 0;
-    if (std.mem.lastIndexOfScalar(u8, path[0..end], '/')) |slash| start = slash + 1;
+    if (std.mem.findScalarLast(u8, path[0..end], '/')) |slash| start = slash + 1;
     const name = path[start..end];
     if (!isComponent(name)) return null;
     return name;
@@ -483,7 +483,7 @@ fn appendPlan(
     allocator: std.mem.Allocator,
     root: Root,
     io: Io,
-    list: *std.ArrayListUnmanaged(PlannedOperand),
+    list: *std.ArrayList(PlannedOperand),
     source: []const u8,
     destination: []const u8,
     options: PolicyOptions,
@@ -522,7 +522,7 @@ pub fn planExact(
     try validatePath(source);
     try validatePath(destination);
     if (isInside(source, destination)) return error.InvalidInput;
-    var list: std.ArrayListUnmanaged(PlannedOperand) = .empty;
+    var list: std.ArrayList(PlannedOperand) = .empty;
     errdefer {
         for (list.items) |operand| {
             allocator.free(operand.source);
@@ -543,12 +543,12 @@ pub fn planInto(
 ) !Plan {
     try validatePath(into.directory);
     if (!root.isDir(io, into.directory)) return error.NotDir;
-    var sources: std.ArrayListUnmanaged([]const u8) = .empty;
+    var sources: std.ArrayList([]const u8) = .empty;
     defer sources.deinit(allocator);
     try sources.append(allocator, into.first);
     for (into.rest) |name| try sources.append(allocator, name);
 
-    var list: std.ArrayListUnmanaged(PlannedOperand) = .empty;
+    var list: std.ArrayList(PlannedOperand) = .empty;
     errdefer {
         for (list.items) |operand| {
             allocator.free(operand.source);
@@ -559,7 +559,7 @@ pub fn planInto(
     for (sources.items) |source| {
         try validatePath(source);
         const name = basenameOf(source) orelse return error.InvalidInput;
-        const destination = try std.fs.path.join(allocator, &.{ into.directory, name });
+        const destination = try std.Io.Dir.path.join(allocator, &.{ into.directory, name });
         defer allocator.free(destination);
         for (list.items) |prior| if (std.mem.eql(u8, prior.destination, destination)) return error.PathAlreadyExists;
         if (isInside(source, destination)) return error.InvalidInput;
@@ -569,7 +569,7 @@ pub fn planInto(
 }
 
 fn validatePath(path: []const u8) !void {
-    if (path.len == 0 or std.mem.indexOfScalar(u8, path, 0) != null or std.fs.path.isAbsolute(path)) return error.BadPathName;
+    if (path.len == 0 or std.mem.findScalar(u8, path, 0) != null or std.Io.Dir.path.isAbsolute(path)) return error.BadPathName;
     var parts = std.mem.splitScalar(u8, path, '/');
     while (parts.next()) |part| if (std.mem.eql(u8, part, "..")) return error.BadPathName;
 }
@@ -595,9 +595,9 @@ const Walk = struct {
     options: EngineOptions,
     cancellation: *const Cancellation,
     progress: *Progress,
-    tasks: std.ArrayListUnmanaged(Task) = .empty,
+    tasks: std.ArrayList(Task) = .empty,
     links: std.AutoHashMapUnmanaged(EntryIdentity, []const u8) = .empty,
-    dirs: std.ArrayListUnmanaged(Paths) = .empty,
+    dirs: std.ArrayList(Paths) = .empty,
     mount: MountIdentity,
     failure: std.atomic.Value(u8) = .init(0),
     failure_error: anyerror = error.TransferFailed,
@@ -622,7 +622,7 @@ const Walk = struct {
     }
 
     fn walk(self: *Walk, source_root: []const u8, dest_root: []const u8) !void {
-        var stack: std.ArrayListUnmanaged(Paths) = .empty;
+        var stack: std.ArrayList(Paths) = .empty;
         defer {
             for (stack.items) |item| item.free(self.allocator);
             stack.deinit(self.allocator);
@@ -646,9 +646,9 @@ const Walk = struct {
             var iterator = dir.iterate();
             while (try iterator.next(self.io)) |entry| {
                 try self.cancellation.check();
-                const source = try std.fs.path.join(self.allocator, &.{ item.source, entry.name });
+                const source = try std.Io.Dir.path.join(self.allocator, &.{ item.source, entry.name });
                 errdefer self.allocator.free(source);
-                const destination = try std.fs.path.join(self.allocator, &.{ item.dest, entry.name });
+                const destination = try std.Io.Dir.path.join(self.allocator, &.{ item.dest, entry.name });
                 errdefer self.allocator.free(destination);
                 if (self.tasks.items.len + self.dirs.items.len >= max_entries) return error.TooManyEntries;
                 const observed = try observeName(dir, entry.name);
@@ -785,8 +785,8 @@ const Walk = struct {
 
     fn runTasks(self: *Walk, workers: usize) !void {
         if (self.tasks.items.len == 0) return;
-        var files: std.ArrayListUnmanaged(Task) = .empty;
-        var links: std.ArrayListUnmanaged(Task) = .empty;
+        var files: std.ArrayList(Task) = .empty;
+        var links: std.ArrayList(Task) = .empty;
         defer files.deinit(self.allocator);
         defer links.deinit(self.allocator);
         for (self.tasks.items) |task| {
@@ -855,7 +855,7 @@ fn runChunkTask(walk: *Walk, tasks: []const Task, progress: *Progress) void {
 /// Checks the whole source tree for unsupported objects and nested mounts
 /// before a destination name is created.
 fn precheck(allocator: std.mem.Allocator, io: Io, root: Root, source: []const u8, options: EngineOptions, cancellation: *const Cancellation, mount: MountIdentity) !void {
-    var stack: std.ArrayListUnmanaged([]const u8) = .empty;
+    var stack: std.ArrayList([]const u8) = .empty;
     defer {
         for (stack.items) |path| allocator.free(path);
         stack.deinit(allocator);
@@ -879,7 +879,7 @@ fn precheck(allocator: std.mem.Allocator, io: Io, root: Root, source: []const u8
             const observed = try observeName(dir, entry.name);
             switch (observed.identity.kind) {
                 .directory => {
-                    const child = try std.fs.path.join(allocator, &.{ path, entry.name });
+                    const child = try std.Io.Dir.path.join(allocator, &.{ path, entry.name });
                     errdefer allocator.free(child);
                     try stack.append(allocator, child);
                 },
@@ -1030,7 +1030,7 @@ pub const Journal = struct {
     }
 
     fn path(self: *const Journal, leaf: []const u8) ![]u8 {
-        return std.fs.path.join(self.allocator, &.{ self.name, leaf });
+        return std.Io.Dir.path.join(self.allocator, &.{ self.name, leaf });
     }
 
     fn writeRecord(self: *Journal, leaf: []const u8, bytes: []const u8) !void {
@@ -1044,7 +1044,7 @@ pub const Journal = struct {
 
     fn writeHeader(self: *Journal) !void {
         const mount = try mountId(self.root.fd);
-        const header = try std.fmt.allocPrint(self.allocator,
+        const header = try self.allocator.print(
             "{s}uid={d}\nmode=600\nmount={d}:{d}\n",
             .{ header_magic, currentUid(), mount.device, mount.mount_id });
         defer self.allocator.free(header);
@@ -1066,7 +1066,7 @@ fn currentUid() u32 {
 }
 
 fn identityText(identity: EntryIdentity, allocator: std.mem.Allocator) ![]const u8 {
-    return std.fmt.allocPrint(allocator, "{d}:{d}:{s}", .{ identity.device, identity.inode, kindName(identity.kind) });
+    return allocator.print("{d}:{d}:{s}", .{ identity.device, identity.inode, kindName(identity.kind) });
 }
 
 fn parseIdentity(text: []const u8) ?EntryIdentity {
@@ -1123,7 +1123,7 @@ pub fn recover(io: Io, root: Root, allocator: std.mem.Allocator) !Recovery {
     var result: Recovery = .{};
     var dir: Io.Dir = .{ .handle = root.fd };
     var iterator = dir.iterate();
-    var names: std.ArrayListUnmanaged([]u8) = .empty;
+    var names: std.ArrayList([]u8) = .empty;
     defer {
         for (names.items) |name| allocator.free(name);
         names.deinit(allocator);
@@ -1151,7 +1151,7 @@ pub fn recover(io: Io, root: Root, allocator: std.mem.Allocator) !Recovery {
 pub fn discardJournals(io: Io, root: Root, allocator: std.mem.Allocator) !usize {
     var dir: Io.Dir = .{ .handle = root.fd };
     var iterator = dir.iterate();
-    var names: std.ArrayListUnmanaged([]u8) = .empty;
+    var names: std.ArrayList([]u8) = .empty;
     defer {
         for (names.items) |name| allocator.free(name);
         names.deinit(allocator);
@@ -1172,7 +1172,7 @@ pub fn checkRecovery(io: Io, root: Root, allocator: std.mem.Allocator) !Recovery
 }
 
 fn readRecord(io: Io, root: Root, allocator: std.mem.Allocator, journal: []const u8, leaf: []const u8) !?[]u8 {
-    const path = try std.fs.path.join(allocator, &.{ journal, leaf });
+    const path = try std.Io.Dir.path.join(allocator, &.{ journal, leaf });
     defer allocator.free(path);
     const bytes = root.readAlloc(io, allocator, path, 64 * 1024) catch |err| switch (err) {
         error.FileNotFound => return null,
@@ -1186,13 +1186,13 @@ fn recoverOne(io: Io, root: Root, allocator: std.mem.Allocator, journal: []const
     defer allocator.free(header);
     if (!std.mem.startsWith(u8, header, header_magic)) return error.JournalRetained;
     const mount = try mountId(root.fd);
-    const want_mount = try std.fmt.allocPrint(allocator, "mount={d}:{d}\n", .{ mount.device, mount.mount_id });
+    const want_mount = try allocator.print("mount={d}:{d}\n", .{ mount.device, mount.mount_id });
     defer allocator.free(want_mount);
-    if (std.mem.indexOf(u8, header, "mode=600\n") == null) return error.JournalRetained;
-    const want_uid = try std.fmt.allocPrint(allocator, "uid={d}\n", .{currentUid()});
+    if (std.mem.find(u8, header, "mode=600\n") == null) return error.JournalRetained;
+    const want_uid = try allocator.print("uid={d}\n", .{currentUid()});
     defer allocator.free(want_uid);
-    if (std.mem.indexOf(u8, header, want_uid) == null) return error.JournalRetained;
-    if (std.mem.indexOf(u8, header, want_mount) == null) return error.JournalRetained;
+    if (std.mem.find(u8, header, want_uid) == null) return error.JournalRetained;
+    if (std.mem.find(u8, header, want_mount) == null) return error.JournalRetained;
 
     const intent = (try readRecord(io, root, allocator, journal, "0.intent")) orelse return false;
     defer allocator.free(intent);
@@ -1211,7 +1211,7 @@ fn recoverOne(io: Io, root: Root, allocator: std.mem.Allocator, journal: []const
     }
     const dest_name = destination orelse return error.JournalRetained;
     if (!isComponent(dest_name)) return error.JournalRetained;
-    const capture = try std.fmt.allocPrint(allocator, "{s}/0.tree", .{journal});
+    const capture = try allocator.print("{s}/0.tree", .{journal});
     defer allocator.free(capture);
     if (observeMaybe(root, io, capture)) |captured| {
         const live = observeMaybe(root, io, dest_name);
@@ -1298,7 +1298,7 @@ pub fn publishTree(request: PublishRequest) !void {
     try request.authorize(.session_started);
     try request.root.mkdir(request.io, journal.name, false, 0o700);
     try journal.writeHeader();
-    const stage = try std.fmt.allocPrint(request.allocator, "{s}/0.tree", .{journal.name});
+    const stage = try request.allocator.print("{s}/0.tree", .{journal.name});
     defer request.allocator.free(stage);
 
     const source_identity = if (request.expected_source) |observed| observed.identity else
@@ -1310,7 +1310,7 @@ pub fn publishTree(request: PublishRequest) !void {
     else
         try request.allocator.dupe(u8, "absent");
     defer request.allocator.free(dest_text);
-    const intent = try std.fmt.allocPrint(request.allocator,
+    const intent = try request.allocator.print(
         "kind=stage\nsource={s}\ndestination={s}\naction={s}\nsource_identity={s}\ndestination_identity={s}\n",
         .{ request.source, request.destination, @tagName(request.action), source_text, dest_text });
     defer request.allocator.free(intent);
@@ -1385,7 +1385,7 @@ pub fn publishTree(request: PublishRequest) !void {
         try parent_file.sync(request.io);
         try request.authorize(.parent_synced);
     }
-    const intent_path = try std.fmt.allocPrint(request.allocator, "{s}/0.intent", .{journal.name});
+    const intent_path = try request.allocator.print("{s}/0.intent", .{journal.name});
     defer request.allocator.free(intent_path);
     try request.root.unlink(request.io, intent_path);
     try request.authorize(.intent_removed);
@@ -1421,9 +1421,9 @@ pub fn mergeTree(request: MergeRequest) !void {
     var iterator = dir.iterate();
     while (try iterator.next(request.io)) |entry| {
         try request.cancellation.check();
-        const child_source = try std.fs.path.join(request.allocator, &.{ request.source, entry.name });
+        const child_source = try std.Io.Dir.path.join(request.allocator, &.{ request.source, entry.name });
         defer request.allocator.free(child_source);
-        const child_dest = try std.fs.path.join(request.allocator, &.{ request.destination, entry.name });
+        const child_dest = try std.Io.Dir.path.join(request.allocator, &.{ request.destination, entry.name });
         defer request.allocator.free(child_dest);
         const child_obs = try observeEntry(request.root, request.io, child_source);
         const target: Target = if (observeMaybe(request.root, request.io, child_dest)) |observed|

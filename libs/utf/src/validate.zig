@@ -184,7 +184,7 @@ fn utf32WithErrorsKernel(units: []const u32) Result {
         if (neon and !utf32KeyBad(@max(utf32Key(a), utf32Key(b)))) return .ok(len);
         if (!neon and !@reduce(.Or, (a > max) | (b > max) | (a -% d < w) | (b -% d < w))) return .ok(len);
         const shift: u6 = @intCast(len - n32);
-        return utf32Fail(utf32Above(a) | utf32Above(b) << shift, utf32Surrogates(a) | utf32Surrogates(b) << shift);
+        return utf32Fail(utf32Above(a) | (utf32Above(b) << shift), utf32Surrogates(a) | (utf32Surrogates(b) << shift));
     }
     if (len <= 4 * n32) {
         // Up to four blocks, the first two and the last two, overlapping
@@ -201,9 +201,9 @@ fn utf32WithErrorsKernel(units: []const u32) Result {
         };
         const key = @max(@max(utf32Key(v[0]), utf32Key(v[1])), @max(utf32Key(v[2]), utf32Key(v[3])));
         if (!utf32KeyBad(key)) return .ok(len);
-        const above = utf32Above(v[0]) | utf32Above(v[1]) << n32 | utf32Above(v[2]) << s2 | utf32Above(v[3]) << s3;
-        const surr = utf32Surrogates(v[0]) | utf32Surrogates(v[1]) << n32 |
-            utf32Surrogates(v[2]) << s2 | utf32Surrogates(v[3]) << s3;
+        const above = utf32Above(v[0]) | (utf32Above(v[1]) << n32) | (utf32Above(v[2]) << s2) | (utf32Above(v[3]) << s3);
+        const surr = utf32Surrogates(v[0]) | (utf32Surrogates(v[1]) << n32) |
+            (utf32Surrogates(v[2]) << s2) | (utf32Surrogates(v[3]) << s3);
         return utf32Fail(above, surr);
     }
     const pos = utf32BadBlock(units);
@@ -272,7 +272,7 @@ inline fn highMask(s: []const u8) u64 {
     if (len <= 32) {
         const lo: u64 = simd.bitmask(simd.load16(s) >= k16);
         const hi: u64 = simd.bitmask(simd.load16(s[len - 16 ..]) >= k16);
-        return lo | hi << @intCast(len - 16);
+        return lo | (hi << @intCast(len - 16));
     }
     // One block in one register: a tenth faster than two 32-byte halves
     // (docs/slop/results/calls-20261031.md).
@@ -280,7 +280,7 @@ inline fn highMask(s: []const u8) u64 {
     if (W == 32) {
         const lo: u64 = simd.bitmask(@as(*align(1) const V, @ptrCast(s[0..32])).* >= k);
         const hi: u64 = simd.bitmask(@as(*align(1) const V, @ptrCast(s[len - 32 ..][0..32])).* >= k);
-        return lo | hi << @intCast(len - 32);
+        return lo | (hi << @intCast(len - 32));
     }
     var m: u64 = 0;
     inline for (0..2) |j| {
@@ -610,7 +610,7 @@ const Units16 = simd.Block(u16);
 const n16 = @typeInfo(Units16).vector.len;
 const Mask16 = @Int(.unsigned, n16);
 
-fn utf16WithErrors(comptime endian: std.builtin.Endian, units: []const u16) Result {
+fn utf16WithErrors(comptime endian: std.lang.Endian, units: []const u16) Result {
     const len = units.len;
     // Up to two blocks, the first and the last, overlapping it: one test
     // for a surrogate, as most text has none, then their masks say where
@@ -631,7 +631,7 @@ fn utf16WithErrors(comptime endian: std.builtin.Endian, units: []const u16) Resu
         const sa = surrogateMasks(endian, a);
         const sb = surrogateMasks(endian, b);
         const shift: u6 = @intCast(len - n16);
-        return unpaired(sa.high | @as(u64, sb.high) << shift, sa.low | @as(u64, sb.low) << shift, len);
+        return unpaired(sa.high | (@as(u64, sb.high) << shift), sa.low | (@as(u64, sb.low) << shift), len);
     }
     const pos = utf16BadBlock(endian, units);
     if (pos == none) return .ok(len);
@@ -646,7 +646,7 @@ fn utf16WithErrors(comptime endian: std.builtin.Endian, units: []const u16) Resu
     // A high one in the last lane pairs with the unit after the block, but
     // the block failed on an error in an earlier lane, or a low one there.
     const unfollowed = s.high & ~(s.low >> 1);
-    return .fail(.surrogate, pos + @ctz((s.low & ~(s.high << 1 | @intFromBool(pending))) | unfollowed));
+    return .fail(.surrogate, pos + @ctz((s.low & ~((s.high << 1) | @intFromBool(pending))) | unfollowed));
 }
 
 fn isHigh(unit: u16) bool {
@@ -665,7 +665,7 @@ inline fn unpaired(high: u64, low: u64, len: usize) Result {
 }
 
 /// The highs and lows of one block, each as a bit mask.
-inline fn surrogateMasks(comptime endian: std.builtin.Endian, block: Units16) Surrogates {
+inline fn surrogateMasks(comptime endian: std.lang.Endian, block: Units16) Surrogates {
     const v = if (endian == builtin.cpu.arch.endian()) block else @byteSwap(block);
     const top = v & @as(Units16, @splat(0xFC00));
     return .{
@@ -674,7 +674,7 @@ inline fn surrogateMasks(comptime endian: std.builtin.Endian, block: Units16) Su
     };
 }
 
-inline fn hasSurrogate(comptime endian: std.builtin.Endian, block: Units16) bool {
+inline fn hasSurrogate(comptime endian: std.lang.Endian, block: Units16) bool {
     if (neon) return anyBelow(groupKey(endian, block), groupKeyMax(endian));
     return @reduce(.Or, surrogateKey(endian, block) == @as(Units16, @splat(0)));
 }
@@ -690,17 +690,17 @@ inline fn anyBelow(key: Units16, max: u16) bool {
 /// native order one subtraction, which takes its block from memory, where
 /// `surrogateKey`'s AND and XOR became a ternary op that overwrites a copy
 /// of a constant: 5-17% from 4 KiB.
-inline fn groupKey(comptime endian: std.builtin.Endian, block: anytype) @TypeOf(block) {
+inline fn groupKey(comptime endian: std.lang.Endian, block: anytype) @TypeOf(block) {
     if (endian != builtin.cpu.arch.endian()) return surrogateKey(endian, block);
     return block -% @as(@TypeOf(block), @splat(0xD800));
 }
-fn groupKeyMax(comptime endian: std.builtin.Endian) u16 {
+fn groupKeyMax(comptime endian: std.lang.Endian) u16 {
     return if (endian == builtin.cpu.arch.endian()) 0x800 else 1;
 }
 
 /// Zero in the lanes that hold a surrogate, in either byte order without
 /// swapping the bytes.
-inline fn surrogateKey(comptime endian: std.builtin.Endian, block: anytype) @TypeOf(block) {
+inline fn surrogateKey(comptime endian: std.lang.Endian, block: anytype) @TypeOf(block) {
     const native = endian == builtin.cpu.arch.endian();
     const V = @TypeOf(block);
     return (block & @as(V, @splat(if (native) 0xF800 else 0x00F8))) ^ @as(V, @splat(if (native) 0xD800 else 0x00D8));
@@ -709,7 +709,7 @@ inline fn surrogateKey(comptime endian: std.builtin.Endian, block: anytype) @Typ
 /// Whether any of 8 to 31 units is a surrogate, from two or four
 /// overlapping 16-byte loads: on NEON, building the zero-padded block cost
 /// a short input more than the test.
-inline fn shortHasSurrogate(comptime endian: std.builtin.Endian, units: []const u16) bool {
+inline fn shortHasSurrogate(comptime endian: std.lang.Endian, units: []const u16) bool {
     const len = units.len;
     std.debug.assert(len >= 8);
     std.debug.assert(len < n16);
@@ -731,12 +731,12 @@ const Pairs = @Vector(n16, u8);
 const ones: Pairs = @splat(0xFF);
 const zeros: Pairs = @splat(0);
 
-inline fn highBytes(comptime endian: std.builtin.Endian, units: []const u16) Pairs {
+inline fn highBytes(comptime endian: std.lang.Endian, units: []const u16) Pairs {
     const b = simd.loadVolatile(Bytes, std.mem.sliceAsBytes(units[0..n16]));
     return @shuffle(u8, b, undefined, highLanes(endian));
 }
 
-fn highLanes(comptime endian: std.builtin.Endian) [n16]i32 {
+fn highLanes(comptime endian: std.lang.Endian) [n16]i32 {
     var m: [n16]i32 = undefined;
     for (&m, 0..) |*x, i| x.* = @intCast(2 * i + @intFromBool(endian == .little));
     return m;
@@ -745,17 +745,17 @@ fn highLanes(comptime endian: std.builtin.Endian) [n16]i32 {
 /// Checks one block, given whether the unit before it is a high surrogate;
 /// returns whether its last unit is one, or `bad_block` if it fails. Each low
 /// surrogate must follow a high one, and each high one precede a low one.
-inline fn utf16Block(comptime endian: std.builtin.Endian, block: Units16, pending: Mask16) Mask16 {
+inline fn utf16Block(comptime endian: std.lang.Endian, block: Units16, pending: Mask16) Mask16 {
     if (!hasSurrogate(endian, block)) return if (pending != 0) bad_block else 0;
     const s = surrogateMasks(endian, block);
-    if (s.low != (s.high << 1 | pending)) return bad_block;
+    if (s.low != ((s.high << 1) | pending)) return bad_block;
     return s.high >> (n16 - 1);
 }
 const bad_block: Mask16 = 2;
 
 /// The index of the first 32-unit block that fails, or `none`;
 /// `units.len` when the input ends in a high surrogate.
-inline fn utf16BadBlock(comptime endian: std.builtin.Endian, units: []const u16) usize {
+inline fn utf16BadBlock(comptime endian: std.lang.Endian, units: []const u16) usize {
     const len = units.len;
     if (len < n16) {
         // The zero padding is not a low surrogate, so a high one at the end
@@ -818,7 +818,7 @@ inline fn utf16BadBlock(comptime endian: std.builtin.Endian, units: []const u16)
                 const j = i + k * n16;
                 const block = if (neon) simd.loadVolatile(Units16, units[j..]) else simd.load(u16, units[j..]);
                 const s = surrogateMasks(endian, block);
-                if (s.low != (s.high << 1 | pending)) return j;
+                if (s.low != ((s.high << 1) | pending)) return j;
                 pending = s.high >> (n16 - 1);
             }
         }
@@ -879,7 +879,7 @@ inline fn utf32Surrogates(v: Units32) u64 {
 /// The failure at the first value marked in `above` or `surr`.
 inline fn utf32Fail(above: u64, surr: u64) Result {
     const at = @ctz(above | surr);
-    return .fail(if (above >> @intCast(at) & 1 != 0) .too_large else .surrogate, at);
+    return .fail(if ((above >> @intCast(at)) & 1 != 0) .too_large else .surrogate, at);
 }
 
 inline fn utf32BadBlock(units: []const u32) usize {
@@ -1123,21 +1123,21 @@ fn asciiHighByte() !void {
 // block to the boundary, a group of eight blocks, one of four, and a tail.
 const utf16_max_len = 10 * n16 + 2 * 4 * n16 + 4;
 
-fn scalarUtf16(comptime endian: std.builtin.Endian, units: []const u16) Result {
+fn scalarUtf16(comptime endian: std.lang.Endian, units: []const u16) Result {
     return switch (endian) {
         .little => scalar.validateUtf16le(units),
         .big => scalar.validateUtf16be(units),
     };
 }
 
-fn utf16(comptime endian: std.builtin.Endian, units: []const u16) bool {
+fn utf16(comptime endian: std.lang.Endian, units: []const u16) bool {
     return switch (endian) {
         .little => utf16le(units),
         .big => utf16be(units),
     };
 }
 
-fn utf16Errors(comptime endian: std.builtin.Endian, units: []const u16) Result {
+fn utf16Errors(comptime endian: std.lang.Endian, units: []const u16) Result {
     return switch (endian) {
         .little => utf16leWithErrors(units),
         .big => utf16beWithErrors(units),
@@ -1147,7 +1147,7 @@ fn utf16Errors(comptime endian: std.builtin.Endian, units: []const u16) Result {
 /// Checks `units`, in native order, then byte-swapped as the other order.
 fn checkUtf16(units: []u16) !void {
     const native = comptime builtin.cpu.arch.endian();
-    const other: std.builtin.Endian = comptime if (native == .little) .big else .little;
+    const other: std.lang.Endian = comptime if (native == .little) .big else .little;
     const want = scalarUtf16(native, units);
     try testing.expectEqual(want, utf16Errors(native, units));
     try testing.expectEqual(want.err == .none, utf16(native, units));

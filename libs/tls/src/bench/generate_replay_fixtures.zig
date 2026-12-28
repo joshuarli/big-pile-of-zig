@@ -61,7 +61,6 @@ pub fn main(init: std.process.Init) !void {
     var stdout_buf: [4096]u8 = undefined;
     var stdout_file = Io.File.stdout().writer(init.io, &stdout_buf);
     const stdout = &stdout_file.interface;
-    defer stdout.flush() catch {};
 
     // txtar parsers expect the archive to start at file markers; keep metadata
     // in source comments rather than emitting leading prose here.
@@ -75,6 +74,7 @@ pub fn main(init: std.process.Init) !void {
         _ = encoder.encode(encoded, records);
         try stdout.print("{s}\n", .{encoded});
     }
+    try stdout.flush();
 }
 
 fn captureSuite(io: Io, arena: Allocator, suite: []const u8, port: u16) ![]u8 {

@@ -144,7 +144,7 @@ pub const Chain = struct {
     }
 
     inline fn hash(c: *const Chain, a: u32, b: u32) u32 {
-        const v = (@as(u64, b) << 32 | a) *% 0x9e37_79b9_7f4a_7c15;
+        const v = ((@as(u64, b) << 32) | a) *% 0x9e37_79b9_7f4a_7c15;
         return @intCast(v >> @intCast(64 - @as(u32, c.bits)));
     }
 };
@@ -267,7 +267,7 @@ inline fn insert(chain: Chain, px: []const u32, i: usize, mask: usize) void {
 }
 
 inline fn pack(len: usize, code: u32) u32 {
-    return @as(u32, @intCast(len - 1)) << 20 | code;
+    return (@as(u32, @intCast(len - 1)) << 20) | code;
 }
 
 /// The longest reference from pixel `i`, which has a pixel after it, at
@@ -500,7 +500,7 @@ inline fn relaxAll(cost: []f32, from: []u32, i: usize, len: u32, here: f32, code
         const total = @as(F, @splat(dc)) + @as(F, costs.length[l..][0..8].*);
         const better = total < old;
         cost[at..][0..8].* = @select(f32, better, total, old);
-        const tok = (@as(U, @splat(l - 1)) + std.simd.iota(u32, 8)) << @splat(20) | @as(U, @splat(code));
+        const tok = ((@as(U, @splat(l - 1)) + std.simd.iota(u32, 8)) << @splat(20)) | @as(U, @splat(code));
         from[at..][0..8].* = @select(u32, better, tok, @as(U, from[at..][0..8].*));
     }
     while (l <= short) : (l += 1) relax(cost, from, i, l, dc + costs.length[l], code);
@@ -521,7 +521,7 @@ inline fn isTop(len: u32) bool {
 inline fn relax(cost: []f32, from: []u32, i: usize, len: u32, total: f32, code: u32) void {
     if (total < cost[i + len]) {
         cost[i + len] = total;
-        from[i + len] = (len - 1) << 20 | code;
+        from[i + len] = ((len - 1) << 20) | code;
     }
 }
 

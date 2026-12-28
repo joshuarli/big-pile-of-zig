@@ -533,5 +533,5 @@ test "a reader with a small buffer gives a fixed integer" {
     var limited: Io.Reader.Limited = .init(&fixed, .unlimited, &step);
     var parsed = try decode(TestNote, testing.allocator, &limited.interface, .{});
     defer parsed.deinit();
-    try testing.expectEqual(1 << 63 | 1, parsed.value.stamp);
+    try testing.expectEqual((1 << 63) | 1, parsed.value.stamp);
 }

@@ -1136,7 +1136,6 @@ inline fn parseCsi(input: []const u8, text_buf: []u8, cursor_position_requests: 
                     switch (ps) {
                         997 => {
                             // Color scheme update (CSI 997 ; Ps n)
-                            // ziglint-ignore: Z024 -- URL
                             // See https://github.com/contour-terminal/contour/blob/master/docs/vt-extensions/color-palette-update-notifications.md
                             switch (sequence[delim_idx + 1]) {
                                 '1' => return .{
@@ -1262,7 +1261,6 @@ inline fn parseCsi(input: []const u8, text_buf: []u8, cursor_position_requests: 
                     else => return .{ .event = .cap_unicode, .n = sequence.len },
                 },
                 // Color scheme reporting
-                // ziglint-ignore: Z024 -- URL
                 // See https://github.com/contour-terminal/contour/blob/master/docs/vt-extensions/color-palette-update-notifications.md
                 2031 => switch (pm) {
                     0, 4 => return null_event,

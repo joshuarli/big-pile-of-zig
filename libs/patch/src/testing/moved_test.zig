@@ -261,7 +261,7 @@ test "the heading on a hunk header is cut at eighty bytes" {
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try parallax.writeUnified(&out.writer, d.diff, .{ .function_names = true }, .{});
-    try std.testing.expect(std.mem.startsWith(u8, out.written(), "@@ -5,4 +5,4 @@ " ++ long[0..80] ++ "\n"));
+    try std.testing.expectStringStartsWith(out.written(), "@@ -5,4 +5,4 @@ " ++ long[0..80] ++ "\n");
 }
 
 test "fuzz: any two inputs diff without a crash, and the script reproduces the new side" {

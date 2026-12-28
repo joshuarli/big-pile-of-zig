@@ -1,14 +1,5 @@
 const common = @import("../common.zig");
 
-fn repeatLiteral(comptime text: []const u8, comptime times: usize) [text.len * times]u8 {
-    @setEvalBranchQuota(20_000);
-    comptime var out: [text.len * times]u8 = undefined;
-    comptime var index: usize = 0;
-    inline while (index < times) : (index += 1) {
-        @memcpy(out[index * text.len ..][0..text.len], text);
-    }
-    return out;
-}
 const CsvReadError = common.CsvReadError;
 const ParseBoolError = common.ParseBoolError;
 const CsvOpts = common.CsvOpts;
@@ -470,7 +461,7 @@ pub const FieldParser = struct {
         while (x != 0) {
             const x1: u64 = @bitCast(-%@as(i64, @bitCast(x)));
             res = res ^ (x1 ^ x);
-            x = x & x - 1;
+            x = x & (x - 1);
         }
         return res;
     }
@@ -785,7 +776,7 @@ test "crlf, at 63" {
     while (parser.next()) |_| {
         buff.end = 0;
         cnt += 1;
-        try testing.expectEqual(null, std.mem.indexOf(u8, buff.buffered(), "\n"));
+        try testing.expectEqual(null, std.mem.find(u8, buff.buffered(), "\n"));
     }
 
     try testing.expectEqual(fieldCount, cnt);
@@ -941,7 +932,7 @@ test "row end empty row" {
     const rows = 11 * repeat;
 
     var parser = Parser.init(input, .{});
-    var cnt : usize = 0;
+    var cnt: usize = 0;
     while (parser.next()) |_| {
         cnt += 1;
     }
@@ -978,4 +969,3 @@ test "row end empty row" {
 //     try std.testing.expectEqual(114393, lines);
 //     try std.testing.expectEqual(915144, count);
 // }
-

@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const compat = @import("compat.zig");
-const Endian = std.builtin.Endian;
+const Endian = std.lang.Endian;
 const scalar = @import("scalar_convert.zig");
 const simd = @import("simd.zig");
 const dispatch = @import("dispatch.zig");
@@ -27,7 +27,7 @@ pub fn countUtf8(src: []const u8) usize {
 fn countUtf8Kernel(src: []const u8) usize {
     if (k_masks) return popBlocks(u8, struct {
         fn f(v: simd.Block(u8), live: u64) usize {
-            return @as(usize, @popCount(simd.bitmask(notContinuation(v)) & live));
+            return @popCount(simd.bitmask(notContinuation(v)) & live);
         }
     }.f, src);
     const sum, const p = sumBlocks(u8, 1, 0, struct {
@@ -80,7 +80,7 @@ pub fn utf16FromUtf32(src: []const u32) usize {
 fn utf16FromUtf32Kernel(src: []const u32) usize {
     if (k_masks) return src.len + popBlocks(u32, struct {
         fn f(v: simd.Block(u32), live: u16) usize {
-            return @as(usize, @popCount(simd.bitmask(v > @as(@TypeOf(v), @splat(0xFFFF))) & live));
+            return @popCount(simd.bitmask(v > @as(@TypeOf(v), @splat(0xFFFF))) & live);
         }
     }.f, src);
     const sum, const p = sumBlocks(u32, 1, 0, struct {
@@ -179,7 +179,7 @@ pub fn utf8FromLatin1(src: []const u8) usize {
 fn utf8FromLatin1Kernel(src: []const u8) usize {
     if (k_masks) return src.len + popBlocks(u8, struct {
         fn f(v: simd.Block(u8), live: u64) usize {
-            return @as(usize, @popCount(simd.bitmask(v >= @as(@TypeOf(v), @splat(0x80))) & live));
+            return @popCount(simd.bitmask(v >= @as(@TypeOf(v), @splat(0x80))) & live);
         }
     }.f, src);
     const sum, const p = sumBlocks(u8, 1, 0, struct {
@@ -213,7 +213,7 @@ fn countUtf16(comptime e: Endian, src: []const u16) usize {
         fn f(v: simd.Block(u16), live: u32) usize {
             const V = @TypeOf(v);
             const lows = swap(e, v) & @as(V, @splat(0xFC00)) == @as(V, @splat(0xDC00));
-            return @as(usize, @popCount(simd.bitmask(lows) & live));
+            return @popCount(simd.bitmask(lows) & live);
         }
     }.f, src);
     if (bytes16) {

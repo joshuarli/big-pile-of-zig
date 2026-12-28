@@ -16,7 +16,7 @@ pub const Error = error{
 
 pub fn validateName(name: []const u8) Error!void {
     if (name.len == 0 or name[0] != '/') return error.InvalidName;
-    if (std.mem.indexOfScalar(u8, name, 0) != null) return error.EmbeddedNul;
+    if (std.mem.findScalar(u8, name, 0) != null) return error.EmbeddedNul;
 }
 
 pub fn validateSycl(id: i64, index: i64) Error!void {

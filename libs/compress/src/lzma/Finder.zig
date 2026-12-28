@@ -33,7 +33,6 @@ const window = 1 << 31;
 pub const Trees = match.BinaryTreesWith(.{ .window = window, .shortest = 2 });
 pub const Chains4 = match.HashChainsWith(.{ .window = window, .shortest = 2, .chain = 4 });
 pub const Chains3 = match.HashChainsWith(.{ .window = window, .shortest = 2, .chain = 3 });
-const Pos = i32;
 
 /// The tables' sizes for a dictionary of `dictionary` bytes over inputs
 /// of at most `span` bytes (null: any): liblzma's hash sizes, the trees

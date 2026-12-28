@@ -164,7 +164,7 @@ fn parseArgs(arena: Allocator, argv: []const []const u8) Allocator.Error!Parsed 
     if (std.mem.eql(u8, argv[0], "--help") or std.mem.eql(u8, argv[0], "-h")) return .help;
     if (std.mem.eql(u8, argv[0], "--version")) return .version;
     const command = std.meta.stringToEnum(Command, argv[0]) orelse
-        return .{ .usage_error = try std.fmt.allocPrint(arena, "no command `{s}`: " ++ commands, .{argv[0]}) };
+        return .{ .usage_error = try arena.print("no command `{s}`: " ++ commands, .{argv[0]}) };
     var options: Options = .{};
     var operands: std.ArrayList([]const u8) = .empty;
     var i: usize = 1;
@@ -184,7 +184,7 @@ fn parseArgs(arena: Allocator, argv: []const []const u8) Allocator.Error!Parsed 
         }
         if (std.mem.eql(u8, arg, "--help")) return .help;
         i += 1;
-        if (i == argv.len) return .{ .usage_error = try std.fmt.allocPrint(arena, "{s} needs a value", .{arg}) };
+        if (i == argv.len) return .{ .usage_error = try arena.print("{s} needs a value", .{arg}) };
         if (try setOption(arena, &options, arg, argv[i])) |why| return .{ .usage_error = why };
     }
     if (try wrongOperands(arena, command, operands.items.len)) |why| return .{ .usage_error = why };
@@ -200,7 +200,7 @@ fn wrongOperands(arena: Allocator, command: Command, n: usize) Allocator.Error!?
         .skill => .{ 0, 0, "no file" },
     };
     if (n >= want[0] and n <= want[1]) return null;
-    const message = try std.fmt.allocPrint(arena, "{t} takes {s}", .{ command, want[2] });
+    const message = try arena.print("{t} takes {s}", .{ command, want[2] });
     return message;
 }
 
@@ -236,7 +236,7 @@ fn setLintOption(arena: Allocator, options: *Options, name: []const u8, value: [
     } else if (std.mem.eql(u8, name, "--max-line")) {
         options.max_line = std.fmt.parseInt(usize, value, 10) catch return "--max-line is a number";
     } else {
-        const message = try std.fmt.allocPrint(arena, "no option {s}", .{name});
+        const message = try arena.print("no option {s}", .{name});
         return message;
     }
     return null;
@@ -361,13 +361,13 @@ fn compose(arena: Allocator, path: []const u8, text: []const u8, options: Option
     c.* = .init(arena, text, options.composer);
     var roots: std.ArrayList(*yaml.Composer.Node) = .empty;
     while (true) {
-        const document = c.next() catch |err| switch (err) {
+        const document = (c.next() catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             else => {
                 finding.* = .{ .path = path, .text = text, .diagnostic = c.diagnostic };
                 return null;
             },
-        } orelse return .{ .roots = roots.items, .composer = c };
+        }) orelse return .{ .roots = roots.items, .composer = c };
         try roots.append(arena, document.root);
     }
 }
@@ -565,7 +565,7 @@ fn get(arena: Allocator, io: Io, out: *Io.Writer, args: Args) !u8 {
     const docs = try readDocuments(arena, io, file, args.options, &status) orelse return status;
     const roots = docs.roots;
     const at = args.options.document orelse 0;
-    if (args.options.document == null and roots.len != 1 or at >= roots.len) {
+    if ((args.options.document == null and roots.len != 1) or at >= roots.len) {
         std.debug.print("yaml: {s}: the stream holds {d} document{s}: choose one with --document <n>, from 0\n", .{ file, roots.len, if (roots.len == 1) "" else "s" });
         return 1;
     }
@@ -685,8 +685,8 @@ fn skill(arena: Allocator, io: Io, out: *Io.Writer, args: Args) !u8 {
         try out.writeAll(skill_text);
         return 0;
     };
-    const sub = try std.fs.path.join(arena, &.{ dir, "yaml" });
-    const path = try std.fs.path.join(arena, &.{ sub, "SKILL.md" });
+    const sub = try std.Io.Dir.path.join(arena, &.{ dir, "yaml" });
+    const path = try std.Io.Dir.path.join(arena, &.{ sub, "SKILL.md" });
     // A link there is another install's, as Homebrew's is (docs/cli.md),
     // and keeps the skill current by itself. Writing through it would
     // change that install's copy, and createDirPath refuses it as NotDir,
@@ -713,6 +713,6 @@ test {
 }
 
 test "the skill's stub is its frontmatter and a hand-over" {
-    try std.testing.expect(std.mem.startsWith(u8, skill_stub, "---\nname: yaml\ndescription: "));
-    try std.testing.expect(std.mem.endsWith(u8, skill_stub, "---\n\nRun `yaml skill` and follow what it prints: it is the guide to the yaml installed on this machine, current for its version.\n"));
+    try std.testing.expectStringStartsWith(skill_stub, "---\nname: yaml\ndescription: ");
+    try std.testing.expectStringEndsWith(skill_stub, "---\n\nRun `yaml skill` and follow what it prints: it is the guide to the yaml installed on this machine, current for its version.\n");
 }

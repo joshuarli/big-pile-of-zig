@@ -330,7 +330,7 @@ pub const KeyRing = struct {
         if (params.psk.psk.len != expected_psk_len) return error.InvalidPskLength;
 
         const auth_not_after_ms: i64 = params.auth_not_after_ms orelse
-            params.issued_at_ms +| (@as(i64, params.lifetime_sec) * 1000);
+            (params.issued_at_ms +| (@as(i64, params.lifetime_sec) * 1000));
         if (params.issued_at_ms >= auth_not_after_ms) return error.AuthLifetimeExpired;
         const remaining_ms: u64 = @intCast(auth_not_after_ms - params.issued_at_ms);
         const remaining_sec: u32 = @intCast(@min(

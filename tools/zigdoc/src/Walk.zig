@@ -368,7 +368,7 @@ pub const File = struct {
                 else if (in_std)
                     std.Io.Dir.path.join(gpa, &.{ std.Io.Dir.path.dirname(base_path).?, file_path }) catch @panic("OOM")
                 else
-                    std.Io.Dir.path.resolve(gpa, &.{
+                    std.Io.Dir.path.resolveAlloc(gpa, &.{
                         base_path, "..", file_path,
                     }) catch @panic("OOM");
                 // A failed real path leaves `resolved_path` aliasing the

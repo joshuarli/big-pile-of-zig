@@ -137,11 +137,11 @@ pub inline fn putBmp(comptime Unit: type, dst: []Unit, o: usize, cp: u32) usize 
     }
     if (cp < 0x800) {
         if (dst.len - o < 2) return 0;
-        dst[o..][0..2].* = .{ @intCast(0xC0 | cp >> 6), @intCast(0x80 | (cp & 0x3F)) };
+        dst[o..][0..2].* = .{ @intCast(0xC0 | (cp >> 6)), @intCast(0x80 | (cp & 0x3F)) };
         return 2;
     }
     if (dst.len - o < 3) return 0;
-    dst[o..][0..3].* = .{ @intCast(0xE0 | cp >> 12), @intCast(0x80 | (cp >> 6 & 0x3F)), @intCast(0x80 | (cp & 0x3F)) };
+    dst[o..][0..3].* = .{ @intCast(0xE0 | (cp >> 12)), @intCast(0x80 | ((cp >> 6) & 0x3F)), @intCast(0x80 | (cp & 0x3F)) };
     return 3;
 }
 
@@ -503,7 +503,7 @@ pub inline fn read(comptime Unit: type, src: []const Unit, i: usize, comptime fi
         inline for (if (first == 2) .{ 2, 3 } else .{ 3, 2 }) |n| {
             if (n == 2 and c >= 0xC2 and c <= 0xDF and src.len - i >= 2) {
                 const c1 = src[i + 1];
-                if (c1 & 0xC0 == 0x80) return .{ .cp = @as(u32, c & 0x1F) << 6 | (c1 & 0x3F), .len = 2 };
+                if (c1 & 0xC0 == 0x80) return .{ .cp = (@as(u32, c & 0x1F) << 6) | (c1 & 0x3F), .len = 2 };
             }
             // E0 needs second bytes from A0 (no overlong forms), ED up to
             // 9F (no surrogates), the others any continuation byte; E0
@@ -513,7 +513,7 @@ pub inline fn read(comptime Unit: type, src: []const Unit, i: usize, comptime fi
                 const c2 = src[i + 2];
                 const tail = c1 & 0xC0 == 0x80 and c2 & 0xC0 == 0x80;
                 if ((c >= 0xE1 and c <= 0xEF and c != 0xED and tail) or (c == 0xE0 and c1 >= 0xA0 and tail)) {
-                    return .{ .cp = @as(u32, c & 0xF) << 12 | @as(u32, c1 & 0x3F) << 6 | (c2 & 0x3F), .len = 3 };
+                    return .{ .cp = (@as(u32, c & 0xF) << 12) | (@as(u32, c1 & 0x3F) << 6) | (c2 & 0x3F), .len = 3 };
                 }
             }
         }

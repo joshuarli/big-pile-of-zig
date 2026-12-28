@@ -44,6 +44,8 @@ check_no_match "active packages must pin Zig 0.17.1" \
 check_no_match "active package manifests must use local path dependencies" \
     '^\s*\.url\s*=' "$@"
 
+sh scripts/ci/allocation-test-debt.sh scan
+
 set +e
 assets=$(rg --files -g '*.png' -g '*.svg' -g '*.jpg' -g '*.jpeg' -g '*.gif' -g '*.ico' libs tools support 2>&1)
 code=$?

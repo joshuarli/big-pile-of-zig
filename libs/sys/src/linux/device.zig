@@ -28,7 +28,7 @@ pub const Ifreq = struct {
     }
 
     pub fn name(self: *const Ifreq) []const u8 {
-        const end = std.mem.indexOfScalar(u8, self.raw[0..16], 0) orelse 16;
+        const end = std.mem.findScalar(u8, self.raw[0..16], 0) orelse 16;
         return self.raw[0..end];
     }
 

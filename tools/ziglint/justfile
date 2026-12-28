@@ -1,11 +1,11 @@
-# ziglint: opinionated linting, in 37 rules. `just --list` shows the recipes.
+# ziglint: linting in 21 rules. `just --list` shows the recipes.
 # AGENTS.md holds the working conventions.
 
 [private]
 default:
     @just --list
 
-[doc("Unit tests. `zig build test` also runs zig fmt and ziglint on this source. Arguments pass to the test runner: `just test --filter=Z024` or `just test --slowest=10`")]
+[doc("Unit tests. `zig build test` also runs zig fmt and ziglint on this source. Arguments pass to the test runner: `just test --filter=Z026` or `just test --slowest=10`")]
 [group("test")]
 test *ARGS:
     zig build test --summary all -- {{ ARGS }}
@@ -19,7 +19,7 @@ test-safe:
 [group("ci")]
 check: test test-safe
 
-[doc("Run this tree's ziglint. Arguments pass through: `just ziglint --explain Z024`, `just ziglint src`")]
+[doc("Run this tree's ziglint. Arguments pass through: `just ziglint --explain Z026`, `just ziglint src`")]
 [group("dev")]
 ziglint *ARGS:
     zig build run -- {{ ARGS }}

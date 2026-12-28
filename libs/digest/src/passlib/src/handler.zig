@@ -123,7 +123,8 @@ pub fn eql(a: []const u8, b: []const u8) bool {
 /// `io`'s secure source. Uniform: a byte that would favour some characters
 /// over others is drawn again.
 pub fn randomChars(io: Io, buf: []u8, comptime chars: []const u8) Error![]u8 {
-    comptime std.debug.assert(chars.len > 0 and chars.len <= 256);
+    comptime std.debug.assert(chars.len > 0);
+    comptime std.debug.assert(chars.len <= 256);
     const limit = 256 - (256 % chars.len);
     var pool: [64]u8 = undefined;
     var used: usize = pool.len;

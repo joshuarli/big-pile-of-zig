@@ -328,7 +328,7 @@ fn classify(rgba: []const u8, prev: ?[]const u8, clear: []bool) void {
 }
 
 fn keyOf(p: *const [4]u8) u32 {
-    return @as(u32, p[0]) | @as(u32, p[1]) << 8 | @as(u32, p[2]) << 16;
+    return @as(u32, p[0]) | (@as(u32, p[1]) << 8) | (@as(u32, p[2]) << 16);
 }
 
 /// GIF's color table size field: the table holds 2^(field + 1) entries.
@@ -588,7 +588,7 @@ fn control(s: *State, f: AnimationFrame, transparent: ?u8) EncodeError!void {
         .background => 2,
         .previous => 3,
     };
-    const flags = disposal << 2 | @intFromBool(transparent != null);
+    const flags = (disposal << 2) | @intFromBool(transparent != null);
     var ext: [8]u8 = .{ 0x21, 0xf9, 4, flags, 0, 0, transparent orelse 0, 0 };
     std.mem.writeInt(u16, ext[4..6], if (s.animated) delayOf(f.duration) else 0, .little);
     try s.out.writeAll(&ext);

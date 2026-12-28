@@ -124,7 +124,7 @@ pub fn Parser(comptime Reader: type, comptime Writer: type) type {
             const quote = self._opts.column_quote;
             while (true) {
                 const bytes = try self.buffered();
-                const length = std.mem.indexOfScalar(u8, bytes, quote) orelse bytes.len;
+                const length = std.mem.findScalar(u8, bytes, quote) orelse bytes.len;
                 try writer.writeAll(bytes[0..length]);
                 self._start += length;
                 if (length == bytes.len) continue;
@@ -428,7 +428,7 @@ test "slice iterator" {
         var buff: std.Io.Writer = .fixed(&b);
 
         var b_r: [100]u8 = undefined;
-        std.mem.copyForwards(u8, &b_r, testCase.input);
+        @memcpy(b_r[0..testCase.input.len], testCase.input);
         const i_b = std.Io.Reader.fixed(b_r[0..testCase.input.len]);
 
         var iterator = init(i_b, @TypeOf(buff), .{});
@@ -516,7 +516,7 @@ test "crlf\", at 63" {
         buff.end = 0;
         try parser.next(&buff);
         cnt += 1;
-        try std.testing.expectEqual(null, std.mem.indexOf(u8, buff.buffered(), "\n"));
+        try std.testing.expectEqual(null, std.mem.find(u8, buff.buffered(), "\n"));
     }
 
     try std.testing.expectEqual(fieldCount, cnt);

@@ -125,7 +125,7 @@ pub fn parseMounts(alloc: std.mem.Allocator, text: []const u8, fstab: bool) ![]M
 }
 
 fn unescape(alloc: std.mem.Allocator, text: []const u8) ![]const u8 {
-    if (std.mem.indexOfScalar(u8, text, '\\') == null) return alloc.dupe(u8, text);
+    if (std.mem.findScalar(u8, text, '\\') == null) return alloc.dupe(u8, text);
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     var index: usize = 0;
@@ -149,7 +149,7 @@ fn unescape(alloc: std.mem.Allocator, text: []const u8) ![]const u8 {
 pub const Error = error{ UnsupportedPlatform, InvalidArgument, PermissionDenied, OutOfMemory, SystemCallFailed };
 
 fn z(alloc: std.mem.Allocator, text: []const u8) Error![:0]u8 {
-    if (std.mem.indexOfScalar(u8, text, 0) != null) return error.InvalidArgument;
+    if (std.mem.findScalar(u8, text, 0) != null) return error.InvalidArgument;
     return alloc.dupeSentinel(u8, text, 0) catch error.OutOfMemory;
 }
 

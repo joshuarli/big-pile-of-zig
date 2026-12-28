@@ -194,7 +194,7 @@ test "units are benchfmt units" {
         const unit = metric.unit();
         try testing.expect(unit.len > 0);
         for (unit) |c| try testing.expect(!std.ascii.isWhitespace(c));
-        try testing.expect(std.mem.endsWith(u8, unit, "/op"));
+        try testing.expectStringEndsWith(unit, "/op");
     }
 }
 

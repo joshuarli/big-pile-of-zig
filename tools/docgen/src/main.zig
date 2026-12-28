@@ -9,9 +9,6 @@ const Allocator = std.mem.Allocator;
 
 const cli = @import("cli");
 const docgen = @import("docgen");
-const stdx = @import("stdx");
-const stderr = stdx.stdio.err;
-const stdout = stdx.stdio.out;
 
 const usage =
     \\Usage: docgen --root PATH --out DIR [options]
@@ -30,9 +27,8 @@ const usage =
     \\
 ;
 
-/// Report through the same buffered stream as the rest of the CLI. The parse
-/// error the library logs names the file, line, and column; wrapping it here
-/// keeps the failure to one line and keeps Zig's default log prefix off it.
+/// The library logs parse errors with file, line, and column. Use the CLI
+/// prefix instead of Zig's default log prefix.
 pub const std_options: std.Options = .{ .logFn = logFn };
 
 fn logFn(
@@ -43,7 +39,7 @@ fn logFn(
 ) void {
     _ = level;
     _ = scope;
-    stderr.print("docgen: " ++ format ++ "\n", args);
+    std.debug.print("docgen: " ++ format ++ "\n", args);
 }
 
 const Config = struct {
@@ -140,8 +136,18 @@ fn parse(args: *cli.Args) ParseResult {
     } };
 }
 
+// Stdout carries the existing best-effort status text, not the primary
+// document or exit status. This preserves the old stdx.stdio contract:
+// a failed write or flush must not replace the command's actual status.
+fn bestEffortOutput(result: Io.Writer.Error!void) void {
+    result catch return;
+}
+
 pub fn main(init: std.process.Init) u8 {
-    defer stdx.stdio.flush();
+    var buffer: [4096]u8 = undefined;
+    var output = Io.File.stdout().writerStreaming(init.io, &buffer);
+    const stdout = &output.interface;
+    defer bestEffortOutput(stdout.flush());
 
     const arena = init.arena.allocator();
     var args: cli.Args = .init(init.minimal.args);
@@ -149,25 +155,25 @@ pub fn main(init: std.process.Init) u8 {
 
     switch (parse(&args)) {
         .help => {
-            stdout.writeAll(usage);
+            bestEffortOutput(stdout.writeAll(usage));
             return 0;
         },
         .version => {
-            stdout.print("{s} {s}\n", .{
+            bestEffortOutput(stdout.print("{s} {s}\n", .{
                 docgen.model.generator_name,
                 docgen.model.generator_version,
-            });
+            }));
             return 0;
         },
         .invalid => |err| {
-            stderr.print("docgen: {f}\n\n{s}", .{ err, usage });
+            std.debug.print("docgen: {f}\n\n{s}", .{ err, usage });
             return 2;
         },
-        .run => |config| return run(arena, init.io, config),
+        .run => |config| return run(arena, init.io, stdout, config),
     }
 }
 
-fn run(arena: Allocator, io: Io, config: Config) u8 {
+fn run(arena: Allocator, io: Io, stdout: *Io.Writer, config: Config) u8 {
     const title = config.title orelse Io.Dir.path.stem(config.root);
 
     // Do the phases here instead of calling `docgen.generate` so a failure can
@@ -198,12 +204,12 @@ fn run(arena: Allocator, io: Io, config: Config) u8 {
     Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = output }) catch |err|
         return fail(out_path, err);
 
-    stdout.print("wrote {s} ({d} symbols)\n", .{ out_path, document.symbols.len });
+    bestEffortOutput(stdout.print("wrote {s} ({d} symbols)\n", .{ out_path, document.symbols.len }));
     return 0;
 }
 
 fn fail(path: []const u8, err: anyerror) u8 {
-    stderr.print("docgen: {s}: {s}\n", .{ path, @errorName(err) });
+    std.debug.print("docgen: {s}: {s}\n", .{ path, @errorName(err) });
     return 1;
 }
 

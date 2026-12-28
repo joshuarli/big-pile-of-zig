@@ -91,7 +91,7 @@ pub fn addSteps(b: *Build, opts: struct {
     target: Build.ResolvedTarget,
     /// Optimization mode for standalone check executables. Required: the
     /// only caller (build.zig) always passes it.
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     /// libcrypto-family pkg-config modules (#223) for the standalone checks
     /// that link the C API instead of relying on the tls module's link.
     libs: crypto_libs.Libraries,

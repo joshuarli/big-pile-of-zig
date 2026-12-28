@@ -98,8 +98,8 @@ tree; the helper refuses anything else. On the linux/amd64 lane, Rosetta kills e
 the emulated record exists but no lane executes. x86_64 coverage comes from
 the native CI runner.
 
-`lint-proof` checks duplicate imports and malformed source and then checks
-that lint passes after removing the fixtures. `offline-check` proves the
+`lint-proof` checks duplicate imports, a deprecated std name and malformed
+source and then checks that lint passes after removing the fixtures. `offline-check` proves the
 committed checkout works with empty caches, an external `zig` sentinel, and a
 relocated path. It also checks rejection of a corrupted toolchain archive.
 
@@ -128,3 +128,11 @@ test "a failed allocation leaves nothing behind" {
   then `appendAssumeCapacity(try gpa.dupe(...))`.
 - A function that may survive a failed allocation needs its own loop, which runs
   until no failure was induced, and a comment that says why.
+
+`./zig build check` uses a cheap package-level source scan to flag allocating
+packages without an allocation-failure test marker. A marker is not proof that
+the test executes or covers every public allocating function; reviewers and
+the native unit lanes still establish that. The checked-in
+`scripts/allocation-test-debt` list records existing exceptions. CI compares
+package names to the base revision, not just the count, so an entry can be
+removed but never added or traded for another package.

@@ -325,7 +325,7 @@
       "local": {
         "tls": "Keep the pinned compiler, offline build wiring, native production default, TLS 1.2 client and Rustls interop. Use the provider head's by-pointer KEM API and ML-KEM-1024 support.",
         "http": "Keep the HTTP/1.1 and HTTP/2 pool and the optional HTTP/3 dependency.",
-        "ziglint": "Keep the monorepo scope-aware module resolver and lint profile. Z037 remains opt-in because it flags unused declarations in imported TLS code and tests. Z038 remains opt-in because it requires anonymous method calls in place of existing qualified HTTP and TLS constructor calls."
+        "ziglint": "Keep the monorepo scope-aware module resolver. Seventeen style rules are deleted here, Z037 is required and Z039 is added (docs/lint.md)."
       },
       "verification": {
         "tls_provider_matrix": {

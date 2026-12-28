@@ -192,7 +192,7 @@ pub fn selectRootFiles(
                     return error.RootUnreadable;
                 if (info.kind != .file) continue;
                 try selected.ensureUnusedCapacity(alloc, 1);
-                selected.appendAssumeCapacity(try std.fs.path.join(alloc, &.{ dir_path, entry.name }));
+                selected.appendAssumeCapacity(try std.Io.Dir.path.join(alloc, &.{ dir_path, entry.name }));
             }
             std.mem.sort([]const u8, selected.items[first..], {}, lessPath);
         }

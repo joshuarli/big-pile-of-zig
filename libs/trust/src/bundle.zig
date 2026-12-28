@@ -38,17 +38,17 @@ const Line = struct {
 };
 
 fn nextLine(bytes: []const u8) Line {
-    if (std.mem.indexOfScalar(u8, bytes, '\n')) |at|
+    if (std.mem.findScalar(u8, bytes, '\n')) |at|
         return .{ .text = bytes[0..at], .rest = bytes[at + 1 ..] };
     return .{ .text = bytes, .rest = &.{} };
 }
 
 fn explanatoryTextIsValid(text: []const u8) bool {
     if (!std.unicode.utf8ValidateSlice(text)) return false;
-    if (std.mem.indexOf(u8, text, "-----") != null) return false;
-    if ((std.mem.indexOf(u8, text, "BEGIN ") != null or
-        std.mem.indexOf(u8, text, "END ") != null) and
-        std.mem.indexOfScalar(u8, text, '-') != null) return false;
+    if (std.mem.find(u8, text, "-----") != null) return false;
+    if ((std.mem.find(u8, text, "BEGIN ") != null or
+        std.mem.find(u8, text, "END ") != null) and
+        std.mem.findScalar(u8, text, '-') != null) return false;
     if (std.mem.startsWith(u8, text, "BEGIN ") or std.mem.startsWith(u8, text, "END ")) return false;
     for (text) |byte| {
         if (byte < 0x20 and byte != '\t' and byte != '\n' and byte != '\r') return false;
@@ -235,15 +235,15 @@ pub fn check(gpa: std.mem.Allocator, pem: []const u8) error{OutOfMemory}!?Reject
 }
 
 fn inclusiveLine(bytes: []const u8) []const u8 {
-    const end = if (std.mem.indexOfScalar(u8, bytes, '\n')) |at| at + 1 else bytes.len;
+    const end = if (std.mem.findScalar(u8, bytes, '\n')) |at| at + 1 else bytes.len;
     return bytes[0..end];
 }
 
 fn explanatoryText(text: []const u8) ?Rejection {
     const view = std.unicode.Utf8View.init(text) catch return .text_not_utf8;
-    const has_marker_word = std.mem.indexOf(u8, text, "BEGIN ") != null or std.mem.indexOf(u8, text, "END ") != null;
-    if (std.mem.indexOf(u8, text, "-----") != null or
-        (has_marker_word and std.mem.indexOfScalar(u8, text, '-') != null) or
+    const has_marker_word = std.mem.find(u8, text, "BEGIN ") != null or std.mem.find(u8, text, "END ") != null;
+    if (std.mem.find(u8, text, "-----") != null or
+        (has_marker_word and std.mem.findScalar(u8, text, '-') != null) or
         std.mem.startsWith(u8, text, "BEGIN ") or std.mem.startsWith(u8, text, "END ")) return .marker_outside_section;
     var points = view.iterator();
     while (points.nextCodepoint()) |point| {
@@ -268,7 +268,7 @@ const section_labels = std.StaticStringMap(SectionKind).initComptime(.{
 
 fn nextPemLine(current: *[]const u8) ?[]const u8 {
     if (current.len == 0) return null;
-    const end = std.mem.indexOfAny(u8, current.*, "\n\r") orelse {
+    const end = std.mem.findAny(u8, current.*, "\n\r") orelse {
         const line = current.*;
         current.* = &.{};
         return line;

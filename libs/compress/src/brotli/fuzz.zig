@@ -1237,14 +1237,6 @@ const EncodeStorage = struct {
     writer22: Writer.DefaultBuffer = undefined,
 };
 
-fn writerBufferFor(comptime wbits: usize, storage: *EncodeStorage) *Writer.Buffer(wbits) {
-    return switch (wbits) {
-        10 => &storage.writer10,
-        16 => &storage.writer16,
-        else => &storage.writer22,
-    };
-}
-
 const SourceOp = enum {
     /// A slice of a golden vector's model bytes: real structure, so the
     /// matcher finds copies and the literal tree is not uniform.
@@ -1872,10 +1864,10 @@ fn fuzzHeaders(_: void, smith: *Smith) anyerror!void {
     const blocks = 1 + rangeAtMost(smith, 0, 7);
     var i: usize = 0;
     while (i < blocks) : (i += 1) {
-        const meta = frame.nextMetaBlock(bits.BitReader, &br, &header) catch |err| {
+        const meta = (frame.nextMetaBlock(bits.BitReader, &br, &header) catch |err| {
             try testing.expect(isFrameRefusal(err));
             return;
-        } orelse return;
+        }) orelse return;
         try testing.expect(meta.mlen >= 1 and meta.mlen <= 1 << 24);
         if (meta.kind == .uncompressed) return; // the payload is not parsed here
         try checkHeader(&header);

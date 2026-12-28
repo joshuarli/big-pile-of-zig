@@ -66,7 +66,7 @@ pub fn encode(s: *State, src: []const u8, dst: []u8) usize {
     var tag = s.generation << 20;
     var omega: u16 = src[0];
     for (src[1..]) |b| {
-        const key = tag | @as(u32, omega) << 8 | b;
+        const key = tag | (@as(u32, omega) << 8) | b;
         var h = hash(key);
         while (true) : (h = (h + 1) & (hash_len - 1)) {
             const k = s.keys[h];
@@ -116,7 +116,7 @@ const Bits = struct {
     n: u6 = 0,
 
     fn put(b: *Bits, code: u16, width: u4) void {
-        b.acc = b.acc << width | code;
+        b.acc = (b.acc << width) | code;
         b.n += width;
         while (b.n >= 8) {
             b.n -= 8;

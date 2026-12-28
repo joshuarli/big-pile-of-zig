@@ -133,7 +133,7 @@ pub fn applyPalette(px: []u32, w: u32, h: u32, t: *const ColorTable, n: usize) v
                 v |= last_index << @intCast(k * bpp);
                 x += 1;
             }
-            o.* = 0xff000000 | v << 8;
+            o.* = 0xff000000 | (v << 8);
         }
     }
 }
@@ -143,7 +143,7 @@ pub fn applyPalette(px: []u32, w: u32, h: u32, t: *const ColorTable, n: usize) v
 pub fn subtractGreen(px: []u32) void {
     for (px) |*p| {
         const g = (p.* >> 8) & 0xff;
-        p.* = (p.* & 0xff00ff00) | (((p.* | 0xff00ff00) -% (g << 16 | g)) & 0x00ff00ff);
+        p.* = (p.* & 0xff00ff00) | (((p.* | 0xff00ff00) -% ((g << 16) | g)) & 0x00ff00ff);
     }
 }
 
@@ -372,7 +372,7 @@ pub fn predict(
                     acc_total += n;
                 }
             }
-            out[ty * tw + tx] = 0xff000000 | @as(u32, best) << 8;
+            out[ty * tw + tx] = 0xff000000 | (@as(u32, best) << 8);
         }
     };
     // Residuals, last pixel first, so every prediction reads pixels not
@@ -595,8 +595,8 @@ pub fn crossColor(px: []u32, w: u32, h: u32, bits: u5, sample: u32, out: []u32, 
             ctx.g2b = search(ctx, Ctx.blueG, &.{ls_bg}, .{ field(left, 8), field(up, 8) });
             const r2b = search(ctx, Ctx.blueR, &.{ls_br}, .{ field(left, 16), field(up, 16) });
             const g2b = ctx.g2b;
-            out[ty * tw + tx] = 0xff000000 | @as(u32, @as(u8, @bitCast(r2b))) << 16 |
-                @as(u32, @as(u8, @bitCast(g2b))) << 8 | @as(u8, @bitCast(g2r));
+            out[ty * tw + tx] = 0xff000000 | (@as(u32, @as(u8, @bitCast(r2b))) << 16) |
+                (@as(u32, @as(u8, @bitCast(g2b))) << 8) | @as(u8, @bitCast(g2r));
             for (y0..y1) |y| for (x0..x1) |x| {
                 const p = &px[y * W + x];
                 const g: i8 = @bitCast(@as(u8, @truncate(p.* >> 8)));
@@ -604,7 +604,7 @@ pub fn crossColor(px: []u32, w: u32, h: u32, bits: u5, sample: u32, out: []u32, 
                 const nr: u8 = @truncate(@as(u32, @bitCast(@as(i32, r) - delta(g2r, g))));
                 const b: i8 = @bitCast(@as(u8, @truncate(p.*)));
                 const nb: u8 = @truncate(@as(u32, @bitCast(@as(i32, b) - delta(g2b, g) - delta(r2b, r))));
-                p.* = (p.* & 0xff00ff00) | @as(u32, nr) << 16 | nb;
+                p.* = (p.* & 0xff00ff00) | (@as(u32, nr) << 16) | nb;
                 s.acc[0][nr] += 1;
                 s.acc[1][nb] += 1;
             };
@@ -645,7 +645,7 @@ test "palette bundling" {
     try testing.expectEqual(3, n);
     try testing.expectEqualSlices(u32, &.{ 7, 8, 9 }, palette[0..3]);
     applyPalette(&px, 6, 2, &t, n);
-    try testing.expectEqual(0xff000000 | (0 | 2 << 2 | 0 << 4 | 1 << 6) << 8, px[0]);
-    try testing.expectEqual(0xff000000 | (2 | 2 << 2) << 8, px[1]);
-    try testing.expectEqual(0xff000000 | (1 | 0 << 2 | 0 << 4 | 0 << 6) << 8, px[2]);
+    try testing.expectEqual(0xff000000 | ((0 | (2 << 2) | (0 << 4) | (1 << 6)) << 8), px[0]);
+    try testing.expectEqual(0xff000000 | ((2 | (2 << 2)) << 8), px[1]);
+    try testing.expectEqual(0xff000000 | ((1 | (0 << 2) | (0 << 4) | (0 << 6)) << 8), px[2]);
 }

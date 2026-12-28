@@ -34,6 +34,7 @@ pub fn isPrintable(input: []const u8, offset: usize) bool {
     if (c < 0x80) return c == '\t' or c == '\n' or c == '\r' or (c >= 0x20 and c != 0x7F);
     const len = std.unicode.utf8ByteSequenceLength(c) catch return false;
     if (offset + len > input.len) return false;
+    // ziglint-ignore: Z011 -- std has no replacement
     const cp = std.unicode.utf8Decode(input[offset..][0..len]) catch return false;
     return switch (cp) {
         0x80...0x84, 0x86...0x9F, 0xD800...0xDFFF, 0xFEFF, 0xFFFE, 0xFFFF => false,

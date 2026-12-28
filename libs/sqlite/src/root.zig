@@ -170,8 +170,8 @@ pub const Connection = struct {
     /// initial path does not confine the others.
     pub fn open(path: []const u8, options: OpenOptions) OpenError!Connection {
         if (path.len == 0 or std.mem.eql(u8, path, ":memory:")) return error.InvalidPath;
-        if (std.mem.indexOfScalar(u8, path, 0) != null) return error.InvalidPath;
-        var buffer: [std.fs.max_path_bytes + 1]u8 = undefined;
+        if (std.mem.findScalar(u8, path, 0) != null) return error.InvalidPath;
+        var buffer: [std.Io.Dir.max_path_bytes + 1]u8 = undefined;
         if (path.len >= buffer.len) return error.InvalidPath;
         @memcpy(buffer[0..path.len], path);
         buffer[path.len] = 0;
@@ -375,12 +375,12 @@ pub const Connection = struct {
 fn trailingSqlIsEmpty(sql: []const u8) bool {
     var i: usize = 0;
     while (i < sql.len) {
-        if (std.mem.indexOfScalar(u8, " \t\r\n;\x0b\x0c", sql[i]) != null) {
+        if (std.mem.findScalar(u8, " \t\r\n;\x0b\x0c", sql[i]) != null) {
             i += 1;
         } else if (std.mem.startsWith(u8, sql[i..], "--")) {
-            i = if (std.mem.indexOfScalarPos(u8, sql, i + 2, '\n')) |end| end + 1 else sql.len;
+            i = if (std.mem.findScalarPos(u8, sql, i + 2, '\n')) |end| end + 1 else sql.len;
         } else if (std.mem.startsWith(u8, sql[i..], "/*")) {
-            i = if (std.mem.indexOfPos(u8, sql, i + 2, "*/")) |end| end + 2 else sql.len;
+            i = if (std.mem.findPos(u8, sql, i + 2, "*/")) |end| end + 2 else sql.len;
         } else return false;
     }
     return true;

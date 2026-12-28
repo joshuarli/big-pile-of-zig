@@ -288,7 +288,7 @@ inline fn decodeBlocks(
         const bad = c.badMask();
         const space = c.spaceMask();
         const p: u6 = @truncate(@ctz(bad));
-        if (space >> p & 1 == 0) break;
+        if ((space >> p) & 1 == 0) break;
         // The run ends at `i + p`.
         const len = i - run + p;
         if (p != 0) {
@@ -442,7 +442,7 @@ inline fn decodeLines(
 const Words = @Int(.unsigned, 2 * @bitSizeOf(usize));
 
 inline fn toWords(r: Result) Words {
-    return @as(Words, compat.enumToInt(r.err)) << @bitSizeOf(usize) | r.count;
+    return (@as(Words, compat.enumToInt(r.err)) << @bitSizeOf(usize)) | r.count;
 }
 
 inline fn fromWords(w: Words) Result {
@@ -641,7 +641,7 @@ fn Kernel(comptime isa: Isa, comptime alphabet: Alphabet) type {
             const all = std.simd.join(std.simd.join(r0, r1), std.simd.join(r2, r3));
             @as(*align(1) V64, @ptrCast(out)).* = @shuffle(u8, all, undefined, blk: {
                 var s: [64]i32 = undefined;
-                for (&s, 0..) |*x, j| x.* = j % 4 * 16 + j / 4;
+                for (&s, 0..) |*x, j| x.* = (j % 4) * 16 + j / 4;
                 break :blk s;
             });
         }
@@ -742,7 +742,7 @@ fn Kernel(comptime isa: Isa, comptime alphabet: Alphabet) type {
             const o2 = sli(d, c, 6);
             @as(*align(1) @Vector(48, u8), @ptrCast(out)).* = @shuffle(u8, std.simd.join(o0, o1), o2, blk: {
                 var s: [48]i32 = undefined;
-                for (&s, 0..) |*x, j| x.* = if (j % 3 == 2) ~@as(i32, j / 3) else j % 3 * 16 + j / 3;
+                for (&s, 0..) |*x, j| x.* = if (j % 3 == 2) ~@as(i32, j / 3) else (j % 3) * 16 + j / 3;
                 break :blk s;
             });
         }
@@ -831,7 +831,7 @@ fn Kernel(comptime isa: Isa, comptime alphabet: Alphabet) type {
         fn spreadMask(comptime split: bool, comptime first: usize) [lanes]i32 {
             var m: [lanes]i32 = undefined;
             for (0..lanes / 4) |g| {
-                const base = if (split) g / 4 * 16 + g % 4 * 3 + (if (g < 4) skip else 0) else (first + g) * 3;
+                const base = if (split) g / 4 * 16 + (g % 4) * 3 + (if (g < 4) skip else 0) else (first + g) * 3;
                 m[g * 4 ..][0..4].* = if (big)
                     .{ base, base + 1, base + 1, base + 2 }
                 else
@@ -1065,7 +1065,7 @@ fn Kernel(comptime isa: Isa, comptime alphabet: Alphabet) type {
                 const halves = simd.split(@Vector(16, u8), @shuffle(u8, packWords(values), undefined, blk: {
                     // The lanes left over stay in their half too.
                     var m: [lanes]i32 = std.simd.iota(i32, lanes);
-                    for (0..lanes / 4) |g| m[g / 4 * 16 + g % 4 * 3 ..][0..3].* = .{ g * 4 + 2, g * 4 + 1, g * 4 };
+                    for (0..lanes / 4) |g| m[g / 4 * 16 + (g % 4) * 3 ..][0..3].* = .{ g * 4 + 2, g * 4 + 1, g * 4 };
                     break :blk m;
                 }));
                 inline for (halves, 0..) |h, j| simd.storeVolatile(out[j * 12 ..], h);
@@ -1228,7 +1228,7 @@ fn Kernel(comptime isa: Isa, comptime alphabet: Alphabet) type {
             if (isa == .generic) {
                 for (src, 0..) |c, k| {
                     out[n] = c;
-                    n += @intFromBool(space >> @intCast(k) & 1 == 0);
+                    n += @intFromBool((space >> @intCast(k)) & 1 == 0);
                 }
                 return;
             }
@@ -1353,7 +1353,7 @@ fn decodeTables(comptime alphabet: Alphabet) struct {
         };
         hi[h] = 1 << bit;
         for (0..16) |l| {
-            if (set >> l & 1 != 0) lo[l] |= 1 << bit;
+            if ((set >> l) & 1 != 0) lo[l] |= 1 << bit;
         }
     }
     // Two bits of their own: tab, LF, FF, and CR, then space.
@@ -1390,7 +1390,7 @@ const compress_table: [256]u64 = blk: {
         var idx: [8]u8 = @splat(0);
         var n: usize = 0;
         for (0..8) |b| {
-            if (mask >> b & 1 != 0) {
+            if ((mask >> b) & 1 != 0) {
                 idx[n] = b;
                 n += 1;
             }

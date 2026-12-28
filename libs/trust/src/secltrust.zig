@@ -84,7 +84,7 @@ pub fn evaluate(alloc: std.mem.Allocator, request: Request) Error!Result {
     if (request.chain.len == 0 or over(request.chain.len, request.limits.certificates))
         return error.ServiceLimit;
     if (request.hostname) |name| {
-        if (name.len > 253 or std.mem.indexOfScalar(u8, name, 0) != null)
+        if (name.len > 253 or std.mem.findScalar(u8, name, 0) != null)
             return error.InvalidReferenceIdentity;
     }
 

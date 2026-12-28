@@ -143,7 +143,7 @@ pub fn checkXshPolicy(source: []const u8, events: []const Event, diagnostics: *D
             diagnostics,
             .unsupported_value,
             source,
-            std.mem.indexOfScalar(u8, source, '-') orelse 0,
+            std.mem.findScalar(u8, source, '-') orelse 0,
             "calendar values are not representable",
             .{},
         ),
@@ -153,7 +153,7 @@ pub fn checkXshPolicy(source: []const u8, events: []const Event, diagnostics: *D
                 diagnostics,
                 .overflow,
                 source,
-                std.mem.indexOf(u8, source, needle) orelse 0,
+                std.mem.find(u8, source, needle) orelse 0,
                 "non-finite floats are not representable",
                 .{},
             );

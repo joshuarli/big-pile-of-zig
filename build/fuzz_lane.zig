@@ -83,14 +83,14 @@ pub fn main(init: std.process.Init) !u8 {
         .opts = opts,
         .parent = std.posix.getppid(),
     };
-    const cache = try std.fs.path.join(arena, &.{ opts.out, ".cache", opts.package });
+    const cache = try std.Io.Dir.path.join(arena, &.{ opts.out, ".cache", opts.package });
 
     var targets: std.ArrayList(Target) = .empty;
     for (opts.tests) |tests| {
         for (try replay(&lane, tests.replay, cache)) |name| try targets.append(arena, .{
             .exe = tests.instrumented,
             .name = name,
-            .cache = try std.fmt.allocPrint(arena, "{s}/{d}", .{ cache, targets.items.len }),
+            .cache = try arena.print("{s}/{d}", .{ cache, targets.items.len }),
         });
     }
 
@@ -342,11 +342,11 @@ fn mutateFallible(lane: *const Lane, target: *Target) !void {
 
     var reason_buf: [96]u8 = undefined;
     const reason = if (hung)
-        try std.fmt.bufPrint(&reason_buf, "hung: no input finished in {d}s", .{lane.opts.hang_seconds})
+        try std.mem.print(&reason_buf, "hung: no input finished in {d}s", .{lane.opts.hang_seconds})
     else if (clean)
         "ended early"
     else
-        try std.fmt.bufPrint(&reason_buf, "{f}", .{term.?});
+        try std.mem.print(&reason_buf, "{f}", .{term.?});
     lane.say("FAILED '{s}': {s} after {d} of {d} inputs{f}", .{
         name, reason, ran, runs, tail(output.reader(0)),
     });
@@ -402,13 +402,13 @@ fn saveInput(lane: *const Lane, target: *const Target) !?[]const u8 {
     const header = in.takeStruct(abi.MmapInputHeader, .little) catch return null;
     const input = in.take(header.len) catch return null;
 
-    const dir = try std.fs.path.join(lane.arena, &.{ lane.opts.out, lane.opts.package });
+    const dir = try std.Io.Dir.path.join(lane.arena, &.{ lane.opts.out, lane.opts.package });
     try Io.Dir.cwd().createDirPath(lane.io, dir);
     const stem = try lane.arena.dupe(u8, target.name);
     for (stem) |*c| {
         if (!std.ascii.isAlphanumeric(c.*) and c.* != '.') c.* = '-';
     }
-    const saved = try std.fmt.allocPrint(lane.arena, "{s}/{s}-{x:0>16}", .{
+    const saved = try lane.arena.print("{s}/{s}-{x:0>16}", .{
         dir, stem[0..@min(stem.len, 120)], std.hash.Wyhash.hash(0, input),
     });
     try Io.Dir.cwd().writeFile(lane.io, .{ .sub_path = saved, .data = input });
@@ -419,13 +419,13 @@ fn saveInput(lane: *const Lane, target: *const Target) !?[]const u8 {
 /// starts with `prefix`.
 fn onlyFile(lane: *const Lane, target: *const Target, sub: []const u8, prefix: []const u8) ?[]const u8 {
     var path_buf: [Io.Dir.max_path_bytes]u8 = undefined;
-    const dir_path = std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ target.cache, sub }) catch return null;
+    const dir_path = std.mem.print(&path_buf, "{s}/{s}", .{ target.cache, sub }) catch return null;
     var dir = Io.Dir.cwd().openDir(lane.io, dir_path, .{ .iterate = true }) catch return null;
     defer dir.close(lane.io);
     var it = dir.iterate();
     while (it.next(lane.io) catch return null) |entry| {
         if (entry.kind != .file or !std.mem.startsWith(u8, entry.name, prefix)) continue;
-        return std.fmt.allocPrint(lane.arena, "{s}/{s}", .{ dir_path, entry.name }) catch null;
+        return lane.arena.print("{s}/{s}", .{ dir_path, entry.name }) catch null;
     }
     return null;
 }
@@ -440,8 +440,8 @@ fn spawn(
     return std.process.spawn(lane.io, .{
         .argv = &.{
             exe,
-            try std.fmt.allocPrint(arena, "--cache-dir={s}", .{cache}),
-            try std.fmt.allocPrint(arena, "--seed={d}", .{lane.opts.seed}),
+            try arena.print("--cache-dir={s}", .{cache}),
+            try arena.print("--seed={d}", .{lane.opts.seed}),
             "--listen=-",
         },
         .stdin = .pipe,
