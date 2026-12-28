@@ -717,7 +717,7 @@ test "an unpadded SHA256 fingerprint round trips through XSH's spelling" {
     var encoded: [43]u8 = undefined;
     const formatted = fingerprintBlob(blob, &encoded);
     var printed: [7 + 43]u8 = undefined;
-    const spelled = std.fmt.bufPrint(&printed, "{s}{s}", .{ fingerprint_prefix, formatted }) catch unreachable;
+    const spelled = std.mem.print(&printed, "{s}{s}", .{ fingerprint_prefix, formatted }) catch unreachable;
     var parsed: [32]u8 = undefined;
     try parseFingerprint(spelled, &parsed);
     var digest: [32]u8 = undefined;

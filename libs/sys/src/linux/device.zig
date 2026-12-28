@@ -78,20 +78,20 @@ pub fn signatureName(signature: Signature) []const u8 {
 /// Examine the fixed offsets XSH's `blkid` reads. Callers pass a bounded
 /// prefix of the device; there is no hidden read or seek.
 pub fn detectSignature(bytes: []const u8) Signature {
-    if (bytes.len >= 2 and bytes[510] == 0x55 and bytes[511] == 0xaa) {
+    if (bytes.len >= 512 and bytes[510] == 0x55 and bytes[511] == 0xaa) {
         if (bytes.len >= 520 and std.mem.eql(u8, bytes[512..520], "EFI PART")) return .gpt;
         return .mbr;
     }
     if (bytes.len >= 0x404 and std.mem.eql(u8, bytes[0x400..0x404], "XFSB")) return .xfs;
-    if (bytes.len >= 0x10040 and std.mem.eql(u8, bytes[0x10040..0x10044], "_BHRfS_M")) return .btrfs;
+    if (bytes.len >= 0x10044 and std.mem.eql(u8, bytes[0x10040..0x10044], "_BHRfS_M")) return .btrfs;
     if (bytes.len >= 0x8008 and std.mem.eql(u8, bytes[0x8001..0x8006], "CD001")) return .iso9660;
-    if (bytes.len >= 0x38 and std.mem.readInt(u16, bytes[0x38..][0..2], .little) == 0xef53) return .ext;
-    if (bytes.len >= 0x40 and bytes[0x1fe] == 0x55 and bytes[0x1ff] == 0xaa and
+    if (bytes.len >= 0x3a and std.mem.readInt(u16, bytes[0x38..][0..2], .little) == 0xef53) return .ext;
+    if (bytes.len >= 0x200 and bytes[0x1fe] == 0x55 and bytes[0x1ff] == 0xaa and
         (std.mem.eql(u8, bytes[0x36..0x3b], "FAT12") or std.mem.eql(u8, bytes[0x36..0x3b], "FAT16") or
-        std.mem.eql(u8, bytes[0x52..0x57], "FAT32"))) return .vfat;
+            std.mem.eql(u8, bytes[0x52..0x57], "FAT32"))) return .vfat;
     if (bytes.len >= 0x1000 and
         (std.mem.eql(u8, bytes[0xff2..0xffc], "SWAP-SPACE") or
-        std.mem.eql(u8, bytes[0xff4..0xffe], "SWAPSPACE2"))) return .swap;
+            std.mem.eql(u8, bytes[0xff4..0xffe], "SWAPSPACE2"))) return .swap;
     return .none;
 }
 
@@ -161,4 +161,16 @@ pub fn interfaceMtu(alloc: std.mem.Allocator, fd: std.posix.fd_t, name: []const 
     var frame = try Ifreq.init(name);
     try request(alloc, fd, 0x8921, &frame);
     return frame.int();
+}
+
+test "legacy signature heuristic bounds every short input" {
+    var bytes: [0x10044]u8 = @splat(0);
+    for (0..bytes.len + 1) |len| {
+        try std.testing.expectEqual(Signature.none, detectSignature(bytes[0..len]));
+    }
+    bytes[510] = 0x55;
+    bytes[511] = 0xaa;
+    try std.testing.expectEqual(Signature.mbr, detectSignature(bytes[0..512]));
+    @memcpy(bytes[512..520], "EFI PART");
+    try std.testing.expectEqual(Signature.gpt, detectSignature(bytes[0..520]));
 }

@@ -1,0 +1,3 @@
+# BPOZ-106 discovery lint correction
+
+First #218 exact run52238888542 ARM M3 lint failed Z011 twice in new block_discovery.zig: deprecated allocPrint and std.fs.path. Replace only with allocator.print and std.Io.Dir.path.join; exact final source SHA256 cd253398868d2a89a1b9e8446e48cdb5202be7a7af25bf82f8e4265924c8987b. Pinned zigfmt and actual Z011 check pass. Independent existing 70-device counter/partition fixture compiled with exact source and pinned Zig0.17.1 Linux x86-64 musl ReleaseSafe, actual test1/1 pass. No semantic or device-operation changes. Full exact integrated CI rerun required; do not inherit first red run.

@@ -95,14 +95,14 @@ pub fn validateEnvironment(environment: []const Environment) bool {
     for (environment) |entry| {
         if (!portableName(entry.name)) return false;
         if (entry.value.len > max_environment_value) return false;
-        if (std.mem.indexOfScalar(u8, entry.value, 0) != null) return false;
+        if (std.mem.findScalar(u8, entry.value, 0) != null) return false;
     }
     return true;
 }
 
 /// Checks every local admission rule before a request reaches the transport.
 pub fn validateRequest(request: Request) bool {
-    if (std.mem.indexOfScalar(u8, request.command, 0) != null) return false;
+    if (std.mem.findScalar(u8, request.command, 0) != null) return false;
     if (request.max_output == 0) return false;
     if (request.timeout_ms) |milliseconds| {
         if (milliseconds == 0) return false;

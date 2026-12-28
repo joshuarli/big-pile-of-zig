@@ -1092,7 +1092,11 @@ fn importPath(allocator: Allocator, ast: *const Ast, node: Ast.Node.Index) !?[]c
     if (params.len != 1) return null;
     if (ast.nodeTag(params[0]) != .string_literal) return null;
     const lit = ast.tokenSlice(ast.nodeMainToken(params[0]));
-    return std.zig.string_literal.parseAlloc(allocator, lit) catch null;
+    const parsed = std.zig.string_literal.parseAlloc(allocator, lit) catch |err| switch (err) {
+        error.InvalidLiteral => return null,
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+    return parsed;
 }
 
 fn varSignature(ast: *const Ast, var_decl: Ast.full.VarDecl) []const u8 {
@@ -1716,6 +1720,87 @@ fn expectSymbols(expected: []const ExpectedSymbol, document: *const Document) !v
         }
         try testing.expect(found);
     }
+}
+
+// Docgen deliberately returns arena-owned data. Failure injection wraps
+// the caller's arena, not its backing allocator, so every logical grow
+// and allocation can fail while the testing allocator still observes the
+// arena's complete cleanup on every iteration.
+const ExpectedOutputs = struct {
+    html: []const u8,
+    json: []const u8,
+};
+
+fn exerciseAllocationPaths(allocator: Allocator, out_dir: []const u8, expected: ExpectedOutputs) !void {
+    for ([_]Format{ .html, .json }) |format| {
+        const result = try generate(allocator, testing.io, .{
+            .root_path = fixture_root,
+            .out_dir = out_dir,
+            .title = "tiny",
+            .repo_url = "https://example.com/tiny",
+            .rev = "v1",
+            .format = format,
+        });
+        try testing.expectEqual(format, result.format);
+        try testing.expectEqual(expected_fixture_symbols.len, result.symbols);
+        const written = try Io.Dir.cwd().readFileAlloc(testing.io, result.out_path, testing.allocator, .limited(1024 * 1024));
+        defer testing.allocator.free(written);
+        try testing.expectEqualStrings(switch (format) {
+            .html => expected.html,
+            .json => expected.json,
+        }, written);
+    }
+}
+
+test "generate and render report every allocation failure" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const out_dir = try Io.Dir.path.join(testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer testing.allocator.free(out_dir);
+
+    // Compare generated artifacts with the exact in-memory model and
+    // renderers, outside the failing allocator's sampled call sequence.
+    var reference_arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer reference_arena.deinit();
+    const reference = reference_arena.allocator();
+    const document = try extractFixture(reference);
+    try expectSymbols(&expected_fixture_symbols, &document);
+    const expected: ExpectedOutputs = .{
+        .html = try renderHtml(reference, &document),
+        .json = try writeJson(reference, &document),
+    };
+
+    const needed = count: {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        var probe: testing.FailingAllocator = .init(arena.allocator(), .{ .resize_fail_index = 0 });
+        try exerciseAllocationPaths(probe.allocator(), out_dir, expected);
+        break :count probe.alloc_index;
+    };
+    try testing.expect(needed > 0);
+
+    for (0..needed) |index| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        var injector: testing.FailingAllocator = .init(arena.allocator(), .{
+            .fail_index = index,
+            .resize_fail_index = 0,
+        });
+        testing.expectError(error.OutOfMemory, exerciseAllocationPaths(injector.allocator(), out_dir, expected)) catch |err| {
+            std.debug.print("docgen allocation failure {d}/{d}\n", .{ index, needed });
+            return err;
+        };
+        try testing.expect(injector.has_induced_failure);
+    }
+}
+
+test "importPath cannot hide an allocation failure as a missing import" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const ast: Ast = try .parse(arena.allocator(), "pub const dep = @import(\"dep.zig\");", .{});
+    const decl = ast.fullVarDecl(ast.rootDecls()[0]) orelse return error.TestUnexpectedResult;
+    const init = decl.ast.init_node.unwrap() orelse return error.TestUnexpectedResult;
+    try testing.expectError(error.OutOfMemory, importPath(.failing, &ast, init));
 }
 
 test "extract fixture into a flat pre-order list" {

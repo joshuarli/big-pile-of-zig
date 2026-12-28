@@ -258,7 +258,7 @@ pub const NameList = struct {
                 return null;
             }
             const from = it.at;
-            if (std.mem.indexOfScalarPos(u8, it.text, from, ',')) |comma| {
+            if (std.mem.findScalarPos(u8, it.text, from, ',')) |comma| {
                 it.at = comma + 1;
                 return it.text[from..comma];
             }

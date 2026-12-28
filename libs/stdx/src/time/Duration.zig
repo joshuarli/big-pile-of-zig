@@ -523,7 +523,7 @@ test parse {
                 14 * time.ns_per_s + 425 * time.ns_per_ms,
         },
         .{ .text = "52763797000ns", .nanoseconds = 52763797000 },
-        .{ .text = "9007199254740993ns", .nanoseconds = 1 << 53 | 1 },
+        .{ .text = "9007199254740993ns", .nanoseconds = (1 << 53) | 1 },
         .{ .text = "9223372036854775807ns", .nanoseconds = math.maxInt(i64) },
         .{ .text = "9223372036854775.807us", .nanoseconds = math.maxInt(i64) },
         .{ .text = "9223372036s854ms775us807ns", .nanoseconds = math.maxInt(i64) },

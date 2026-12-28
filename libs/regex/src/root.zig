@@ -165,7 +165,7 @@ const Refusal = struct {
                 "expected hexadecimal number in braces, but got non-hex digit"
             else
                 "expected fixed length hexadecimal number, but got non-hex digit",
-            .code_point_invalid => if (std.mem.indexOfScalar(u8, rest, '{') != null)
+            .code_point_invalid => if (std.mem.findScalar(u8, rest, '{') != null)
                 "got invalid hexadecimal number in braces"
             else
                 "got invalid fixed length hexadecimal number",
@@ -188,7 +188,7 @@ const Refusal = struct {
     }
 
     fn flagsRunToEnd(flags: []const u8) bool {
-        for (flags) |flag| if (std.mem.indexOfScalar(u8, "imsUuxR-", flag) == null) return false;
+        for (flags) |flag| if (std.mem.findScalar(u8, "imsUuxR-", flag) == null) return false;
         return true;
     }
 
@@ -221,7 +221,7 @@ const Refusal = struct {
     }
 
     fn countedRepetition(rest: []const u8) []const u8 {
-        const brace = std.mem.indexOfScalar(u8, rest, '{') orelse return "found unclosed counted repetition operator";
+        const brace = std.mem.findScalar(u8, rest, '{') orelse return "found unclosed counted repetition operator";
         var i = brace + 1;
         if (i == rest.len) return "found unclosed counted repetition operator";
         const minimum = i;
@@ -255,7 +255,7 @@ const Supported = struct {
         }
         if (options.lookaround) return null;
         for ([_][]const u8{ "(?=", "(?!", "(?<=", "(?<!" }) |look| {
-            if (std.mem.indexOf(u8, pattern, look) != null) return "look-around is not supported";
+            if (std.mem.find(u8, pattern, look) != null) return "look-around is not supported";
         }
         return null;
     }

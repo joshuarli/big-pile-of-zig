@@ -127,7 +127,7 @@ fn wireSize(comptime T: type, comptime api: []const u8) comptime_int {
 /// The byte order is a comptime parameter, so `Writer(.big)` and
 /// `Writer(.little)` are different types and each fixed-width store compiles
 /// to its own code. The byte slices and reserved slots are order-agnostic.
-pub fn Writer(comptime endian: std.builtin.Endian) type {
+pub fn Writer(comptime endian: std.lang.Endian) type {
     return struct {
         const Self = @This();
 
@@ -343,7 +343,7 @@ pub fn Writer(comptime endian: std.builtin.Endian) type {
 ///
 /// A failed read never moves the cursor, so a framer can restore its start and
 /// retry once more bytes arrive.
-pub fn Reader(comptime endian: std.builtin.Endian) type {
+pub fn Reader(comptime endian: std.lang.Endian) type {
     return struct {
         const Self = @This();
 
@@ -649,8 +649,8 @@ test Writer {
     const Big = Writer(.big);
     const Little = Writer(.little);
 
-    try testing.expectEqual(std.builtin.Endian.big, Big.byte_order);
-    try testing.expectEqual(std.builtin.Endian.little, Little.byte_order);
+    try testing.expectEqual(std.lang.Endian.big, Big.byte_order);
+    try testing.expectEqual(std.lang.Endian.little, Little.byte_order);
 
     var storage: [64]u8 = undefined;
     var writer: Big = .init(&storage);
@@ -786,8 +786,8 @@ test Reader {
     const Big = Reader(.big);
     const Little = Reader(.little);
 
-    try testing.expectEqual(std.builtin.Endian.big, Big.byte_order);
-    try testing.expectEqual(std.builtin.Endian.little, Little.byte_order);
+    try testing.expectEqual(std.lang.Endian.big, Big.byte_order);
+    try testing.expectEqual(std.lang.Endian.little, Little.byte_order);
 
     const bytes = [_]u8{
         0xab,

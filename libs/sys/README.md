@@ -28,10 +28,28 @@ test reference; no source from it is imported.
 - `linux.capabilities`, `linux.ipc`, `linux.namespace`, `linux.cgroup`,
   `linux.landlock` and `linux.pid1` expose the prctl/semctl/`/proc` surfaces
   XSH observes, with argument validation before any handle is opened.
+- `linux.pid1.isSubreaper` observes the caller's subreaper flag through the
+  kernel's output-pointer contract. `OwnedChild` reduces PID-specific wait
+  observations to running, stopped or terminated state. No event, foreign,
+  malformed and unsupported events never change state; the caller owns the
+  child and consumptive wait source. The reducer never spawns or reaps.
 - `linux.sampling` decodes a `/proc`-style root, including processes with
   parenthesised names containing spaces and disks with optional counters.
   `linux.device` provides `ifreq`, block geometry and signature offsets, and
-  the fixed sg_io/NVMe command envelopes.
+  the fixed sg_io/NVMe command envelopes. `linux.block_discovery.discover`
+  reads a caller-supplied sysfs block root into an owned path-sorted snapshot;
+  derived `/dev` paths are names only and no device is opened.
+- `linux.partition` constructs bounded DOS/GPT metadata plans against caller
+  geometry, sector prefixes and UUID entropy. The in-memory fixture writer
+  validates extents, identifiers and names before mutation; supports primary
+  DOS slots, 128-entry GPT tables, primary/backup CRCs and retirement of
+  recognized GPT headers, without device I/O.
+- `linux.device_signatures` scans caller-supplied bounded reads, returning
+  sorted offset/type/kind/magic records; validates primary and backup GPT
+  header and entry-array CRCs independently without opening a device.
+- `linux.swap_layout` validates page geometry and plans the three Linux swap
+  metadata spans using caller-provided UUID bytes. Applying to caller memory
+  preserves all other bytes; no file access, allocation or swap activation.
 - `unix.poll` validates at most 64 distinct descriptors with only `readable`
   and `writable` interests and reports ready, hangup and invalid entries.
   `unix.daemon` validates signal names and classifies wait statuses;
@@ -58,7 +76,15 @@ fallback for the portable subset rather than an untested mechanism.
   classification. `consumer_check.zig` instantiates every public netlink entry
   point as an external consumer and is compiled for both supported Linux
   targets in addition to the host.
-- `linux_test.zig` replays proc, capability and namespace fixtures.
+- `linux_test.zig` replays proc, capability, namespace and read-only sysfs
+  discovery fixtures (symlinks, malformed/missing attributes, partition order,
+  saturating size).
+- `src/linux/storage_tests.zig` collects the PID1, partition, device,
+  device-signatures and swap-layout tests in one root (21 actual focused tests).
+  `tests/device_storage_contract.zig` separately exercises the exported modules
+  together on GPT corruption, DOS replacement, 4 KiB geometry and swap-signature
+  recognition. Actual pinned Rust `mkswap` regular-file oracle checks preserve
+  untouched regions with UUID normalization; no real device operation.
 - `unix_test.zig` builds a byte-exact utmp fixture and decodes both address
   families.
 - `privileged_test.zig` performs a real tmpfs mount and module lookup when
@@ -81,8 +107,12 @@ fallback for the portable subset rather than an untested mechanism.
 - `Socket.requestWithTimeout` bounds each receive with a caller-supplied
   deadline, but the kernel dump-interruption retry is not implemented: a
   NLMSG_DONE carrying an error is reported rather than the dump restarted.
-- Device storage commands carry wire layouts and argument validation but do
-  not implement XSH's fake-fixture replay, partition writers or block-device
-  discovery.
-- Landlock/PID1 helpers build rulesets and set flags; they do not fork, exec
-  or own the supervisor's wait loop.
+- Read-only block discovery preserves the pinned XSH signed saturating formula
+  `size = sectors * logical block size`, even though Linux sysfs size counts
+  512-byte units. Do not use the reported size as physical geometry when logical
+  sectors differ. The eager snapshot requires `freeDevices`; attributes are
+  bounded and raw device names retained. Pure partition/signature plans cover
+  regular-file/fixture contracts, not all fake-device replay, actual device
+  writes, synchronization, kernel reread or ZXSH command integration.
+- Landlock/PID1 helpers build rulesets, set and observe flags, and reduce owned
+  child events; they do not fork, exec or own the supervisor's wait loop.

@@ -60,7 +60,7 @@ pub fn load(
 }
 
 fn fixturePath(alloc: std.mem.Allocator, tmp: *std.testing.TmpDir, name: []const u8) ![]u8 {
-    return std.fs.path.join(alloc, &.{ ".zig-cache/tmp", &tmp.sub_path, name });
+    return std.Io.Dir.path.join(alloc, &.{ ".zig-cache/tmp", &tmp.sub_path, name });
 }
 
 test "a group readable key file is refused before its contents are parsed" {

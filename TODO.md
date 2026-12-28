@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 337
+Next: 338
 
 `baskingspot/bs` stays out of scope.
 
@@ -9,24 +9,6 @@ Next: 337
 - **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
 - **Problem:** In the Linux frontier at f08f543d, 27 files still carry an `ERR` label: a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file. `ERR parse.module-load` (7 files: the lscpu, lspci, lsusb, rfkill, sensors, copied-product-smoke and public-result-errors tests) follows a refusal in a loaded module. The others include `check.type-mismatch` (5), `check.unresolved-name` and `check.local-inference` (4 each), `check.arity` (3) and `parse.expected-token` (2). `tests/xsh/stdlib/net_sockets.xsh` (31 tests) and `tests/xsh/verifier-corpus-witnesses.xsh` (26 tests) are the largest files refused as a whole. In the other direction, zxsht at a181c6c5 accepts a `loop` without `break` that Rust rejects with `check.loop-no-break`.
 - **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Prove paired cases against Rust first. Close when no file in `apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740…/frontier.tsv` carries these labels and the tests they hid match Rust or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-329 · P1 · Reduce Linux qualification hosted-runner footprint fleet-wide
-
-- **Area:** Linux qualification CI
-- **Where:** .github/workflows/ci.yml; fleet runner capacity
-- **Problem:** The sharded Linux qualification layout uses 19 concurrent hosted-runner slots, about 95% of the account's stated GitHub Free concurrency. This protects one BPOZ pipeline's latency but can queue or starve unrelated fleet work. Changes to prose and tickets alone already skip the shards; every other change starts all 19.
-- **Recommendation:** Optimize fleet-wide throughput rather than only BPOZ latency: evaluate niceforge or other owned capacity, measure queueing and runner-minute cost across concurrent fleet consumers, and only then choose a lower-slot or external-capacity design that preserves exact qualification coverage.
-- **Fix with:** architect
-- **Effort:** L
-
-### BPOZ-330 · P1 · Consume structured Linux qualification execution evidence
-
-- **Area:** Linux qualification CI
-- **Where:** build.zig; scripts/gate-linux.sh; tests/gates/linux/check_sharded_record.py
-- **Problem:** Coverage validation parses human-readable Zig build summaries with regular expressions. Output meant for people is not a stable execution contract, so formatting changes can weaken or break the evidence gate without any test lane changing behavior.
-- **Recommendation:** Emit machine-readable qualification execution records from the build/test runner boundary, validate their schema and exact lane coverage, and keep human-readable summaries as presentation rather than evidence.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -138,15 +120,6 @@ Next: 337
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-332 · P2 · Make Linux qualification image external inputs reproducible
-
-- **Area:** Linux qualification CI
-- **Where:** tests/peers/ssh/Dockerfile.openssh; tests/gates/linux/qualification_image.py
-- **Problem:** The qualification image cache key covers owned Dockerfile and script inputs. The base and tool images and the downloaded archives are pinned by digest, but `apk add` still resolves packages from a mutable Alpine repository. A cache miss can therefore build a different tool environment at the same key inputs.
-- **Recommendation:** Pin the package repository snapshot or package versions in a lock-owned input, include that input in the cache key, and prove a clean rebuild produces the expected package set.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-335 · P2 · posix-regex misses matches with an anchor or a counted repeat inside a repeat
 
 - **Area:** Correctness
@@ -157,14 +130,23 @@ Next: 337
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-17 · P3 · Seven packages owe lint rules
+### BPOZ-337 · P2 · Repair the pinned Dropbear peer fixture's authentication failure
+
+- **Area:** Native SSH peer qualification
+- **Where:** scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; peer entrypoint
+- **Problem:** Actual focused native musl package/parser/local OpenSSH and isolated M4 gates passed. Supplemental peer test failed three Dropbear handshake/exec/cancel scenarios with AccessDenied, both pristine main a07d7a84 and the curated lint candidate; identical all nine result rows (6 pass, 3 fail, 0 skip) on the exact same image ID c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588 in run 52239342096. Root credential field was locked in both disposable images, but daemon logs did not establish causation; no rekey result.
+- **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
 - **Area:** Lint gate
-- **Where:** build/catalog.zig (`lint_debt`); docs/lint.md
-- **Problem:** Lint applies every rule to every package except the ones a package lists as debt. extract, posix-regex, process, regex, ssh, stdx and zxsh list some, mostly deprecated std names (Z011) and unordered operators (Z039).
-- **Recommendation:** Fix one package at a time and delete its `lint_debt`. `ziglint --fix --only Z039` does the parentheses.
+- **Where:** build/catalog.zig (`lint_debt`); docs/lint.md; apps/zxsh/src
+- **Problem:** The six other curated package debt entries have been removed in this integration; ZXSH is the remaining package exemption. Exact old active experimental source a0989 had 2,462 findings across 120 files, mostly deprecated std names (Z011); source changes and convergence make that inventory historical.
+- **Recommendation:** Recompute full-rule lint after exact reference/semantic/tooling integration; remove mechanical obsolete names and lint findings only while preserving verified semantics. Restore the curated catalog entries only as a genuine failure, never suppress arbitrarily; close when every applicable rule runs green without package-wide debt.
 - **Fix with:** none
-- **Effort:** M
+- **Effort:** L
 
 ### BPOZ-106 · P3 · libs/sys lacks XSH's partition writers, block-device discovery and supervisor loop
 

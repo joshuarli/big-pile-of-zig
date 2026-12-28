@@ -10,6 +10,7 @@ const Root = rootfs.Root;
 
 const archive_fixture = "tests/xsh-contract/extract/tar-gzip-extract/inputs/pkg.tar.gz";
 const many_fixture = "tests/xsh-contract/extract/entry-budget/inputs/many.tar";
+const hardlink_fixture = "tests/xsh-contract/extract/hardlink-strip/inputs/hardlink.tar";
 const first_content = " alpha\n";
 const other_content = " other\n";
 
@@ -73,6 +74,73 @@ fn extractInto(io: Io, alloc: std.mem.Allocator, root: Root, bytes: []const u8, 
         .compression = .gzip,
         .budget = &budget,
     });
+}
+
+const FreshArchive = enum { gzip, hardlink };
+
+/// Fail each allocation of a fresh extraction, including the bookkeeping for
+/// newly created ancestor directories. Fixture setup uses the test allocator.
+fn sweepFreshAllocation(gpa: std.mem.Allocator, archive_bytes: []const u8, kind: FreshArchive) !void {
+    var h = try testRoot();
+    defer h.deinit();
+    const io = testing.io;
+    var budget: extract.budget.Budget = .init(.{}, null);
+    const report = extract.extract(io, gpa, .{
+        .root = h.root,
+        .destination = "new/inner/dest",
+        .archive = archive_bytes,
+        .compression = if (kind == .gzip) .gzip else .plain,
+        .policy = .{ .strip_components = if (kind == .hardlink) 1 else 0 },
+        .budget = &budget,
+    }) catch |err| {
+        try testing.expectEqual(error.OutOfMemory, err);
+        try testing.expectEqual(@as(u64, 0), budget.workspace_bytes);
+        const dir: Io.Dir = .{ .handle = h.root.fd };
+        var iterator = dir.iterate();
+        try testing.expectEqual(null, try iterator.next(io));
+        return err;
+    };
+
+    try testing.expectEqual(@as(u64, 0), budget.workspace_bytes);
+    switch (kind) {
+        .gzip => {
+            try testing.expectEqual(@as(u64, 2), report.files);
+            const first = try h.root.readAlloc(io, testing.allocator, "new/inner/dest/dir/a.txt", 4096);
+            defer testing.allocator.free(first);
+            const other = try h.root.readAlloc(io, testing.allocator, "new/inner/dest/dir/other.txt", 4096);
+            defer testing.allocator.free(other);
+            var link: [512]u8 = undefined;
+            try testing.expectEqualStrings(first_content, first);
+            try testing.expectEqualStrings(other_content, other);
+            try testing.expectEqualStrings("dir/a.txt", try h.root.readLink(io, "new/inner/dest/link", &link));
+        },
+        .hardlink => {
+            try testing.expectEqual(@as(u64, 1), report.files);
+            for ([_][]const u8{ "new/inner/dest/source.txt", "new/inner/dest/copy.txt" }) |path| {
+                const content = try h.root.readAlloc(io, testing.allocator, path, 4096);
+                defer testing.allocator.free(content);
+                try testing.expectEqualStrings("shared\n", content);
+            }
+            const source = try rootfs.transfer.observeEntry(h.root, io, "new/inner/dest/source.txt");
+            const copy = try rootfs.transfer.observeEntry(h.root, io, "new/inner/dest/copy.txt");
+            try testing.expectEqual(source.identity.inode, copy.identity.inode);
+        },
+    }
+    const dir: Io.Dir = .{ .handle = h.root.fd };
+    var walker = try dir.walk(testing.allocator);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        try testing.expect(!std.mem.startsWith(u8, std.fs.path.basename(entry.path), ".xsh-extract-"));
+    }
+}
+
+test "every allocation failure rolls back a fresh nested extraction" {
+    const archive_bytes = try readFixture(testing.allocator, testing.io, archive_fixture);
+    defer testing.allocator.free(archive_bytes);
+    try testing.checkAllAllocationFailures(testing.allocator, sweepFreshAllocation, .{ archive_bytes, FreshArchive.gzip });
+    const hardlink_bytes = try readFixture(testing.allocator, testing.io, hardlink_fixture);
+    defer testing.allocator.free(hardlink_bytes);
+    try testing.checkAllAllocationFailures(testing.allocator, sweepFreshAllocation, .{ hardlink_bytes, FreshArchive.hardlink });
 }
 
 test "entry, output, entry-output and index budgets fail closed" {

@@ -48,7 +48,7 @@ pub fn parseFast(text: []const u8) ?[4]u8 {
     const segment1 = window1 << @intCast(32 - first_dot_end);
 
     const after_first = window12 >> @intCast(first_dot_end);
-    const second_dot_end: u6 = @ctz(@as(u32, @truncate(after_first)) << 4 & m01);
+    const second_dot_end: u6 = @ctz((@as(u32, @truncate(after_first)) << 4) & m01);
     const segment2 = @as(u32, @truncate(after_first)) << @intCast(32 - second_dot_end);
 
     // The third dot is the highest dot in the last window. `| 0x10` keeps

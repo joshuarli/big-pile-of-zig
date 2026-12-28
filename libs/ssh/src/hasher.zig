@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const targetEndian: std.builtin.Endian = .big;
+const targetEndian: std.lang.Endian = .big;
 
 // Build hashes by writing ssh types. Updates hash on the fly without storing everything in a Buffer
 pub fn Hasher(hash_algo: anytype) type {
@@ -12,7 +12,7 @@ pub fn Hasher(hash_algo: anytype) type {
         active: bool = true,
 
         pub fn init() Self {
-            return Self{
+            return .{
                 .h = hash_algo.init(.{}),
                 .digest_length = hash_algo.digest_length,
             };
@@ -208,24 +208,24 @@ test "hasher" {
     var hasher = Hasher(std.crypto.hash.sha2.Sha256).init();
     var digest: [hasher.digest_length]u8 = undefined;
     hasher.final(&digest, null);
-    try std.testing.expect(std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    try std.testing.expectEqualStrings("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", &std.fmt.bytesToHex(digest, .lower));
 
     hasher = Hasher(std.crypto.hash.sha2.Sha256).init();
     hasher.writeU8('a');
     hasher.final(&digest, null);
-    try std.testing.expect(std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"));
+    try std.testing.expectEqualStrings("ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb", &std.fmt.bytesToHex(digest, .lower));
 
     hasher = Hasher(std.crypto.hash.sha2.Sha256).init();
     hasher.writeU8('a');
     hasher.writeU8('b');
     hasher.final(&digest, null);
-    try std.testing.expect(std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603"));
+    try std.testing.expectEqualStrings("fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603", &std.fmt.bytesToHex(digest, .lower));
 
     hasher = Hasher(std.crypto.hash.sha2.Sha256).init();
     hasher.writeBytes(&[2]u8{ 'a', 'b' });
     hasher.writeU8('c');
     hasher.final(&digest, null);
-    try std.testing.expect(std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    try std.testing.expectEqualStrings("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", &std.fmt.bytesToHex(digest, .lower));
     try std.testing.expect(!hasher.active);
     try std.testing.expectEqual(@as(usize, 0), hasher.msg_len);
 }

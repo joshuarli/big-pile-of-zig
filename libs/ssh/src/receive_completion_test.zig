@@ -61,6 +61,7 @@ fn Fixture(comptime opening: Open) type {
         fn deinit(self: *Self) void {
             self.peer_keys.clear();
             self.endpoint.deinit();
+            self.* = undefined;
         }
 
         fn inKeys(self: *Self) *Protocol.KeyDataUni {
@@ -259,7 +260,7 @@ fn overlap(comptime opening: Open, ordering: Ordering) !void {
         try std.testing.expect(fixture.endpoint.session.ioSessionState == .ReadPktCompletion);
     const receive_state = fixture.endpoint.session.ioSessionState;
     _ = try fixture.drain(0);
-    try std.testing.expect(std.meta.eql(receive_state, fixture.endpoint.session.ioSessionState));
+    try std.testing.expectEqual(receive_state, fixture.endpoint.session.ioSessionState);
     try std.testing.expectEqual(@as(usize, 1), fixture.endpoint.wr_off);
     _ = try fixture.drain(Protocol.MaxSSHPacket);
     try fixture.checkOpen(opened);
@@ -433,7 +434,7 @@ test "server agent OPEN cannot replace an active write or borrowing event" {
     const channel_count = fixture.endpoint.session.channel_table.activeCount();
     try std.testing.expectError(Sshz.IoError.cannotAcceptWrite, fixture.open());
     try std.testing.expectEqual(channel_count, fixture.endpoint.session.channel_table.activeCount());
-    try std.testing.expect(std.meta.eql(write_state, fixture.endpoint.iostate_wr));
+    try std.testing.expectEqual(write_state, fixture.endpoint.iostate_wr);
     try std.testing.expectEqual(@as(usize, 1), fixture.endpoint.wr_off);
     try fixture.feed(try fixture.dataPacket(repeated_data));
     _ = try fixture.drain(Protocol.MaxSSHPacket);

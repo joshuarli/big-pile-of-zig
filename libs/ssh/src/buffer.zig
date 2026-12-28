@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const targetEndian: std.builtin.Endian = .big;
+const targetEndian: std.lang.Endian = .big;
 
 pub const BufferError = error{
     ReaderOutOfDataErr,
@@ -299,8 +299,8 @@ test "buffer-skip" {
     try std.testing.expect(buffer.active().len == 1);
     // directly write underlying buffer
     buffer.payload[0] = 0x42;
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{ 0x42, 0x43 }));
-    try std.testing.expect(std.mem.eql(u8, buffer.active(), &[_]u8{0x43}));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x42, 0x43 }, buffer.payload);
+    try std.testing.expectEqualSlices(u8, &[_]u8{0x43}, buffer.active());
 }
 
 test "buffer" {
@@ -313,7 +313,7 @@ test "buffer" {
     try buffer.writeU8(0x42);
     // check underlying buf
     try std.testing.expect(buffer.payload.len == 1);
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{0x42}));
+    try std.testing.expectEqualSlices(u8, &[_]u8{0x42}, buffer.payload);
     // read back 1 byte
     var rd = BufferReader.init(buffer.active());
     try std.testing.expect(try rd.readU8() == 0x42);
@@ -324,7 +324,7 @@ test "buffer" {
     try buffer.writeU8(0x43);
     // check underlying buf
     try std.testing.expect(buffer.payload.len == 2);
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{ 0x42, 0x43 }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x42, 0x43 }, buffer.payload);
     // read back 2 bytes
     rd = BufferReader.init(buffer.active());
     try std.testing.expect(try rd.readU8() == 0x42);
@@ -336,7 +336,7 @@ test "buffer" {
     try buffer.writeU32(0xDEADBEEF);
     // check underlying buf
     try std.testing.expect(buffer.payload.len == 6);
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF })); // network order
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF }, buffer.payload); // network order
     // read back 2 bytes and u32
     rd = BufferReader.init(buffer.active());
     try std.testing.expect(try rd.readU8() == 0x42);
@@ -349,13 +349,13 @@ test "buffer" {
     try buffer.writeBytes(&[_]u8{ 'h', 'e', 'l', 'l', 'o' });
     // check underlying buf
     try std.testing.expect(buffer.payload.len == 11);
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o' }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o' }, buffer.payload);
     // read back 2 bytes, u32, byte buf
     rd = BufferReader.init(buffer.active());
     try std.testing.expect(try rd.readU8() == 0x42);
     try std.testing.expect(try rd.readU8() == 0x43);
     try std.testing.expect(try rd.readU32() == 0xDEADBEEF);
-    try std.testing.expect(std.mem.eql(u8, try rd.readBytes(5), &[_]u8{ 'h', 'e', 'l', 'l', 'o' }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 'h', 'e', 'l', 'l', 'o' }, try rd.readBytes(5));
     // no more available to read
     try std.testing.expectError(BufferError.ReaderOutOfDataErr, rd.readU8());
 
@@ -363,13 +363,13 @@ test "buffer" {
     try buffer.writeBoolean(false);
     // check underlying buf
     try std.testing.expect(buffer.payload.len == 12);
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o', 0 }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o', 0 }, buffer.payload);
     // read back 2 bytes, u32, byte buf, boolean
     rd = BufferReader.init(buffer.active());
     try std.testing.expect(try rd.readU8() == 0x42);
     try std.testing.expect(try rd.readU8() == 0x43);
     try std.testing.expect(try rd.readU32() == 0xDEADBEEF);
-    try std.testing.expect(std.mem.eql(u8, try rd.readBytes(5), &[_]u8{ 'h', 'e', 'l', 'l', 'o' }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 'h', 'e', 'l', 'l', 'o' }, try rd.readBytes(5));
     try std.testing.expect(try rd.readBoolean() == false);
     // no more available to read
     try std.testing.expectError(BufferError.ReaderOutOfDataErr, rd.readU8());
@@ -378,13 +378,13 @@ test "buffer" {
     try buffer.writeBoolean(true);
     // check underlying buf
     try std.testing.expect(buffer.payload.len == 13);
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o', 0, 1 }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o', 0, 1 }, buffer.payload);
     // read back 2 bytes, u32, byte buf, boolean, boolean
     rd = BufferReader.init(buffer.active());
     try std.testing.expect(try rd.readU8() == 0x42);
     try std.testing.expect(try rd.readU8() == 0x43);
     try std.testing.expect(try rd.readU32() == 0xDEADBEEF);
-    try std.testing.expect(std.mem.eql(u8, try rd.readBytes(5), &[_]u8{ 'h', 'e', 'l', 'l', 'o' }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 'h', 'e', 'l', 'l', 'o' }, try rd.readBytes(5));
     try std.testing.expect(try rd.readBoolean() == false);
     try std.testing.expect(try rd.readBoolean() == true);
     // no more available to read
@@ -394,16 +394,16 @@ test "buffer" {
     try buffer.writeU32LenString("MOOF");
     // check underlying buf
     try std.testing.expect(buffer.payload.len == 21);
-    try std.testing.expect(std.mem.eql(u8, buffer.payload, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o', 0, 1, 0x00, 0x00, 0x00, 0x04, 'M', 'O', 'O', 'F' }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x42, 0x43, 0xDE, 0xAD, 0xBE, 0xEF, 'h', 'e', 'l', 'l', 'o', 0, 1, 0x00, 0x00, 0x00, 0x04, 'M', 'O', 'O', 'F' }, buffer.payload);
     // read back 2 bytes, u32, byte buf, boolean, boolean
     rd = BufferReader.init(buffer.active());
     try std.testing.expect(try rd.readU8() == 0x42);
     try std.testing.expect(try rd.readU8() == 0x43);
     try std.testing.expect(try rd.readU32() == 0xDEADBEEF);
-    try std.testing.expect(std.mem.eql(u8, try rd.readBytes(5), &[_]u8{ 'h', 'e', 'l', 'l', 'o' }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 'h', 'e', 'l', 'l', 'o' }, try rd.readBytes(5));
     try std.testing.expect(try rd.readBoolean() == false);
     try std.testing.expect(try rd.readBoolean() == true);
-    try std.testing.expect(std.mem.eql(u8, try rd.readU32LenString(), &[_]u8{ 'M', 'O', 'O', 'F' }));
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 'M', 'O', 'O', 'F' }, try rd.readU32LenString());
     // no more available to read
     try std.testing.expectError(BufferError.ReaderOutOfDataErr, rd.readU8());
 }

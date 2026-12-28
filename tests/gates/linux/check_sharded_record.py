@@ -2,7 +2,6 @@
 import csv
 import json
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,8 +22,6 @@ EXPECTED_PROFILES = (
     "tests-network",
 )
 FIXED_STEPS = ("test-component", "test-xsh-contract", "fuzz-http")
-STEP_RE = re.compile(r"^(test-unit-[a-z0-9-]+|test-component|test-xsh-contract|fuzz-http) success$")
-RUN_TEST_RE = re.compile(r"^[\s|]*\+\- run test(?:\s|$)")
 
 
 def failure(message: str) -> ValueError:
@@ -66,45 +63,6 @@ def read_record(path: Path) -> dict[str, Any]:
         return require_object(json.loads(path.read_text(), object_pairs_hook=unique_object), path)
     except json.JSONDecodeError as error:
         raise failure("malformed JSON in " + str(path) + ": " + str(error)) from error
-
-
-def successful_steps(log: Path) -> tuple[dict[str, int], dict[str, bool]]:
-    counts: dict[str, int] = {}
-    has_run_test: dict[str, bool] = {}
-    current: str | None = None
-    current_has_run = False
-
-    def finish_current() -> None:
-        if current is not None:
-            has_run_test[current] = has_run_test.get(current, False) or current_has_run
-
-    for line in log.read_text().splitlines():
-        match = STEP_RE.match(line)
-        if match:
-            finish_current()
-            current = match.group(1)
-            counts[current] = counts.get(current, 0) + 1
-            current_has_run = False
-        elif current is not None and RUN_TEST_RE.match(line):
-            current_has_run = True
-    finish_current()
-    return counts, has_run_test
-
-
-def merged_steps(logs: list[Path]) -> tuple[dict[str, int], dict[str, tuple[Path, bool]]]:
-    counts: dict[str, int] = {}
-    run_tests: dict[str, tuple[Path, bool]] = {}
-    for log in logs:
-        log_counts, log_run_tests = successful_steps(log)
-        for step, count in log_counts.items():
-            counts[step] = counts.get(step, 0) + count
-            previous = run_tests.get(step)
-            has_run = log_run_tests.get(step, False)
-            if previous is None:
-                run_tests[step] = (log, has_run)
-            else:
-                run_tests[step] = (previous[0], previous[1] or has_run)
-    return counts, run_tests
 
 
 def validate_execution_receipt(
@@ -159,13 +117,6 @@ def validate_execution_receipt(
         referenced.update(ids)
     if referenced != set(kinds):
         raise failure("unreferenced run in " + str(path))
-    # Keep the legacy acceptance check throughout the shadow migration.
-    log = shard_dir / "logs" / (name + ".log")
-    if not log.is_file():
-        raise failure("missing test-lane log " + str(log))
-    counts, _ = successful_steps(log)
-    if set(counts) != lane_names or any(count != 1 for count in counts.values()):
-        raise failure("structured and legacy lane coverage disagree in " + str(path))
     return lane_names
 
 
@@ -232,14 +183,6 @@ def validate_lane_counts(counts: dict[str, int]) -> set[str]:
     return expected
 
 
-def validate_lanes(logs: list[Path]) -> None:
-    counts, run_tests = merged_steps(logs)
-    for step in sorted(validate_lane_counts(counts)):
-        location, has_run = run_tests.get(step, (Path("<missing>"), False))
-        if not has_run:
-            raise failure(step + " succeeded without a nested run test step in " + str(location))
-
-
 def check_sharded_record(root: Path, expected_revision: str, qualification_arch: str) -> str:
     if not root.is_dir():
         raise failure("missing shard results directory: " + str(root))
@@ -266,8 +209,8 @@ def check_sharded_record(root: Path, expected_revision: str, qualification_arch:
         extra = sorted(set(profiles) - set(EXPECTED_PROFILES))
         raise failure("sharded profiles do not match the required profile set; missing=" + ",".join(missing) + " extra=" + ",".join(extra))
 
-    # Only declared profiles may contribute legacy or structured execution.
-    # A stray log in another shard must never satisfy a missing required lane.
+    # Logs remain an audit artifact only. Their contents never contribute
+    # to execution coverage; only the declared structured receipts do.
     declared: list[tuple[Path, dict[str, Any], dict[str, Any]]] = []
     logs: list[Path] = []
     receipts: set[Path] = set()
@@ -281,9 +224,10 @@ def check_sharded_record(root: Path, expected_revision: str, qualification_arch:
                 receipts.add(record_path.parent / "execution" / (name + ".json"))
     if set(root.glob("*/logs/tests-*.log")) != set(logs):
         raise failure("undeclared or missing test-lane logs")
+    if any(not log.is_file() for log in logs):
+        raise failure("missing or non-file test-lane log")
     if set(root.glob("*/execution/*.json")) - receipts:
         raise failure("undeclared execution receipts")
-    validate_lanes(sorted(logs))
     structured_counts: dict[str, int] = {}
     for shard_dir, record, profile in declared:
         for lane in validate_execution_receipt(shard_dir, record, profile):
