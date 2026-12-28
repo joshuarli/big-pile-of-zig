@@ -1,0 +1,671 @@
+{
+  "schema": 1,
+  "run": 52231748720,
+  "attempt": 1,
+  "driver": "6f202c710bdea30a89ff7e667d60c5c8d35a7710",
+  "candidate": "a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35",
+  "candidate_tree": "5a03b1b766cc8b6379b568dc2dea16c69929cd17",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "target": "x86_64-linux-musl",
+  "build": "ReleaseSafe native-tests=true",
+  "source_archive_pin": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+  "source_image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+  "jobs": [
+    {
+      "id": 161520943332,
+      "runner_id": 1000072237,
+      "early_artifact": {
+        "id": 18023654482,
+        "size": 53567789,
+        "sha256": "18d759c712768ddff818d679f9ef0a9ef91f7e6b6b54ee53f8013d1d3b8b784d"
+      },
+      "late_artifact": {
+        "id": 18025237092,
+        "size": 1425383,
+        "sha256": "eb9f525b1091085b6797d592ea41fe9b06868c1400bbf20cca00798794821563"
+      },
+      "zxsht_sha256": "cd3507b4483619e8cbd2367183be0db7f4dba263287557719e44e578be9f251d",
+      "elf": {
+        "header": {
+          "type": 2,
+          "machine": 62,
+          "entry": 22704592,
+          "phoff": 64,
+          "shoff": 94417048,
+          "shnum": 24,
+          "phnum": 9
+        },
+        "sections": [
+          {
+            "name": "",
+            "type": 0,
+            "flags": 0,
+            "addr": 0,
+            "offset": 0,
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".rodata",
+            "type": 1,
+            "flags": 50,
+            "addr": 16777792,
+            "offset": 576,
+            "size": 5180080,
+            "sha256": "74bf3282aa1f9a23256e2d393fb003cf71fc3b17c19d0d5e0ebc0e3593fb87de"
+          },
+          {
+            "name": ".eh_frame_hdr",
+            "type": 1,
+            "flags": 2,
+            "addr": 21957872,
+            "offset": 5180656,
+            "size": 109292,
+            "sha256": "246180316aa7b62237d885598aec2fa6eff1ae72027e82b56bca4ccdd5862fd2"
+          },
+          {
+            "name": ".eh_frame",
+            "type": 1,
+            "flags": 2,
+            "addr": 22067168,
+            "offset": 5289952,
+            "size": 633320,
+            "sha256": "cf774aecdf69762b5a6131ee62c8fbb5eb6e2fa6be351492eba1f92795214429"
+          },
+          {
+            "name": ".text",
+            "type": 1,
+            "flags": 6,
+            "addr": 22704592,
+            "offset": 5923280,
+            "size": 17295993,
+            "sha256": "7b5133c9a1920348be580a1fd6534d9fd7eb70895a3c39fb552bea9c031dad40"
+          },
+          {
+            "name": ".tdata",
+            "type": 1,
+            "flags": 1027,
+            "addr": 40004688,
+            "offset": 23219280,
+            "size": 248,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "name": ".tbss",
+            "type": 8,
+            "flags": 1027,
+            "addr": 40004936,
+            "offset": 23219528,
+            "size": 262424,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".got",
+            "type": 1,
+            "flags": 3,
+            "addr": 40004936,
+            "offset": 23219528,
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".relro_padding",
+            "type": 8,
+            "flags": 3,
+            "addr": 40004936,
+            "offset": 23219528,
+            "size": 696,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".data",
+            "type": 1,
+            "flags": 3,
+            "addr": 40009040,
+            "offset": 23219536,
+            "size": 40288,
+            "sha256": "cb37fc3867b5c6e84c85c481b033d1d4caa97812317b95c4a0c090970a09fac8"
+          },
+          {
+            "name": ".bss",
+            "type": 8,
+            "flags": 3,
+            "addr": 40049408,
+            "offset": 23259824,
+            "size": 63184,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".debug_loc",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 23259824,
+            "size": 33444994,
+            "sha256": "e10bc32ae0f7fc51da73bc2eb6dccac9f409a2769d34a6ea276ba8c59e3ab1f2"
+          },
+          {
+            "name": ".debug_abbrev",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 56704818,
+            "size": 93512,
+            "sha256": "0a0bf0410fb430dec7d73d3b3c4e0c6267b2bdef4cd82f8f2a8bfef17250d6e9"
+          },
+          {
+            "name": ".debug_info",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 56798330,
+            "size": 15924267,
+            "sha256": "9451731facf27c1ae957932556ae0c8f460f8c8fb5ee077010a932e3ceaaaf03"
+          },
+          {
+            "name": ".debug_str",
+            "type": 1,
+            "flags": 48,
+            "addr": 0,
+            "offset": 72722597,
+            "size": 3100207,
+            "sha256": "cd2708da0bed2e9e013984888f26c69871c809532f22a35b5dcb341284413396"
+          },
+          {
+            "name": ".comment",
+            "type": 1,
+            "flags": 48,
+            "addr": 0,
+            "offset": 75822804,
+            "size": 40,
+            "sha256": "ec82007e8bb1b40c8a403d38b7feb27687097b86154d7f5059e6796277fdfc9b"
+          },
+          {
+            "name": ".debug_line",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 75822844,
+            "size": 10025700,
+            "sha256": "13b4663e022d9427aed4fe68e206e32cfdb0d37f655d6e65e8dd5d4999e53171"
+          },
+          {
+            "name": ".debug_ranges",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 85848544,
+            "size": 5423616,
+            "sha256": "b4a1701ebfe61e43550cb38309acd3d395975e1ad0a3d17b8226ed500e2a8532"
+          },
+          {
+            "name": ".debug_pubnames",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 91272160,
+            "size": 830624,
+            "sha256": "fc86511271b7237c0f7532db6498180141bedff05e60f050e450dda6f813f241"
+          },
+          {
+            "name": ".debug_pubtypes",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 92102784,
+            "size": 749894,
+            "sha256": "fa06346b8319d9ee04a9aa90999787fa15b5dcee039932fc25fa28bd057e4486"
+          },
+          {
+            "name": ".debug_aranges",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 92852678,
+            "size": 240,
+            "sha256": "958e932d082396325996e27c539f115b5c81b98d001a90cb81f213b610582d06"
+          },
+          {
+            "name": ".symtab",
+            "type": 2,
+            "flags": 0,
+            "addr": 0,
+            "offset": 92852920,
+            "size": 814992,
+            "sha256": "844c924f6851f4d719904ea527e49aab624705e8ad793ffc83eb0507dbf7c70b"
+          },
+          {
+            "name": ".shstrtab",
+            "type": 3,
+            "flags": 0,
+            "addr": 0,
+            "offset": 93667912,
+            "size": 239,
+            "sha256": "b68cec6b26425ecc21226b28a82ff9d2d3a0e87b30ac06be90e2055a2340a2d7"
+          },
+          {
+            "name": ".strtab",
+            "type": 3,
+            "flags": 0,
+            "addr": 0,
+            "offset": 93668151,
+            "size": 748891,
+            "sha256": "547f4aea37a6e98ff639a8f4721bb6f49d4af66b35d634d7f0a698d3f4223a94"
+          }
+        ],
+        "segments": [
+          {
+            "type": 6,
+            "flags": 4,
+            "offset": 64,
+            "filesize": 504,
+            "memsize": 504,
+            "sha256": "3d8de51b7282be6fba7ec0b8d754b7ad1f55d54962d3f6e1c5e876ababdd1251"
+          },
+          {
+            "type": 1,
+            "flags": 4,
+            "offset": 0,
+            "filesize": 5923272,
+            "memsize": 5923272,
+            "sha256": "30ca7e26231ac2271925c8378e4cfd4952242c56eedb9e45dcde59e96c1324af"
+          },
+          {
+            "type": 1,
+            "flags": 5,
+            "offset": 5923280,
+            "filesize": 17295993,
+            "memsize": 17295993,
+            "sha256": "7b5133c9a1920348be580a1fd6534d9fd7eb70895a3c39fb552bea9c031dad40"
+          },
+          {
+            "type": 1,
+            "flags": 6,
+            "offset": 23219280,
+            "filesize": 248,
+            "memsize": 944,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "type": 1,
+            "flags": 6,
+            "offset": 23219536,
+            "filesize": 40288,
+            "memsize": 103552,
+            "sha256": "cb37fc3867b5c6e84c85c481b033d1d4caa97812317b95c4a0c090970a09fac8"
+          },
+          {
+            "type": 7,
+            "flags": 4,
+            "offset": 23219280,
+            "filesize": 248,
+            "memsize": 262672,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "type": 1685382482,
+            "flags": 4,
+            "offset": 23219280,
+            "filesize": 248,
+            "memsize": 944,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "type": 1685382480,
+            "flags": 4,
+            "offset": 5180656,
+            "filesize": 109292,
+            "memsize": 109292,
+            "sha256": "246180316aa7b62237d885598aec2fa6eff1ae72027e82b56bca4ccdd5862fd2"
+          },
+          {
+            "type": 1685382481,
+            "flags": 6,
+            "offset": 0,
+            "filesize": 0,
+            "memsize": 16777216,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      }
+    },
+    {
+      "id": 161520943715,
+      "runner_id": 1000072238,
+      "early_artifact": {
+        "id": 18024069847,
+        "size": 53567844,
+        "sha256": "a69b33cb2c7f57ba60f304612e2fd70b4a5d4d6ca78f971de162bfe218fa8b9d"
+      },
+      "late_artifact": {
+        "id": 18026000187,
+        "size": 1424805,
+        "sha256": "ab0af4f12bc400fef36b450a0d8721e9aee6c3025f5846a8e32f71b27a1bdc1f"
+      },
+      "zxsht_sha256": "4eac27c6666a85b8deb69372d39fa718c476ae3e076e6def3d20c86b5125b249",
+      "elf": {
+        "header": {
+          "type": 2,
+          "machine": 62,
+          "entry": 22704592,
+          "phoff": 64,
+          "shoff": 94417048,
+          "shnum": 24,
+          "phnum": 9
+        },
+        "sections": [
+          {
+            "name": "",
+            "type": 0,
+            "flags": 0,
+            "addr": 0,
+            "offset": 0,
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".rodata",
+            "type": 1,
+            "flags": 50,
+            "addr": 16777792,
+            "offset": 576,
+            "size": 5180080,
+            "sha256": "74bf3282aa1f9a23256e2d393fb003cf71fc3b17c19d0d5e0ebc0e3593fb87de"
+          },
+          {
+            "name": ".eh_frame_hdr",
+            "type": 1,
+            "flags": 2,
+            "addr": 21957872,
+            "offset": 5180656,
+            "size": 109292,
+            "sha256": "246180316aa7b62237d885598aec2fa6eff1ae72027e82b56bca4ccdd5862fd2"
+          },
+          {
+            "name": ".eh_frame",
+            "type": 1,
+            "flags": 2,
+            "addr": 22067168,
+            "offset": 5289952,
+            "size": 633320,
+            "sha256": "cf774aecdf69762b5a6131ee62c8fbb5eb6e2fa6be351492eba1f92795214429"
+          },
+          {
+            "name": ".text",
+            "type": 1,
+            "flags": 6,
+            "addr": 22704592,
+            "offset": 5923280,
+            "size": 17295993,
+            "sha256": "7b5133c9a1920348be580a1fd6534d9fd7eb70895a3c39fb552bea9c031dad40"
+          },
+          {
+            "name": ".tdata",
+            "type": 1,
+            "flags": 1027,
+            "addr": 40004688,
+            "offset": 23219280,
+            "size": 248,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "name": ".tbss",
+            "type": 8,
+            "flags": 1027,
+            "addr": 40004936,
+            "offset": 23219528,
+            "size": 262424,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".got",
+            "type": 1,
+            "flags": 3,
+            "addr": 40004936,
+            "offset": 23219528,
+            "size": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".relro_padding",
+            "type": 8,
+            "flags": 3,
+            "addr": 40004936,
+            "offset": 23219528,
+            "size": 696,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".data",
+            "type": 1,
+            "flags": 3,
+            "addr": 40009040,
+            "offset": 23219536,
+            "size": 40288,
+            "sha256": "cb37fc3867b5c6e84c85c481b033d1d4caa97812317b95c4a0c090970a09fac8"
+          },
+          {
+            "name": ".bss",
+            "type": 8,
+            "flags": 3,
+            "addr": 40049408,
+            "offset": 23259824,
+            "size": 63184,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "name": ".debug_loc",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 23259824,
+            "size": 33444994,
+            "sha256": "e10bc32ae0f7fc51da73bc2eb6dccac9f409a2769d34a6ea276ba8c59e3ab1f2"
+          },
+          {
+            "name": ".debug_abbrev",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 56704818,
+            "size": 93512,
+            "sha256": "0a0bf0410fb430dec7d73d3b3c4e0c6267b2bdef4cd82f8f2a8bfef17250d6e9"
+          },
+          {
+            "name": ".debug_info",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 56798330,
+            "size": 15924267,
+            "sha256": "9451731facf27c1ae957932556ae0c8f460f8c8fb5ee077010a932e3ceaaaf03"
+          },
+          {
+            "name": ".debug_str",
+            "type": 1,
+            "flags": 48,
+            "addr": 0,
+            "offset": 72722597,
+            "size": 3100207,
+            "sha256": "cd2708da0bed2e9e013984888f26c69871c809532f22a35b5dcb341284413396"
+          },
+          {
+            "name": ".comment",
+            "type": 1,
+            "flags": 48,
+            "addr": 0,
+            "offset": 75822804,
+            "size": 40,
+            "sha256": "ec82007e8bb1b40c8a403d38b7feb27687097b86154d7f5059e6796277fdfc9b"
+          },
+          {
+            "name": ".debug_line",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 75822844,
+            "size": 10025700,
+            "sha256": "13b4663e022d9427aed4fe68e206e32cfdb0d37f655d6e65e8dd5d4999e53171"
+          },
+          {
+            "name": ".debug_ranges",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 85848544,
+            "size": 5423616,
+            "sha256": "b4a1701ebfe61e43550cb38309acd3d395975e1ad0a3d17b8226ed500e2a8532"
+          },
+          {
+            "name": ".debug_pubnames",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 91272160,
+            "size": 830624,
+            "sha256": "fc86511271b7237c0f7532db6498180141bedff05e60f050e450dda6f813f241"
+          },
+          {
+            "name": ".debug_pubtypes",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 92102784,
+            "size": 749894,
+            "sha256": "fa06346b8319d9ee04a9aa90999787fa15b5dcee039932fc25fa28bd057e4486"
+          },
+          {
+            "name": ".debug_aranges",
+            "type": 1,
+            "flags": 0,
+            "addr": 0,
+            "offset": 92852678,
+            "size": 240,
+            "sha256": "958e932d082396325996e27c539f115b5c81b98d001a90cb81f213b610582d06"
+          },
+          {
+            "name": ".symtab",
+            "type": 2,
+            "flags": 0,
+            "addr": 0,
+            "offset": 92852920,
+            "size": 814992,
+            "sha256": "844c924f6851f4d719904ea527e49aab624705e8ad793ffc83eb0507dbf7c70b"
+          },
+          {
+            "name": ".shstrtab",
+            "type": 3,
+            "flags": 0,
+            "addr": 0,
+            "offset": 93667912,
+            "size": 239,
+            "sha256": "b68cec6b26425ecc21226b28a82ff9d2d3a0e87b30ac06be90e2055a2340a2d7"
+          },
+          {
+            "name": ".strtab",
+            "type": 3,
+            "flags": 0,
+            "addr": 0,
+            "offset": 93668151,
+            "size": 748891,
+            "sha256": "79599f3c89e2f7d8c7519f17e4abf4fe4e579778ce26e187f64255032551bbc2"
+          }
+        ],
+        "segments": [
+          {
+            "type": 6,
+            "flags": 4,
+            "offset": 64,
+            "filesize": 504,
+            "memsize": 504,
+            "sha256": "3d8de51b7282be6fba7ec0b8d754b7ad1f55d54962d3f6e1c5e876ababdd1251"
+          },
+          {
+            "type": 1,
+            "flags": 4,
+            "offset": 0,
+            "filesize": 5923272,
+            "memsize": 5923272,
+            "sha256": "30ca7e26231ac2271925c8378e4cfd4952242c56eedb9e45dcde59e96c1324af"
+          },
+          {
+            "type": 1,
+            "flags": 5,
+            "offset": 5923280,
+            "filesize": 17295993,
+            "memsize": 17295993,
+            "sha256": "7b5133c9a1920348be580a1fd6534d9fd7eb70895a3c39fb552bea9c031dad40"
+          },
+          {
+            "type": 1,
+            "flags": 6,
+            "offset": 23219280,
+            "filesize": 248,
+            "memsize": 944,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "type": 1,
+            "flags": 6,
+            "offset": 23219536,
+            "filesize": 40288,
+            "memsize": 103552,
+            "sha256": "cb37fc3867b5c6e84c85c481b033d1d4caa97812317b95c4a0c090970a09fac8"
+          },
+          {
+            "type": 7,
+            "flags": 4,
+            "offset": 23219280,
+            "filesize": 248,
+            "memsize": 262672,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "type": 1685382482,
+            "flags": 4,
+            "offset": 23219280,
+            "filesize": 248,
+            "memsize": 944,
+            "sha256": "65bf09145ecb318fdb6c830fd240093298af17e7294cd3ccde0d238055ad2fc7"
+          },
+          {
+            "type": 1685382480,
+            "flags": 4,
+            "offset": 5180656,
+            "filesize": 109292,
+            "memsize": 109292,
+            "sha256": "246180316aa7b62237d885598aec2fa6eff1ae72027e82b56bca4ccdd5862fd2"
+          },
+          {
+            "type": 1685382481,
+            "flags": 6,
+            "offset": 0,
+            "filesize": 0,
+            "memsize": 16777216,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      }
+    }
+  ],
+  "identical_products": {
+    "zxsh": {
+      "size": 79125048,
+      "sha256": "41452d06980d2e1605d618783c1799c508db046ade0f26aab9d3cea62b8ddd38"
+    },
+    "helper": {
+      "size": 4720152,
+      "sha256": "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"
+    }
+  },
+  "zxsht_size": 94418584,
+  "strtab": {
+    "offset": 93668151,
+    "size": 748891,
+    "different_bytes": 12658,
+    "first_sha256": "547f4aea37a6e98ff639a8f4721bb6f49d4af66b35d634d7f0a698d3f4223a94",
+    "second_sha256": "79599f3c89e2f7d8c7519f17e4abf4fe4e579778ce26e187f64255032551bbc2",
+    "comparison": "{\"strings\":33959,\"different\":10918,\"anon\":10918,\"deltas\":{\"2\":4868,\"-1\":6050},\"other\":0,\"other_examples\":[]}\n"
+  },
+  "interpretation": "Actual exact source products, two independent runners. Verified ZIP bytes, members/CRC and product SHA. Equal ELF headers, all nine segment bytes, all sections except .strtab including .symtab and debug; all 10918 changed strings are compiler-generated __anon labels differing numerically, no other table string changes. Full bytes not equal and no permission to waive. Both jobs built, then gate refused before native due dirty source (silent git status; proof driver import without -B is source-identified likely cause). Corrected unactivated driver 868c697fa1fb6f3db8a1012ccdba031ec1a331ac. No native or non-native gate qualified and no reference pin promotion."
+}
