@@ -26,3 +26,12 @@ imports in child scripts, dynamic modules, foreign processes, nested
 child processes and partially observed or canceled children remain
 unsupported for coverage. Do not promote Buildlib or other consumers
 from this checkpoint alone.
+
+## Focused extended-wire receipt
+
+Pinned fleet launcher with verified Zig 0.17.1 x86-64 Linux musl payload
+SHA-256 `aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`;
+`zig test coverage_child_wire.zig -O ReleaseSafe -target x86_64-linux-musl`
+passed 2/2 with formatter check clean on exact extended wire blob
+`bfa9685fa4978baa8555a1155e3d4fd19d14519a`. This verifies only the codec,
+not the runtime producer, supervisor, or actual parent coverage report.
