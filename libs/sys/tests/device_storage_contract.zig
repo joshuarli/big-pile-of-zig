@@ -35,8 +35,13 @@ test "partition writer and independent scanner agree on exact GPT and DOS transi
         .id = disk_guid,
         .sector_size = 512,
         .partitions = &.{.{
-            .index = 1, .start = 64, .end = 127, .size = 64,
-            .kind = linux_kind, .uuid = part_guid, .name = "owned",
+            .index = 1,
+            .start = 64,
+            .end = 127,
+            .size = 64,
+            .kind = linux_kind,
+            .uuid = part_guid,
+            .name = "owned",
         }},
     };
     try partition.writeFixture(&image, 512, gpt, &.{});
@@ -70,8 +75,13 @@ test "4 KiB logical-sector writer/scanner model and swap layout remain independe
         .id = disk_guid,
         .sector_size = 4096,
         .partitions = &.{.{
-            .index = 1, .start = 6, .end = 58, .size = 53,
-            .kind = linux_kind, .uuid = part_guid, .name = "owned",
+            .index = 1,
+            .start = 6,
+            .end = 58,
+            .size = 53,
+            .kind = linux_kind,
+            .uuid = part_guid,
+            .name = "owned",
         }},
     };
     try partition.writeFixture(&image, 4096, table, &.{});
