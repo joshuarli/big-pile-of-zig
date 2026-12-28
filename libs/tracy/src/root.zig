@@ -489,3 +489,43 @@ test "the disabled path is a no-op" {
     defer child.allocator().free(bytes);
     try testing.expectEqual(@as(usize, 16), bytes.len);
 }
+
+fn exerciseAllocator(allocator: Allocator) !void {
+    const payload = "tracy forwards these bytes";
+    var bytes = try allocator.dupe(u8, payload);
+    defer allocator.free(bytes);
+    bytes = try allocator.realloc(bytes, payload.len + 64);
+    try testing.expectEqualStrings(payload, bytes[0..payload.len]);
+    @memset(bytes[payload.len..], 0x5a);
+    try testing.expectEqual(@as(u8, 0x5a), bytes[bytes.len - 1]);
+
+    const aligned = try allocator.create(u128);
+    defer allocator.destroy(aligned);
+    aligned.* = 0x0123456789abcdef;
+    try testing.expectEqual(@as(u128, 0x0123456789abcdef), aligned.*);
+}
+
+fn exerciseAllocatorWrappers(gpa: Allocator) !void {
+    inline for ([_]?[:0]const u8{ null, "test allocator" }) |name| {
+        var wrapper = TracyAllocator(name).init(gpa);
+        try exerciseAllocator(wrapper.allocator());
+    }
+}
+
+test "named and unnamed allocators forward every allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, exerciseAllocatorWrappers, .{});
+}
+
+test "failed resize and remap retain the caller's allocation" {
+    inline for ([_]?[:0]const u8{ null, "test allocator" }) |name| {
+        var parent: testing.FailingAllocator = .init(testing.allocator, .{ .resize_fail_index = 0 });
+        var wrapper = TracyAllocator(name).init(parent.allocator());
+        const allocator = wrapper.allocator();
+        const bytes = try allocator.dupe(u8, "unchanged");
+        defer allocator.free(bytes);
+
+        try testing.expect(!allocator.resize(bytes, bytes.len + 64));
+        try testing.expect(allocator.remap(bytes, bytes.len + 64) == null);
+        try testing.expectEqualStrings("unchanged", bytes);
+    }
+}

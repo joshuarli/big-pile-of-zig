@@ -1092,7 +1092,11 @@ fn importPath(allocator: Allocator, ast: *const Ast, node: Ast.Node.Index) !?[]c
     if (params.len != 1) return null;
     if (ast.nodeTag(params[0]) != .string_literal) return null;
     const lit = ast.tokenSlice(ast.nodeMainToken(params[0]));
-    return std.zig.string_literal.parseAlloc(allocator, lit) catch null;
+    const parsed = std.zig.string_literal.parseAlloc(allocator, lit) catch |err| switch (err) {
+        error.InvalidLiteral => return null,
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+    return parsed;
 }
 
 fn varSignature(ast: *const Ast, var_decl: Ast.full.VarDecl) []const u8 {
@@ -1716,6 +1720,53 @@ fn expectSymbols(expected: []const ExpectedSymbol, document: *const Document) !v
         }
         try testing.expect(found);
     }
+}
+
+// Docgen deliberately returns arena-owned data. Failure injection wraps
+// the caller's arena, not its backing allocator, so every logical grow
+// and allocation can fail while the testing allocator still observes the
+// arena's complete cleanup on every iteration.
+fn exerciseAllocationPaths(allocator: Allocator) !void {
+    const document = try extractFixture(allocator);
+    try expectSymbols(&expected_fixture_symbols, &document);
+    const html = try renderHtml(allocator, &document);
+    try testing.expect(mem.startsWith(u8, html, "<!doctype html>"));
+    const json = try writeJson(allocator, &document);
+    try testing.expect(mem.find(u8, json, "\"schema_version\": 1") != null);
+}
+
+test "extract and render report every allocation failure" {
+    const needed = count: {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        var probe: testing.FailingAllocator = .init(arena.allocator(), .{ .resize_fail_index = 0 });
+        try exerciseAllocationPaths(probe.allocator());
+        break :count probe.alloc_index;
+    };
+    try testing.expect(needed > 0);
+
+    for (0..needed) |index| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        var injector: testing.FailingAllocator = .init(arena.allocator(), .{
+            .fail_index = index,
+            .resize_fail_index = 0,
+        });
+        testing.expectError(error.OutOfMemory, exerciseAllocationPaths(injector.allocator())) catch |err| {
+            std.debug.print("docgen allocation failure {d}/{d}\n", .{ index, needed });
+            return err;
+        };
+        try testing.expect(injector.has_induced_failure);
+    }
+}
+
+test "importPath cannot hide an allocation failure as a missing import" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const ast: Ast = try .parse(arena.allocator(), "pub const dep = @import(\"dep.zig\");", .{});
+    const decl = ast.fullVarDecl(ast.rootDecls()[0]) orelse return error.TestUnexpectedResult;
+    const init = decl.ast.init_node.unwrap() orelse return error.TestUnexpectedResult;
+    try testing.expectError(error.OutOfMemory, importPath(.failing, &ast, init));
 }
 
 test "extract fixture into a flat pre-order list" {
