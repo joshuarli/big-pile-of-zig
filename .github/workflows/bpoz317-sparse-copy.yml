@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
           path: proof/bpoz
-          ref: e0b0ee24a1a44a60d66b6a2ce36b6f558cd7e055
+          ref: fefd25f37f2c9f11fe947a8984f938696b216d54
       - uses: actions/checkout@v7.0.1
         with:
           repository: laputa-systems/xsh

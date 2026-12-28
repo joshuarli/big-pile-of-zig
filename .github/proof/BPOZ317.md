@@ -67,3 +67,25 @@ source and existing oracle command. The resulting runtime must still pass
 actual static native ELF admission; no dynamic-runtime waiver. If that
 fails, use a separately reviewed explicit-target Cargo path, not fake
 expected bytes or substitute binary.
+
+## Actual second native boundary and explicit target route
+
+Run 52238064819/job161540912989: verified archive18026807372 (12587 bytes SHA
+030ea03116b239622eb36e75f9de8b1a6e119f0484f5fb2db3a2368be5bfad45), CRC.
+Real same sparse source extent 4096..4190208 and native Zig missing-record
+refusal repeated. Removing explicit +crt-static allowed host proc macros to
+compile, but implicit-target cargo inherited the historical target linker
+aliases into host `thiserror-impl` and `tracing-attributes` proc-macro shared
+objects; rust-lld rejected `--defsym` missing `sscanf`/`strtol`. No actual
+expected.zon. This is a distinct confirmed host/target linking boundary.
+
+Coordinator approved exact same native Linux musl target selected explicitly
+by the source oracle only for the foundation debug path. Revised source
+fefd25f37f2c9f11fe947a8984f938696b216d54 tree 507f1d5b38d2153963973de9ef0a142b919e4765 changes only scripts/xsh-oracle.sh foundation musl
+native target branch and its fixture README. No altered test, probe,
+reference source, image, or historical Mac fixture. Explicit target opts
+into Cargo target/host separation; original static CRT and ABI target aliases
+restored. Mac foundation implicit debug and nonfoundation verification paths
+stay unchanged. Require exact source checkout, exact native debug binary at
+`target/x86_64-unknown-linux-musl/debug/xsh`, actual CLI version, ELF static
+native check and actual cold/recheck Cargo logs. No retry without review.

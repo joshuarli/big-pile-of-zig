@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "run": 52238064819,
+  "job": 161540912989,
+  "driver": "44089a371ecb399f1272efc04521ea5d6c3d19ed",
+  "archive": {
+    "id": 18026807372,
+    "size": 12587,
+    "sha256": "030ea03116b239622eb36e75f9de8b1a6e119f0484f5fb2db3a2368be5bfad45"
+  },
+  "observed": {
+    "container_status": 1,
+    "proof_status": 1,
+    "zig_before_status": 1,
+    "sparse_preflight": {
+      "size": 4194304,
+      "device": 2049,
+      "hole": 4096,
+      "data": 4190208,
+      "capable": true
+    },
+    "filesystem": "ext2/ext3 319f25db825e32e (both paths)",
+    "zig_gap": [
+      4096,
+      4190208
+    ],
+    "expected_zon_present": false,
+    "flags": "-C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol",
+    "first_failure": "rust-lld --defsym symbol not found: sscanf/strtol while linking host shared thiserror-impl and tracing-attributes proc macros."
+  },
+  "disposition": "Proof source foundation native host Cargo implicit target leaked ABI aliases across host proc macros. Coordinator-approved new staged explicit same native musl host target separates target flags; no expected bytes or promotion."
+}

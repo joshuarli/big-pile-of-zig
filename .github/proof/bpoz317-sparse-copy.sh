@@ -4,8 +4,8 @@ test "$#" -eq 3
 root=$(realpath "$1")
 candidate=$(realpath "$2")
 reference=$(realpath "$3")
-source=e0b0ee24a1a44a60d66b6a2ce36b6f558cd7e055
-tree=8e12d6745a435fd43c3f266b114725212a5fac21
+source=fefd25f37f2c9f11fe947a8984f938696b216d54
+tree=507f1d5b38d2153963973de9ef0a142b919e4765
 foundation=88c37ad65c5261e6b0ca11ace62347496119a425
 foundation_tree=242997071139fae3340b1355adf6f1d22286a8fc
 image=oci.17166969.xyz/xsh/test@sha256:fed05abfa97c947798fd88621278a2ecd9c7334a840ac638a2c7719b461bb0c6
@@ -45,15 +45,15 @@ jq -e --arg image "$image" '.[0].RepoDigests | index($image) != null' < <(docker
 uname -a >"$root/evidence/host"
 # The entire write surface is a disposable runner work directory. Ordinary
 # user, ordinary Linux filesystem, no caps/devices/privileged flags.
-# The foundation oracle builds the host target implicitly. Do not force
-# +crt-static onto host proc macros; the resulting runtime still must pass
-# actual static-musl ELF admission. Retain the historical linker ABI aliases.
+# The staged oracle explicitly selects the same native musl host target,
+# keeping static-CRT/ABI target flags separate from dynamic host proc macros.
+# The resulting runtime must still pass actual static-musl ELF admission.
 status=0
 docker run --rm -i --platform linux/amd64 --user "$(id -u):$(id -g)" \
     --env HOME=/proof/home --env TMPDIR=/proof/scratch --env CARGO_HOME=/proof/cargo-home \
     --env XSH_REPO=/proof/reference --env RUSTUP_TOOLCHAIN=nightly-2026-11-09 \
     --env CARGO_INCREMENTAL=0 \
-    --env 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol' \
+    --env 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C target-feature=+crt-static -C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol' \
     --mount "type=bind,source=$root,target=/proof" \
     --workdir /proof/bpoz "$image" bash -euo pipefail -s <<'INNER' >"$root/evidence/proof.log" 2>&1 || status=$?
 export PATH="/root/.rustup/toolchains/nightly-2026-11-09-x86_64-unknown-linux-musl/bin:$PATH"
@@ -123,17 +123,21 @@ scripts/xsh-oracle.sh record "$case_path" >"$evidence/oracle-record.log" 2>&1 ||
 test -f "$case_path/expected.zon"
 grep -F 'record: 1 case(s) recorded at 88c37ad65c5261e6b0ca11ace62347496119a425' "$evidence/oracle-record.log"
 cp "$case_path/expected.zon" "$evidence/expected.zon"
+cp .work/tmp/xsh-oracle/build.log "$evidence/foundation-build.log"
 scripts/xsh-oracle.sh check "$case_path" >"$evidence/oracle-check.log" 2>&1 || {
     cat "$evidence/oracle-check.log"; exit 1;
 }
 grep -F 'check: 1 case(s) verified at 88c37ad65c5261e6b0ca11ace62347496119a425' "$evidence/oracle-check.log"
 cmp "$case_path/expected.zon" "$evidence/expected.zon"
+cp .work/tmp/xsh-oracle/build.log "$evidence/foundation-recheck-build.log"
 oracle=.work/tmp/xsh-oracle/baseline
 test "$(git -C "$oracle" rev-parse HEAD)" = 88c37ad65c5261e6b0ca11ace62347496119a425
 test "$(git -C "$oracle" rev-parse HEAD^{tree})" = 242997071139fae3340b1355adf6f1d22286a8fc
-test -x "$oracle/target/debug/xsh"
-sha256sum "$oracle/target/debug/xsh" >"$evidence/foundation-product.sha256"
-readelf -h -l -d "$oracle/target/debug/xsh" >"$evidence/foundation-product-elf.txt"
+product="$oracle/target/x86_64-unknown-linux-musl/debug/xsh"
+test -x "$product"
+"$product" --version >"$evidence/foundation-product-version"
+sha256sum "$product" >"$evidence/foundation-product.sha256"
+readelf -h -l -d "$product" >"$evidence/foundation-product-elf.txt"
 grep -F 'Advanced Micro Devices X86-64' "$evidence/foundation-product-elf.txt"
 if grep -Eq '^[[:space:]]*INTERP|[(]NEEDED[)]' "$evidence/foundation-product-elf.txt"; then
     echo 'native foundation product is not static' >&2; exit 1
@@ -157,7 +161,8 @@ if [[ "$status" == 0 ]]; then
     # actual source record, check, independent native replay and preserved
     # old fixture. The first attempt omitted -i and returned false green.
     for file in expected.zon gate.complete sparse-preflight.json rustc rust-sysroot \
-        foundation-product.sha256 foundation-product-elf.txt oracle-record.log \
+        foundation-product.sha256 foundation-product-elf.txt foundation-product-version \
+        foundation-build.log foundation-recheck-build.log oracle-record.log \
         oracle-check.log zig-before.log zig-after.log registry.status \
         generated.sha256 mac-before.sha256 mac-after.sha256; do
         if [[ ! -s "$root/evidence/$file" ]]; then
