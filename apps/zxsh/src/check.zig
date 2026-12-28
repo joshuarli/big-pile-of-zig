@@ -29886,6 +29886,13 @@ const Checker = struct {
         if (site == .parameter and view.desc(self.solver.resolve(want)) == .variable) try self.allowDeclarationValue(arg);
         const expected = if (context or call_result or checked_handle or closed_callable or want == .pure_handle or want == .proc_handle) want else null;
         var actual = if (site == .grouped_block_tail) try self.checkOperandExpected(arg, expected) else try self.checkExprExpected(arg, expected);
+        if (actual == .unit and site == .parameter and self.isResultType(want)) {
+            // An unannotated proc's plain completion is represented as
+            // Result[Unit] when observed as a Result argument, including
+            // calls through a static module alias. Explicit Unit and pure
+            // callables are excluded by the existing lift.
+            if (try self.liftImplicitUnitResult(arg)) |lifted| actual = lifted;
+        }
         if (actual == .unit and (site == .branch_value or site == .grouped_block_tail)) {
             if (try self.liftFsUnitResult(arg)) |lifted| {
                 if (self.facts.table.assignable(lifted, want)) actual = lifted;
@@ -34826,12 +34833,32 @@ fn propagatingRunExpression(expression: *const ast.Expr) bool {
 }
 
 fn failsOrScopesEnv(stmt: *const ast.Stmt) bool {
-    // A recovery block catches propagation, but explicit fail exits the callable.
-    if (stmt.kind == .let) {
-        const value = unparen(stmt.kind.let.value);
-        if (value.kind == .recovery) return containsStatement(value.kind.recovery, explicitFailure);
+    // A value arm in a binding or assignment can exit this same callable.
+    // Do not search arbitrary callbacks, whose failure policy depends on
+    // their pipeline or caller.
+    switch (stmt.kind) {
+        .let => |binding| return boundValueFails(binding.value),
+        .assign => |assignment| return boundValueFails(assignment.value),
+        else => {},
     }
     return stmt.kind == .@"fail" or stmt.kind == .env_scope;
+}
+
+fn boundValueFails(expression: *const ast.Expr) bool {
+    return switch (unparen(expression).kind) {
+        // A recovery block catches propagation, but an explicit fail exits
+        // the enclosing callable.
+        .recovery => |block| containsStatement(block, explicitFailure),
+        .if_expr => |branch| containsFail(branch.then) or containsFail(branch.otherwise),
+        .if_let_expr => |branch| statementContains(branch, failsOrScopesEnv),
+        .scalar_match => |match| for (match.arms) |arm| {
+            if (boundValueFails(arm.value)) break true;
+        } else false,
+        .result_match_values => |match| for (match.arms) |arm| {
+            if (boundValueFails(arm.value)) break true;
+        } else false,
+        else => armsContain(expression, failsOrScopesEnv),
+    };
 }
 
 fn explicitFailure(stmt: *const ast.Stmt) bool {
