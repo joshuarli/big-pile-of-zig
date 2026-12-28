@@ -16399,6 +16399,10 @@ const Checker = struct {
                     return .poison;
                 }
                 const view = self.facts.table.view();
+                // An uncontracted loaded module has named exports, but no
+                // statically proven export type. A direct read yields Any;
+                // calling an export still requires a checked contract.
+                if (view.desc(target) == .loaded_module and f.access == .direct) return .any;
                 if (view.desc(target) == .error_family) {
                     const family = view.desc(target).error_family;
                     if (types.isProcessErrorFamily(family)) {

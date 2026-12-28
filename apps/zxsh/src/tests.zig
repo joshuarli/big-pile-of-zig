@@ -2797,10 +2797,17 @@ test "a dynamic module exports a function alias under the alias name" {
         \\export let copy = base
         \\
     );
-    switch (try zxsh.prepareLoaded(arena, copied, .{ .module = .text })) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
-    }
+    const copied_program = switch (try zxsh.prepareLoaded(arena, copied, .{ .module = .text })) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 1), copied_program.exports.len);
+    const data = copied_program.exports[0];
+    try testing.expectEqualStrings("copy", data.name);
+    try testing.expect(data.kind == .value);
+    try testing.expectEqual(ir.Type.int, data.value_type.?);
+    try testing.expect(data.function != null);
+    try testing.expect((try verify.verify(arena, copied_program)) == .ok);
 }
 
 test "loaded procedures require checked effects and cannot run in a forged pure caller" {
@@ -2859,6 +2866,36 @@ test "a signature inspected by require cannot transport unsupported arguments" {
     contracts[0].methods = methods;
     program.module_contracts = contracts;
     try expectRejected(arena, program, "bad module call parameter");
+}
+
+test "raw module projection requires a real raw receiver and Any result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\let raw = module.load(p"plugin.xsh")?
+        \\let value = raw.visible
+        \\print value.require(Str)?
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const get = mutated.find(0, .module_get);
+    const original = p.code[get];
+    const function = p.functions[0];
+    try testing.expectEqual(ir.Type.any, p.slot_types[function.slots.start + original.a]);
+    try testing.expect(p.types[@intFromEnum(p.slot_types[function.slots.start + original.b])] == .loaded_module);
+
+    mutated.slot_types[function.slots.start + original.a] = .int;
+    try expectRejected(arena, mutated.program(), "bad module get");
+    mutated.slot_types[function.slots.start + original.a] = .any;
+
+    const path = p.code[mutated.find(0, .const_str)].a;
+    mutated.code[get].b = path;
+    try expectRejected(arena, mutated.program(), "bad module get");
+    mutated.code[get] = original;
+
+    mutated.code[get].c = @intCast(p.strings.len);
+    try expectRejected(arena, mutated.program(), "bad module get");
 }
 
 test "verified module callable cannot invoke a different method" {

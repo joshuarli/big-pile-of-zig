@@ -1,0 +1,1036 @@
+{
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "kind": "published Rust comparator"
+  },
+  "candidate": {
+    "revision": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+    "sha256": "85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8",
+    "run": 52228230093,
+    "kind": "old exact diagnostic product, not proposed candidate"
+  },
+  "rows": [
+    {
+      "name": "private-positive",
+      "frames": false,
+      "source_sha256": "7ca86083b3c242fc11c8cc2956b8017120654f0dfb28bad8fe52703c2d64e176",
+      "module_sha256s": {
+        "helper.xsh": "d06d9fc1f771f919aa277544b168afeb8e339b98ef7dd123b24b547fb23d0a41",
+        "package.xsh": "62c499980c31496e011a4877c0163363370f984b51a773def3ff6dd6717ec345"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "demo-demo\ndemo-built\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/package.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:8:15\n  let checked = module.load(fp\"{root}/package.xsh\")?.require(DynamicPackage)?\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "private-positive",
+      "frames": true,
+      "source_sha256": "7ca86083b3c242fc11c8cc2956b8017120654f0dfb28bad8fe52703c2d64e176",
+      "module_sha256s": {
+        "helper.xsh": "d06d9fc1f771f919aa277544b168afeb8e339b98ef7dd123b24b547fb23d0a41",
+        "package.xsh": "62c499980c31496e011a4877c0163363370f984b51a773def3ff6dd6717ec345"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "demo-demo\ndemo-built\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/package.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:8:15\n  let checked = module.load(fp\"{root}/package.xsh\")?.require(DynamicPackage)?\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "private-missing",
+      "frames": false,
+      "source_sha256": "5e56a3bea2dc897c4234f774bd72491cceba7ce3cfbe4231615b175e447c3173",
+      "module_sha256s": {
+        "helper.xsh": "d06d9fc1f771f919aa277544b168afeb8e339b98ef7dd123b24b547fb23d0a41",
+        "package.xsh": "62c499980c31496e011a4877c0163363370f984b51a773def3ff6dd6717ec345"
+      },
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: prefix\n  $CASE/caller.xsh:3:13\n  let value = loaded.prefix\n              ^^^^^^^^^^^^^\nerr: missing-field: prefix\nexecutable: $PRODUCT\nat $CASE/caller.xsh:3:13-3:26\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:13\n  let value = loaded.prefix\n              ^^^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "private-missing",
+      "frames": true,
+      "source_sha256": "5e56a3bea2dc897c4234f774bd72491cceba7ce3cfbe4231615b175e447c3173",
+      "module_sha256s": {
+        "helper.xsh": "d06d9fc1f771f919aa277544b168afeb8e339b98ef7dd123b24b547fb23d0a41",
+        "package.xsh": "62c499980c31496e011a4877c0163363370f984b51a773def3ff6dd6717ec345"
+      },
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: prefix\n  $CASE/caller.xsh:3:13\n  let value = loaded.prefix\n              ^^^^^^^^^^^^^\nerr: missing-field: prefix\nexecutable: $PRODUCT\nat $CASE/caller.xsh:3:13-3:26\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:13\n  let value = loaded.prefix\n              ^^^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "private-contract",
+      "frames": false,
+      "source_sha256": "2a0fed4e8aa284dd675ad999abd96862a52a5146feaff04a4b2a17a09c575608",
+      "module_sha256s": {
+        "helper.xsh": "d06d9fc1f771f919aa277544b168afeb8e339b98ef7dd123b24b547fb23d0a41",
+        "package.xsh": "62c499980c31496e011a4877c0163363370f984b51a773def3ff6dd6717ec345"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "refused\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/package.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:5:14\n  let loaded = module.load(fp\"{root}/package.xsh\")?\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "reuse-imports",
+      "frames": false,
+      "source_sha256": "960eda6ce775c556c50e6fb554b7e3dda404989cba31314710d5743f9d0d085d",
+      "module_sha256s": {
+        "shared.xsh": "50368024e24b37ad8aaa64c048404caec4c2401bb1976fbfdc0b526768c4ee3d",
+        "a.xsh": "340ef5681ac735851895012ad9777dad5e9bded57a6b609f4942edd2938b1dc6",
+        "b.xsh": "340ef5681ac735851895012ad9777dad5e9bded57a6b609f4942edd2938b1dc6",
+        "c.xsh": "340ef5681ac735851895012ad9777dad5e9bded57a6b609f4942edd2938b1dc6",
+        "d.xsh": "340ef5681ac735851895012ad9777dad5e9bded57a6b609f4942edd2938b1dc6",
+        "e.xsh": "340ef5681ac735851895012ad9777dad5e9bded57a6b609f4942edd2938b1dc6"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "42\n42\n42\n42\n42\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/a.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:4:16\n    let plugin = module.load(fp\"{root}/{name}.xsh\")?.require(Plugin)?\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "alias-chain",
+      "frames": false,
+      "source_sha256": "025bb2091ed8aad9650a041ebc8e530de5504bbedaeb72c660c2b5da15bfb0f3",
+      "module_sha256s": {
+        "plugin.xsh": "11860d60477d76043a38f90431d0d47318ed841900a2f318c795ec278ecbf6cc",
+        "first.xsh": "66a3ab77ee6a338cf333465227b80735cd55fb0291466335ce736521447bf1ac",
+        "second.xsh": "5db07c36640eee92ca79412d376fbfe522070eaae0f6168dce9515c8ee6c732b"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "11\n22\n11\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/plugin.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:3:12\n  let loaded=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "alias-chain",
+      "frames": true,
+      "source_sha256": "025bb2091ed8aad9650a041ebc8e530de5504bbedaeb72c660c2b5da15bfb0f3",
+      "module_sha256s": {
+        "plugin.xsh": "11860d60477d76043a38f90431d0d47318ed841900a2f318c795ec278ecbf6cc",
+        "first.xsh": "66a3ab77ee6a338cf333465227b80735cd55fb0291466335ce736521447bf1ac",
+        "second.xsh": "5db07c36640eee92ca79412d376fbfe522070eaae0f6168dce9515c8ee6c732b"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "11\n22\n11\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/plugin.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:3:12\n  let loaded=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "alias-private-float",
+      "frames": false,
+      "source_sha256": "9915fd056c26df241f517e5028e1f1c011ee6e48cd3e08c37fd38a949791ca73",
+      "module_sha256s": {
+        "plugin.xsh": "933f04b6f16d22dee8e8b03b4d710acd1f57a17282eae58bbdd47ccee375f056"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "1.25\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/plugin.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:3:12\n  let loaded=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "alias-private-bytes",
+      "frames": false,
+      "source_sha256": "e6d657e1414d94718747bc13e9547e9ddee799d0fc1bf23773404835c2734a2a",
+      "module_sha256s": {
+        "plugin.xsh": "dee1d75bc64210365c000a480796608ac12b717d133fd4f2bbce44581c624259"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "abc\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $CASE/plugin.xsh: this dynamic module initializer is not supported by zxsh yet\n  $CASE/caller.xsh:3:12\n  let loaded=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-visible",
+      "frames": false,
+      "source_sha256": "0ba53b9441ce041423b9a0ebda72685bbafdc7f964f35135e64b7ad92d0ffc7b",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "public\n7\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:9\n  print ${raw.visible.require(Str)?}\n          ^^^^^^^^^^^ field access requires a record-like value\n\nerr[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:4:9\n  print ${raw.count.require(Int)?}\n          ^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-visible",
+      "frames": true,
+      "source_sha256": "0ba53b9441ce041423b9a0ebda72685bbafdc7f964f35135e64b7ad92d0ffc7b",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "public\n7\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:9\n  print ${raw.visible.require(Str)?}\n          ^^^^^^^^^^^ field access requires a record-like value\n\nerr[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:4:9\n  print ${raw.count.require(Int)?}\n          ^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-missing",
+      "frames": false,
+      "source_sha256": "8b00b3d2fdc2d1fb03f41d85c030ce5ec283701e0ff109e6b1d1030d0ce37fea",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: private\n  $CASE/caller.xsh:3:13\n  let value = raw.private\n              ^^^^^^^^^^^\nerr: missing-field: private\nexecutable: $PRODUCT\nat $CASE/caller.xsh:3:13-3:24\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:13\n  let value = raw.private\n              ^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-unknown",
+      "frames": false,
+      "source_sha256": "e925364ef9a2ab1a6bad5c74c34a4ff9bce7cae26457563f392fc7703f2c0752",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: unknown\n  $CASE/caller.xsh:3:13\n  let value = raw.unknown\n              ^^^^^^^^^^^\nerr: missing-field: unknown\nexecutable: $PRODUCT\nat $CASE/caller.xsh:3:13-3:24\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:13\n  let value = raw.unknown\n              ^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-guard-validation",
+      "frames": false,
+      "source_sha256": "fa8310097394b13cd3cf4859a449180f50a303b90de04793e12cf66affad6fa4",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "refused\npublic\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:13\n  let value = raw.visible\n              ^^^^^^^^^^^ field access requires a record-like value\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $CASE/caller.xsh:4:7\n  match value.require(Int) { Ok(_) => print \"accepted\"; Err(_) => print \"refused\" }\n        ^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-plain-null",
+      "frames": false,
+      "source_sha256": "ef514ad223445d43c4621497286b3df0438ccef49b9ba0190b125a2d6f2b71af",
+      "module_sha256s": {
+        "plugin.xsh": "d211822a0bb575d7f4f637528a9ff728c12748804b3fec39a2f7b586f4031d1a"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "null\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:13\n  let value = raw.value\n              ^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-optional-null",
+      "frames": false,
+      "source_sha256": "a5cb8b0b617e8ce80de5f12becf8d76488c42fd0d0adcd39cfcc05ba9c7ccf87",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "null\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:3:11\n  let value=raw.optional\n            ^^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-retain",
+      "frames": false,
+      "source_sha256": "794a4b1e98688d828213f31d06ab53c15c2c058fa23b23ee53806b3c267802f1",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "public\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:4:3\n    raw.visible.require(Str)\n    ^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-retain",
+      "frames": true,
+      "source_sha256": "794a4b1e98688d828213f31d06ab53c15c2c058fa23b23ee53806b3c267802f1",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "public\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:4:3\n    raw.visible.require(Str)\n    ^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "direct-chain",
+      "frames": false,
+      "source_sha256": "667e37ad2e5f667adbf9be61ffeb75d03ac11af68b7f64db095e81079ce225d5",
+      "module_sha256s": {
+        "plugin.xsh": "7267d76f027a6a61d0e7c592f1efee2f601addf8538fcc209a6d449979e4df98"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "public\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:2:13\n  let value = (module.load(fp\"{root}/plugin.xsh\")?).visible\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-direct-borrow",
+      "frames": false,
+      "source_sha256": "2f03c381fc8db56b83f933923db08f054a62f6f92ff2f10119299f65377b1fc8",
+      "module_sha256s": {
+        "plugin.xsh": "d1f48d358f35de4728ddb3f6e7de557a1444f43cad5ccf4ec718ec60687cdbf9"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "constant\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:2:12\n  let text = (module.load(fp\"{root}/plugin.xsh\")?).visible.require(Str)?\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-direct-borrow",
+      "frames": true,
+      "source_sha256": "2f03c381fc8db56b83f933923db08f054a62f6f92ff2f10119299f65377b1fc8",
+      "module_sha256s": {
+        "plugin.xsh": "d1f48d358f35de4728ddb3f6e7de557a1444f43cad5ccf4ec718ec60687cdbf9"
+      },
+      "results": [
+        {
+          "status": 0,
+          "stdout": "constant\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $CASE/caller.xsh:2:12\n  let text = (module.load(fp\"{root}/plugin.xsh\")?).visible.require(Str)?\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    }
+  ],
+  "residual_value_contract_probes": [
+    {
+      "name": "record-value",
+      "source": "type Row = {name: Str,n:Int}\ntype Contract = module { export let value: Row }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint $m.value.name\nprint $m.value.n\n",
+      "module": "##! Value module.\n## Value.\nexport let value = {name:\"demo\",n:7}\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "demo\n7\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:5:19\n  let m=raw.require(Contract)?\n                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "record-width",
+      "source": "type Row = {name: Str}\ntype Contract = module { export let value: Row }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(m)=>print $m.value.name; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\n## Value.\nexport let value = {name:\"demo\",n:7}\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "demo\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:5:19\n  match raw.require(Contract) { Ok(m)=>print $m.value.name; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:5:7\n  match raw.require(Contract) { Ok(m)=>print $m.value.name; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n        ^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "record-wrong",
+      "source": "type Row = {name: Str,n:Int}\ntype Contract = module { export let value: Row }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\n## Value.\nexport let value = {name:\"demo\"}\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "refused\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:5:19\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:5:7\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n        ^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "list-value",
+      "source": "type Contract = module { export let value: List[Int] }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint m.value.len()\n",
+      "module": "##! Value module.\n## Value.\nexport let value: List[Int] = [1,2]\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "2\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:19\n  let m=raw.require(Contract)?\n                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "list-width",
+      "source": "type Row = {name:Str}\ntype Contract = module { export let value: List[Row] }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\ntype Row={name:Str,n:Int}\n## Value.\nexport let value: List[Row] = [{name:\"demo\",n:7}]\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "accepted\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:5:19\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:5:7\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n        ^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "list-wrong",
+      "source": "type Contract = module { export let value: List[UInt] }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\n## Value.\nexport let value: List[Int] = [1,2]\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "accepted\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:19\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:4:7\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n        ^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "float-value",
+      "source": "type Contract=module { export let value: Float }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint $m.value\n",
+      "module": "##! Value module.\n## Value.\nexport let value: Float = 1.25\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "1.25\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:19\n  let m=raw.require(Contract)?\n                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "uint-value",
+      "source": "type Contract=module { export let value: UInt }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint $m.value\n",
+      "module": "##! Value module.\n## Value.\nexport let value: UInt = 7\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "7\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:19\n  let m=raw.require(Contract)?\n                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "uint-value-int",
+      "source": "type Contract=module { export let value: Int }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(m)=>print $m.value; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\n## Value.\nexport let value: UInt = 7\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "7\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "refused\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "int-value-uint",
+      "source": "type Contract=module { export let value: UInt }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(m)=>print $m.value; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\n## Value.\nexport let value: Int = -7\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "refused\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:19\n  match raw.require(Contract) { Ok(m)=>print $m.value; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:4:7\n  match raw.require(Contract) { Ok(m)=>print $m.value; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n        ^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "bytes-value",
+      "source": "type Contract=module { export let value: Bytes }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint m.value.utf8()?\n",
+      "module": "##! Value module.\n## Value.\nexport let value: Bytes = b\"abc\"\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "abc\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:19\n  let m=raw.require(Contract)?\n                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "optional-value",
+      "source": "type Contract=module { export let value: Str? }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint ${m.value ?? \"missing\"}\n",
+      "module": "##! Value module.\n## Value.\nexport let value: Str = \"hello\"\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "hello\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "hello\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "optional-null",
+      "source": "type Contract=module { export let value: Str? }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint ${m.value ?? \"missing\"}\n",
+      "module": "##! Value module.\n## Value.\nexport let value: Str? = null\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "missing\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "missing\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "optional-wrong",
+      "source": "type Contract=module { export let value: Str }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\n## Value.\nexport let value: Str? = \"hello\"\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "accepted\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "refused\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "const-alias-source",
+      "source": "type Contract=module { export let named: Int }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet m=raw.require(Contract)?\nprint $m.named\n",
+      "module": "##! Value module.\nlet value: Int = 7\n## Value.\nexport let named = value\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "7\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: in loaded module $TMP/plugin.xsh: this dynamic module initializer is not supported by zxsh yet\n  $TMP/caller.xsh:3:9\n  let raw=module.load(fp\"{root}/plugin.xsh\")?\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "list-any",
+      "source": "type Contract=module { export let value: List[Any] }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\n## Value.\nexport let value: List[Int] = [1,2]\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "accepted\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:19\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:4:7\n  match raw.require(Contract) { Ok(_)=>print \"accepted\"; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n        ^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "record-nominal",
+      "source": "type Row={n:Int}\ntype Contract=module { export let value: Row }\nlet root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.require(Contract) { Ok(m)=>print $m.value.n; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n",
+      "module": "##! Value module.\nnominal type Row = {n:Int}\n## Value.\nexport let value = Row(n:7)\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "7\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:5:19\n  match raw.require(Contract) { Ok(m)=>print $m.value.n; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:5:7\n  match raw.require(Contract) { Ok(m)=>print $m.value.n; Err(e)=>{ assert e is MismatchedExport; print \"refused\" } }\n        ^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    }
+  ],
+  "residual_raw_call_probes": [
+    {
+      "name": "raw-index",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nprint ${raw[\"visible\"].require(Str)?}\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.index-type]: indexing requires List or Record\n  $TMP/caller.xsh:3:9\n  print ${raw[\"visible\"].require(Str)?}\n          ^^^^^^^^^^^^^^ indexing requires List or Record\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $TMP/caller.xsh:3:13\n  print ${raw[\"visible\"].require(Str)?}\n              ^^^^^^^^^ expected Int, found Str\n\nerr[check.index-type]: indexing requires List or Record\n  $TMP/caller.xsh:3:9\n  print ${raw[\"visible\"].require(Str)?}\n          ^^^^^^^^^^^^^^ indexing requires List or Record\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-index-missing",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet value = raw[\"private\"]\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.index-type]: indexing requires List or Record\n  $TMP/caller.xsh:3:13\n  let value = raw[\"private\"]\n              ^^^^^^^^^^^^^^ indexing requires List or Record\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $TMP/caller.xsh:3:17\n  let value = raw[\"private\"]\n                  ^^^^^^^^^ expected Int, found Str\n\nerr[check.index-type]: indexing requires List or Record\n  $TMP/caller.xsh:3:13\n  let value = raw[\"private\"]\n              ^^^^^^^^^^^^^^ indexing requires List or Record\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-get",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nprint ${raw.get(\"visible\")?.require(Str)?}\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unknown-method]: unknown method `get` on a loaded module\n  $TMP/caller.xsh:3:9\n  print ${raw.get(\"visible\")?.require(Str)?}\n          ^^^^^^^^^^^^^^^^^^ validate the module with `.require(Contract)` before calling its exports\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this method is not supported by zxsh yet\n  $TMP/caller.xsh:3:9\n  print ${raw.get(\"visible\")?.require(Str)?}\n          ^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-get-missing",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nmatch raw.get(\"private\") { Ok(_) => print \"accepted\"; Err(e)=>print $e.message }\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unknown-method]: unknown method `get` on a loaded module\n  $TMP/caller.xsh:3:7\n  match raw.get(\"private\") { Ok(_) => print \"accepted\"; Err(e)=>print $e.message }\n        ^^^^^^^^^^^^^^^^^^ validate the module with `.require(Contract)` before calling its exports\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this method is not supported by zxsh yet\n  $TMP/caller.xsh:3:7\n  match raw.get(\"private\") { Ok(_) => print \"accepted\"; Err(e)=>print $e.message }\n        ^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  $TMP/caller.xsh:3:7\n  match raw.get(\"private\") { Ok(_) => print \"accepted\"; Err(e)=>print $e.message }\n        ^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-keys",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nprint ${raw.keys().len()}\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unknown-method]: unknown method `keys` on a loaded module\n  $TMP/caller.xsh:3:9\n  print ${raw.keys().len()}\n          ^^^^^^^^^^ validate the module with `.require(Contract)` before calling its exports\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this method is not supported by zxsh yet\n  $TMP/caller.xsh:3:9\n  print ${raw.keys().len()}\n          ^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-optional",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nassert raw.optional == null\nprint \"ok\"\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: ground field producer has no matching receiver field\n  $TMP/caller.xsh:1:1\n  let root=process.script_path()?.parent\n  ^ indexed IR could not encode `full_ir_verification`: ground field producer has no matching receiver field\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $TMP/caller.xsh:3:8\n  assert raw.optional == null\n         ^^^^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-callable",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet f = raw.greet\nprint f.require(Pure)?.call([\"a\"])?.require(Str)?\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Any used as a propagated value must be validated; validate with `.require(Type)` or use a checked type pattern\n  $TMP/caller.xsh:4:7\n  print f.require(Pure)?.call([\"a\"])?.require(Str)?\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unchecked Any used as a propagated value must be validated; validate with `.require(Type)` or use a checked type pattern\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.field-access]: field access requires a record-like value\n  $TMP/caller.xsh:3:9\n  let f = raw.greet\n          ^^^^^^^^^ field access requires a record-like value\n"
+        }
+      ]
+    },
+    {
+      "name": "raw-dynamic-key",
+      "source": "let root=process.script_path()?.parent\nlet raw=module.load(fp\"{root}/plugin.xsh\")?\nlet key = if stdin.is_terminal() { \"visible\" } else { \"count\" }\nprint ${raw[key]}\n",
+      "module": "##! Module fixture.\nlet private = \"secret\"\n## Export.\nexport let visible: Str = \"public\"\n## Export.\nexport let count: Int = 7\n## Export.\nexport let optional: Str? = null\n## Export.\nexport pure greet(name: Str)->Str { name.upper() }\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unresolved-name]: unresolved name `stdin`\n  $TMP/caller.xsh:3:14\n  let key = if stdin.is_terminal() { \"visible\" } else { \"count\" }\n               ^^^^^ unresolved name\nnote: nothing in this file is named `stdin`; if it is a module, add `use stdin`\n\nerr[check.index-type]: indexing requires List or Record\n  $TMP/caller.xsh:4:9\n  print ${raw[key]}\n          ^^^^^^^^ indexing requires List or Record\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unresolved-name]: unresolved name `stdin`\n  $TMP/caller.xsh:3:14\n  let key = if stdin.is_terminal() { \"visible\" } else { \"count\" }\n               ^^^^^ unresolved name\nnote: nothing in this file is named `stdin`; if it is a module, add `use stdin`\n\nerr[check.type-mismatch]: type mismatch\n  $TMP/caller.xsh:4:13\n  print ${raw[key]}\n              ^^^ expected Int, found Str\n\nerr[check.index-type]: indexing requires List or Record\n  $TMP/caller.xsh:4:9\n  print ${raw[key]}\n          ^^^^^^^^ indexing requires List or Record\n"
+        }
+      ]
+    }
+  ],
+  "residual_callable_aliases": [
+    {
+      "name": "bound-original",
+      "source": "type Builder = module { export pure label(value: Str) -> Str; export proc build(root: Path) [fs,error] -> Result[Path,Error] }\nlet root=process.script_path()?.parent\nlet builder=module.load(fp\"{root}/plugin.xsh\")?.require(Builder)?\nlet label = builder.label\nlet build = builder.build\nassert label(value: \"x\") == \"built-x\"\nassert build(root)? == root\nprint \"ok\"\n",
+      "module": "##! Test builder module.\n## Labels a value.\nexport pure label(value: Str) -> Str { f\"built-{value}\" }\n## Returns the root it was given.\nexport proc build(root: Path) [fs,error] -> Result[Path,Error] { root }\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "alias-contract",
+      "source": "type Compute = pure(value: Int) -> Int\ntype Contract = module { export let compute: Compute }\nlet root=process.script_path()?.parent\nlet m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\nprint m.compute(5)\n",
+      "module": "##! Test module.\npure transform(value: Int) -> Int { value*2 }\n## Function alias.\nexport let compute = transform\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:51\n  let m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n                                                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "inline-contract",
+      "source": "type Contract = module { export let compute: pure(value: Int) -> Int }\nlet root=process.script_path()?.parent\nlet m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\nprint m.compute(5)\n",
+      "module": "##! Test module.\npure transform(value: Int) -> Int { value*2 }\n## Function alias.\nexport let compute = transform\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "actual-typed-export",
+      "source": "type Compute = pure(value: Int) -> Int\ntype Contract = module { export let compute: Compute }\nlet root=process.script_path()?.parent\nlet m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\nprint m.compute(5)\n",
+      "module": "##! Test module.\ntype Compute = pure(value: Int) -> Int\npure transform(value: Int) -> Int { value*2 }\n## Function alias.\nexport let compute: Compute = transform\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:51\n  let m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n                                                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "named-fn-alias",
+      "source": "type Compute = pure(value: Int) -> Int\ntype Contract = module { export let compute: Compute }\nlet root=process.script_path()?.parent\nlet m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\nprint m.compute(5)\n",
+      "module": "##! Test module.\n## Named function.\nexport pure compute(value: Int) -> Int { value*2 }\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:51\n  let m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n                                                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "named-fn-inline",
+      "source": "type Contract = module { export let compute: pure(value: Int) -> Int }\nlet root=process.script_path()?.parent\nlet m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\nprint m.compute(5)\n",
+      "module": "##! Test module.\n## Named function.\nexport pure compute(value: Int) -> Int { value*2 }\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        },
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "return-callable",
+      "source": "type Contract = module { export pure getter() -> pure(value:Int) -> Int }\nlet root=process.script_path()?.parent\nlet m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\nlet compute = m.getter()\nprint compute(5)\n",
+      "module": "##! Test module.\npure transform(value: Int) -> Int { value*2 }\n## Returns a function.\nexport pure getter() -> pure(value:Int) -> Int { transform }\n",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "10\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module signature is not supported by zxsh yet\n  $TMP/caller.xsh:3:51\n  let m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n                                                    ^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: calling a local value is not supported by zxsh yet\n  $TMP/caller.xsh:5:7\n  print compute(5)\n        ^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "optional-callable",
+      "source": "type Compute = pure(value: Int) -> Int\ntype Contract = module { export optional let compute: Compute }\nlet root=process.script_path()?.parent\nlet m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\nif \"compute\" in m.keys() { print m.compute(5) }\n",
+      "module": "##! Test module.\npure transform(value: Int) -> Int { value*2 }\n## Function alias.\nexport let compute = transform\n",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: checked field fact disagrees with its structural receiver\n  $TMP/caller.xsh:1:1\n  type Compute = pure(value: Int) -> Int\n  ^ indexed IR could not encode `full_ir_verification`: checked field fact disagrees with its structural receiver\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this dynamic module value type is not supported by zxsh yet\n  $TMP/caller.xsh:4:51\n  let m=module.load(fp\"{root}/plugin.xsh\")?.require(Contract)?\n                                                    ^^^^^^^^ unsupported\n"
+        }
+      ]
+    }
+  ]
+}

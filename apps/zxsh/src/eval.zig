@@ -22028,20 +22028,26 @@ const Machine = struct {
         const span = inst.span;
         try self.checkModuleDepth(span);
         const index = child.exportIndex(name) orelse {
-            if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
+            if (mode == .direct or mode == .erased_direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
             const failure = try self.arena.create(ResultFailure);
             failure.* = .{ .detail = .fromText(try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{name})), .kind = .missing_field };
             return .{ .result_fail = failure };
         };
         const exported = child.machine.p.exports[index];
-        if (mode == .erased_result) {
+        if (mode == .erased_result or mode == .erased_direct) {
             if (exported.kind == .callable) {
-                const callable = try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
-                return callable;
+                // The checked module's get operation already preserves
+                // a callable's owning program. A raw direct projection
+                // must not expose an unqualified callable via Any.
+                if (mode == .erased_direct) return self.fail(.{ .dynamic_unsupported = .{ .message = "a callable from an unchecked module is not supported by zxsh yet", .span = span } });
+                return self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
             }
             const ty = exported.value_type orelse .poison;
             const view: ir.types.View = .{ .descs = child.machine.p.types };
-            if (ty != .null and !view.supportsModuleValue(ty)) {
+            if (ty == .null and exported.kind == .value) {
+                return if (mode == .erased_direct) @as(Slot, .none) else try self.successValue(.none);
+            }
+            if (!view.supportsModuleValue(ty) or exported.function == null) {
                 return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
             }
         }
@@ -25483,7 +25489,7 @@ const Machine = struct {
 
     // The waiting machine owns every partially bound call. While it waits
     // its frame (including the receiver slot) stays live and unchanged.
-    const ModuleAccess = enum { direct, checked_result, erased_result };
+    const ModuleAccess = enum { direct, checked_result, erased_result, erased_direct };
     const Delegation = struct {
         child: *ChildModule,
         inst: ir.Inst,
@@ -25672,7 +25678,7 @@ const Machine = struct {
                 try (self.module_root orelse self).rememberModule(task.child);
                 self.store(dest, try self.successValue(share(.{ .module_handle = task.child })));
             },
-            .value => |mode| self.store(dest, try self.takeModuleValue(owner, mode == .direct)),
+            .value => |mode| self.store(dest, try self.takeModuleValue(owner, mode == .direct or mode == .erased_direct)),
             .call => |call| {
                 if (call.awaiting) |index| {
                     call.resolved[index] = try self.takeChildReturn(owner);
@@ -29137,7 +29143,10 @@ const Machine = struct {
                     self.store(&s[inst.a], result);
                 },
                 .module_get => {
-                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst) orelse return .next;
+                    const function = self.p.functions[frame.func];
+                    const destination = self.p.slot_types[function.slots.start + inst.a];
+                    const mode: ModuleAccess = if (destination == .any) .erased_direct else .erased_result;
+                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], mode, inst) orelse return .next;
                     self.store(&s[inst.a], result);
                 },
                 .module_callable => {

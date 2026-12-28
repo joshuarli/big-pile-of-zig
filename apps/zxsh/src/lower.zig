@@ -5879,6 +5879,11 @@ const Lowerer = struct {
                 }
                 const target = try self.expr(f.target);
                 const receiver = self.facts.table.desc(self.typeOf(f.target));
+                if (receiver == .loaded_module and f.access == .direct) {
+                    const dst = try self.temp(.any);
+                    try self.emit(.{ .op = .module_get, .a = dst, .b = target, .c = try self.string(f.name), .span = try self.span(e.span) });
+                    return dst;
+                }
                 if (f.access == .guarded or receiver == .result or receiver == .typed_result)
                     return self.guardedField(target, f.name, self.typeOf(e), f.target.span, e.span);
                 if (processHandleFieldCall(self.facts.builtins[e.id])) |call| {

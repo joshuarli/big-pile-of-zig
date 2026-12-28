@@ -1862,7 +1862,9 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .module_get => {
             const receiver = s.table().desc(s.typeOf(inst.b) orelse return "bad module get receiver");
             const dest = s.table().desc(s.typeOf(inst.a) orelse return "bad module get destination");
-            if (receiver != .module_handle or dest != .result or dest.result != .any or inst.c >= p.strings.len or inst.span >= p.spans.len) return "bad module get";
+            const raw = receiver == .loaded_module and s.is(inst.a, .any);
+            const checked = receiver == .module_handle and dest == .result and dest.result == .any;
+            if ((!raw and !checked) or inst.c >= p.strings.len or inst.span >= p.spans.len) return "bad module get";
         },
         .module_callable => {
             const receiver = s.table().desc(s.typeOf(inst.b) orelse return "bad module projection receiver");

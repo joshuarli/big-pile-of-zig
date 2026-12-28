@@ -6058,3 +6058,25 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+local/bpoz301-module-material-alias/private-positive	local:cases/bpoz301/module-material-alias/private-positive/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/private-positive/frames	local:cases/bpoz301/module-material-alias/private-positive/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/private-missing	local:cases/bpoz301/module-material-alias/private-missing/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/private-missing/frames	local:cases/bpoz301/module-material-alias/private-missing/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/private-contract	local:cases/bpoz301/module-material-alias/private-contract/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/reuse-imports	local:cases/bpoz301/module-material-alias/reuse-imports/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/alias-chain	local:cases/bpoz301/module-material-alias/alias-chain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/alias-chain/frames	local:cases/bpoz301/module-material-alias/alias-chain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/alias-private-float	local:cases/bpoz301/module-material-alias/alias-private-float/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/alias-private-bytes	local:cases/bpoz301/module-material-alias/alias-private-bytes/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-visible	local:cases/bpoz301/module-material-alias/raw-visible/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-visible/frames	local:cases/bpoz301/module-material-alias/raw-visible/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/raw-missing	local:cases/bpoz301/module-material-alias/raw-missing/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-unknown	local:cases/bpoz301/module-material-alias/raw-unknown/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-guard-validation	local:cases/bpoz301/module-material-alias/raw-guard-validation/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-plain-null	local:cases/bpoz301/module-material-alias/raw-plain-null/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-optional-null	local:cases/bpoz301/module-material-alias/raw-optional-null/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-retain	local:cases/bpoz301/module-material-alias/raw-retain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-retain/frames	local:cases/bpoz301/module-material-alias/raw-retain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/direct-chain	local:cases/bpoz301/module-material-alias/direct-chain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-direct-borrow	local:cases/bpoz301/module-material-alias/raw-direct-borrow/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-direct-borrow/frames	local:cases/bpoz301/module-material-alias/raw-direct-borrow/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
