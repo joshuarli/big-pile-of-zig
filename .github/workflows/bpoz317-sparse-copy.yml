@@ -1,0 +1,52 @@
+name: BPOZ-317 pinned native sparse copy proof
+# Separate native witness: no source, reference pin, or promotion writes.
+on:
+  push:
+    branches: [proof/bpoz317-sparse-copy]
+permissions:
+  contents: read
+concurrency:
+  group: bpoz317-sparse-copy
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  witness:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: proof/bpoz
+          ref: e0b0ee24a1a44a60d66b6a2ce36b6f558cd7e055
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          persist-credentials: false
+          path: proof/reference
+          ref: 88c37ad65c5261e6b0ca11ace62347496119a425
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          persist-credentials: false
+          path: proof/image-recipe
+          ref: 42373ea5a6f081e189c5202e5e9f3d10029bf429
+          sparse-checkout: |
+            /Dockerfile.test
+            /dev/images.lock
+          sparse-checkout-cone-mode: false
+      - name: Record source-built foundation and replay exact rootfs witness
+        run: bash driver/.github/proof/bpoz317-sparse-copy.sh "$PWD/proof" "$PWD/proof/bpoz" "$PWD/proof/reference"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz317-native-sparse-copy
+          path: proof/evidence/
+          if-no-files-found: error
