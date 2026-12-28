@@ -2850,7 +2850,8 @@ fn directiveList(text: []const u8, name: []const u8) ?[]const u8 {
 
 /// Reads a rule list separated by commas or whitespace. `all` means every rule,
 /// and unknown names are ignored so a typo silences nothing. An empty list
-/// yields `empty_mask`.
+/// yields `empty_mask`. The existing `-- rationale` delimiter ends selection;
+/// words in the explanation are never rule selectors.
 fn parseRuleMask(text: []const u8, empty_mask: u64) u64 {
     const trimmed = std.mem.trim(u8, text, " \t\r");
     if (trimmed.len == 0) return empty_mask;
@@ -2858,6 +2859,7 @@ fn parseRuleMask(text: []const u8, empty_mask: u64) u64 {
     var mask: u64 = 0;
     var words = std.mem.tokenizeAny(u8, text, ", \t\r");
     while (words.next()) |word| {
+        if (std.mem.eql(u8, word, "--")) break;
         if (std.ascii.eqlIgnoreCase(word, "all")) return all_rules_mask;
         if (stdx.enums.stringToEnum(rules.Rule, word)) |rule| mask |= ruleMask(rule);
     }
@@ -3153,6 +3155,33 @@ test "Z012: pub fn returning @TypeOf alias is ok" {
 
 test "inline ignore: single rule" {
     try expectFindings(.{ .Z014 = 0 }, "fn foo() void { const my_err = error{A}; _ = my_err; } // ziglint-ignore: Z014");
+}
+
+test "inline ignore: rationale tokens cannot expand the rule list" {
+    try expectFindings(.{ .Z014 = 0, .Z031 = 1 }, "fn _plain() void { const my_err = error{A}; _ = my_err; } // ziglint-ignore: Z014");
+    try expectFindings(.{ .Z014 = 0, .Z031 = 1 }, "fn _reasonAll() void { const my_err = error{A}; _ = my_err; } // ziglint-ignore: Z014 -- all cases need this");
+    try expectFindings(.{ .Z014 = 0, .Z031 = 1 }, "fn _reasonRule() void { const my_err = error{A}; _ = my_err; } // ziglint-ignore: Z014 -- does not change Z031");
+    try expectFindings(.{ .Z014 = 0, .Z031 = 0 }, "fn _explicit() void { const my_err = error{A}; _ = my_err; } // ziglint-ignore: Z014 Z031 -- intentional");
+    try expectFindings(.{ .Z014 = 0, .Z031 = 0 }, "fn _explicitAll() void { const my_err = error{A}; _ = my_err; } // ziglint-ignore: all -- intentional wildcard");
+    try expectFindings(.{ .Z014 = 1, .Z031 = 1 }, "fn _empty() void { const my_err = error{A}; _ = my_err; } // ziglint-ignore: -- all cases need this");
+}
+
+test "inline ignore: range rationale neither opens nor closes unrelated rules" {
+    try expectFindings(.{ .Z014 = 1, .Z031 = 2 },
+        \\// ziglint-ignore-start: Z014 -- all nested messages
+        \\fn _inside() void { const my_err = error{A}; _ = my_err; }
+        \\// ziglint-ignore-end: Z014 -- all nested messages
+        \\fn _outside() void { const my_err = error{A}; _ = my_err; }
+    );
+    try expectFindings(.{ .Z014 = 2, .Z031 = 1 },
+        \\// ziglint-ignore-start: Z031
+        \\// ziglint-ignore-start: Z014
+        \\fn _both() void { const my_err = error{A}; _ = my_err; }
+        \\// ziglint-ignore-end: Z014 -- do not change Z031
+        \\fn _stillIgnored() void { const my_err = error{A}; _ = my_err; }
+        \\// ziglint-ignore-end: Z031
+        \\fn _after() void { const my_err = error{A}; _ = my_err; }
+    );
 }
 
 test "inline ignore: multiple rules" {
