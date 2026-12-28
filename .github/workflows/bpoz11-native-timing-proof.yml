@@ -1,0 +1,73 @@
+name: BPOZ-11 native hosted timing diagnostic (one-off)
+
+# Inert staging ref is separate; coordinator activates only the named branch.
+on:
+  push:
+    branches: [codex/bpoz-11-native-timing-run-479b395]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz11-native-timing-diagnostic
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  native:
+    name: native-timing-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+            uname: x86_64
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            uname: aarch64
+    env:
+      ARCH: ${{ matrix.arch }}
+      EXPECTED_UNAME: ${{ matrix.uname }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: proof
+          persist-credentials: false
+          sparse-checkout: |
+            .github/proof
+            .github/workflows
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 479b395fc1384c5102c60571e0ad18a6bce42f1c
+          path: qualification-source
+          persist-credentials: false
+          sparse-checkout: tests/peers/ssh
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 96fa57497866bfa66195cc2c15d13283236cb07f
+          path: qualification-evidence
+          persist-credentials: false
+          sparse-checkout: docs/evidence/bpoz-11-native-proof-run52244554668
+      - name: Recreate exact pinned QA image before timing
+        id: setup
+        run: bash proof/.github/proof/bpoz11-timing-host.sh setup
+      - name: Run bounded native fixed/varied and same-arm diagnostic
+        if: ${{ steps.setup.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-timing-host.sh timing
+      - name: Retain all attempted timing and admission outcomes
+        if: always()
+        run: bash proof/.github/proof/bpoz11-timing-host.sh finish
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz11-native-timing-${{ matrix.arch }}-479b395
+          path: timing-out/${{ matrix.arch }}/
+          if-no-files-found: error
+          overwrite: false
