@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const catalog = @import("build/catalog.zig");
+const qualification_receipt = @import("build/qualification_receipt.zig");
 
 const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
 
@@ -447,6 +448,7 @@ pub fn build(b: *std.Build) void {
     verify_run.addArg(@tagName(crypto));
     verify.dependOn(&verify_run.step);
 
+    qualification_receipt.add(b);
     b.default_step.dependOn(check);
 }
 

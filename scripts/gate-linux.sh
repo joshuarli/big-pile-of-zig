@@ -323,9 +323,32 @@ run_test_lanes() {
     done
     printf '\n'
     lane_log="$work/test-lanes.log"
+    receipt="$work/$shard.execution.json"
+    receipt_dir="$results_dir/execution"
+    mkdir -p "$receipt_dir" || die 'cannot create receipt directory'
+    rm -f "$receipt_dir/$shard.json" || die 'cannot clear prior receipt'
+    # The build graph and the legacy log are observed on the same invocation.
+    # The receipt is only published after every selected run completed.
+    receipt_revision=$(git -C "$repo" rev-parse HEAD)
+    receipt_target=$(./zig env | awk -F'"' '/^    \.target = / { print $2 }')
+    [ -n "$receipt_target" ] || die 'cannot identify qualification target'
+    receipt_invocation="${work##*/}:$shard"
+    lane_selection=$(IFS=,; printf '%s' "$*")
     status=0
-    ./zig build "$@" --summary all > "$lane_log" 2>&1 || status=1
+    ./zig build "$@" qualification-test-receipt --summary all \
+        "-Dqualification-lanes=$lane_selection" "-Dqualification-receipt=$receipt" \
+        "-Dqualification-revision=$receipt_revision" "-Dqualification-target=$receipt_target" \
+        "-Dqualification-profile=$shard" "-Dqualification-invocation=$receipt_invocation" \
+        > "$lane_log" 2>&1 || status=1
     cat "$lane_log"
+    if [ "$status" -eq 0 ]; then
+        if [ ! -s "$receipt" ]; then
+            printf 'gate-linux: actual execution receipt missing; linux is unqualified\n' >&2
+            status=1
+        else
+            cp "$receipt" "$receipt_dir/$shard.json" || status=1
+        fi
+    fi
     if rg -Fxq 'sys' "$module_list" &&
         { ! rg -Fq 'sys netlink live: nlctrl=' "$lane_log" ||
             ! rg -Fq 'RTM_GETLINK=ran' "$lane_log"; }; then
@@ -359,7 +382,7 @@ run_profiles() {
         detail=$4
         jaq -n -c -f tests/gates/linux/profile-record.jq \
             --arg name "$name" --arg execution "$exec_class" --arg status "$record_status" \
-            --arg detail "$detail" >> "$records"
+            --arg detail "$detail" --arg receipt_invocation "${receipt_invocation:-}" >> "$records"
     }
 
     for name in "$@"; do
@@ -378,6 +401,7 @@ run_profiles() {
         for name in "$@"; do
             printf '== gate-linux: profile %s ==\n' "$name"
             profile_status=0
+            receipt_invocation=
             case "$name" in
                 isolation) run_isolation > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
                 M0|M1|M2|M3|M4) run_milestone "$name" > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
