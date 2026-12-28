@@ -1,0 +1,2599 @@
+{
+  "schema": 1,
+  "source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "candidate_run": 52228230093,
+  "artifact": 18023137733,
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "original": "tests/xsh/module-match-fallthrough.xsh",
+  "method": "Original constants TYPES and REPORT concatenated with every unchanged named check_module body and calls, direct check plus normal and forced frame execution; published Rust and exact-source diagnostic ZXSH. Original cases use XSH_MODULE_PATH; staged cases replay source-relative module without this env; prepared cache off. Check summaries retain timings; absolute fixture paths only normalized.",
+  "original_cases": [
+    {
+      "name": "statement",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "d3b9563ac36af3bdb36c158b604850eb42030e49bad33399dccd1e114b699a2c",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s, lower 0.01s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "bound",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "fc0f82d105d36c35a6590770d2852345d406b76875f90970b7ec75c0cbce8ded",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "discarded",
+      "expected": "error m\nok\n",
+      "source_sha256": "47964c594fbb72e9e685bc631362c9d79a461bde6045783071374c373d497f6f",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "return",
+      "expected": "ok\nx\nok\n",
+      "source_sha256": "61ccf46e72e8d2af83effbaf8a23fca3ec3015ab543267ae39add00ba302cfc5",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "payload-free",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "01a121dab87833214247033bd27b1d40878426a0bca4304fd02a53817078200c",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:12\n      A => { fail \"m\" }\n             ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:12\n      A => { fail \"m\" }\n             ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:12\n      A => { fail \"m\" }\n             ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "private",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "ae35da8d67a8c63f7e5a17fb7d22bfb721a5d4b5b19d2b5863652a3cfb65d2b5",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "defer-scope",
+      "expected": "closed\nerror m\nx\nclosed\nok\n",
+      "source_sha256": "440d394d42b950e5ea9ad828007f245e560ad31fecc867cbc15b5e24a80936a3",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "closed\nerror m\nx\nclosed\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "closed\nerror m\nx\nclosed\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "closed\nerror m\nx\nclosed\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "closed\nerror m\nx\nclosed\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "lower-variants",
+      "expected": "error idle\nbusy 2\nok\n",
+      "source_sha256": "e8cb4ea7254789b3001f4c51bf8864d4a6b26839515d76c810e83f3536e07c22",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error idle\nbusy 2\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error idle\nbusy 2\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error idle\nbusy 2\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error idle\nbusy 2\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "nested",
+      "expected": "error one\nerror middle\nlast 3\nok\n",
+      "source_sha256": "7fca9f09dd93db55fdf1d356d09bb755384c04d8d94235b3f8faac0de40040cb",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error one\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error one\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error one\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error one\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "nested-inner",
+      "expected": "error a\nb\nok\n",
+      "source_sha256": "45e4d7ae0470f7c958dc5e09d6eec45e7393ecbfd71d18311376de40a9367afc",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error a\nb\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error a\nb\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error a\nb\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error a\nb\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "if-tail",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "a2b8d1e4c1f8913684c768ff151a54fdd121ff58dac6b357c84fbcc5077178c4",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "else-tail",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "87179d171b0e9b70db915bb2a31003a98fff4d6a170b5cc14fd96c626cd673ea",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "value-match",
+      "expected": "ok\nx\nok\n",
+      "source_sha256": "18563ec900609f3af222dedf75a5c5d9ade13a32d3c413d0a750ca7c59cf67bf",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "value-nested",
+      "expected": "error one\nmid\nok\nlast 3\nok\n",
+      "source_sha256": "5c23249f22e99d65711ee81891d3bfa50a1ccc7d7b0b038c55d35113798eaf6e",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error one\nmid\nok\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error one\nmid\nok\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:14\n      One => { fail \"one\" }\n               ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  steps.xsh:13:38\n      Last(n) => match step { One => { fail \"never\" }, Middle => \"never\", Last(_) => f\"last {n}\" }\n                                       ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:14\n      One => { fail \"one\" }\n               ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  steps.xsh:13:38\n      Last(n) => match step { One => { fail \"never\" }, Middle => \"never\", Last(_) => f\"last {n}\" }\n                                       ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.One))\n         ^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Middle))\n         ^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:10:8\n  report(steps.show(steps.Last(3)))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  steps.xsh:11:14\n      One => { fail \"one\" }\n               ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  steps.xsh:13:38\n      Last(n) => match step { One => { fail \"never\" }, Middle => \"never\", Last(_) => f\"last {n}\" }\n                                       ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.One))\n         ^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Middle))\n         ^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:10:8\n  report(steps.show(steps.Last(3)))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "or-pattern",
+      "expected": "error early\nerror early\nlast 3\nok\n",
+      "source_sha256": "7791e76641075467ccd416352d664b5d2d1ce4fbd9d6766cbb725307b0ca2d90",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error early\nerror early\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error early\nerror early\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error early\nerror early\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error early\nerror early\nlast 3\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "else-last",
+      "expected": "error one\nrest\nok\nrest\nok\n",
+      "source_sha256": "5cb25b1e1a1d65118464da5cf8d3e5029121d6e784f95dd7dcb5d78a856a71de",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error one\nrest\nok\nrest\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error one\nrest\nok\nrest\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error one\nrest\nok\nrest\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error one\nrest\nok\nrest\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "grouped-alias",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "bac1596a112839f9ba8067e52f311c7916aa60ff6973fa259532fc1989ad87a6",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "infinite-loop",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "d1ef8813861ac9f701e279962754bd62c8dcd1780b7726a73e9cab1ac13f69ad",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "loop-continue-first",
+      "expected": "ok\nx\nleft\nok\n",
+      "source_sha256": "f191cb1b391f3996a42c8d19b44c9ba42d3f35ad712c0545b6bfcf27abbc738c",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nleft\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nleft\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "lower",
+      "expected": "ok\n2\nok\n",
+      "source_sha256": "6e2c69bfcbd077118d06826b7a196cd793ca1ef3e859672511e1ae791d9c45a7",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\n2\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\n2\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "generic",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "1184107d83ff91f61673be2132963fbaee0e37cd6dbb6f452d709396ecb4ef05",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "generic-stage",
+      "expected": "2\nok\n1\nok\n",
+      "source_sha256": "8de5215340b202681a4eabb02ddd185f35cb9ac229475fa7a90d459a4b55a1e3",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.01s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "2\nok\n1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "2\nok\n1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "loop-continue",
+      "expected": "ok\nx1\nafter\nx2\nafter\nok\n",
+      "source_sha256": "ab1376aca2e3c7824c409207534485a8246f264d8a1cf4f90652e95c8ef08d1c",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "loop-break",
+      "expected": "ok\nx1\nafter\nx2\nafter\nok\n",
+      "source_sha256": "528fdea3e05b376be8479f772de0c8d006a6424623d1c416e2f8c657eb03f256",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "loop-control",
+      "expected": "turns 2\nok\nx\nturns 1\nok\n",
+      "source_sha256": "74281845d0b523c88808c708d63fae898af01c48e54eb1cac3bcb66b17544a99",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "turns 2\nok\nx\nturns 1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "turns 2\nok\nx\nturns 1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "name": "env-scope-tail",
+      "expected": "ok\nx\nafter\nok\n",
+      "source_sha256": "9353b36817fa977a4b009b7034180df1fc95a88bd6394d3b72050022924a6b5a",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nafter\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "env-scope",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "5648b165abb478066588d62699e78d369c90ba1c81475b8c45ae0f9b71e990f0",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "guard",
+      "expected": "one\nok\nerror middle\nlast 3\nok\n",
+      "source_sha256": "2d44ca093143e7f1ae92ba9a8d56b8673e1927f389f3ff34d47e716cca6a08d2",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "one\nok\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "one\nok\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "one\nok\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "one\nok\nerror middle\nlast 3\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "guard-first",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "a8b04cbe83de5ca5c22e0be2074235f166b50f6d8f14219e34ee459f01e11110",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "last",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "c32ec75cb3c0454c30de5442d068be693520bea5b9018988883dc063ce1fd6e8",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "all-diverge",
+      "expected": "error m\nerror x\n",
+      "source_sha256": "37fd2990e9aa56dd26556205e62fb073ea305934d478f9b3179a91d1e7eb2abe",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nerror x\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nerror x\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nerror x\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nerror x\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "binding",
+      "expected": "error all true\nerror all false\n",
+      "source_sha256": "0ef9e69f6bfefbbef3a91f2c6a640c7b0b8a37dd946c0b87d116348ec2bf6430",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error all true\nerror all false\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error all true\nerror all false\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error all true\nerror all false\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error all true\nerror all false\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "value",
+      "expected": "error m\nok\n",
+      "source_sha256": "88cc0011c5c84ef0af4d5917fb181738e3918ade79ee990bd3b4326a754252aa",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "after",
+      "expected": "error m\nx\nok\n",
+      "source_sha256": "250146de8cce446d9262eaec26649b1aedc2535f5e74a819821447cb2cccf737",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "stream",
+      "expected": "item x\nend\n",
+      "source_sha256": "1c49695ad14fd46374fc5915005ea942b966c26958c480313b3d35a51ff0c3c0",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "item x\nend\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "item x\nend\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "item x\nend\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "item x\nend\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "name": "env-let",
+      "expected": "error m\nafter\nok\n",
+      "source_sha256": "20f26e9bce051acb2cd2e341e4d3a723d52c2f96353ba897c73dd6ea73bf83d1",
+      "variants": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nafter\nok\n",
+          "stderr": ""
+        }
+      ]
+    }
+  ],
+  "staged_cases": [
+    {
+      "case": "assign.xsh",
+      "source_sha256": {
+        "assign.xsh": "dc2a9f44d9554a0fe94b1ed535f9d9fb5de2158cf1cf7179a936d9ab2a7980e5"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "false\n1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/assign.xsh:1:55\n  proc notify(n: Int) { var x = 0; x = match n { 0 => { fail \"zero\" }, else => n }; print $x }\n                                                        ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/assign.xsh:3:8\n  report(notify(0))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/assign.xsh:4:8\n  report(notify(1))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "bound",
+      "source_sha256": {
+        "caller.xsh": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "fc0f82d105d36c35a6590770d2852345d406b76875f90970b7ec75c0cbce8ded"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/bound/steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/bound/steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/bound/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/bound/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/bound/steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/bound/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/bound/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "bound-local.xsh",
+      "source_sha256": {
+        "bound-local.xsh": "89c4777c102cdf8e339c6c1189e2a7d744ca671f9c27eaf8a5903b4c70225dee"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "false\n1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/bound-local.xsh:1:48\n  proc notify(n: Int) { let x = match n { 0 => { fail \"zero\" }, else => n }; print $x }\n                                                 ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/bound-local.xsh:3:8\n  report(notify(0))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/bound-local.xsh:4:8\n  report(notify(1))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "capture.xsh",
+      "source_sha256": {
+        "capture.xsh": "688ac2e699f4023d7886e1fa921ebf6a4356799ce86365c406b8911b419ae13e"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ran\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ran\ntrue\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "case": "discarded",
+      "source_sha256": {
+        "caller.xsh": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "47964c594fbb72e9e685bc631362c9d79a461bde6045783071374c373d497f6f"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/discarded/steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/discarded/steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/discarded/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/discarded/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/discarded/steps.xsh:11:18\n      Missing => { fail \"m\" }\n                   ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/discarded/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/discarded/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "explicit.xsh",
+      "source_sha256": {
+        "explicit.xsh": "b4b7579bf6c7358cd5c0e62084c56a43f958010deb662331d5ce031b15f4ca75"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/explicit.xsh:3:8\n  report(notify())\n         ^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/explicit.xsh:3:8\n  report(notify())\n         ^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "generic-stage",
+      "source_sha256": {
+        "caller.xsh": "373020521784025f600bf619ef270f0fb8cfa95094c612d63f5fcedfe41ff545",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "8de5215340b202681a4eabb02ddd185f35cb9ac229475fa7a90d459a4b55a1e3"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "2\nok\n1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "2\nok\n1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/generic-stage/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/generic-stage/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/generic-stage/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/generic-stage/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "ifvalue.xsh",
+      "source_sha256": {
+        "ifvalue.xsh": "f9b47136fb013f24bad59154e76aa470e84e628fd5bc437ea743ddec0e5bdfcc"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "false\n1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/ifvalue.xsh:1:43\n  proc notify(n: Int) { let x = if n == 0 { fail \"zero\" } else { n }; print $x }\n                                            ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/ifvalue.xsh:3:8\n  report(notify(0))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/ifvalue.xsh:4:8\n  report(notify(1))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "local.xsh",
+      "source_sha256": {
+        "local.xsh": "73a1a9fb158f8208dc9cf9e27330601542358127f5fe5ad0ef5598172e3adf25"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ran\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/local.xsh:3:8\n  report(notify())\n         ^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "loop-break",
+      "source_sha256": {
+        "caller.xsh": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "528fdea3e05b376be8479f772de0c8d006a6424623d1c416e2f8c657eb03f256"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-break/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-break/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-break/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-break/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "loop-continue",
+      "source_sha256": {
+        "caller.xsh": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "ab1376aca2e3c7824c409207534485a8246f264d8a1cf4f90652e95c8ef08d1c"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx1\nafter\nx2\nafter\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "loop-continue-first",
+      "source_sha256": {
+        "caller.xsh": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "f191cb1b391f3996a42c8d19b44c9ba42d3f35ad712c0545b6bfcf27abbc738c"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nleft\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nleft\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue-first/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue-first/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue-first/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-continue-first/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "loop-control",
+      "source_sha256": {
+        "caller.xsh": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "74281845d0b523c88808c708d63fae898af01c48e54eb1cac3bcb66b17544a99"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "turns 2\nok\nx\nturns 1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "turns 2\nok\nx\nturns 1\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-control/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-control/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/loop-control/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/loop-control/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "lower",
+      "source_sha256": {
+        "caller.xsh": "373020521784025f600bf619ef270f0fb8cfa95094c612d63f5fcedfe41ff545",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "6e2c69bfcbd077118d06826b7a196cd793ca1ef3e859672511e1ae791d9c45a7"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\n2\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\n2\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/lower/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/lower/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/lower/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/lower/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "mismatch.xsh",
+      "source_sha256": {
+        "mismatch.xsh": "b1f8d818544f6519fc451637b0a9b2f0d19ee7f3279e7d0a0889527d071e0463"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/mismatch.xsh:3:8\n  report(notify())\n         ^^^^^^^^ expected Result[Int, Error], found Result[Unit, Error]\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/mismatch.xsh:3:8\n  report(notify())\n         ^^^^^^^^ expected Result[Int, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "nested-if.xsh",
+      "source_sha256": {
+        "nested-if.xsh": "ba501abe1b1fd00dc90206bbc07a0a211341bf29838fb6c143c93d955029524a"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "false\n1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/nested-if.xsh:1:58\n  proc notify(n: Int) { let x = match n { 0 => if n == 0 { fail \"zero\" } else { n }, else => n }; print $x }\n                                                           ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/nested-if.xsh:3:8\n  report(notify(0))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/nested-if.xsh:4:8\n  report(notify(1))\n         ^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "payload-free",
+      "source_sha256": {
+        "caller.xsh": "373020521784025f600bf619ef270f0fb8cfa95094c612d63f5fcedfe41ff545",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "01a121dab87833214247033bd27b1d40878426a0bca4304fd02a53817078200c"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error m\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/payload-free/steps.xsh:11:12\n      A => { fail \"m\" }\n             ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/payload-free/steps.xsh:11:12\n      A => { fail \"m\" }\n             ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/payload-free/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/payload-free/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/payload-free/steps.xsh:11:12\n      A => { fail \"m\" }\n             ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/payload-free/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/payload-free/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "pure.xsh",
+      "source_sha256": {
+        "pure.xsh": "9b2971e3aec7dad7561b3f01dffc293248bc8e64641b15e57cb6eb226dc68eb5"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/pure.xsh:3:8\n  report(unit())\n         ^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/pure.xsh:3:8\n  report(unit())\n         ^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "return",
+      "source_sha256": {
+        "caller.xsh": "c35ab3cfab767a9a91d01676477d62bf3c9f6092ee16e244d5ab771833b8e35d",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "61ccf46e72e8d2af83effbaf8a23fca3ec3015ab543267ae39add00ba302cfc5"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/return/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/return/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/return/caller.xsh:8:8\n  report(steps.show(steps.Missing))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/return/caller.xsh:9:8\n  report(steps.show(steps.Found(\"x\")))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "value-match",
+      "source_sha256": {
+        "caller.xsh": "373020521784025f600bf619ef270f0fb8cfa95094c612d63f5fcedfe41ff545",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "18563ec900609f3af222dedf75a5c5d9ade13a32d3c413d0a750ca7c59cf67bf"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "ok\nx\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/value-match/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-match/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/value-match/caller.xsh:8:8\n  report(steps.show(steps.A))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-match/caller.xsh:9:8\n  report(steps.show(steps.B))\n         ^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    },
+    {
+      "case": "value-nested",
+      "source_sha256": {
+        "caller.xsh": "886947a1c2bbd55583465dbe62fdc0be474b9b397de11eb99e74f4b3b3e85e1e",
+        "unused.xsh": "15ef4db38d98dde12f8f519705b4baf9797d51651ee14b8f2b056ace97e05964",
+        "steps.xsh": "5c23249f22e99d65711ee81891d3bfa50a1ccc7d7b0b038c55d35113798eaf6e"
+      },
+      "rows": [
+        {
+          "product": "oracle",
+          "mode": "check",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "product": "oracle",
+          "mode": "run",
+          "rc": 0,
+          "stdout": "error one\nmid\nok\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "oracle",
+          "mode": "frames",
+          "rc": 0,
+          "stdout": "error one\nmid\nok\nlast 3\nok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "mode": "check",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/steps.xsh:11:14\n      One => { fail \"one\" }\n               ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/steps.xsh:13:38\n      Last(n) => match step { One => { fail \"never\" }, Middle => \"never\", Last(_) => f\"last {n}\" }\n                                       ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "run",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/steps.xsh:11:14\n      One => { fail \"one\" }\n               ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/steps.xsh:13:38\n      Last(n) => match step { One => { fail \"never\" }, Middle => \"never\", Last(_) => f\"last {n}\" }\n                                       ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/caller.xsh:8:8\n  report(steps.show(steps.One))\n         ^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/caller.xsh:9:8\n  report(steps.show(steps.Middle))\n         ^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/caller.xsh:10:8\n  report(steps.show(steps.Last(3)))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        },
+        {
+          "product": "candidate",
+          "mode": "frames",
+          "rc": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/steps.xsh:11:14\n      One => { fail \"one\" }\n               ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/steps.xsh:13:38\n      Last(n) => match step { One => { fail \"never\" }, Middle => \"never\", Last(_) => f\"last {n}\" }\n                                       ^^^^ expected Unit, found Result[<unknown>, Error]\nhelp: `fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[Unit]`\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/caller.xsh:8:8\n  report(steps.show(steps.One))\n         ^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/caller.xsh:9:8\n  report(steps.show(steps.Middle))\n         ^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n\nerr[check.type-mismatch]: type mismatch\n  <fixture>/value-nested/caller.xsh:10:8\n  report(steps.show(steps.Last(3)))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error], found Unit\n"
+        }
+      ]
+    }
+  ]
+}

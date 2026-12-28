@@ -1,0 +1,69 @@
+{
+  "note": "Published b293 and diagnostic 5ede products as sibling baseline receipt; exact selected target parameter annotation name, not structural callable annotation. Not candidate coverage. All cache-off.",
+  "observations": [
+    {
+      "name": "different-name",
+      "source": "type A = {n: UInt}\ntype B = {n: UInt}\npure value(row: A) -> UInt { row.n }\nlet f: pure(row: B) -> UInt = value\nlet n: Int = -4\nprint f({n: n})\n",
+      "results": [
+        [
+          3,
+          "",
+          "err[runtime.error]: lowered call expected A, found Record\n  $TMP/case.xsh:6:7\n  print f({n: n})\n        ^^^^^^^^^\nerr: type-error: lowered call expected A, found Record\nexecutable: $PRODUCT\nat $TMP/case.xsh:6:7-6:16\n"
+        ],
+        [
+          70,
+          "",
+          "error: indexed program failed verification: function 0, instruction 9: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        ]
+      ]
+    },
+    {
+      "name": "two-handles",
+      "source": "type A = {n: UInt}\ntype B = {n: UInt}\npure a(row: A) -> UInt { row.n }\npure b(row: B) -> UInt { row.n }\nlet fs: List[pure(row: A) -> UInt] = [a,b]\nlet n: Int = -4\nprint fs[1]({n: n})\n",
+      "results": [
+        [
+          3,
+          "",
+          "err[runtime.error]: lowered call expected B, found Record\n  $TMP/case.xsh:7:7\n  print fs[1]({n: n})\n        ^^^^^^^^^^^^^\nerr: type-error: lowered call expected B, found Record\nexecutable: $PRODUCT\nat $TMP/case.xsh:7:7-7:20\n"
+        ],
+        [
+          70,
+          "",
+          "error: indexed program failed verification: function 0, instruction 13: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        ]
+      ]
+    },
+    {
+      "name": "mutable-handle",
+      "source": "type A = {n: UInt}\ntype B = {n: UInt}\npure a(row: A) -> UInt { row.n }\npure b(row: B) -> UInt { row.n }\nvar f: pure(row: A) -> UInt = a\nf = b\nlet n: Int = -4\nprint f({n: n})\n",
+      "results": [
+        [
+          3,
+          "",
+          "err[runtime.error]: lowered call expected B, found Record\n  $TMP/case.xsh:8:7\n  print f({n: n})\n        ^^^^^^^^^\nerr: type-error: lowered call expected B, found Record\nexecutable: $PRODUCT\nat $TMP/case.xsh:8:7-8:16\n"
+        ],
+        [
+          70,
+          "",
+          "error: indexed program failed verification: function 0, instruction 12: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        ]
+      ]
+    },
+    {
+      "name": "proc-param",
+      "source": "type A = {n: UInt}\ntype B = {n: UInt}\npure a(row: A) -> UInt { row.n }\npure b(row: B) -> UInt { row.n }\npure invoke(f: pure(row: A) -> UInt, n: Int) -> UInt { f({n: n}) }\nprint invoke(b, -4)\n",
+      "results": [
+        [
+          3,
+          "",
+          "err[runtime.error]: lowered call expected B, found Record\n  $TMP/case.xsh:5:56\n  pure invoke(f: pure(row: A) -> UInt, n: Int) -> UInt { f({n: n}) }\n                                                         ^^^^^^^^^\nerr: type-error: lowered call expected B, found Record\nexecutable: $PRODUCT\nat $TMP/case.xsh:5:56-5:65\n"
+        ],
+        [
+          70,
+          "",
+          "error: indexed program failed verification: function 3, instruction 2: bad callable argument\nerr: zxsh internal error: the indexed program failed verification\n"
+        ]
+      ]
+    }
+  ]
+}

@@ -388,7 +388,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
             const value = stmt.kind.let.value;
-            if (moduleInitializer(value, &facts) or importedInitializer(module, value, &facts) or localInitializer(module, value, &facts)) continue;
+            if (moduleInitializer(value, &facts) or importedInitializer(module, value, &facts) or localInitializer(module, value, &facts) or materialAliasInitializer(value, &facts)) continue;
             if (scriptPathInitializer(value)) |operand| {
                 if (facts.builtins[value.id] == .path_display and facts.builtins[operand.id] == .process_script_path) continue;
             }
@@ -545,6 +545,27 @@ fn importedInitializer(module: check.Module, value: *const ast.Expr, facts: ?*co
             function.decl.params.len == 0 and std.mem.eql(u8, function.decl.name, method.name);
     }
     return false;
+}
+
+// Every module's top level was checked to contain immutable bindings only.
+// Admit an actual checked scalar data read, not arbitrary field evaluation
+// (e.g. a host namespace access or a loaded module's getter).
+fn materialAliasInitializer(value: *const ast.Expr, facts: *const check.Facts) bool {
+    switch (value.kind) {
+        .name => {},
+        .field => |field| if (field.access != .direct or facts.builtins[value.id] != .module_member) return false,
+        else => return false,
+    }
+    const ty = facts.types[value.id];
+    switch (facts.table.view().present(ty)) {
+        .int, .uint, .float, .duration, .bool, .str, .bytes, .path, .rel_path, .regex, .digest => {},
+        else => return false,
+    }
+    return switch (facts.refs[value.id]) {
+        .global => |index| index < facts.globals.items.len and facts.globals.items[index] == ty,
+        .constant => |index| index < facts.constants.items.len,
+        else => false,
+    };
 }
 
 fn aliasCandidate(value: *const ast.Expr) bool {

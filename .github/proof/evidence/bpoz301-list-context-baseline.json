@@ -1,0 +1,1003 @@
+{
+  "schema": 1,
+  "source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "candidate_run": 52228230093,
+  "artifact": 18023137733,
+  "candidate_sha256": "85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+  "normalization": "Executable path replaced by <product>/xsh. Cache disabled; forced frames only where mode says frames. Actual published Rust product and diagnostic exact-source candidate before patch; no new candidate claims.",
+  "proof_only": [
+    "nonempty-eq.xsh"
+  ],
+  "rows": [
+    {
+      "file": "any-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "e2fba8aa3bbe450de8602245138aa12203049f035a75bfce93e0214e6f9ac15f",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  any-eq.xsh:2:15\n  assert lhs == [1]\n                ^^^ expected List[Any], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "block.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "8a960cc19a8aef6c19936d399ea526c6d3ea413cc811bf500082ebf6f8ab848c",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  block.xsh:3:14\n  row.items += { row.stamp = 9; [2,3] }\n               ^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "checked-literal-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "153a0cbbd52636084ee74d8fb28770bd5851dda2c02637929d2298d7bb8055f4",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "defer-rhs.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "ea4610ba3a5d16cb86b7f1c80b392bd7cf15c750554d39bd7f6f5cca1b407849",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "{\"items\":[1],\"stamp\":9}\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  defer-rhs.xsh:7:5\n      [2, -1]\n      ^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat defer-rhs.xsh:7:5-7:12\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  defer-rhs.xsh:5:16\n    row.items += if true {\n                 ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "direct-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "e736797adf2dcc9819a5d447931118de281b523eb3b7be698ca40e007693ff50",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  direct-eq.xsh:2:15\n  assert [1] == lhs\n                ^^^ expected List[Int], found List[UInt]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  direct-eq.xsh:2:15\n  assert [1] == lhs\n                ^^^ expected List[Int], found List[UInt]\n"
+        }
+      ]
+    },
+    {
+      "file": "empty-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "385ace91993cb26c52d7e136611c60595fa2c8dab4349227d4ee7896cb8dbdd3",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "empty-splice-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "8a7ba3c57f0a3fc0e4fce63c120eb5beb7fe24162ac1aa01f3fcad2a9ae8d21e",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "iflet.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "c13c226c0c011238022d31692d1d8f5e204b50dadd4cdb4609abc135ec1d6059",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  iflet.xsh:4:14\n  row.items += if let Ok(n) = value { [n] } else { [4] }\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "index.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "d7992842cd2dddec16447048f94e6ab3810ba4baf0e851152dd7a5de1103a00e",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  index.xsh:2:12\n  rows[0] += if true { [2,3] } else { [4] }\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "int-append-control.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "2f66cddf3a5d235e52f10e8311086b80edb163d050bc8e26793387f090855461",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "late-rhs.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "930365dc790053bf9e05ae3ef6a145b99731957956c328e3bba44fff02023db0",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "-1\n2\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  late-rhs.xsh:3:18\n  row += if true { [note(-1), note(2)] } else { [3] }\n                   ^^^^^^^^^^^^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat late-rhs.xsh:3:18-3:37\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  late-rhs.xsh:3:8\n  row += if true { [note(-1), note(2)] } else { [3] }\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "list-any.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "5c029ff57778a3ff408824dfbdc2d99de92326ad2cb2249ae56b38b67199c2ff",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  list-any.xsh:2:10\n  items += if true { [2,3] } else { [4] }\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Any], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "literal-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "a1f57b01d1a26cc392c853c34ffc9921a107c4f4b5a59bc05518fb2867560105",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  literal-eq.xsh:2:15\n  assert lhs == [1,2]\n                ^^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "match-local.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "0d24ceb39a04db8fdc27a25a570b086d42c8862bdde0bbd6ecf099dd6de873ea",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  match-local.xsh:2:10\n  items += match true { true => [2], false => [3] }\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "match.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "c76d30df6013aa0ffab5929f89b9a2cd51b3b024f5284bddaed83edd5bcc1c9b",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  match.xsh:3:14\n  row.items += match true { true => [2,3], false => [4] }\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "mixed-empty.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "56fea14c54f471f31e0a844706e999a66094a75b34cc0a465026bcc0f44383c4",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "mixed-nested-uint.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "d9fa5757ade7583b3fba1be3efcce1bbe8842ed2eb8030152ca28aed2ad50704",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  mixed-nested-uint.xsh:2:15\n  assert lhs == [[],[1]]\n                ^^^^^^^^ expected List[List[UInt]], found List[List[Int]]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "multi.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "4efad9008661f4a14d490a380867f67f6ad6fac1ca591085f89ac901b4775965",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9}\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  multi.xsh:8:5\n      [60, -1]\n      ^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat multi.xsh:8:5-8:13\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  multi.xsh:5:16\n    row.items += if true {\n                 ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "negative-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "8f56bff5d68b3392da878ee9bc073722246639c2b22688e7a01f0ce64626723c",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  negative-eq.xsh:2:15\n  assert lhs == [-1]\n                ^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  negative-eq.xsh:2:15\n  assert lhs == [-1]\n                ^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat negative-eq.xsh:2:15-2:19\n"
+        }
+      ]
+    },
+    {
+      "file": "nested-empty.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "85fd1e987dd5eadcf117f93e7b68eded8b11a355db4e3196ad11c0bf990ccbc9",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "nested-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "d74eece8969da6fe8c21da6f05dd235326430b74982aff01f8d84e99e12aeb66",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  nested-eq.xsh:2:15\n  assert lhs == [[1]]\n                ^^^^^ expected List[List[UInt]], found List[List[Int]]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "nonempty-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "a88b3ee0b06031225e510c8d50fe146995d6000bffb1030ff7ea49c0610c31b0",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  nonempty-eq.xsh:2:15\n  assert lhs == [1]\n                ^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a NonEmpty UInt literal is not supported by zxsh yet\n  nonempty-eq.xsh:1:27\n  let lhs: NonEmpty[UInt] = [1]\n                            ^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "file": "optional-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "43711eb1e950b0b2f6513080e24bdeadcb0af5c492d177bfced08bc0282e9cf4",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  optional-eq.xsh:2:19\n  assert lhs == [1, null]\n                    ^^^^ expected Int, found Null\n\nerr[check.type-mismatch]: type mismatch\n  optional-eq.xsh:2:15\n  assert lhs == [1, null]\n                ^^^^^^^^^ expected List[UInt?], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "optional-int.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "cfb7af9eb14923a94b1d6b5bc06aa942378212ba1fe4ce094239f902063b0270",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  optional-int.xsh:2:15\n  assert lhs == [1]\n                ^^^ expected List[Int?], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "optional-null-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "b3c70524c46c569af178ca06396a14982c69784db8480c88eec0e3bf5da921ab",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  optional-null-eq.xsh:2:15\n  assert lhs == [null]\n                ^^^^^^ expected List[UInt?], found List[Null]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "path-list.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "ed6a39fd96743f6285a2e58b8c76287e306e0242920de9f0e4bfba5e4eee8b1e",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  path-list.xsh:2:15\n  assert lhs == [\"x\"]\n                ^^^^^ expected List[Path], found List[Str]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "path-typed.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "478f199c096d081d48f25e182f9b020e75a729d0f5425cd52a5357df1b88378e",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "plain.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "f181dcd7a1c0abfa8d16d17fde0ed62ed586d45194ecf1fb2bd4b143755346de",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  plain.xsh:2:9\n  ints += if true { [2,3] } else { [4] }\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "record-list.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "5693079e6a0a651fceed265991679dac9ff82c481ac78c7b8a07666a5097430b",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  record-list.xsh:3:15\n  assert lhs == [{n:1}]\n                ^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "reverse-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "1ebee6a3bbe086811d73de4f9e49d6a341fbed27f5bf5ee8a0f54b05020fabed",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  reverse-eq.xsh:3:15\n  assert lhs == rhs\n                ^^^ expected List[Int], found List[UInt]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  reverse-eq.xsh:3:15\n  assert lhs == rhs\n                ^^^ expected List[Int], found List[UInt]\n"
+        }
+      ]
+    },
+    {
+      "file": "scalar-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "1447c6e9244040dd7cf76aed8fca5c8ce0c6cbf8f8d162cfecb476ccf17f4fa8",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "single.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "e0489f951e1e4ac07c1d88c1eaa04357319f7b50076ce551b9fddae02b181f8a",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9}\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  single.xsh:5:16\n    row.items += [if true {\n                 ^^^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat single.xsh:5:16-9:16\n"
+        },
+        {
+          "product": "candidate",
+          "status": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9}\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  single.xsh:5:16\n    row.items += [if true {\n                 ^^^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat single.xsh:5:16-9:16\n"
+        }
+      ]
+    },
+    {
+      "file": "uint-append-failure.xsh",
+      "mode": "single",
+      "args": [
+        "single"
+      ],
+      "sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9} 16 0\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  uint-append-failure.xsh:9:18\n      row.items += [if true {\n                   ^^^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat uint-append-failure.xsh:9:18-15:7\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-append-failure.xsh:17:18\n      row.items += if true {\n                   ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "uint-append-failure.xsh",
+      "mode": "multi",
+      "args": [
+        "multi"
+      ],
+      "sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9} 16 0\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  uint-append-failure.xsh:20:7\n        [60, -1]\n        ^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat uint-append-failure.xsh:20:7-20:15\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-append-failure.xsh:17:18\n      row.items += if true {\n                   ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "uint-append-failure.xsh",
+      "mode": "frames-single",
+      "args": [
+        "single"
+      ],
+      "sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9} 16 0\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  uint-append-failure.xsh:9:18\n      row.items += [if true {\n                   ^^^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat uint-append-failure.xsh:9:18-15:7\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-append-failure.xsh:17:18\n      row.items += if true {\n                   ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "uint-append-failure.xsh",
+      "mode": "frames-multi",
+      "args": [
+        "multi"
+      ],
+      "sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 3,
+          "stdout": "{\"items\":[40,50],\"stamp\":9} 16 0\n",
+          "stderr": "err[runtime.error]: value violates UInt constraint in List[UInt]\n  uint-append-failure.xsh:20:7\n        [60, -1]\n        ^^^^^^^^\nerr: type-error: value violates UInt constraint in List[UInt]\nexecutable: <product>/xsh\nat uint-append-failure.xsh:20:7-20:15\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-append-failure.xsh:17:18\n      row.items += if true {\n                   ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "uint-append.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "79ffc5d0775bc474964759f28c0c4194c877bfa40e0f8a36684adfa187ebaebf",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-append.xsh:7:16\n    row.items += if true {\n                 ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "uint-append.xsh",
+      "mode": "frames",
+      "args": [],
+      "sha256": "79ffc5d0775bc474964759f28c0c4194c877bfa40e0f8a36684adfa187ebaebf",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-append.xsh:7:16\n    row.items += if true {\n                 ^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "uint-basic.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "3b0b72e7a2a04d510696d4bfdba5271c9423b3093e9397092a94464eaded2c0a",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "basic\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "basic\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "uint-equality-type-mismatch.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "b8464c7bd8b3dfc30822f6f37ea7fdbf8e8b8ae9eef18d547a02cf9fa1b985be",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-equality-type-mismatch.xsh:5:21\n  assert row.items == [1, 2]\n                      ^^^^^^ expected List[UInt], found List[Int]\n\nerr[check.type-mismatch]: type mismatch\n  uint-equality-type-mismatch.xsh:6:26\n  assert snapshot.items == [1]\n                           ^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "basic\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "uint-no-list-equal.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "6b561ae76c2b9cf31c547f130f56feb7e29f2d5c4a632e38baa18b00e55e9e4a",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "uint-self-alias.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "dede91b8a2b583a688e46a098ad265e85e81630a5ce5e186ac4d58227211b197",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "alias\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "alias\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "uint-spread.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "096b65208cc4505065cc3fdb1e23c3f4d06a0c58e24655cc0965e3a2f6a80372",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  uint-spread.xsh:3:15\n  assert lhs == [@ints]\n                ^^^^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "uint-typed-spread.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "66f4bcffa4516e3896060c06350917beaf18206bcfec48a448fc8a4f7f11e284",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "var-branch.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "9bfdfecbdced31bacd2e80436cbcb590b8b9809760bda03b25ddf6ea64443f69",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  var-branch.xsh:4:24\n  row.items += if true { ints } else { [3] }\n                         ^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  var-branch.xsh:4:14\n  row.items += if true { ints } else { [3] }\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "var-eq.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "7601ad3e51ba2954da7a380b74ed944dd93df75710c92ebcec01f69847b116fe",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  var-eq.xsh:3:15\n  assert lhs == rhs\n                ^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  var-eq.xsh:3:15\n  assert lhs == rhs\n                ^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "variable.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "41f2d434f7472247641fc9d3a72470d54c6e7533eb4b48d1f64508ce55826513",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  variable.xsh:4:14\n  row.items += ints\n               ^^^^ expected List[UInt], found List[Int]\n"
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  variable.xsh:4:14\n  row.items += ints\n               ^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "result-match-append.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "072193904e7baa1984aead254263c917c1e868864dcce10be8d1620866ff5eef",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  result-match-append.xsh:4:14\n  row.items += match value { Ok(n) => [n], Err(_) => [4] }\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[UInt], found List[Int]\n"
+        }
+      ]
+    },
+    {
+      "file": "nested-empty-uint.xsh",
+      "mode": "normal",
+      "args": [],
+      "sha256": "fb6d65e2c709c17d7498cba7ac55bf3a85ff47e940bd4714961b254223ff7276",
+      "rows": [
+        {
+          "product": "oracle",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        {
+          "product": "candidate",
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      ]
+    }
+  ]
+}
