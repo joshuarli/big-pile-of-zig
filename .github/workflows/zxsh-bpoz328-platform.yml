@@ -1,0 +1,63 @@
+name: ZXSH BPOZ-328 isolated sandbox witness
+
+# Separate environment witness. Never changes the canonical reference,
+# historical recorded outcome, default fixture flags or release products.
+on:
+  push:
+    branches: [proof/zxsh-bpoz328-platform]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zxsh-bpoz328-platform
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  witness:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: gates
+          ref: 96656e0af48cef1a182296dd6fe6272be16ec55a
+          sparse-checkout: scripts
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          persist-credentials: false
+          path: reference
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: candidate-receipt
+          ref: 5ede56077bb4ad90232b7aa54f4775842647c6e4
+          sparse-checkout: apps/zxsh/compat
+      - name: Download authenticated source and diagnostic products
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18023137733/zip" >"$RUNNER_TEMP/diagnostic.zip"
+      - name: Run unchanged exact sandbox witness in existing isolated qualification envelope
+        run: |
+          bash driver/.github/proof/bpoz328-platform.sh "$PWD/gates" "$PWD/reference" "$PWD/candidate-receipt" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/diagnostic.zip" "$RUNNER_TEMP/bpoz328-evidence"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zxsh-bpoz328-sandbox-witness
+          path: ${{ runner.temp }}/bpoz328-evidence
+          if-no-files-found: error
