@@ -298,7 +298,8 @@ test "blkid read-only private regular file preserves historical shallow hints" {
     defer file.close(io);
     try file.setLength(io, 1024);
     try file.writePositionalAll(io, "XFSB", 0);
-    try file.writePositionalAll(io, "\x11" ** 16, 0x20);
+    const repeated: [16]u8 = @splat(0x11);
+    try file.writePositionalAll(io, &repeated, 0x20);
     try file.writePositionalAll(io, "  label  \x00", 0x6c);
     try file.writePositionalAll(io, "\x55\xaa", 510);
     try file.writePositionalAll(io, "EFI PART", 512);
@@ -317,4 +318,9 @@ test "blkid read-only private regular file preserves historical shallow hints" {
     const strict = scan(path);
     try testing.expect(strict == .matches);
     for (strict.matches.items()) |item| try testing.expect(item.format != .gpt);
+    const missing = try std.Io.Dir.path.joinZ(testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "missing" });
+    defer testing.allocator.free(missing);
+    const absent = try blkid(testing.allocator, missing);
+    try testing.expect(absent == .failure);
+    try testing.expectEqual(std.posix.E.NOENT, absent.failure.errno);
 }
