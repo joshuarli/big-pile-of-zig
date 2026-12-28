@@ -1,0 +1,79 @@
+{
+  "source_coverage": [
+    {
+      "branches": [],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 2,
+      "covered_procs": 1,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        1,
+        2
+      ],
+      "executable_lines": 2,
+      "file": "child.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {
+        "1": [
+          "tests/child-coverage.xsh::test_persistent_child"
+        ],
+        "2": [
+          "tests/child-coverage.xsh::test_persistent_child"
+        ]
+      },
+      "total_branch_arms": 0,
+      "total_procs": 1
+    },
+    {
+      "branches": [],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 2,
+      "covered_procs": 1,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        2,
+        3
+      ],
+      "executable_lines": 2,
+      "file": "tests/child-coverage.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {
+        "2": [
+          "tests/child-coverage.xsh::test_persistent_child"
+        ],
+        "3": [
+          "tests/child-coverage.xsh::test_persistent_child"
+        ]
+      },
+      "total_branch_arms": 0,
+      "total_procs": 1
+    }
+  ],
+  "source_scope": {
+    "files": 2,
+    "observed_files": 2
+  },
+  "source_totals_by_basis": {
+    "ast": {
+      "covered_lines": 4,
+      "covered_procs": 2,
+      "executable_lines": 4,
+      "fused_branch_points": 0,
+      "total_procs": 2
+    },
+    "lines": {
+      "covered_lines": 0,
+      "covered_procs": 0,
+      "executable_lines": 0,
+      "fused_branch_points": 0,
+      "total_procs": 0
+    }
+  },
+  "test_collection": {
+    "tests/child-coverage.xsh::test_persistent_child": "complete"
+  },
+  "unavailable_sources": [],
+  "unobserved_children_possible": true
+}

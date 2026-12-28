@@ -14,6 +14,7 @@ const arms = @import("xsht_arms.zig");
 const wait_until = @import("xsht_wait_until.zig");
 const lexer = @import("lexer.zig");
 const KeyedRules = @import("xsht_discovery.zig").KeyedRules;
+const command_signature = @import("command_signature.zig");
 const Span = @import("source.zig").Span;
 const scalarCount = @import("source.zig").scalarCount;
 const Edit = zxsh.diag.SourceEdit;
@@ -1103,6 +1104,58 @@ pub const Findings = struct {
         });
     }
 
+    /// Rust's signature policy accepts exactly a single bare or quoted
+    /// command-word part. The native parser coalesces adjacent literal
+    /// parts into one text buffer, so also check the written token boundary.
+    /// A mixed word, splice, typed value or interpolation stops the scan.
+    fn signatureWord(self: *Findings, word: ast.Word) ?[]const u8 {
+        if (word.splice or word.parts.len != 1 or word.parts[0] != .text) return null;
+        const raw = self.source.slice(word.span);
+        if (raw.len == 0) return null;
+        if (raw[0] == '"' or std.mem.startsWith(u8, raw, "r\"")) {
+            var tokens = lexer.Lexer.init(self.source.text, word.span.start, word.span.end);
+            const literal = tokens.next();
+            if (literal.span.start != word.span.start or literal.span.end != word.span.end or
+                (literal.tag != .string and literal.tag != .string_other))
+                return null;
+        } else if (std.mem.indexOfScalar(u8, raw, '"') != null) {
+            return null;
+        }
+        return word.parts[0].text;
+    }
+
+    fn lintCommandSignature(self: *Findings, command: ast.Command) !void {
+        if (command.kind != .run or command.words.len == 0 or self.keyed.command_signatures.len == 0) return;
+        const head = self.signatureWord(command.words[0]) orelse return;
+        const signature = for (self.keyed.command_signatures) |configured| {
+            if (std.mem.eql(u8, configured.name, head)) break configured;
+        } else return;
+        // Discovery refuses the selected applet rule rather than treating
+        // an unqualified parser contract as a successful external flag scan.
+        const flags = switch (signature.shape) {
+            .flags => |value| value,
+            .applet => return,
+        };
+        const arguments = try self.arena.alloc(?[]const u8, command.words.len - 1);
+        var written: usize = 0;
+        for (command.words[1..], arguments) |word, *argument| {
+            argument.* = self.signatureWord(word);
+            written += 1;
+            if (argument.* == null) break;
+        }
+        const violations = try command_signature.unknownFlags(self.arena, flags, arguments[0..written]);
+        if (violations.len == 0) return;
+        const label = try signature.advice(self.arena);
+        for (violations) |violation| try self.diagnostics.append(self.arena, .{
+            .severity = if (signature.hard()) .err else .warn,
+            .code = signature.code(),
+            .message = try std.fmt.allocPrint(self.arena, "`{s}` has no listed flag `{s}`", .{ signature.name, violation.flag }),
+            .span = command.words[violation.argument + 1].span,
+            .label = label,
+            .primary_marker = '^',
+        });
+    }
+
     fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed, VerificationFailed }!void {
         const T = @TypeOf(value);
         const previous_expr = self.parent_expr;
@@ -1127,7 +1180,10 @@ pub const Findings = struct {
         }
         const previous_printed = self.printed_text;
         defer self.printed_text = previous_printed;
-        if (T == ast.Command) self.printed_text = if (value.kind == .run) .no else .word;
+        if (T == ast.Command) {
+            self.printed_text = if (value.kind == .run) .no else .word;
+            if (!self.prefer_conversion) try self.lintCommandSignature(value);
+        }
         const previous_suppressed = self.suppress_expression_rules;
         defer self.suppress_expression_rules = previous_suppressed;
         if (T == *ast.Block or T == *const ast.Block) {

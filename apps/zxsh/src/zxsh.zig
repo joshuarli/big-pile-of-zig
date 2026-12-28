@@ -8,6 +8,7 @@ pub const diag = @import("diag.zig");
 pub const eval = @import("eval.zig");
 pub const ir = @import("ir.zig");
 pub const lower = @import("lower.zig");
+pub const coverage_sites = @import("coverage_sites.zig");
 pub const loader = @import("loader.zig");
 const missing_import = @import("missing_import.zig");
 pub const NearestName = check.NearestName;
@@ -114,17 +115,27 @@ pub const Analysis = struct {
 };
 
 pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    return prepareCached(arena, io, env, path, text, purpose, analysis, null);
+    return prepareCached(arena, io, env, path, text, purpose, analysis, null, null);
+}
+
+pub const CoveragePreparation = struct {
+    loaded: ?loader.Loaded = null,
+    recorder: coverage_sites.Recorder = .{},
+};
+
+/// Observations belong only to this uncached test preparation.
+pub fn prepareTestCoverage(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, coverage: *CoveragePreparation) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    return prepareCached(arena, io, env, path, text, .tests, null, null, coverage);
 }
 
 /// `prepareScript` to run with `args`. From the prepared cache it may load only what the command
 /// they select can run.
 fn prepareInvocation(options: Options, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    return prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, options.args);
+    return prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, options.args, null);
 }
 
-fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    const cache_key = if (purpose == .run and analysis == null)
+fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8, coverage: ?*CoveragePreparation) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    const cache_key = if (purpose == .run and analysis == null and coverage == null)
         prepared_cache.buildKey(arena, io, env, path, text)
     else
         null;
@@ -161,7 +172,8 @@ fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.E
                 prep_profile.current.exprs = loaded.expr_count;
                 prep_profile.current.rss_after_load_kib = prep_profile.currentRssKib();
             }
-            const result = try prepareImporting(arena, io, env, cwd, loaded, purpose, analysis);
+            if (coverage) |sites| sites.loaded = loaded;
+            const result = try prepareImportingWithCoverage(arena, io, env, cwd, loaded, purpose, analysis, if (coverage) |sites| &sites.recorder else null);
             if (cache_key) |key| {
                 if (result == .program) {
                     if (prepared_cache.describe(arena, key, loaded, result.program.source, result.program.ir, result.program.notes)) |entry| {
@@ -269,7 +281,11 @@ test "checking an import closure reuses the AST from import discovery" {
 
 /// `prepareLoadedAnalyzed`, whose diagnostics offer the imports that a file lacks.
 pub fn prepareImporting(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cwd: []const u8, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    var prepared = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis);
+    return prepareImportingWithCoverage(arena, io, env, cwd, loaded, purpose, analysis, null);
+}
+
+fn prepareImportingWithCoverage(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cwd: []const u8, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis, coverage: ?*coverage_sites.Recorder) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    var prepared = try prepareLoadedWithCoverage(arena, loaded, purpose, analysis, coverage);
     if (prepared == .rejected) prepared.rejected.diagnostics = try missing_import.offer(arena, io, cwd, env.get("XSH_MODULE_PATH"), loaded, prepared.rejected.diagnostics);
     return prepared;
 }
@@ -277,6 +293,10 @@ pub fn prepareImporting(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
 /// The prepared program and analysis borrow `loaded` and objects allocated in
 /// `arena`; both backing lifetimes must outlive the returned value.
 pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    return prepareLoadedWithCoverage(arena, loaded, purpose, analysis, null);
+}
+
+fn prepareLoadedWithCoverage(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis, coverage: ?*coverage_sites.Recorder) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const source = loaded.source;
     var diags: diag.List = .{ .arena = arena };
     const modules = try arena.alloc(check.Module, loaded.files.len);
@@ -398,10 +418,32 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     }
     if (purpose == .module) facts.main = null;
+    // Checked reveal directives are observation-only. Build their diagnostic
+    // proof after the checker has accepted the program, but preserve any real
+    // lower/verify error rather than replacing its reason with the directive.
+    const reveal_observation = if (purpose == .check and facts.reveals.count() != 0) blk: {
+        const reveal = @import("nested_reveal.zig");
+        const views = try arena.alloc(reveal.Module, modules.len);
+        for (modules, views) |module, *view| view.* = .{ .statements = module.program.stmts };
+        const sites = try arena.alloc(reveal.Reveal, facts.reveals.count());
+        for (facts.reveals.keys(), facts.reveals.values(), sites) |id, value, *site| site.* = .{
+            .id = id,
+            .call = value.call_span,
+            .argument = value.argument_span,
+            .type_name = value.type_name,
+        };
+        break :blk try reveal.observe(arena, source, views, loaded.order, sites);
+    } else @import("nested_reveal.zig").Observation{};
     const lower_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
-    const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
+    const lowered = lower.lowerWithCoverage(arena, source, modules, loaded.order, &facts, &diags, purpose == .module, coverage) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } },
+        error.Reported => {
+            const shown = if (reveal_observation.notes.len != 0)
+                try std.mem.concat(arena, diag.Diagnostic, &.{ reveal_observation.notes, diags.ordered() })
+            else
+                diags.ordered();
+            return .{ .rejected = .{ .source = source, .diagnostics = shown, .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
+        },
     };
     if (prep_profile.current.active) {
         prep_profile.current.lower_cpu_ns += prep_profile.cpuNs() -| lower_start;
@@ -425,15 +467,27 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         prep_profile.current.verify_cpu_ns += prep_profile.cpuNs() -| verify_start;
         prep_profile.current.rss_after_verify_kib = prep_profile.currentRssKib();
     }
-    const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count() + facts.dead_code.len);
-    for (facts.reveals.values(), notes[0..facts.reveals.count()]) |reveal, *note| note.* = .{
-        .severity = .note,
-        .code = "check.reveal-type",
-        .message = try diags.fmt("revealed type: {s}", .{reveal.type_name}),
-        .span = reveal.argument_span,
-        .label = "expression has this type",
-    };
-    for (facts.dead_code, notes[facts.reveals.count()..]) |span, *note| note.* = .{
+    if (reveal_observation.blocker) |blocker| {
+        return .{ .rejected = .{
+            .source = source,
+            .diagnostics = try std.mem.concat(arena, diag.Diagnostic, &.{ reveal_observation.notes, &.{blocker} }),
+            .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded },
+        } };
+    }
+    const reveal_count = if (purpose == .check) reveal_observation.notes.len else facts.reveals.count();
+    const notes = try arena.alloc(diag.Diagnostic, reveal_count + facts.dead_code.len);
+    if (purpose == .check) {
+        @memcpy(notes[0..reveal_observation.notes.len], reveal_observation.notes);
+    } else for (facts.reveals.values(), notes[0..reveal_count]) |reveal, *note| {
+        note.* = .{
+            .severity = .note,
+            .code = "check.reveal-type",
+            .message = try diags.fmt("revealed type: {s}", .{reveal.type_name}),
+            .span = reveal.argument_span,
+            .label = "expression has this type",
+        };
+    }
+    for (facts.dead_code, notes[reveal_count..]) |span, *note| note.* = .{
         .severity = .warn,
         .code = "lint.dead-code",
         .message = "unreachable code",
@@ -616,7 +670,18 @@ fn prepareEntry(options: Options, text: []const u8) error{ OutOfMemory, SourceTo
     return prepareInvocation(options, text);
 }
 
-pub fn runScript(options: Options) !u8 {
+pub fn runScript(initial: Options) !u8 {
+    var options = initial;
+    const child_coverage = @import("coverage_child_run.zig");
+    const coverage_dir = initial.env.get(@import("coverage_child_wire.zig").env_name);
+    var coverage_environment: ?std.process.Environ.Map = null;
+    defer if (coverage_environment) |*env| env.deinit();
+    if (coverage_dir != null) {
+        coverage_environment = try initial.env.clone(initial.gpa);
+        _ = coverage_environment.?.orderedRemove(@import("coverage_child_wire.zig").env_name);
+        options.env = &coverage_environment.?;
+    }
+    var coverage_preparation: CoveragePreparation = .{};
     prep_profile.begin(options.env);
     const run_cpu_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     const run_wall_start = if (prep_profile.current.active) prep_profile.wallNs() else 0;
@@ -633,7 +698,11 @@ pub fn runScript(options: Options) !u8 {
         try w.flush();
         return 2;
     };
-    const prepared = prepareEntry(options, text) catch |err| switch (err) {
+    const preparation = if (coverage_dir != null)
+        prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, null, &coverage_preparation)
+    else
+        prepareEntry(options, text);
+    const prepared = preparation catch |err| switch (err) {
         error.VerificationFailed => {
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");
             try w.flush();
@@ -681,6 +750,22 @@ pub fn runScript(options: Options) !u8 {
                     return 2;
                 }
             }
+            const captured = if (coverage_dir) |dir| blk: {
+                if (dir.len == 0) {
+                    try w.writeAll("err[zxsh.unsupported]: empty child coverage trace directory\n");
+                    try w.flush();
+                    return 2;
+                }
+                const loaded = coverage_preparation.loaded orelse return error.UnsupportedCoverage;
+                break :blk child_coverage.Capture.init(options.arena, loaded, p.ir, &coverage_preparation.recorder) catch |failure| switch (failure) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => {
+                        try w.writeAll("err[zxsh.unsupported]: child coverage requires verified branch-free source sites\n");
+                        try w.flush();
+                        return 2;
+                    },
+                };
+            } else null;
             const executable = std.process.executablePathAlloc(options.io, options.arena) catch "zxsh";
             const eval_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
             const status = try eval.run(options.arena, .{
@@ -688,6 +773,12 @@ pub fn runScript(options: Options) !u8 {
                 .io = options.io,
                 .out = options.out,
                 .err = options.err,
+                .test_coverage = if (captured) |coverage| .{
+                    .code = p.ir.code,
+                    .bits = coverage.bits,
+                    .source_pc_mask = coverage.mask,
+                    .source_counts = coverage.counts,
+                } else null,
                 .executable = executable,
                 .script_path = options.path,
                 .args = options.args,
@@ -707,7 +798,53 @@ pub fn runScript(options: Options) !u8 {
                 prep_profile.current.eval_cpu_ns += prep_profile.cpuNs() -| eval_start;
                 prep_profile.current.rss_after_eval_kib = prep_profile.currentRssKib();
             }
+            if (captured) |coverage| coverage.publish(options.arena, options.io, coverage_dir.?) catch |failure| {
+                try w.print("err: failed to publish child coverage: {s}\n", .{@errorName(failure)});
+                try w.flush();
+                return 4;
+            };
             return status;
         },
+    }
+}
+
+test "checked nested reveal rejects preparation without losing real diagnostics" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const cases = [_]struct {
+        source: []const u8,
+        rejected: bool,
+        reason: []const u8 = "",
+        note: []const u8 = "",
+        primary: source_mod.Span = .{ .start = 0, .end = 0 },
+        secondary: source_mod.Span = .{ .start = 0, .end = 0 },
+    }{
+        .{ .source = "if true { reveal_type(1) }\n", .rejected = true, .reason = "compact.indexed-build", .note = "indexed IR could not encode `top_level_boundary_blocker`", .primary = .{ .start = 0, .end = 26 }, .secondary = .{ .start = 10, .end = 24 } },
+        .{ .source = "proc go() { reveal_type(1) }\n", .rejected = true, .reason = "compact.indexed-build", .note = "this function cannot be compiled yet: call `reveal_type`", .primary = .{ .start = 12, .end = 23 }, .secondary = .{ .start = 12, .end = 26 } },
+        .{ .source = "let value = reveal_type(1)\n", .rejected = true, .reason = "compact.indexed-build", .note = "indexed IR could not encode `top_level_boundary_blocker`", .primary = .{ .start = 0, .end = 27 }, .secondary = .{ .start = 12, .end = 26 } },
+        .{ .source = "if true { reveal_type(1) }\nlet value: Int = \"wrong\"\n", .rejected = true, .reason = "check.type-mismatch" },
+        .{ .source = "if true { reveal_type() }\n", .rejected = true, .reason = "check.arity" },
+        .{ .source = "reveal_type(reveal_type(1))\n", .rejected = false },
+        .{ .source = "let n = [1, 2]\nreveal_type(n)\n", .rejected = false },
+        .{ .source = "# reveal_type(1)\nprint \"reveal_type(1)\"\n", .rejected = false },
+    };
+    for (cases) |case| {
+        const prepared = try prepare(arena, "main.xsh", case.source, .check);
+        try std.testing.expectEqual(case.rejected, prepared == .rejected);
+        if (!case.rejected) continue;
+        const diagnostics = prepared.rejected.diagnostics;
+        if (case.note.len != 0) {
+            try std.testing.expectEqual(@as(usize, 2), diagnostics.len);
+            try std.testing.expectEqualStrings("check.reveal-type", diagnostics[0].code);
+            try std.testing.expectEqualStrings("revealed type: Int", diagnostics[0].message);
+            try std.testing.expectEqualStrings(case.reason, diagnostics[1].code);
+            try std.testing.expectEqualStrings(case.note, diagnostics[1].note.?);
+            try std.testing.expectEqual(case.primary, diagnostics[1].span);
+            try std.testing.expectEqual(case.secondary, diagnostics[1].secondary[0].span);
+        } else {
+            try std.testing.expectEqual(@as(usize, 1), diagnostics.len);
+            try std.testing.expectEqualStrings(case.reason, diagnostics[0].code);
+        }
     }
 }

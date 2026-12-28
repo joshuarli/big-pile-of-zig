@@ -1,0 +1,2924 @@
+{
+  "base": "a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35",
+  "base_tree": "5a03b1b766cc8b6379b568dc2dea16c69929cd17",
+  "parents": {
+    "semantics": "0c53722a76fd9bc5d78397b1078c2e471a8c9e2d",
+    "tooling": "9165836b199e2c6aec2c914ec8ba2c681e8fd79b"
+  },
+  "foundation": "88c37ad65c5261e6b0ca11ace62347496119a425",
+  "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "status": "source-only experimental convergence; not compiled, not qualified; no canonical pin/ratchet/proof ref changes",
+  "selection": {
+    "base": "d8e851b466a394af8b30558ff8ab04bc20dddfb5",
+    "sem": "dda943c4dde45453e613f23199017e76a76681c8",
+    "tool": "0fb5e69b3a59288df332685df89c1c760a41a359",
+    "baseCount": 6042,
+    "semAdd": 189,
+    "toolAdd": 70,
+    "sum": 6301,
+    "merged": "1e52fec89becb062ae0e9939f6cf8f238d9d4ac7",
+    "base_rows_preserved": true,
+    "additive_id_overlap": 0
+  },
+  "paths": {
+    "semantic": 240,
+    "tooling": 170,
+    "overlap": 5,
+    "union": 405,
+    "new_manifest": 1
+  },
+  "conflict": {
+    "file": "apps/zxsh/src/main_xsht.zig",
+    "label": "worker result boundary at readResult in runTests",
+    "resolution": "Retain tooling child_limit and branch_count, readResult with both bounds, received result. Subtract actual bounded child_trace bytes before clearing running; then semantic mutable result, forced retire/cleanup after child is reaped, save result only after cleanup mutation, observe cleanup failure. Forced result has empty child_trace and branch_counts, never a complete recorded child. Independently reviewed by semantic stage writer."
+  },
+  "clean_merges": [
+    "apps/zxsh/src/eval.zig",
+    "apps/zxsh/src/lower.zig",
+    "apps/zxsh/src/zxsh.zig"
+  ],
+  "source_receipts": {
+    "exact_stage_source_reconstruction": true,
+    "semantic_blobs": {
+      "eval.zig": "9c50f2c30abd85c2e84a8d01c01fb0461f4009fe",
+      "lower.zig": "df360996f2ba6e674b12914629d37a843d286070",
+      "main_xsht.zig": "31872bbf0f2a80e64d920e79631245cf89aa120b",
+      "zxsh.zig": "740dbce79a73c104a94c27b4e5c1922112cb09d5"
+    },
+    "tooling_blobs": {
+      "eval.zig": "2a23749e4dff2116bc40625d685fc9890c51eb95",
+      "lower.zig": "1c1f19c52ce739c4cd12ebae70bfd6b3c3765035",
+      "main_xsht.zig": "764e0a3649995688073700e4cb06e744fa90d86a",
+      "zxsh.zig": "c2ad758d53f2c925b54e750aee1fe265f2d63c8b"
+    },
+    "merged_source": [
+      {
+        "path": "apps/zxsh/src/eval.zig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "a63bf3e77d0714feb2d92dc8a2291cb10698865e"
+      },
+      {
+        "path": "apps/zxsh/src/lower.zig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "43e482ae8f92f7ac5b4f4f5293b589467977cdd1"
+      },
+      {
+        "path": "apps/zxsh/src/main_xsht.zig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "265d4e078178216cbac26c0a2c05db0af6a224a1"
+      },
+      {
+        "path": "apps/zxsh/src/zxsh.zig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7ae0e82bdf3cf3c5340b161de9576cb6774cc8bb"
+      },
+      {
+        "path": "apps/zxsh/parity/selection.tsv",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "1e52fec89becb062ae0e9939f6cf8f238d9d4ac7"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": ".github/proof/evidence/bpoz301-closed-call-baseline.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "414025e1e9f66172055edd43e62b0d9207b5b727",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-closed-call-candidate.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e5372b6b96172c288796be835363152f65c7482e",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-closed-call-record-residual.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "51c56d661b4e12cb220f0438b123a1ee3a26e4dd",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-list-context-baseline.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f79605c03a5945c6dadf2e15869d7bb4a9a7f6f3",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-list-context-candidate.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1a7730c342084d71606b95b596068c99c4b62574",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-module-collections-baseline.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "82f89e66a869fea092daf531a5b2442e2f0f627d",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-module-collections-candidate.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "237d2583e7ebd1f541460a6134ca901b89364a0d",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-module-completion-baseline.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b7f3e2a317235f116b9938b3e9aac9979a1f4d29",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-module-completion-candidate.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ee4818a3bf7ceb10aa8f232f7f995e4bb1685668",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-module-material-alias-baseline.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "62d6b33c3a64d2fef311d893d529e3fca5fba2c0",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-module-material-alias-candidate.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c1bde91e7703cfb9d3e5e3a5a0b4e89d3b236364",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-optional-result-baseline.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e341f8442bdaa66a64200ba04c1d35af94357c48",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-optional-result-candidate.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d8d9bbb8dd68f2a35ff270b43b436a6fae3a7c9f",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-worker-temp-candidate.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3b721bf9401ed73fc4ce43cc8a3f36edfdd4e6a6",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/semantic-convergence-a0989.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "17b9cb638a3269bc865660dae7fc4c6ee882d1d9",
+      "origin": "semantics"
+    },
+    {
+      "path": ".github/proof/evidence/semantic-convergence-a0989.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cb4a276eccbb435c5115f607eb0a71039c28f4ea",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291-written-grep/oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "75e7e35bedf572cb2fa4c15c2b53d2600d3ab2ea",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291-written-grep/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bbd712e254573c4f899a7cf9cce649acd8849183",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/branch-coverage-full-rust-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b39f06efba132d3b9aff690954ce3d1c1be9ff01",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/branch-coverage-one-rust-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c22c52c622e8f4d18711df1efa9814fb7c7fc507",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/branch-coverage-repeat-rust-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c84d3ac572158ca371d36ffde9b4d263d9729003",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/branch-coverage.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4da2f4b9848e8a52ed6684a69186f1c2cc49077b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/branch-coverage.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2eaec340c0974ce6c1e82e883606cdd55493f556",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/branch-repeat-coverage.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "674ead2440dcc30e92ac3db8defce7a57aeef4fc",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-run/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bd3dd623365ffeb2980565a10bc1fe13901d533b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-run/fixtures/child.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "262c391b9442f789d3a7425a87208e720e33fce7",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-run/fixtures/tests/child-coverage.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "55f57191d8ec9b66117197f78cf0242efe93eb8e",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-run/parent-integration.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "90e172f9871771a2b5d3f881e3862f7eaf3859b8",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-run/parent-rust-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "dba03d7ceea52af43dd6cc9908d6251a435fd202",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-run/parent-rust-oracle.stdout",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e618d062462bda8bdc1d7b3d2a43a3b0ab3b47d1",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-run/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3bb2854a1c226329a8a78a187b3932f5971acb5f",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-wire-controls.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8c04bb8d99feb08b3646b419c38e972aa239a53c",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/child-wire-rust-oracle.jsonl",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a316d8682c8ec785b22fc1f27cb579c4ff0f535f",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/coverage-edges-rust-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b6b00b37597f13b61c1f6c2d380ae33fa9540022",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/coverage-edges.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f1e803775aefa3c81b87c778bdf0dee207309e7d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/module-coverage-controls.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f24c2e3a7202d778525a15fb5165cb2ec1df544e",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/module-coverage-rust-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7cd8b14d98ae4f71e3f6c3296420c417c2252846",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/module/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a91ebf627a3081b9d6f0a3e5806603cd574c44a6",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/module/fixtures/tests/coverage_helper.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d70f87c7177f6653c2fb72c97478eb40ea9bb14a",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/module/fixtures/tests/coverage_outer.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "45eea446af5797d25a9020e2b28c533611564fa8",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/module/fixtures/tests/coverage_unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "fb544b9a59670ed7d759de222837c9a10f221545",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/module/fixtures/tests/module-coverage.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3f04c0fbe18a10a194a25faa8d41d4ce21a1e868",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bfc99f33b10516aff9b0d8929f495454e2f1b7a0",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/fixtures/bad-format.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "97cdd3370c6eabf6457560a53c066567e3ba9237",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/fixtures/compare-base.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bc347fcfa3a4a45fcfd7e055cbb0328d53939bc6",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/fixtures/compare-new.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f91a7919aacb525ae19d7584a674030af5a20a4f",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/fixtures/compare-unqualified.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1bb457fa85236d8454ecf0963463063f6aa162e3",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/badformat.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "71dd716cabb94fa425b4be68a896dc0605f5413d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/clean.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d20efb6891f82eafc9a0027318d45558e327e011",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/clean.stdout",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2284fd6398c3af5f6ddd349f3f8cd8a3a3b937b9",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/large-threshold.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6380158cb2a9cdba2432261674886ed37812bc0f",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/large-threshold.stdout",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "398744cb3d1cacb50ff0ffcc1a37850684d0660f",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/missing.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d727d8986df9e87350d95eb07802cd1ad27d5d7d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/negative-threshold.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0b0434e0f402575ae5406f673b1494545ea0384c",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/regressed.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "166807d4073cfc37a050cb7ff0cd7f509c0459cd",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/regressed.stdout",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "890e0c0177df1bcf7e2512514401ef1e40a7af82",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/unqualified.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "260a0fffd37e48558b43c22a90296d38e68d474d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/oracles/unqualified.stdout",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8cfee4079f329d5bf2897da40c59b9df3aeea05a",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/profile/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "45ff2c020bd8efb21cc618a64791023f905577ec",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/source-coverage-implicit-tail.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4b4f719c9cf452d263c6a3023cd889a47b82b829",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/source-coverage-receipt.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3188feb2c627198dcfacab39f5d28636efecc505",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/source-coverage.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4ba49250ad2494d25836d80ebc0f7360821cb1d7",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/source-sites-receipt.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5602b5f1ef87dd35d28b4b223eb1636bb705c443",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/tooling-convergence.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1e1ec96d621d222fbd3707f5d5dd13606166afdd",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291/unmeasured-child-coverage.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4e94dcb1daeddb7aca8b374a78e43b094167cecb",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/contra.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "db069c399d7bac8ac0e874229afefc706cab1ec9",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/direct-neg.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9f1424644dbcd4cc780790b442fb961caf0c4a85",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/effects.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "da4b81a650f2fabf401feb068627072cc2bd0b42",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/list-neg.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4e21980547f00d706f04c81b3612de1a787eeadb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/list.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "11e1efb72d0a850113a8e1435c653e528920fd2e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/local-mutation.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e9b1aabb517eaec28313ef1457fc27921a9238c7",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/local.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "096dc2813ef76dfcc6cadc5539d568397be12429",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/mutated-first.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d11a545b161601bd7968948fc49e1f926d84bdb7",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/named-neg.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6e71101b50463d55c60e4fadb2d2f36966abbad2",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/named.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6100d124801e20e3cb91a4259240b71d03f93eea",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/neg.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d74e6ea9b89d20b11634e11f6990b3c54c06880d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/nominal-width.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "14eda86807a3e639ce17520d512315fb0c08367e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/optional-callback-none.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1cd928cccf58a80af2b0c33bc47aedc271034a20",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/optional-callback.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "57c5402bfd15768cbc73405868d41a5b060d05a8",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/optional-held.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "be3d87ab1e7de740d9fde54a174d6398e34f6194",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/optional-neg.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e534bb63ee7a7591f2a94c0ad2531f202ba65540",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/optional.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ed8a68f0cfda47de2abd772111d8a39abe6a5ac3",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/original.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8e65bbd326138398b396cd52644d0dfcc0f22463",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/positive-named-order.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1fd38d27fa11eecf4320dd9729789b2cbfe2fc70",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/receiver-snapshot.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1b00bfb533a1c094f72f33eacd08e8ac6a547c16",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/record-neg.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "536b9003cb2d16b3b7568edfced02d7726544145",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/record.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2bae2ad90e28f5e9b33c949d568ee94e2630b7d2",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/spread.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9721863406d1b05f252c8fcce7fe7f770b8505ed",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/str.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8da7e78447d3993abbbca2bdafd88c41e92b2b64",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/typed-control.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5874949fbed8ce41f77291c8338ac39d6a06a156",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/uint-proc-neg.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c20721adfd81e538e7ceb57dec01da2340286b0c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/uint-proc.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d1e91c4fc8a1479247d82a714dc4b62e7c24c883",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/closed-call/uint-signed-first-fault.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "eab811de5838654194d32aca2f962d2a76538516",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/any-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e47b758ddc7879ec3f6d0e383f4c257b3e17e221",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/block.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5529e2ddfdd5a8d66e34d1636fc77c5c1be4297e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/checked-literal-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4eeba0bfa59df8ed5593937aeb378b91b8d4d3a3",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/defer-rhs.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d7918b3b5dad469e5a75376457dddc0045e1edc7",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/direct-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c2bef1b29870ad5fae4680b7aa44accd3cf9be7e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/empty-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "256912e7b31e589e51179d7fef3876f4f8bac9e9",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/empty-splice-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5ecbcb2237e77d8507732fbb4d34c4bffb5e611f",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/iflet.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3f4b04edc8775b33ed007e47760ccadc82a1a75d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/index.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "27486b5259429426b08e4e0e9574c8e490f42b2f",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/int-append-control.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "31f82e84b9bf70d334dffbd6a1d006c28180c7bf",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/late-rhs.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f5a87be4ed0019e552ca3ed6dc74449e6f5ae59a",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/list-any.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cc85bc558e95a778253d9a80349fbf621aa71377",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/literal-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "45721498f3c74dd8cb1aa989f08fe7515294ba6d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/match-local.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "17381c2966e4ba9e39c18decb025f28dddff4c58",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/match.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e51d19fa926d72f75d71f90499cd9152fa2087da",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/mixed-empty.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "91860df74d2c0d82e2bdbe3dc187d3af294981b1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/mixed-nested-uint.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "417831b82ce602813e029c7bc42b2d1673b0812b",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/multi.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "16c14b3e9b71d2e20a14dcbe2be63d3eedc1770c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/negative-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "882b4f23196d1e4e867a8770e0e74e09e73d5c36",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/nested-empty-uint.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5b8cceedfacacd8a7d13e104fc88a96da6b50b20",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/nested-empty.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c7948b2e9e2e6471e9fead8dd1f2e654d4bd6f0a",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/nested-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "dbd6ae12528cf31c57adac782c7f370f4dd1514e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/nonempty-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "89682ae1ae803763113748150dea1c6f9ea9e028",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/optional-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7b604eb8043b7cc9a62107ab40e92c1ebb5bf0e1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/optional-int.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2d35d962770f09c33c2da89405e261938b8b5a45",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/optional-null-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "421647fd577633a8d8194cfd4735b7e8f75b3a3c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/path-list.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "03a34df33acccae4e5ea6d1fd4b4eef8d6bd54aa",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/path-typed.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "905b82ad3bad8dff69f81cacfdea040b9de6fd32",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/plain.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76f2ec04b9f227dafb9ef564579753fc83ec124e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/record-list.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "85019382b80e8acc67325418b1e3d2108e445c5d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/result-match-append.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a38c2d8615990fc9450d96c759fd7e198f2aa37a",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/reverse-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1b281079385a71c0d993840e89848fe368201f3f",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/scalar-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "36a8978687558c62f2d936a2aa7d799a555b872e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/single.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ddb7b4939af6d9cbdc235c0af7564eb09ca2b817",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-append-failure.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8a115ff36bbf12f3e1fcd96709d8e3e8b448dd16",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-append.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "65ceebac5761717ea06335ad9eeb009bc174e27f",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-basic.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "698993699c4d60aff24b268c96c65da74d73537b",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-equality-type-mismatch.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2791f0fd84c0c20491a8e58bb5f360003dcef121",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-no-list-equal.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "81dd2d556e38fac9b3d00d2611ad7bece6ca3886",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-self-alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c0dc986f5cb2a7f7a919856dac4e9c15ef0ca989",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-spread.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bf2d1ac2121d55f4fa13d151a57cf5a897d1222b",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/uint-typed-spread.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b566268f6da2a2273ce5ba06e416ce333a66fe1b",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/var-branch.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e06051b34fb9e97069221664f3414abeaa45e371",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/var-eq.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "656631532fd5d25897bc88d1d3f7bf1802830fbe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/list-context/variable.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b3e170b0d536066b46883df20a16b1473c94ec30",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-error/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "45bbf2a04832519de2de9bc998e81a3e9a42d4d1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-error/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2bea655c024bafdf1ebc094e7b7ff51c0a1ce5ff",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-mutation/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8052a1e8b61c6ba92c3813b78559b1217f9f5fc5",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-mutation/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "aa97ffa46381fe46be5237c40a2bb8ef3fd938be",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-optionals/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bcfdfee6d8b67f566b5779b5cf8cc56109f958ac",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-optionals/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f63cb9f47636664553757f8fce0b57aefe91caba",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-param-width/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e98c3bc33c5f5ca48aff8f7c3aa3f8b23061ca9d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-param-width/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7fb10506a5d1b95d304920df03e5999c755d9c99",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-param/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5cddb86521bdd6f3cef5d2afe7bcee80548d9e08",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-param/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9053e30d79a4e9a7742d57dee754863ce1303afa",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-result/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "949f1e499699c20efb9b032e5d8693c8ac7d0592",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-result/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0a6487af17650b8a90c028bb1ad681b8365898d4",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-return-width/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "465c8598f7150834fc9359c5e5cc5ac9aa241965",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-return-width/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "67e11d27c13f23e2b36757cbb201c3c7b576e6e2",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-return/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3d4e7ed5a2a456ed75f84139d3070331fde5dd9f",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-return/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e55e2c507224c31f0443109968e10aac3c0ed362",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-uint-param/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2f9c00a6149d5465851eae9b2068bd44844611ef",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/map-uint-param/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bb4f76e8a9aaaed5c9df977666eaa7ca6e519232",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/nested-map/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "fbc20865015095a8326c299753fcfc5cee24af09",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/nested-map/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "aee71ff38de48db2a4d2f1016b95d3649429a2bf",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/set-param/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9d6f7c84ae8503c054472e6aa3fefded330e4a1c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/set-param/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7fbb9a6d2498349b35ae1c6cf93d27cc8cffbd61",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/set-return/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "058109756a7eaaa97d4d0caa36dbfac8a176c255",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/set-return/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6549ab24d2075af318b6196e45acc589b89da3fb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-map-key/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9439ba39270df052d8331a012ce5f139ab0361ea",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-map-key/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "321631c9b8b2850673a716babf22262ebb24ea2e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-map-return/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "07dd0b80281e6e5673619b91314fcd8d61af1319",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-map-return/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9f2fc5e0ee2f0cc1af13b35bc321491062e9cf86",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-map-value/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "16a9fdba72e43386ab5f9d3bf500b8565357fad4",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-map-value/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "321631c9b8b2850673a716babf22262ebb24ea2e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-set/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d6e04c1a87dc9f33e73601c2f10ea349d187ee9e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-collections/wrong-set/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7fbb9a6d2498349b35ae1c6cf93d27cc8cffbd61",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/assign.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "980430caa16dfeba3f4de438f99254fce8c0bff1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/bound-local.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "24c73c4691ea7ce9b833e1995280bc4c2c7028eb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/bound/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10877eaaae7e41724b5f81acc2b76486a84b37fe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/bound/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "84124dd6054fb735ed1c91915055e39d6c805695",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/bound/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/capture.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5f8fe4c3a253849154a60079c8afa0dabec008f1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/discarded/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10877eaaae7e41724b5f81acc2b76486a84b37fe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/discarded/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f68820220c6bf7fdfe309bd35fa1785608e09ad1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/discarded/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/explicit.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b747757ae9d81403926b2c3c3ba0199e1facebab",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/generic-stage/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cf630b2d56e781bb84b7a090304c0a1addd46c45",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/generic-stage/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f0cf4e326abae32e52e6b2b0516ff3ecbf80155a",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/generic-stage/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/ifvalue.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "92244a11343c891e922729a8836df5a596e5fc8b",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/local.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "42e4103d2e50c7b3ff438b13678b12f0036604fc",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-break/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10877eaaae7e41724b5f81acc2b76486a84b37fe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-break/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9680ed2f4e000c7e37c5281a67f249310438488c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-break/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-continue-first/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10877eaaae7e41724b5f81acc2b76486a84b37fe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-continue-first/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "159d7257cd7991073af0129dd4fbe2f174100413",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-continue-first/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-continue/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10877eaaae7e41724b5f81acc2b76486a84b37fe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-continue/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f9c8007f0d93c0a6c2fd3c54119cc41fcf2cdfb1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-continue/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-control/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10877eaaae7e41724b5f81acc2b76486a84b37fe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-control/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8917568bf190eb0959637e273ff50592072172e9",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/loop-control/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/lower/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cf630b2d56e781bb84b7a090304c0a1addd46c45",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/lower/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "05d23dbd405699943b5a4ec32d82f318badfebc1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/lower/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/mismatch.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a8e3b27e2a2cf0c601383ec09f48a67dd71f6796",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/nested-if.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "450093d03a3a64ddc0ae66dbf45d1f642a45baef",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/payload-free/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cf630b2d56e781bb84b7a090304c0a1addd46c45",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/payload-free/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f11b6abb3f0368afe5b44b0c5d58815e49fff4cb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/payload-free/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/pure.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0011be4a6c0fe45a898f8468eb34e8a5e3c6d7d1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/return/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10877eaaae7e41724b5f81acc2b76486a84b37fe",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/return/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cce5708c5fafa847ae225f0eeb65e6cb18506bce",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/return/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/value-match/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cf630b2d56e781bb84b7a090304c0a1addd46c45",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/value-match/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "332b5f66b4c0a31bdd6b9c92963bc3b52c723edf",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/value-match/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/value-nested/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a2116b4cfb6b8e3e5ab1b7c2a6bc10f4a3fd8469",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/value-nested/steps.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8744c8fc2b80bcdf6a67ccff3d2452c78abce57e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-completion/value-nested/unused.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b76c3885fc3e6e6c3c6c01bd1fb845eb9fb78498",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-chain/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bdcfbd60b3c95ac4790ba7e89915c18632ce68ac",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-chain/first.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8a5ae32b32a95aed3840e66c7dd1743c0841a61a",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-chain/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "68488fe1dc5818736555a27c1dbaa236e98f3a7f",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-chain/second.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "837fa3c204de24d30d946c70ad6e8edf985592dc",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-private-bytes/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "dc608dcf1fa8c7abc34f37c19bade1c1009ba93d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-private-bytes/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b733b9365b599d6263383c7ce03f577855509890",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-private-float/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3a17b843ce9d4b85ffc5784c2522a53c4f9a7474",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/alias-private-float/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "06432bdce715ce461c76b76ae1e8ed67175a3bf2",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/direct-chain/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a0454f069f8628fc9fcbfa2bba83f2d8d497f63d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/direct-chain/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02d6470c79a5d1812874f076a1ae26772ef14cbb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-contract/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e090141fbaddae74d341b3f31d0b02453afbabc0",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-contract/helper.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "416bd717bc262e815229ae52fe4dd729f6d4657c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-contract/package.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a130846efc8f02ada5e5f2e5e6592905a6c6a884",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-missing/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a98cbdfc38f50e19d5b70f1e871740613c5576d2",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-missing/helper.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "416bd717bc262e815229ae52fe4dd729f6d4657c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-missing/package.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a130846efc8f02ada5e5f2e5e6592905a6c6a884",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-positive/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f9ecdf544a5467124e2fa18a78411927f37df6fa",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-positive/helper.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "416bd717bc262e815229ae52fe4dd729f6d4657c",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/private-positive/package.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a130846efc8f02ada5e5f2e5e6592905a6c6a884",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-direct-borrow/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "81877a03c45bbaf5a57abc3f1da5266291ba02e8",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-direct-borrow/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cc2a2e78b217b3908b28ee89fdb3895fe780049d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-guard-validation/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "89e9f8c1e0ea35222a34ef307f38cf8c71b8cca4",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-guard-validation/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02d6470c79a5d1812874f076a1ae26772ef14cbb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-missing/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bce0ef616d6e668ff191a9405ef964ddd421ed9f",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-missing/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02d6470c79a5d1812874f076a1ae26772ef14cbb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-optional-null/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1f668f5048b12755522dbcc9b844fee6b9bdd86b",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-optional-null/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02d6470c79a5d1812874f076a1ae26772ef14cbb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-plain-null/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d9bc24d64adca0bdf302cc1d8e257162636148d6",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-plain-null/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "fd29cafa61c8c9f9cd4bb1204cbc95c7abe9a8cd",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-retain/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "29268e03950f33f003ae05a53b0b943ed07415c4",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-retain/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02d6470c79a5d1812874f076a1ae26772ef14cbb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-unknown/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e318438e6f9bb428b4ad5b4d2fc1f801b46cb51d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-unknown/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02d6470c79a5d1812874f076a1ae26772ef14cbb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-visible/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e9c0f43c9beb19b5ebe357752e0a7a26b52ba8b9",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/raw-visible/plugin.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02d6470c79a5d1812874f076a1ae26772ef14cbb",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/reuse-imports/a.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5b5d3aab8c5842d1723a80872d92b86e84c8a7a0",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/reuse-imports/b.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5b5d3aab8c5842d1723a80872d92b86e84c8a7a0",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/reuse-imports/c.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5b5d3aab8c5842d1723a80872d92b86e84c8a7a0",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/reuse-imports/caller.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "13609bc1951c8f80bdec6bb953d17fb714a61f41",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/reuse-imports/d.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5b5d3aab8c5842d1723a80872d92b86e84c8a7a0",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/reuse-imports/e.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5b5d3aab8c5842d1723a80872d92b86e84c8a7a0",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/module-material-alias/reuse-imports/shared.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c01a26f10fe5d0680efce49f5168d37d53ab033",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "16a8368efc9fba669209e754848b283b1e547e5d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/branch-wrong.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10751d90246f6134c82e9ca68481fa7aea90d39e",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/broad-err.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "70dd1d367b8347588720adac2bd0507b078bd128",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/direct.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c42bd829251c5deedfda45a11a0cca93cbe9a4a",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/if.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "262d3d0f1bb8cd7480e46bf037001f24a3159672",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/iflet.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a55a401cdf3662f7fcc1d90d79140c34e431f482",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/literal-err-family.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b01f7879f533bab38c7c9a67c452ed054308667a",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/match.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "10d5407cba1c7c8f367e4e307a6dfbfa8cad48d5",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/optional-plain.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "eb07118f9e0eb390c911caa7793098e4f26d263d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/pretyped.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "87a4e900d683ba9f346d2b19e0c3c19d50ba0ad5",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/required.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "aa8b9faafdec0c080015c27a97875a8a7514b9a1",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/return.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e2a9bd85a1abd6370599bdefb7e937b9409b3f98",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/scalar.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b72c203fd5490aee0951734694d945ca586e8da5",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/storage.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5e6f7a2963bcc15e415e1380ff6837ea4e923e00",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/typed-wrong-payload.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "df946107fc672c36cb3642b70eaf7ad42de9e772",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/typed.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9299a1f30447ecaf2b34ea7bc3e1aa20af52a062",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/unit.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5a0b8a7425d6a58e25c4930117c2c6e50373f871",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/wrapped-list.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3b60ffe7b224b86f31aab181661f001fde245255",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/wrong-failure.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "35b4172e560ac4fa2a0103e6f3d91385cc03cf11",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/wrong-payload.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "681c9bdc136b596aab7f57a9f2bd8dee9674145d",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/wrong-pretyped.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "380db9380f9c06f9f98d81f6e3aac848787beec3",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/optional-result/wrong.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8f3dcf84b8630067b1acd036977487e631a53bd9",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/worker-temp.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "03b72f64d395ccdbfc4a667748ad5f8180d83a46",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-applet-contract/extra-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8b4abc23fcf6070d444ad1fbe7b7e796a2616cfa",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-applet-contract/oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "abc0852db8db9b7807b2e9757307ee5653cceee9",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-applet-contract/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "57e49e7d8fee14da2a1275f874e9ab214de82388",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-applet-contract/required-forms-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "403985214533cbe974773e7764d1addd04f71923",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/absent-tool/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/absent-tool/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a56a9251c1f9bb4c18dc9604600413c578fe4cd6",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/absent-tool/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "39a25a6c4f428d1cc433f148fc0da90248deaffe",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/complete-typo/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/complete-typo/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "95932e2fe119d59ebd29ddef2798c376babbc67a",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/complete-typo/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a3fd211250d3764138ba965b96f9976896498811",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/dynamic/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/dynamic/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "48b6d124499feabc3c75924d7c691936712419c2",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/dynamic/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a3fd211250d3764138ba965b96f9976896498811",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-after-positional-cluster/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-after-positional-cluster/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1cc8524c132c92c6ca2a65d1af3c2930f677eb41",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-after-positional-cluster/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-applet-conflict/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-applet-conflict/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-applet-conflict/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b7dece9942b9e6ee69aaf2ca849760ee7b7f10c0",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-attached-bad/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-attached-bad/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "85b665d80e16321d80c4f04d991ef695709fc728",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-attached-bad/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-attached-good/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-attached-good/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6a8c0611bdebd879193dc77444bcc0eaeb058321",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-attached-good/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-bad-complete/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-bad-complete/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-bad-complete/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ece8bcb3fe2d4ec413b4a607a51449445a80e067",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-default-opt-in/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-default-opt-in/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-default-opt-in/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-global-key/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-global-key/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-global-key/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1bc971259b2ae9a3c5da669681404cb3c51fa9d0",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-missing-reviewed/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-missing-reviewed/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-missing-reviewed/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c6dd61d6abf4fdc45df6beff6f13cb235df44a2d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-mixed-argument/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-mixed-argument/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "03f685941ae9156aa0c8d71d0a4245346e1ee959",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-mixed-argument/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-mixed-head/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-mixed-head/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "875c2f5dba58135d52baae0cba546bba24bddb67",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-mixed-head/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-quoted/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-quoted/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "30dce627a01fecb6343c933f3bbbdf4318faf5be",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-quoted/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-raw-quoted/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-raw-quoted/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "edc6a877eb43f4bc97d86e5fda377e73365ed9c1",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-raw-quoted/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-unknown-key/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-unknown-key/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-unknown-key/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1e73dbce96a0d376a74953809266c2dbb8ede91e",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-value-terminator/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-value-terminator/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ce8d2a43e3670505912864954600a3a905aad0d3",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/extra-value-terminator/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7020b27a0f731d4f92a7d7a1bba3ac9e494d3a5b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/no-config/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/no-config/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/no-config/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/partial/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/partial/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "635b0456a9146e006cde3bdc0de7c806d7ab384b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/partial/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e4a23266da1a0f3b7054cdbfcd00aa4e264f8a7b",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d20953764d9d4220c6e37e350ac2bb521c56c422",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/reference-extra.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f68d21b2108d89b1be0ac08d75bc76983093b8b8",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/valid/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/valid/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2aa883326181152e27100e69ee46adc4ed166796",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/valid/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a3fd211250d3764138ba965b96f9976896498811",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/value-flags/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/value-flags/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d389b0f2258ddaf7037b30f364ec3686c1f6f609",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/value-flags/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "29f08a9868ae982e0a0e7638f7311e6d82485e14",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/version-drift/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "76e4df450fe5e8b45634604123143fa29d72913d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/version-drift/fixtures/command.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c7e8146476d2a081b6e97c13da59ddcbd19d721",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-command-signature/version-drift/fixtures/xsht-config.ini",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "917eea7c954b992197e5ae0b1f09d7dd72e716a2",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/extra/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3e6f02ba8b045b779a266a5e2127bb4bf809bcbe",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/extra/fixtures/candidate/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1bfdb9fb9e90350759f4cf2ef6947f3f65367c71",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/extra/fixtures/original/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "01a51255d21e916dbde193e3f8058d1929419793",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/extra/oracle.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "df295e1ed3bcaf34b8d3544399e7a65ab2f523dc",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/infer/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3e6f02ba8b045b779a266a5e2127bb4bf809bcbe",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/infer/fixtures/candidate/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f16a2df811cfdec057d65637413368b0de6bdd1f",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/infer/fixtures/original/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4a6733e683ae59221a61b3bee13a9588af5946f1",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/infer/oracle.stdout",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "611f6454c65ee9512bac427d82882f7bf6f48906",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/missing/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3e6f02ba8b045b779a266a5e2127bb4bf809bcbe",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/missing/fixtures/candidate/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "01a51255d21e916dbde193e3f8058d1929419793",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/missing/fixtures/original/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e85ab07542c3ee975208dd1f55c71cc433aef782",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/missing/oracle.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "967e8df46e6da213769dd7a25134f6fb85a47f2e",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4b11f3db16a1314b2ff719bc3b25f9b7d0c8fbf5",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/reorder/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3e6f02ba8b045b779a266a5e2127bb4bf809bcbe",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/reorder/fixtures/candidate/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a92700af4e97db452eec535c3565497bce8a3ce1",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/reorder/fixtures/original/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8166be21f122abb577d62d80a0fb77693627e4e1",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/reorder/oracle-format.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bcef09c6681f598c4e6fe7f6e2e053446695b9c8",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/reorder/oracle.stdout",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "38dac428d63454b5bed18992cdf0a489a853245d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/visibility/driver",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3e6f02ba8b045b779a266a5e2127bb4bf809bcbe",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/visibility/fixtures/candidate/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1e0bd72a3d1467b1c1da179e924cd74a111ce862",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/visibility/fixtures/original/main.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e5dc926f947fba8c801e152d1b21b43e731c2006",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-compare/visibility/oracle.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8b72cda28adca9ae7a7317e47fc95f1830648920",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-nested-reveal/oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b8bf978f7a7cab6582a6ecce81291dfc14bf3f08",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-nested-reveal/order-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cfa2fea3b11de8d56b1291ccfbc1f6a73ecbc69f",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-nested-reveal/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7cb13f0d79fa5209c8bbdff53223da17006dd9fa",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-nested-reveal/span-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c37808073799d60c0853582a558049ad4676ba6e",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz302-nested-reveal/top-order-oracle.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e7650d69c9c9b5e89e437e09eada9f2b1ee3ba08",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/parity/selection.tsv",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1e52fec89becb062ae0e9939f6cf8f238d9d4ac7",
+      "origin": "three-way-merged"
+    },
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "88543a30367e7452d4c392545e5e2dac5111db75",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/src/command_applet_arguments.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "80960c918a652d915c29450a4387359f9d1f9345",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/command_applet_contract.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7015ad3bd053b0ca57c528732e9f579113ddd105",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/command_signature.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b81fbf795344d10b90ac0e44423777236eb774dd",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/coverage_child_run.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5c848487c4c58d0bc69b428109cd8b8f4ee39da1",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/coverage_child_wire.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bfa9685fa4978baa8555a1155e3d4fd19d14519a",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/coverage_report.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "519294ae035e9349a926f409548d7b0717e92e77",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/coverage_sites.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2dd78465b925271470b0e7d7f850b2eaf566b88a",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/Coverage.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e83d5a5c82aa212856bda9e06991ecd532bfc902",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/eval.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a63bf3e77d0714feb2d92dc8a2291cb10698865e",
+      "origin": "three-way-merged"
+    },
+    {
+      "path": "apps/zxsh/src/lower.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "43e482ae8f92f7ac5b4f4f5293b589467977cdd1",
+      "origin": "three-way-merged"
+    },
+    {
+      "path": "apps/zxsh/src/main_xsht.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "265d4e078178216cbac26c0a2c05db0af6a224a1",
+      "origin": "three-way-merged"
+    },
+    {
+      "path": "apps/zxsh/src/nested_reveal.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c9d84339084e7d7b21fa79016db2496528b30cea",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/profile_compare_cli.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "be97ec361f7dc4dd9251d639fd8510f63ded8001",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/profile_compare.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f86c084e23d6cc13996d38ace8e443bf46621f09",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/scalar_contract.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0cb6c8cc87c7a3803e2eaf310b8b413f4594e26d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "814f83c6290fc9ad70eb9a7632fb6dee945555d8",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/src/types.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "99fd528cc00b87447a05ac219c09c0f5a43de622",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/src/verify.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d6cbf9cf73d14806014a695078ee9562b521ce12",
+      "origin": "semantics"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_compare_scalar.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "abf599839269ad26e3336f6fa15618c7a8b80ed8",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_discovery.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d45b011f6d01b148f512d3ca14b8aef683381c8c",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_grep_match.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "53aa588210c761cb677d5425bdca4b23c519d928",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_grep.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "34b3549362ec4e43d83c90fffc49687df0e6127a",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_lint.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7194d3ea49190026cf46178f1f29e89b7242ad7d",
+      "origin": "tooling"
+    },
+    {
+      "path": "apps/zxsh/src/zxsh.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7ae0e82bdf3cf3c5340b161de9576cb6774cc8bb",
+      "origin": "three-way-merged"
+    }
+  ]
+}

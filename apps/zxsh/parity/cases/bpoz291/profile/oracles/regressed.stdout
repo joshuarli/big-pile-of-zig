@@ -1,0 +1,6 @@
+profile comparison: exclusive ns  inclusive ns  calls  site
++20 +20 +0 at_calibration_floor compare.xsh matched
++90 +90 +0 below_threshold compare.xsh matched
++1000 +1000 +0 changed compare.xsh matched REGRESSED
++0 +0 +0 stable compare.xsh matched
+profile comparison: regressed

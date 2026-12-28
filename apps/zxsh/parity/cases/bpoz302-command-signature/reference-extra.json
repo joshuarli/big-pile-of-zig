@@ -1,0 +1,331 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_binary": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+  "note": "Actual b293 check/lint only; no written command executed. Only case root prefixes normalized.",
+  "rows": [
+    {
+      "id": "missing-reviewed",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\ncomplete = true\n",
+      "mode": [
+        "check"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] requires 'reviewed-version'\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e26ab3da8e9f41348db9c2db361cc3a794590646b3249a4dd7f82f2dab39ce67",
+      "unchanged": true
+    },
+    {
+      "id": "missing-reviewed",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\ncomplete = true\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] requires 'reviewed-version'\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e26ab3da8e9f41348db9c2db361cc3a794590646b3249a4dd7f82f2dab39ce67",
+      "unchanged": true
+    },
+    {
+      "id": "bad-complete",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = maybe\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "check"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] 'complete' must be true or false\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "25a50054eaad3c4b48a7502f6ece9dd0610edf528bc978531498f4ed864d08ec",
+      "unchanged": true
+    },
+    {
+      "id": "bad-complete",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = maybe\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] 'complete' must be true or false\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "25a50054eaad3c4b48a7502f6ece9dd0610edf528bc978531498f4ed864d08ec",
+      "unchanged": true
+    },
+    {
+      "id": "unknown-key",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\nbogus = yes\n",
+      "mode": [
+        "check"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: invalid xsht-config.ini [command-signature.sha256sum] key 'bogus'\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "a2fea991321580baa6d101e3284400d5da1a3fb52c79d0da12916fac6e0ffb06",
+      "unchanged": true
+    },
+    {
+      "id": "unknown-key",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\nbogus = yes\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: invalid xsht-config.ini [command-signature.sha256sum] key 'bogus'\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "a2fea991321580baa6d101e3284400d5da1a3fb52c79d0da12916fac6e0ffb06",
+      "unchanged": true
+    },
+    {
+      "id": "global-key",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "command-signature.sha256sum = bad\n",
+      "mode": [
+        "check"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] must be a section\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1416d9ad010188b571fde2a3f5d22b37452e2c7b397ec016154616566f64e983",
+      "unchanged": true
+    },
+    {
+      "id": "global-key",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "command-signature.sha256sum = bad\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] must be a section\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1416d9ad010188b571fde2a3f5d22b37452e2c7b397ec016154616566f64e983",
+      "unchanged": true
+    },
+    {
+      "id": "applet-conflict",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\napplet = missing.xsh\n",
+      "mode": [
+        "check"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] 'applet' replaces 'flags' and 'value-flags'\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e0b105fb17929520a62014334ff3f776d5c0f3af44e7b1fc173ce42ad7258af0",
+      "unchanged": true
+    },
+    {
+      "id": "applet-conflict",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\napplet = missing.xsh\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: xsht-config.ini [command-signature.sha256sum] 'applet' replaces 'flags' and 'value-flags'\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e0b105fb17929520a62014334ff3f776d5c0f3af44e7b1fc173ce42ad7258af0",
+      "unchanged": true
+    },
+    {
+      "id": "quoted",
+      "source": "proc main() {\n  run \"sha256sum\" \"--quite\"\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:19\n    run \"sha256sum\" \"--quite\"\n                    ^^^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "8ab091a94314a86ad6a05291d4af04987ac575806e8964c86c29dbfd511df0a9",
+      "unchanged": true
+    },
+    {
+      "id": "raw-quoted",
+      "source": "proc main() {\n  run sha256sum r\"--quite\"\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum r\"--quite\"\n                  ^^^^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "49fea16dffd6e1a2d5c6af00d1d6b45313156869d311302d6c89663ab0046157",
+      "unchanged": true
+    },
+    {
+      "id": "mixed-argument",
+      "source": "proc main() {\n  run sha256sum --\"quite\" --bad\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "716d1402c6e4003dbb6c4ed99ccf046aee8a0c4d2e0267685c9a682c73121420",
+      "unchanged": true
+    },
+    {
+      "id": "mixed-head",
+      "source": "proc main() {\n  run sha\"256sum\" --bad\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "unchanged": true
+    },
+    {
+      "id": "after-positional-cluster",
+      "source": "proc main() {\n  run sha256sum file -bqx\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `-q`\n  <case-root>/command.xsh:2:22\n    run sha256sum file -bqx\n                       ^^^^ version 9.5 has no such flag\nerr[lint.command-signature]: `sha256sum` has no listed flag `-x`\n  <case-root>/command.xsh:2:22\n    run sha256sum file -bqx\n                       ^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "f91545bee09c42a8448c5e09e7cfa3ed2c081042e3d168c78bc7ff0ace1d036f",
+      "unchanged": true
+    },
+    {
+      "id": "attached-bad",
+      "source": "proc main() {\n  run sha256sum --quite=bad\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum --quite=bad\n                  ^^^^^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "c51221dde7d967d930c4f0cdb288d553f64669adfe69474a904e55118bcdcef0",
+      "unchanged": true
+    },
+    {
+      "id": "attached-good",
+      "source": "proc main() {\n  run sha256sum -obogus --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:25\n    run sha256sum -obogus --quite\n                          ^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "aaa0ec997eb84fbdb0a72a77772f5abe51c82963207f54b843dee7473527c8c0",
+      "unchanged": true
+    },
+    {
+      "id": "value-terminator",
+      "source": "proc main() {\n  run sha256sum -o -- --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature,lint.command-signature-advisory"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:23\n    run sha256sum -o -- --quite\n                        ^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "f1a0125522f8efdbb24e2fda4b4c91e69c7339da9f4052331090dca842baa182",
+      "unchanged": true
+    },
+    {
+      "id": "default-opt-in",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum --quite\n                  ^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "71994bb3eaaa98ed865f6bb9722feeb9d74944262531c6affb1116983f25c4e3",
+      "unchanged": true
+    },
+    {
+      "id": "default-opt-in",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature-advisory"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "unchanged": true
+    },
+    {
+      "id": "default-opt-in",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  --check\nvalue-flags = -o\n  --output\n",
+      "mode": [
+        "lint",
+        "--only",
+        "lint.command-signature"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`\n  <case-root>/command.xsh:2:17\n    run sha256sum --quite\n                  ^^^^^^^ version 9.5 has no such flag\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "45dd122afcf7a219b99582d3b9dfab098f619acca91203011c069678cd006526",
+      "unchanged": true
+    }
+  ]
+}
