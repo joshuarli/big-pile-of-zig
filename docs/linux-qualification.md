@@ -126,6 +126,16 @@ The ARM64 toolchain manifest is present, but its package-database layer was
 unavailable to the metadata-only check (HTTP 404); the actual ARM64 build must
 confirm the same transaction.
 
+The input index archive SHA-256 identities for that resolver receipt are:
+
+| Architecture | Main | Community |
+| --- | --- | --- |
+| x86_64 | `4f88d5dc4a179b598caf9f5e6d98b1d7f913b6f3948b6fa0989f8e5f572b9827` | `df3381ceba4d55761a0190c6077a589958d4a049122541d67887ce4435d1dc0e` |
+| aarch64 | `16dd7d28b49012a53c5c70c0f50ec10485e987069fba811744acf23da19c864e` | `fb6ad5726474cb0fe9e892e35f87b91cf467e2abfe4982c01ae9fa3a1de32f92` |
+
+These index receipts explain package selection; the independent archive hashes
+in the Dockerfile, not a mutable index URL, govern future builds.
+
 A second network-disabled resolver check using all 86 individually signature-
 verified APK archives reproduced the exact selected 41 additions on both
 qualification architectures and the three AMD64 build additions. Withholding
@@ -136,7 +146,8 @@ at `1381fe95b824b2209c8f01868c1e52048cdee31c`; the two remaining packages,
 libsodium and minisign, each have an independently checked official archive for
 both architectures. Prefer the existing content-addressed mirror; where it
 does not yet serve an archive, the exact versioned official URL and checksum
-remain locked. The image installer runs without network, repositories, or
+remain locked. This receipt fetched 30 archives from the mirror and 56 from the
+official versioned URLs. The image installer runs without network, repositories, or
 package cache, requires trusted signatures, and compares the installed
 package set against the original base set plus every locked archive. The
 runtime peer package removal likewise runs offline. A clean rebuild must pass
