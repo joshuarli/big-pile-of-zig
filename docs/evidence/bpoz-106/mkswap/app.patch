@@ -1,0 +1,41 @@
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -33,6 +33,7 @@
+ const host_process = @import("host_process.zig");
+ const host_partitions = @import("host_partitions.zig");
+ const host_block_observe = @import("host_block_observe.zig");
++const host_swap = @import("host_swap.zig");
+ const host_block_devices = @import("host_block_devices.zig");
+ const pid1_supervisor = @import("sys").linux.pid1;
+ const host_user_dirs = @import("host_user_dirs.zig");
+@@ -19495,9 +19496,19 @@
+             .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_wipe_block_signatures,
+             .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
+             .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
+-            .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_fsck,
++            .linux_loop_attach, .linux_loop_detach, .linux_swapon, .linux_swapoff, .linux_fsck,
+             .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
+             => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
++            .linux_mkswap => {
++                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
++                const kind = "linux-mkswap";
++                const path = try self.hostPath(scratch, args.path(0));
++                if (try host_swap.mkswap(self.host.io, path)) |failure| return switch (failure) {
++                    .errno => |code| self.hostFailure(kind, null, code, span),
++                    .message => |message| self.failureValue(message, kind, span),
++                };
++                return self.successValue(.unit);
++            },
+             .linux_blkid => {
+                 if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                 return self.linuxBlkid(scratch, try self.hostPath(scratch, args.path(0)), result_type, span);
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -2357,6 +2357,7 @@
+     _ = @import("host_process.zig");
+     _ = @import("host_partitions.zig");
+     _ = @import("host_block_observe.zig");
++    _ = @import("host_swap.zig");
+     _ = @import("host_block_devices.zig");
+     _ = @import("host_process_control.zig");
+     _ = @import("host_shlex.zig");
