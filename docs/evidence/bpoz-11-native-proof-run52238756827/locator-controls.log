@@ -1,0 +1,6 @@
+absent 1
+unique 0
+multiple 1
+wronghash 1
+symlink 1
+wrongdir 2
