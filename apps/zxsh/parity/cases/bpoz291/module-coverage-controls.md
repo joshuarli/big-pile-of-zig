@@ -67,3 +67,24 @@ JSON for discarded bindings until their additional observations are measured.
 The seven exact Zig file blobs at
 `50ef60d311a2d91cb9d88515ee37b06c8d9f225f` all passed pinned `./zig ast-check`.
 That syntax receipt is not a native build or a test pairing.
+
+The two final changed Zig blobs in `aab9cdb1b26f8c7a9cdb96ddaae1babe5d8f0932`
+(`Coverage.zig` and `main_xsht.zig`) also passed pinned `./zig ast-check`.
+
+## Statement boundary oracle: empty test, assertion, explicit failure
+
+The canonical `6aa5a740` Rust product ran the exact
+`coverage-edges.xsh` witness (blob `f1e803775aefa3c81b87c778bdf0dee207309e7d`)
+with `xsht test --cov --cov-json report.json --jobs 1 tests/coverage-edges.xsh`.
+It returned status 1 (two passed tests, one deliberate failure), three complete
+traces, 2/2 executable lines (4 and 8), and 3/3 procedure entries.
+The empty test's complete trace also associates its actual entry line 1 with
+its test ID, outside the executable denominator.
+
+The original `coverage-edges-rust-oracle.json` has SHA-256
+`18bde2b3c7328583318c7ffd68008847279f3b8f0e2066ab18e22f541de83d9d`.
+The candidate treats a source-site hit as such an entry line only for the
+selected, single-line, parameterless empty test when no statement site
+executed. It does not generalize the Rust fallback to multiline or
+parameterized empty test shapes, imported source actions, or partially
+measured body execution. The new paired run must still be executed natively.

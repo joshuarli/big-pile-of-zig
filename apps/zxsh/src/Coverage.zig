@@ -31,6 +31,13 @@ const Site = struct {
     file: *File,
     line: u32,
     kind: zxsh.coverage_sites.Kind,
+    empty_test: ?Id = null,
+};
+
+const Definition = struct {
+    required: []const u32,
+    /// Only the proven single-line, parameterless, empty test form.
+    empty_test: ?Id = null,
 };
 
 const Plan = struct {
@@ -44,7 +51,7 @@ const Plan = struct {
 const File = struct {
     source: zxsh.Source,
     procedures: std.StringHashMapUnmanaged(u32) = .empty,
-    definitions: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
+    definitions: std.AutoHashMapUnmanaged(u32, Definition) = .empty,
     procedure_hits: std.AutoHashMapUnmanaged(u32, void) = .empty,
     executable: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
     lines: std.AutoArrayHashMapUnmanaged(u32, std.ArrayList(Id)) = .empty,
@@ -134,12 +141,15 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
         if (decl.kind != .func) return error.UnsupportedCoverage;
         const func = decl.kind.func;
         if (func.signal != null or func.kind == .stream or func.cli) return error.UnsupportedCoverage;
-        if (func.kind == .@"test" and func.body.stmts.len == 0) return error.UnsupportedCoverage;
         for (func.params) |param| if (param.default != null) return error.UnsupportedCoverage;
         const local = try localSpan(file, origin, func.span);
         const line = file.source.position(local.start).line;
+        const empty = func.kind == .@"test" and func.body.stmts.len == 0;
+        if (empty and (func.params.len != 0 or file.source.position(local.end).line != line))
+            return error.UnsupportedCoverage;
         if (file.procedures.contains(func.name)) return error.UnsupportedCoverage;
-        try file.procedures.put(self.arena, try self.arena.dupe(u8, func.name), line);
+        const name = try self.arena.dupe(u8, func.name);
+        try file.procedures.put(self.arena, name, line);
         var required: std.ArrayList(u32) = .empty;
         var reachable = true;
         for (func.body.stmts) |stmt| {
@@ -177,7 +187,10 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
             }
             try addSpan(self.arena, file, origin, stmt.span, true);
         }
-        try file.definitions.put(self.arena, local.start, required.items);
+        try file.definitions.put(self.arena, local.start, .{
+            .required = required.items,
+            .empty_test = if (empty) name else null,
+        });
     }
     try self.files.put(self.arena, stored_path, file);
     return file;
@@ -297,14 +310,16 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
         if (site.span.start >= range.end) return false;
         const local = localSpan(file, range.start, site.span) catch return false;
         const line = file.source.position(local.start).line;
+        var empty_test: ?Id = null;
         switch (site.kind) {
             .statement => if (!file.executable.contains(line)) return false,
             .procedure => {
-                const required = file.definitions.get(local.start) orelse return false;
-                for (required) |start| if (!statement_offsets.contains(range.start + start)) return false;
+                const definition = file.definitions.get(local.start) orelse return false;
+                for (definition.required) |start| if (!statement_offsets.contains(range.start + start)) return false;
+                empty_test = definition.empty_test;
             },
         }
-        target.* = .{ .pc = site.pc, .file = file, .line = line, .kind = site.kind };
+        target.* = .{ .pc = site.pc, .file = file, .line = line, .kind = site.kind, .empty_test = empty_test };
     }
     for (selected) |selection| try self.collection.map.put(self.arena, selection.id, .missing);
     try self.plans.put(self.arena, relative(path), .{
@@ -341,7 +356,8 @@ fn hit(self: *Coverage, file: *File, line: u32, id: Id) !void {
 }
 
 pub fn observe(self: *Coverage, id: Id, bits: []const u8) !void {
-    const plan = self.plans.get(relative(test_select.split(id).?.file)).?;
+    const selected = test_select.split(id).?;
+    const plan = self.plans.get(relative(selected.file)).?;
     if (bits.len != plan.bytes) {
         self.incomplete = true;
         return;
@@ -351,11 +367,27 @@ pub fn observe(self: *Coverage, id: Id, bits: []const u8) !void {
         return;
     };
     for (plan.files) |file| file.observed = true;
+    const has_statements = for (plan.sites) |site| {
+        if (site.kind == .statement and bits[site.pc / 8] & (@as(u8, 1) << @as(u3, @truncate(site.pc))) != 0)
+            break true;
+    } else false;
     for (plan.sites) |site| {
         if (bits[site.pc / 8] & (@as(u8, 1) << @as(u3, @truncate(site.pc))) == 0) continue;
         switch (site.kind) {
             .statement => try self.hit(site.file, site.line, id),
-            .procedure => try site.file.procedure_hits.put(self.arena, site.line, {}),
+            .procedure => {
+                try site.file.procedure_hits.put(self.arena, site.line, {});
+                // The Rust collector uses the entered definition's line when
+                // a complete trace has no statement events. Apply that only
+                // to the selected, verified single-line empty test, and only
+                // when its actual entry PC was observed.
+                if (!has_statements) {
+                    if (site.empty_test) |name| {
+                        if (std.mem.eql(u8, name, selected.name) and std.mem.eql(u8, site.file.source.path, relative(selected.file)))
+                            try self.hit(site.file, site.line, id);
+                    }
+                }
+            },
         }
     }
     self.collection.map.getPtr(id).?.* = .complete;
