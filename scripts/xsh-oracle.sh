@@ -93,16 +93,28 @@ head=$(git -C "$worktree" rev-parse HEAD 2>/dev/null) ||
 # Another revision uses the verification profile that XSH's own suite and
 # scripts/zxsh-parity.py build, so one build serves all three.
 host=$(rustc -vV | sed -n 's/^host: //p')
-build_xsh() {
-  if [ "$baseline" = "$foundation" ]; then
-    cargo build --locked -p xsh --bin xsh
-  else
-    cargo build --locked --profile verification --target "$host" -p xsh --bin xsh
-  fi
-}
 if [ "$baseline" = "$foundation" ]; then
-  xsh_bin="$worktree/target/debug/xsh"
+  case "$host" in
+    *-unknown-linux-musl)
+      # Explicitly select the native target, even on the same musl host.
+      # Target static-CRT/ABI flags must not reach the host proc macros.
+      # Preserve the foundation's debug profile and recorded source revision.
+      build_xsh() {
+        cargo build --locked --target "$host" -p xsh --bin xsh
+      }
+      xsh_bin="$worktree/target/$host/debug/xsh"
+      ;;
+    *)
+      build_xsh() {
+        cargo build --locked -p xsh --bin xsh
+      }
+      xsh_bin="$worktree/target/debug/xsh"
+      ;;
+  esac
 else
+  build_xsh() {
+    cargo build --locked --profile verification --target "$host" -p xsh --bin xsh
+  }
   xsh_bin="$worktree/target/$host/verification/xsh"
 fi
 if ! (cd "$worktree" && build_xsh >"$build_log" 2>&1); then

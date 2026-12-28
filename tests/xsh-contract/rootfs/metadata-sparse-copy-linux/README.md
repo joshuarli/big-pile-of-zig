@@ -8,7 +8,10 @@ do not hand-author it or merge this branch without it.
 Record on native Linux x86-64 musl. Use the repository's pinned Zig launcher,
 XSH foundation checkout `88c37ad65c5261e6b0ca11ace62347496119a425`, and one
 writable local filesystem for Zig's `.zig-cache/tmp` and the Rust probe's
-`TMPDIR`. Record the mount/filesystem, kernel and toolchain identities.
+`TMPDIR`. On a native musl host the oracle explicitly passes that same host
+triple to Cargo, keeping static-CRT and linker ABI flags on the debug target
+instead of the compiler-host proc macros. The existing macOS debug source
+recording and nonfoundation verification paths are unchanged. Record the mount/filesystem, kernel and toolchain identities.
 
 1. Run `./zig build test-unit -Dmodule=rootfs -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`.
    The new test checks the exact source descriptor with Linux `SEEK_DATA`
