@@ -12,6 +12,30 @@
 > string in the historical receipt. Do not reinterpret these historical
 > results as exact-current qualification or production sign-off.
 
+## Current native Linux correctness proof (2026-12-28)
+
+The historical macOS-only measurements below remain historical. The
+actual corrected test-only harness on frozen main 0c0ffc27 (tested
+source 479b395fc1384c5102c60571e0ad18a6bce42f1c) passed both native
+Linux AMD64 and ARM64 jobs of run 52244554668. Strict independent
+Graviola values 3611/3611 on each architecture, two actual HKDF
+boundary tests, native provider/ACVP/CAVP and vector controls, and
+pinned static-musl OpenSSL3.6.5 native peer qualification passed.
+The four raw protocol/result/verdict files are byte-identical across
+architectures and previous qualified source, independently verified
+from the original artifacts. Explicit skips remain skips. No native
+provider or product pin changed.
+
+See [current native qualification plan](../../docs/evidence/bpoz-11-native-qualification-plan.md)
+for exact counts, immutable commit/receipt identity, skip limits, and
+raw archive. The corrected timing helper controls passed, but the
+quiet-host timing screen was intentionally not run on shared hosted
+VMs. **This is technical correctness evidence, not owner production
+approval, a constant-time proof, a formal dudect run, or an independent
+third-party security audit.** Owner production sign-off remains held.
+
+## Historical measurements
+
 This file records measured technical evidence for the pure-Zig native crypto
 backend. It is not a production-readiness approval, a release note, or an
 owner sign-off. `PRODUCTION_READINESS.md` remains the tls readiness spine and

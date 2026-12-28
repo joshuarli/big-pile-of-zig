@@ -219,3 +219,61 @@ this source; prior primitive mathematical evidence is not sufficient to
 claim a bit-identical current integrated product. Quiet-host timing,
 independent security review and explicit owner production sign-off
 remain separate holds.
+
+## Exact frozen-current Linux proof complete
+
+The final test-only source `479b395fc1384c5102c60571e0ad18a6bce42f1c`
+on frozen main `0c0ffc27324aa0c93fc170335646b64cdd4d8862`
+passed both native Linux AMD64 and ARM64 one-off jobs in run
+[52244554668](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52244554668)
+(workflow `e6cfdb4514e4135a3e49316189db78746b3ddb70`). The newer
+current-pinned QA image and stdx/build dependency closure were actual
+inputs. The qualification scripts, corrected oracle and harness are
+test-only; no native provider or product pin changed.
+
+| Contract | Linux AMD64 | Linux ARM64 |
+| --- | --- | --- |
+| Native crypto/ACVP/CAVP | 65 passed; 11 explicit skips | 72 passed; 4 explicit skips |
+| Independent comparator negative/positive controls | 5/5 | 5/5 |
+| Timing-class/counter/degeneracy/reporting helper controls | 4/4 | 4/4 |
+| Static pinned Rust HKDF oracle unit boundaries | 2/2 | 2/2 |
+| Actual vector verdicts | 4742 pass; 294 explicit skips; 0 fail | same |
+| Strict independent Graviola exact result values | 3611/3611; 0 disagree | same |
+| Pinned OpenSSL 3.6.5 static-musl TLS tests | 1087 pass; 15 skips; 0 fail | same |
+| Native TLS peer interoperability | 28 pass; 1 skip; all six required Ed25519/ML-DSA controls | same |
+| TLS fixture tests | 10/10 | 10/10 |
+
+Independently verified both original ZIP digests and all 70 manifest
+members, and actual four raw input/native/oracle/vector wires are
+byte-identical across architectures, as well as to the previous passing
+exact dual-native run 52241728118. The strict independent result SHA-256
+is `4c590475eb9f4feb29434f8d8d7d74140bfc1b4b539314b4626fd857c558db4c`.
+Independent RFC 5869 HMAC expansion matches both arms on all 163 HKDF
+rows. The native maximum valid sizes are demonstrated by the exact
+outputs, and the test-only oracle rejects max+1; the six invalid-size
+native vector rows remain explicit skips, not execution credit.
+Other vector skips remain 254 x25519, 29 ed25519, one each p256/p384
+and one each rsa_pkcs1_256/384/512. The actual skipped test names are
+in the original raw logs; native-only results do not qualify every
+approved-only/oracle/architecture-specific alternate route.
+
+The exact current artifact evidence (including raw ZIPs, source identity,
+SHA manifests and independent HKDF receipts) is archived at
+[evidence commit 96fa574](https://github.com/joshuarli/big-pile-of-zig/tree/96fa57497866bfa66195cc2c15d13283236cb07f/docs/evidence/bpoz-11-native-proof-run52244554668).
+AMD64 original artifact 18029357489 SHA-256
+`912f0f0dea4b83a3a7a66414d264b55317c0d8b85c9bedcab78c9420bac59fc2`;
+ARM64 18030357381 SHA-256
+`36e1e13f1cd745b599d7d2fc34d9a2f95e7794fca3c2eab20013a49fcafc3e4d`.
+Historic failed receipts and the exact test-only oracle defect diagnosis
+remain preserved separately; no prior false comparison is credited.
+
+This closes the measured technical correctness requalification on the
+frozen source, not a blanket release or certification. **Production
+owner sign-off is still held**. The timing helper contract has been
+verified, but no quiet-host side-channel screen has been performed.
+Execute the exact revision-bound native artifact at both `timing 1 512`
+and `timing 8 512` on isolated, quiet AMD64 and ARM64 deployment hardware,
+record hardware/binding and all class verdicts; SHA is a repeatability
+control only. No formal dudect, independent third-party security audit,
+or constant-time proof is implied. Owner must explicitly decide the
+readiness/exposure and approved-only policy before disposition.
