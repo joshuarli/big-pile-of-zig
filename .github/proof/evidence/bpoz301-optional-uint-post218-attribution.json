@@ -1,0 +1,934 @@
+{
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "original_paths": [
+      {
+        "path": "tests/xsh/result-contexts.xsh",
+        "blob": "91f72decf04eabaa64f14a6aaca6f103f0fcb8ba",
+        "tests": [
+          "test_optional_result_constructor_retains_checked_any_list_context",
+          "test_optional_result_constructor_preserves_other_payload_contracts"
+        ]
+      },
+      {
+        "path": "tests/xsh/uint-mutation.xsh",
+        "blob": "8bf6727fc601e494d9ff28efeb7bc4a80597df94",
+        "tests": [
+          "test_owned_uint_record_append_keeps_snapshots_and_aliased_rhs",
+          "test_owned_uint_record_append_rejects_suffix_after_rhs_without_mutation"
+        ]
+      }
+    ]
+  },
+  "post218": {
+    "source": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+    "artifact": "18027959571",
+    "zxsh_sha256": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294"
+  },
+  "scope": "No new candidate source; exact original bodies, explicit checked-type causal discriminator, actual reference and post218 diagnostic product only.",
+  "existing_source_candidates": [
+    "1b218b95be7ca49a0e9778f1a598960b5863b7b4",
+    "ab31fe39cd452081fe95725c1db42ebd76edba89"
+  ],
+  "cases": [
+    {
+      "name": "optional-original-if",
+      "src": "\nproc note(value: Int) [io] -> Int { print \"seen\"; value }\nproc optional_list(flag: Bool) [io] -> Result[List[Any]]? {\n  if flag { Ok([note(7)]) } else { null }\n}\n\nlet value = optional_list(true)\nlet result: Result[List[Any]] = value ?? Ok([])\nprint ${result?.len()}\nlet missing = optional_list(false)\nprint ${missing == null}\n",
+      "args": []
+    },
+    {
+      "name": "optional-original-match",
+      "src": "\nproc optional_list(flag: Bool) -> Result[List[Any]]? {\n  match flag { true => Ok([11]), false => null }\n}\n\nlet value = optional_list(true)\nlet result: Result[List[Any]] = value ?? Ok([])\nprint ${result?.len()}\nlet missing = optional_list(false)\nprint ${missing == null}\n",
+      "args": []
+    },
+    {
+      "name": "optional-original-return",
+      "src": "\nproc optional_list(flag: Bool) -> Result[List[Any]]? {\n  if flag { return Ok([13]) }\n  return null\n}\n\nlet value = optional_list(true)\nlet result: Result[List[Any]] = value ?? Ok([])\nprint ${result?.len()}\nlet missing = optional_list(false)\nprint ${missing == null}\n",
+      "args": []
+    },
+    {
+      "name": "optional-original-typed",
+      "src": "\nproc typed(flag: Bool) -> Result[List[Int]]? {\n  if flag { Ok([7]) } else { null }\n}\nprint ${typed(false) == null}\n",
+      "args": []
+    },
+    {
+      "name": "optional-original-pretyped",
+      "src": "\nproc pretyped(flag: Bool) -> Result[List[Any]]? {\n  if flag { let items: List[Any] = [8]; Ok(items) } else { null }\n}\nlet value = pretyped(true)\nlet result: Result[List[Any]] = value ?? Ok([])\nprint ${result?.len()}\nprint ${pretyped(false) == null}\n",
+      "args": []
+    },
+    {
+      "name": "optional-original-required",
+      "src": "\nproc required() -> Result[List[Any]] { Ok([9]) }\nprint ${required()?.len()}\n",
+      "args": []
+    },
+    {
+      "name": "optional-original-scalar",
+      "src": "\nproc scalar(flag: Bool) -> Result[Any]? {\n  if flag { Ok(11) } else { null }\n}\nprint ${scalar(false) == null}\n",
+      "args": []
+    },
+    {
+      "name": "optional-original-refused",
+      "src": "\nproc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\nlet _ = wrong()\n",
+      "args": []
+    },
+    {
+      "name": "uint-owned-record-original",
+      "src": "\ntype Row = {items: List[UInt], stamp: Int}\nproc check_updates() {\n  var row: Row = {items: [], stamp: 0}\n  for i in range(16) { row.items += [i] }\n  let snapshot = row\n  row.items += if true {\n    row.items = [40, 50]\n    row.stamp = 9\n    [60, 70]\n  } else {\n    [80]\n  }\n  let expected: List[UInt] = [40, 50, 60, 70]\n  assert row.items == expected and row.stamp == 9\n  let before_self_append = row.items\n  row.items += row.items\n  let doubled: List[UInt] = [40, 50, 60, 70, 40, 50, 60, 70]\n  assert row.items == doubled and before_self_append == expected\n  assert ([0] |> map { |delta| row.items.len() + delta }) == [8]\n  assert snapshot.items.len() == 16 and snapshot.items[15] == 15 and snapshot.stamp == 0\n}\ncheck_updates()\n",
+      "args": []
+    },
+    {
+      "name": "uint-owned-record-single",
+      "src": "\ntype Row = {items: List[UInt], stamp: Int}\nproc check_failed_updates(mode: Str) {\n  var row: Row = {items: [], stamp: 0}\n  for i in range(16) { row.items += [i] }\n  let snapshot = row\n  defer { print f\"{json.encode(row)?} {snapshot.items.len()} {snapshot.stamp}\" }\n  if mode == \"single\" {\n    row.items += [if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      -1\n    } else {\n      1\n    }]\n  } else {\n    row.items += if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      [60, -1]\n    } else {\n      [80]\n    }\n  }\n}\ncheck_failed_updates(args[0])\n",
+      "args": [
+        "single"
+      ]
+    },
+    {
+      "name": "uint-owned-record-multi",
+      "src": "\ntype Row = {items: List[UInt], stamp: Int}\nproc check_failed_updates(mode: Str) {\n  var row: Row = {items: [], stamp: 0}\n  for i in range(16) { row.items += [i] }\n  let snapshot = row\n  defer { print f\"{json.encode(row)?} {snapshot.items.len()} {snapshot.stamp}\" }\n  if mode == \"single\" {\n    row.items += [if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      -1\n    } else {\n      1\n    }]\n  } else {\n    row.items += if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      [60, -1]\n    } else {\n      [80]\n    }\n  }\n}\ncheck_failed_updates(args[0])\n",
+      "args": [
+        "multi"
+      ]
+    },
+    {
+      "name": "optional-original-if-typed-control",
+      "src": "\nproc note(value: Int) [io] -> Int { print \"seen\"; value }\nproc optional_list(flag: Bool) [io] -> Result[List[Any]]? {\n  if flag { let items: List[Any] = [note(7)]; Ok(items) } else { null }\n}\n\nlet value = optional_list(true)\nlet result: Result[List[Any]] = value ?? Ok([])\nprint ${result?.len()}\nlet missing = optional_list(false)\nprint ${missing == null}\n",
+      "args": [],
+      "original": "optional-original-if"
+    },
+    {
+      "name": "optional-original-match-typed-control",
+      "src": "\nproc optional_list(flag: Bool) -> Result[List[Any]]? {\n  match flag { true => { let items: List[Any] = [11]; Ok(items) }, false => null }\n}\n\nlet value = optional_list(true)\nlet result: Result[List[Any]] = value ?? Ok([])\nprint ${result?.len()}\nlet missing = optional_list(false)\nprint ${missing == null}\n",
+      "args": [],
+      "original": "optional-original-match"
+    },
+    {
+      "name": "optional-original-return-typed-control",
+      "src": "\nproc optional_list(flag: Bool) -> Result[List[Any]]? {\n  if flag { let items: List[Any] = [13]; return Ok(items) }\n  return null\n}\n\nlet value = optional_list(true)\nlet result: Result[List[Any]] = value ?? Ok([])\nprint ${result?.len()}\nlet missing = optional_list(false)\nprint ${missing == null}\n",
+      "args": [],
+      "original": "optional-original-return"
+    },
+    {
+      "name": "optional-original-scalar-typed-control",
+      "src": "\nproc scalar(flag: Bool) -> Result[Any]? {\n  if flag { let held: Any = 11; Ok(held) } else { null }\n}\nprint ${scalar(false) == null}\n",
+      "args": [],
+      "original": "optional-original-scalar"
+    },
+    {
+      "name": "uint-owned-record-original-typed-control",
+      "src": "\ntype Row = {items: List[UInt], stamp: Int}\nproc check_updates() {\n  var row: Row = {items: [], stamp: 0}\n  for i in range(16) { row.items += [i] }\n  let snapshot = row\n  let suffix: List[UInt] = if true {\n    row.items = [40, 50]\n    row.stamp = 9\n    [60, 70]\n  } else {\n    [80]\n  }\n  row.items += suffix\n  let expected: List[UInt] = [40, 50, 60, 70]\n  assert row.items == expected and row.stamp == 9\n  let before_self_append = row.items\n  row.items += row.items\n  let doubled: List[UInt] = [40, 50, 60, 70, 40, 50, 60, 70]\n  assert row.items == doubled and before_self_append == expected\n  assert ([0] |> map { |delta| row.items.len() + delta }) == [8]\n  assert snapshot.items.len() == 16 and snapshot.items[15] == 15 and snapshot.stamp == 0\n}\ncheck_updates()\n",
+      "args": [],
+      "original": "uint-owned-record-original"
+    },
+    {
+      "name": "uint-owned-record-single-typed-control",
+      "src": "\ntype Row = {items: List[UInt], stamp: Int}\nproc check_failed_updates(mode: Str) {\n  var row: Row = {items: [], stamp: 0}\n  for i in range(16) { row.items += [i] }\n  let snapshot = row\n  defer { print f\"{json.encode(row)?} {snapshot.items.len()} {snapshot.stamp}\" }\n  if mode == \"single\" {\n    row.items += [if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      -1\n    } else {\n      1\n    }]\n  } else {\n    let suffix: List[UInt] = if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      [60, -1]\n    } else {\n      [80]\n    }\n    row.items += suffix\n  }\n}\ncheck_failed_updates(args[0])\n",
+      "args": [
+        "single"
+      ],
+      "original": "uint-owned-record-single"
+    },
+    {
+      "name": "uint-owned-record-multi-typed-control",
+      "src": "\ntype Row = {items: List[UInt], stamp: Int}\nproc check_failed_updates(mode: Str) {\n  var row: Row = {items: [], stamp: 0}\n  for i in range(16) { row.items += [i] }\n  let snapshot = row\n  defer { print f\"{json.encode(row)?} {snapshot.items.len()} {snapshot.stamp}\" }\n  if mode == \"single\" {\n    row.items += [if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      -1\n    } else {\n      1\n    }]\n  } else {\n    let suffix: List[UInt] = if true {\n      row.items = [40, 50]\n      row.stamp = 9\n      [60, -1]\n    } else {\n      [80]\n    }\n    row.items += suffix\n  }\n}\ncheck_failed_updates(args[0])\n",
+      "args": [
+        "multi"
+      ],
+      "original": "uint-owned-record-multi"
+    }
+  ],
+  "observations": [
+    {
+      "name": "optional-original-if",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "ff3bc5b74034f21ae1d8d10979837ffc892231a50334eab03e59961cefb1860f",
+      "status": 0,
+      "stdout_b64": "c2VlbgoxCnRydWUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-if",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "ff3bc5b74034f21ae1d8d10979837ffc892231a50334eab03e59961cefb1860f",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtaWYueHNoOjQ6MwogICAgaWYgZmxhZyB7IE9rKFtub3RlKDcpXSkgfSBlbHNlIHsgbnVsbCB9CiAgICBeXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl4gZXhwZWN0ZWQgUmVzdWx0W0xpc3RbQW55XSwgRXJyb3JdPywgZm91bmQgUmVzdWx0W0xpc3RbSW50XSwgRXJyb3JdPwo="
+    },
+    {
+      "name": "optional-original-if",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "ff3bc5b74034f21ae1d8d10979837ffc892231a50334eab03e59961cefb1860f",
+      "status": 0,
+      "stdout_b64": "c2VlbgoxCnRydWUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-if",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "ff3bc5b74034f21ae1d8d10979837ffc892231a50334eab03e59961cefb1860f",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtaWYueHNoOjQ6MwogICAgaWYgZmxhZyB7IE9rKFtub3RlKDcpXSkgfSBlbHNlIHsgbnVsbCB9CiAgICBeXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl4gZXhwZWN0ZWQgUmVzdWx0W0xpc3RbQW55XSwgRXJyb3JdPywgZm91bmQgUmVzdWx0W0xpc3RbSW50XSwgRXJyb3JdPwo="
+    },
+    {
+      "name": "optional-original-match",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "b632bb74852f7b9e23d45744bac91a603e2e29ddf7d67d4199c720208c0f50df",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-match",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "b632bb74852f7b9e23d45744bac91a603e2e29ddf7d67d4199c720208c0f50df",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtbWF0Y2gueHNoOjM6MjQKICAgIG1hdGNoIGZsYWcgeyB0cnVlID0+IE9rKFsxMV0pLCBmYWxzZSA9PiBudWxsIH0KICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIGV4cGVjdGVkIFJlc3VsdFtMaXN0W0FueV0sIEVycm9yXT8sIGZvdW5kIFJlc3VsdFtMaXN0W0ludF0sIEVycm9yXQo="
+    },
+    {
+      "name": "optional-original-match",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "b632bb74852f7b9e23d45744bac91a603e2e29ddf7d67d4199c720208c0f50df",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-match",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "b632bb74852f7b9e23d45744bac91a603e2e29ddf7d67d4199c720208c0f50df",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtbWF0Y2gueHNoOjM6MjQKICAgIG1hdGNoIGZsYWcgeyB0cnVlID0+IE9rKFsxMV0pLCBmYWxzZSA9PiBudWxsIH0KICAgICAgICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eIGV4cGVjdGVkIFJlc3VsdFtMaXN0W0FueV0sIEVycm9yXT8sIGZvdW5kIFJlc3VsdFtMaXN0W0ludF0sIEVycm9yXQo="
+    },
+    {
+      "name": "optional-original-return",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "c2473628fb0d520a577dd72c542d58ec3c3a7e9d1ea71a7c3434b9205454d3b1",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-return",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "c2473628fb0d520a577dd72c542d58ec3c3a7e9d1ea71a7c3434b9205454d3b1",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtcmV0dXJuLnhzaDozOjIwCiAgICBpZiBmbGFnIHsgcmV0dXJuIE9rKFsxM10pIH0KICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl4gZXhwZWN0ZWQgUmVzdWx0W0xpc3RbQW55XSwgRXJyb3JdPywgZm91bmQgUmVzdWx0W0xpc3RbSW50XSwgRXJyb3JdCg=="
+    },
+    {
+      "name": "optional-original-return",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "c2473628fb0d520a577dd72c542d58ec3c3a7e9d1ea71a7c3434b9205454d3b1",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-return",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "c2473628fb0d520a577dd72c542d58ec3c3a7e9d1ea71a7c3434b9205454d3b1",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtcmV0dXJuLnhzaDozOjIwCiAgICBpZiBmbGFnIHsgcmV0dXJuIE9rKFsxM10pIH0KICAgICAgICAgICAgICAgICAgICAgXl5eXl5eXl4gZXhwZWN0ZWQgUmVzdWx0W0xpc3RbQW55XSwgRXJyb3JdPywgZm91bmQgUmVzdWx0W0xpc3RbSW50XSwgRXJyb3JdCg=="
+    },
+    {
+      "name": "optional-original-typed",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "cf0e21a38b3e2e9bfa1cb3000e545b52b68ca4ca8e357e0970cbbe7c2a75185b",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-typed",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "cf0e21a38b3e2e9bfa1cb3000e545b52b68ca4ca8e357e0970cbbe7c2a75185b",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-typed",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "cf0e21a38b3e2e9bfa1cb3000e545b52b68ca4ca8e357e0970cbbe7c2a75185b",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-typed",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "cf0e21a38b3e2e9bfa1cb3000e545b52b68ca4ca8e357e0970cbbe7c2a75185b",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-pretyped",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "a26bd4d7f4436d212751eb7f2a46734dd97d92910bee29593f70cb6c423c26e1",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-pretyped",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "a26bd4d7f4436d212751eb7f2a46734dd97d92910bee29593f70cb6c423c26e1",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-pretyped",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "a26bd4d7f4436d212751eb7f2a46734dd97d92910bee29593f70cb6c423c26e1",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-pretyped",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "a26bd4d7f4436d212751eb7f2a46734dd97d92910bee29593f70cb6c423c26e1",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-required",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "88543f3ab884e4422e06ea026c470543807cfd274e7ecf41e90a5c7af7077bb0",
+      "status": 0,
+      "stdout_b64": "MQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-required",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "88543f3ab884e4422e06ea026c470543807cfd274e7ecf41e90a5c7af7077bb0",
+      "status": 0,
+      "stdout_b64": "MQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-required",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "88543f3ab884e4422e06ea026c470543807cfd274e7ecf41e90a5c7af7077bb0",
+      "status": 0,
+      "stdout_b64": "MQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-required",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "88543f3ab884e4422e06ea026c470543807cfd274e7ecf41e90a5c7af7077bb0",
+      "status": 0,
+      "stdout_b64": "MQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-scalar",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "70d0bce929fd10ff2c91135867fd509d6de69eacca04fd55ad4bd37d825b8c25",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-scalar",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "70d0bce929fd10ff2c91135867fd509d6de69eacca04fd55ad4bd37d825b8c25",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtc2NhbGFyLnhzaDozOjMKICAgIGlmIGZsYWcgeyBPaygxMSkgfSBlbHNlIHsgbnVsbCB9CiAgICBeXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXiBleHBlY3RlZCBSZXN1bHRbQW55LCBFcnJvcl0/LCBmb3VuZCBSZXN1bHRbSW50LCBFcnJvcl0/Cg=="
+    },
+    {
+      "name": "optional-original-scalar",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "70d0bce929fd10ff2c91135867fd509d6de69eacca04fd55ad4bd37d825b8c25",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-scalar",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "70d0bce929fd10ff2c91135867fd509d6de69eacca04fd55ad4bd37d825b8c25",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtc2NhbGFyLnhzaDozOjMKICAgIGlmIGZsYWcgeyBPaygxMSkgfSBlbHNlIHsgbnVsbCB9CiAgICBeXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXiBleHBlY3RlZCBSZXN1bHRbQW55LCBFcnJvcl0/LCBmb3VuZCBSZXN1bHRbSW50LCBFcnJvcl0/Cg=="
+    },
+    {
+      "name": "optional-original-refused",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "9d8c04c30c68a6c7bde351df6c8ca3b878ad3003a265eb159c6ba8f0b78be5d0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtcmVmdXNlZC54c2g6MjozNwogIHByb2Mgd3JvbmcoKSAtPiBSZXN1bHRbTGlzdFtBbnldXSB7IE9rKCJ3cm9uZyIpIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl5eXiBleHBlY3RlZCBSZXN1bHRbTGlzdFtBbnldLCBFcnJvcl0sIGZvdW5kIFJlc3VsdFtTdHIsIEVycm9yXQo="
+    },
+    {
+      "name": "optional-original-refused",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "9d8c04c30c68a6c7bde351df6c8ca3b878ad3003a265eb159c6ba8f0b78be5d0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtcmVmdXNlZC54c2g6Mjo0MAogIHByb2Mgd3JvbmcoKSAtPiBSZXN1bHRbTGlzdFtBbnldXSB7IE9rKCJ3cm9uZyIpIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXl5eIGV4cGVjdGVkIExpc3RbQW55XSwgZm91bmQgU3RyCg=="
+    },
+    {
+      "name": "optional-original-refused",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "9d8c04c30c68a6c7bde351df6c8ca3b878ad3003a265eb159c6ba8f0b78be5d0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtcmVmdXNlZC54c2g6MjozNwogIHByb2Mgd3JvbmcoKSAtPiBSZXN1bHRbTGlzdFtBbnldXSB7IE9rKCJ3cm9uZyIpIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl5eXiBleHBlY3RlZCBSZXN1bHRbTGlzdFtBbnldLCBFcnJvcl0sIGZvdW5kIFJlc3VsdFtTdHIsIEVycm9yXQo="
+    },
+    {
+      "name": "optional-original-refused",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "9d8c04c30c68a6c7bde351df6c8ca3b878ad3003a265eb159c6ba8f0b78be5d0",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgb3B0aW9uYWwtb3JpZ2luYWwtcmVmdXNlZC54c2g6Mjo0MAogIHByb2Mgd3JvbmcoKSAtPiBSZXN1bHRbTGlzdFtBbnldXSB7IE9rKCJ3cm9uZyIpIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeXl5eXl5eIGV4cGVjdGVkIExpc3RbQW55XSwgZm91bmQgU3RyCg=="
+    },
+    {
+      "name": "uint-owned-record-original",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "79ffc5d0775bc474964759f28c0c4194c877bfa40e0f8a36684adfa187ebaebf",
+      "status": 0,
+      "stdout_b64": "",
+      "stderr_b64": ""
+    },
+    {
+      "name": "uint-owned-record-original",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "79ffc5d0775bc474964759f28c0c4194c877bfa40e0f8a36684adfa187ebaebf",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgdWludC1vd25lZC1yZWNvcmQtb3JpZ2luYWwueHNoOjc6MTYKICAgIHJvdy5pdGVtcyArPSBpZiB0cnVlIHsKICAgICAgICAgICAgICAgICBeXl5eXl5eXl4gZXhwZWN0ZWQgTGlzdFtVSW50XSwgZm91bmQgTGlzdFtJbnRdCg=="
+    },
+    {
+      "name": "uint-owned-record-original",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "79ffc5d0775bc474964759f28c0c4194c877bfa40e0f8a36684adfa187ebaebf",
+      "status": 0,
+      "stdout_b64": "",
+      "stderr_b64": ""
+    },
+    {
+      "name": "uint-owned-record-original",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "79ffc5d0775bc474964759f28c0c4194c877bfa40e0f8a36684adfa187ebaebf",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgdWludC1vd25lZC1yZWNvcmQtb3JpZ2luYWwueHNoOjc6MTYKICAgIHJvdy5pdGVtcyArPSBpZiB0cnVlIHsKICAgICAgICAgICAgICAgICBeXl5eXl5eXl4gZXhwZWN0ZWQgTGlzdFtVSW50XSwgZm91bmQgTGlzdFtJbnRdCg=="
+    },
+    {
+      "name": "uint-owned-record-single",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS54c2g6OToxOAogICAgICByb3cuaXRlbXMgKz0gW2lmIHRydWUgewogICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXgplcnI6IHR5cGUtZXJyb3I6IHZhbHVlIHZpb2xhdGVzIFVJbnQgY29uc3RyYWludCBpbiBMaXN0W1VJbnRdCmV4ZWN1dGFibGU6IC93b3Jrc3BhY2Uvc2NyYXRjaC82ZTM1YWJkOTVhMzIvc2luZ3VsYXJpdHktYi1xdWFsL3h0cy1iaW4veHNoCmF0IHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS54c2g6OToxOC0xNTo3Cg=="
+    },
+    {
+      "name": "uint-owned-record-single",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgdWludC1vd25lZC1yZWNvcmQtc2luZ2xlLnhzaDoxNzoxOAogICAgICByb3cuaXRlbXMgKz0gaWYgdHJ1ZSB7CiAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl4gZXhwZWN0ZWQgTGlzdFtVSW50XSwgZm91bmQgTGlzdFtJbnRdCg=="
+    },
+    {
+      "name": "uint-owned-record-single",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS54c2g6OToxOAogICAgICByb3cuaXRlbXMgKz0gW2lmIHRydWUgewogICAgICAgICAgICAgICAgICAgXl5eXl5eXl5eXgplcnI6IHR5cGUtZXJyb3I6IHZhbHVlIHZpb2xhdGVzIFVJbnQgY29uc3RyYWludCBpbiBMaXN0W1VJbnRdCmV4ZWN1dGFibGU6IC93b3Jrc3BhY2Uvc2NyYXRjaC82ZTM1YWJkOTVhMzIvc2luZ3VsYXJpdHktYi1xdWFsL3h0cy1iaW4veHNoCmF0IHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS54c2g6OToxOC0xNTo3Cg=="
+    },
+    {
+      "name": "uint-owned-record-single",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgdWludC1vd25lZC1yZWNvcmQtc2luZ2xlLnhzaDoxNzoxOAogICAgICByb3cuaXRlbXMgKz0gaWYgdHJ1ZSB7CiAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl4gZXhwZWN0ZWQgTGlzdFtVSW50XSwgZm91bmQgTGlzdFtJbnRdCg=="
+    },
+    {
+      "name": "uint-owned-record-multi",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLnhzaDoyMDo3CiAgICAgICAgWzYwLCAtMV0KICAgICAgICBeXl5eXl5eXgplcnI6IHR5cGUtZXJyb3I6IHZhbHVlIHZpb2xhdGVzIFVJbnQgY29uc3RyYWludCBpbiBMaXN0W1VJbnRdCmV4ZWN1dGFibGU6IC93b3Jrc3BhY2Uvc2NyYXRjaC82ZTM1YWJkOTVhMzIvc2luZ3VsYXJpdHktYi1xdWFsL3h0cy1iaW4veHNoCmF0IHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLnhzaDoyMDo3LTIwOjE1Cg=="
+    },
+    {
+      "name": "uint-owned-record-multi",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgdWludC1vd25lZC1yZWNvcmQtbXVsdGkueHNoOjE3OjE4CiAgICAgIHJvdy5pdGVtcyArPSBpZiB0cnVlIHsKICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eXiBleHBlY3RlZCBMaXN0W1VJbnRdLCBmb3VuZCBMaXN0W0ludF0K"
+    },
+    {
+      "name": "uint-owned-record-multi",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLnhzaDoyMDo3CiAgICAgICAgWzYwLCAtMV0KICAgICAgICBeXl5eXl5eXgplcnI6IHR5cGUtZXJyb3I6IHZhbHVlIHZpb2xhdGVzIFVJbnQgY29uc3RyYWludCBpbiBMaXN0W1VJbnRdCmV4ZWN1dGFibGU6IC93b3Jrc3BhY2Uvc2NyYXRjaC82ZTM1YWJkOTVhMzIvc2luZ3VsYXJpdHktYi1xdWFsL3h0cy1iaW4veHNoCmF0IHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLnhzaDoyMDo3LTIwOjE1Cg=="
+    },
+    {
+      "name": "uint-owned-record-multi",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "32c322d1137eedbdce3c672777042a14dfb20e97807afb969622817f6d5ee034",
+      "status": 2,
+      "stdout_b64": "",
+      "stderr_b64": "ZXJyW2NoZWNrLnR5cGUtbWlzbWF0Y2hdOiB0eXBlIG1pc21hdGNoCiAgdWludC1vd25lZC1yZWNvcmQtbXVsdGkueHNoOjE3OjE4CiAgICAgIHJvdy5pdGVtcyArPSBpZiB0cnVlIHsKICAgICAgICAgICAgICAgICAgIF5eXl5eXl5eXiBleHBlY3RlZCBMaXN0W1VJbnRdLCBmb3VuZCBMaXN0W0ludF0K"
+    },
+    {
+      "name": "optional-original-if-typed-control",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "c673fc26792e45aaa1b7dab2ef16d7d3475e7c13de991ae37a9f545bd5142f42",
+      "status": 0,
+      "stdout_b64": "c2VlbgoxCnRydWUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-if-typed-control",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "c673fc26792e45aaa1b7dab2ef16d7d3475e7c13de991ae37a9f545bd5142f42",
+      "status": 0,
+      "stdout_b64": "c2VlbgoxCnRydWUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-if-typed-control",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "c673fc26792e45aaa1b7dab2ef16d7d3475e7c13de991ae37a9f545bd5142f42",
+      "status": 0,
+      "stdout_b64": "c2VlbgoxCnRydWUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-if-typed-control",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "c673fc26792e45aaa1b7dab2ef16d7d3475e7c13de991ae37a9f545bd5142f42",
+      "status": 0,
+      "stdout_b64": "c2VlbgoxCnRydWUK",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-match-typed-control",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "4fa9a39ca7e90c9b2785378e408455cd12ee865082c429cb077160c6e2cba105",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-match-typed-control",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "4fa9a39ca7e90c9b2785378e408455cd12ee865082c429cb077160c6e2cba105",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-match-typed-control",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "4fa9a39ca7e90c9b2785378e408455cd12ee865082c429cb077160c6e2cba105",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-match-typed-control",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "4fa9a39ca7e90c9b2785378e408455cd12ee865082c429cb077160c6e2cba105",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-return-typed-control",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "abf20853df3c44a787b154f1ef57a77c7d3742bea9c72d3c8cce24faa83c9817",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-return-typed-control",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "abf20853df3c44a787b154f1ef57a77c7d3742bea9c72d3c8cce24faa83c9817",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-return-typed-control",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "abf20853df3c44a787b154f1ef57a77c7d3742bea9c72d3c8cce24faa83c9817",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-return-typed-control",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "abf20853df3c44a787b154f1ef57a77c7d3742bea9c72d3c8cce24faa83c9817",
+      "status": 0,
+      "stdout_b64": "MQp0cnVlCg==",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-scalar-typed-control",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "e1a43d31c0fc9b6197a2127248fa9d4e5e51a4aca70181dba848ce46337c2acf",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-scalar-typed-control",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "e1a43d31c0fc9b6197a2127248fa9d4e5e51a4aca70181dba848ce46337c2acf",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-scalar-typed-control",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "e1a43d31c0fc9b6197a2127248fa9d4e5e51a4aca70181dba848ce46337c2acf",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "optional-original-scalar-typed-control",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "e1a43d31c0fc9b6197a2127248fa9d4e5e51a4aca70181dba848ce46337c2acf",
+      "status": 0,
+      "stdout_b64": "dHJ1ZQo=",
+      "stderr_b64": ""
+    },
+    {
+      "name": "uint-owned-record-original-typed-control",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "621ba7adc5e0805418282399996f17f43c87d9b0c84bbe7f225e0be6294f09a0",
+      "status": 0,
+      "stdout_b64": "",
+      "stderr_b64": ""
+    },
+    {
+      "name": "uint-owned-record-original-typed-control",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "621ba7adc5e0805418282399996f17f43c87d9b0c84bbe7f225e0be6294f09a0",
+      "status": 0,
+      "stdout_b64": "",
+      "stderr_b64": ""
+    },
+    {
+      "name": "uint-owned-record-original-typed-control",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "621ba7adc5e0805418282399996f17f43c87d9b0c84bbe7f225e0be6294f09a0",
+      "status": 0,
+      "stdout_b64": "",
+      "stderr_b64": ""
+    },
+    {
+      "name": "uint-owned-record-original-typed-control",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "621ba7adc5e0805418282399996f17f43c87d9b0c84bbe7f225e0be6294f09a0",
+      "status": 0,
+      "stdout_b64": "",
+      "stderr_b64": ""
+    },
+    {
+      "name": "uint-owned-record-single-typed-control",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS10eXBlZC1jb250cm9sLnhzaDo5OjE4CiAgICAgIHJvdy5pdGVtcyArPSBbaWYgdHJ1ZSB7CiAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3dvcmtzcGFjZS9zY3JhdGNoLzZlMzVhYmQ5NWEzMi9zaW5ndWxhcml0eS1iLXF1YWwveHRzLWJpbi94c2gKYXQgdWludC1vd25lZC1yZWNvcmQtc2luZ2xlLXR5cGVkLWNvbnRyb2wueHNoOjk6MTgtMTU6Nwo="
+    },
+    {
+      "name": "uint-owned-record-single-typed-control",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS10eXBlZC1jb250cm9sLnhzaDo5OjE4CiAgICAgIHJvdy5pdGVtcyArPSBbaWYgdHJ1ZSB7CiAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3RtcC9icG96LXBvc3QyMTgtZXhhY3QtcHJvZHVjdHMvenhzaAphdCB1aW50LW93bmVkLXJlY29yZC1zaW5nbGUtdHlwZWQtY29udHJvbC54c2g6OToxOC0xNTo3Cg=="
+    },
+    {
+      "name": "uint-owned-record-single-typed-control",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS10eXBlZC1jb250cm9sLnhzaDo5OjE4CiAgICAgIHJvdy5pdGVtcyArPSBbaWYgdHJ1ZSB7CiAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3dvcmtzcGFjZS9zY3JhdGNoLzZlMzVhYmQ5NWEzMi9zaW5ndWxhcml0eS1iLXF1YWwveHRzLWJpbi94c2gKYXQgdWludC1vd25lZC1yZWNvcmQtc2luZ2xlLXR5cGVkLWNvbnRyb2wueHNoOjk6MTgtMTU6Nwo="
+    },
+    {
+      "name": "uint-owned-record-single-typed-control",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLXNpbmdsZS10eXBlZC1jb250cm9sLnhzaDo5OjE4CiAgICAgIHJvdy5pdGVtcyArPSBbaWYgdHJ1ZSB7CiAgICAgICAgICAgICAgICAgICBeXl5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3RtcC9icG96LXBvc3QyMTgtZXhhY3QtcHJvZHVjdHMvenhzaAphdCB1aW50LW93bmVkLXJlY29yZC1zaW5nbGUtdHlwZWQtY29udHJvbC54c2g6OToxOC0xNTo3Cg=="
+    },
+    {
+      "name": "uint-owned-record-multi-typed-control",
+      "engine": "rust",
+      "forced_frames": false,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLXR5cGVkLWNvbnRyb2wueHNoOjIwOjcKICAgICAgICBbNjAsIC0xXQogICAgICAgIF5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3dvcmtzcGFjZS9zY3JhdGNoLzZlMzVhYmQ5NWEzMi9zaW5ndWxhcml0eS1iLXF1YWwveHRzLWJpbi94c2gKYXQgdWludC1vd25lZC1yZWNvcmQtbXVsdGktdHlwZWQtY29udHJvbC54c2g6MjA6Ny0yMDoxNQo="
+    },
+    {
+      "name": "uint-owned-record-multi-typed-control",
+      "engine": "post218",
+      "forced_frames": false,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLXR5cGVkLWNvbnRyb2wueHNoOjIwOjcKICAgICAgICBbNjAsIC0xXQogICAgICAgIF5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3RtcC9icG96LXBvc3QyMTgtZXhhY3QtcHJvZHVjdHMvenhzaAphdCB1aW50LW93bmVkLXJlY29yZC1tdWx0aS10eXBlZC1jb250cm9sLnhzaDoyMDo3LTIwOjE1Cg=="
+    },
+    {
+      "name": "uint-owned-record-multi-typed-control",
+      "engine": "rust",
+      "forced_frames": true,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLXR5cGVkLWNvbnRyb2wueHNoOjIwOjcKICAgICAgICBbNjAsIC0xXQogICAgICAgIF5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3dvcmtzcGFjZS9zY3JhdGNoLzZlMzVhYmQ5NWEzMi9zaW5ndWxhcml0eS1iLXF1YWwveHRzLWJpbi94c2gKYXQgdWludC1vd25lZC1yZWNvcmQtbXVsdGktdHlwZWQtY29udHJvbC54c2g6MjA6Ny0yMDoxNQo="
+    },
+    {
+      "name": "uint-owned-record-multi-typed-control",
+      "engine": "post218",
+      "forced_frames": true,
+      "source_sha256": "f0b877fab5963b9ce3818e57c4bbf91f6b7059c66b70345798909b4f0eee2777",
+      "status": 3,
+      "stdout_b64": "eyJpdGVtcyI6WzQwLDUwXSwic3RhbXAiOjl9IDE2IDAK",
+      "stderr_b64": "ZXJyW3J1bnRpbWUuZXJyb3JdOiB2YWx1ZSB2aW9sYXRlcyBVSW50IGNvbnN0cmFpbnQgaW4gTGlzdFtVSW50XQogIHVpbnQtb3duZWQtcmVjb3JkLW11bHRpLXR5cGVkLWNvbnRyb2wueHNoOjIwOjcKICAgICAgICBbNjAsIC0xXQogICAgICAgIF5eXl5eXl5eCmVycjogdHlwZS1lcnJvcjogdmFsdWUgdmlvbGF0ZXMgVUludCBjb25zdHJhaW50IGluIExpc3RbVUludF0KZXhlY3V0YWJsZTogL3RtcC9icG96LXBvc3QyMTgtZXhhY3QtcHJvZHVjdHMvenhzaAphdCB1aW50LW93bmVkLXJlY29yZC1tdWx0aS10eXBlZC1jb250cm9sLnhzaDoyMDo3LTIwOjE1Cg=="
+    }
+  ],
+  "typed_control_comparison": [
+    {
+      "name": "optional-original-if-typed-control",
+      "forced": "false",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "optional-original-if-typed-control",
+      "forced": "true",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "optional-original-match-typed-control",
+      "forced": "false",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "optional-original-match-typed-control",
+      "forced": "true",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "optional-original-return-typed-control",
+      "forced": "false",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "optional-original-return-typed-control",
+      "forced": "true",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "optional-original-scalar-typed-control",
+      "forced": "false",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "optional-original-scalar-typed-control",
+      "forced": "true",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "uint-owned-record-original-typed-control",
+      "forced": "false",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "uint-owned-record-original-typed-control",
+      "forced": "true",
+      "reference_original_output_same": true,
+      "ref_status": "0",
+      "candidate_status": "0",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "uint-owned-record-single-typed-control",
+      "forced": "false",
+      "reference_original_output_same": true,
+      "ref_status": "3",
+      "candidate_status": "3",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "uint-owned-record-single-typed-control",
+      "forced": "true",
+      "reference_original_output_same": true,
+      "ref_status": "3",
+      "candidate_status": "3",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "uint-owned-record-multi-typed-control",
+      "forced": "false",
+      "reference_original_output_same": true,
+      "ref_status": "3",
+      "candidate_status": "3",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    },
+    {
+      "name": "uint-owned-record-multi-typed-control",
+      "forced": "true",
+      "reference_original_output_same": true,
+      "ref_status": "3",
+      "candidate_status": "3",
+      "stdout_match": true,
+      "stderr_match_ignoring_product": true,
+      "reference_original_status_same": true
+    }
+  ],
+  "note": "Executable line normalization in comparisons only, raw stderr preserved; unchanged reference original and typed control have identical output/status; typed control failure span moves with source by design."
+}
