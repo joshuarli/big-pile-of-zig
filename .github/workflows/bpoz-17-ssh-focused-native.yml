@@ -1,0 +1,208 @@
+name: bpoz17-ssh-focused-native
+
+# Inert on the staging branch. The coordinator creates this separate ref
+# only after the runner-capacity check. No PR/default-wide trigger.
+on:
+  push:
+    branches: [dot/bpoz17-ssh-native-activate-a8be2eda]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz17-ssh-focused-native
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  SOURCE_REVISION: a8be2edafd47d6449b2a18888e4b7bc79d82c398
+  IMAGE_INPUT_REVISION: 7ec953cf5a9b95266318bf4b1534c1fd266b77a6
+  QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
+  RESULT_DIR: ${{ runner.temp }}/ssh-focus-result
+
+jobs:
+  ssh-linux-amd64:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.IMAGE_INPUT_REVISION }}
+          path: image-inputs
+          persist-credentials: false
+
+      - name: Require exact native source and image inputs
+        run: |
+          mkdir -p "$RESULT_DIR"
+          test "$(uname -m)" = x86_64
+          test "$(git -C candidate rev-parse HEAD)" = "$SOURCE_REVISION"
+          test "$(git -C image-inputs rev-parse HEAD)" = "$IMAGE_INPUT_REVISION"
+          test -z "$(git -C candidate status --porcelain)"
+          test -z "$(git -C image-inputs status --porcelain)"
+          test "$(git -C image-inputs hash-object tests/peers/ssh/Dockerfile.openssh)" = 5b1d125c106688faec861091af4b16d1de122b05
+          docker info >/dev/null
+          {
+            git -C candidate rev-parse HEAD 'HEAD^{tree}'
+            git -C image-inputs rev-parse HEAD 'HEAD^{tree}'
+            sha256sum image-inputs/tests/peers/ssh/Dockerfile.openssh
+            uname -sm
+          } > "$RESULT_DIR/revisions.txt"
+
+      - name: Restore current locked qualification image
+        id: qualification-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-amd64.tar
+          key: linux-qualification-image-amd64-${{ hashFiles('image-inputs/tests/peers/ssh/Dockerfile.openssh', 'image-inputs/tests/peers/ssh/entry-openssh.sh', 'image-inputs/tests/peers/ssh/licenses/**') }}
+
+      - name: Load or build the current locked native image
+        id: image
+        env:
+          CACHE_HIT: ${{ steps.qualification-cache.outputs.cache-hit }}
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-amd64.tar
+        run: |
+          if [ "$CACHE_HIT" = true ]; then
+            python3 image-inputs/tests/gates/linux/qualification_image.py load
+          else
+            docker build --quiet --platform linux/amd64 --target qualification \
+              -t "$QUALIFICATION_IMAGE" \
+              -f image-inputs/tests/peers/ssh/Dockerfile.openssh image-inputs/tests/peers/ssh
+          fi
+          image_id=$(docker image inspect "$QUALIFICATION_IMAGE" --format '{{.Id}}')
+          test "$(docker image inspect "$image_id" --format '{{.Architecture}}')" = amd64
+          printf '%s\n' "$image_id" > "$RESULT_DIR/image-id.txt"
+          echo "id=$image_id" >> "$GITHUB_OUTPUT"
+          docker run --rm --platform linux/amd64 "$image_id" sh -ec \
+            'test "$(uname -m)" = x86_64; test -x /usr/sbin/sshd; test -x /usr/bin/ssh-keygen'
+
+      - name: Native SSH package, parser safety and real local OpenSSH
+        timeout-minutes: 20
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        run: |
+          mkdir -p "$RESULT_DIR/package"
+          docker run --rm --platform linux/amd64 --security-opt seccomp=unconfined \
+            -e "SOURCE_REVISION=$SOURCE_REVISION" \
+            -v "$GITHUB_WORKSPACE/candidate:/src-ro:ro" \
+            -v "$RESULT_DIR/package:/out" "$IMAGE_ID" sh -eu -c '
+              test "$(uname -m)" = x86_64
+              test -x /usr/sbin/sshd
+              test -x /usr/bin/ssh-keygen
+              ln -sf /opt/laputa/cpython/bin/python3.15 /usr/bin/python3
+              ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+              cp -R /src-ro /src
+              git config --global --add safe.directory /src
+              cd /src
+              test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+              test "$(./zig version)" = 0.17.1
+              ./zig env > /out/zig-env.txt
+              grep -E "\.target = \"x86_64-linux[^\" ]*musl" /out/zig-env.txt
+              run_lane() {
+                lane=$1
+                shift
+                status=0
+                timeout 900 "$@" > "/out/$lane.log" 2>&1 || status=$?
+                cat "/out/$lane.log"
+                printf "%s\t%s\n" "$lane" "$status" >> /out/lanes.tsv
+                test "$status" -eq 0
+              }
+              run_lane ssh-unit ./zig build --build-file libs/ssh/build.zig test -j2 --summary all
+              run_lane ssh-parser-safety ./zig build --build-file libs/ssh/build.zig test-key-parser-safety -j2 --summary all
+              run_lane ssh-local-peer ./zig build --build-file libs/ssh/build.zig test-openssh-peer -j2 --summary all
+              if grep -Fq "skip: no local OpenSSH tool" /out/ssh-local-peer.log; then
+                echo "local OpenSSH was unavailable; cannot qualify peer" >&2
+                exit 1
+              fi
+            '
+
+      - name: Existing isolated M4 exported-consumer gate
+        timeout-minutes: 15
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        working-directory: candidate
+        run: |
+          export BPOZ_LINUX_QUALIFICATION_IMAGE="$IMAGE_ID"
+          export GATE_LINUX_PROFILES=M4
+          sh scripts/verify-linux-container.sh amd64 native "$PWD" "$RESULT_DIR/m4" qualify
+          python3 tests/gates/linux/check_record.py "$RESULT_DIR/m4/linux-qualification" "$SOURCE_REVISION"
+          python3 - "$RESULT_DIR/m4/linux-qualification/results.json" "$SOURCE_REVISION" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              data = json.load(f)
+          assert data["revision"] == sys.argv[2] and data["compiler"] == "0.17.1"
+          assert data["execution"] == "native" and "musl" in data["target"]
+          assert len(data["profiles"]) == 1
+          row = data["profiles"][0]
+          assert (row["profile"], row["execution"], row["status"]) == ("M4", "native", "pass")
+          assert data["counts"]["native"] == data["counts"]["pass"] == 1
+          assert all(data["counts"][key] == 0 for key in ("fail", "skip", "unavailable", "emulated"))
+          PY
+
+      - name: Existing host Docker peer and rekey suites (supplemental)
+        timeout-minutes: 20
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        run: |
+          # Explicitly separate from the pinned-musl package/M4 gate. These
+          # existing host harnesses select their host build target themselves.
+          # Keep the candidate SSH source unchanged; only the peer-image
+          # Dockerfile is overlaid from the separately pinned image input.
+          mkdir -p "$RESULT_DIR/host-peers" "$RUNNER_TEMP/peer-tools"
+          docker info >/dev/null
+          command -v ssh-keygen >/dev/null
+          tools_container=$(docker create "$IMAGE_ID")
+          trap 'docker rm -f "$tools_container" >/dev/null 2>&1 || true' EXIT
+          docker cp "$tools_container:/usr/bin/jaq" "$RUNNER_TEMP/peer-tools/jaq"
+          docker rm "$tools_container" >/dev/null
+          trap - EXIT
+          export PATH="$RUNNER_TEMP/peer-tools:$PATH"
+          cp -R candidate "$RUNNER_TEMP/peer-work"
+          cd "$RUNNER_TEMP/peer-work"
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          cp "$GITHUB_WORKSPACE/image-inputs/tests/peers/ssh/Dockerfile.openssh" tests/peers/ssh/Dockerfile.openssh
+          test "$(git diff --name-only)" = tests/peers/ssh/Dockerfile.openssh
+          test "$(git hash-object tests/peers/ssh/Dockerfile.openssh)" = 5b1d125c106688faec861091af4b16d1de122b05
+          record_logs() {
+            if [ -d .work/tmp/ssh-peers/logs ]; then
+              cp -R .work/tmp/ssh-peers/logs "$RESULT_DIR/host-peers/peer-logs"
+            fi
+            if [ -f .work/tmp/ssh-peers/results.json ]; then
+              cp .work/tmp/ssh-peers/results.json "$RESULT_DIR/host-peers/peer-results.json"
+            fi
+            if [ -d .work/tmp/ssh-rekey-peers/logs ]; then
+              cp -R .work/tmp/ssh-rekey-peers/logs "$RESULT_DIR/host-peers/rekey-logs"
+            fi
+          }
+          trap record_logs EXIT
+          ./scripts/verify-ssh-peers.sh | tee "$RESULT_DIR/host-peers/peer-console.log"
+          python3 - .work/tmp/ssh-peers/results.json <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              data = json.load(f)
+          expected = {(p, s) for p in ("openssh", "dropbear") for s in ("handshake", "host-key-reject", "exec", "cancel")}
+          expected.add(("malformed", "kexinit-reject"))
+          cases = data["cases"]
+          assert len(cases) == len(expected) and {(r["peer"], r["scenario"]) for r in cases} == expected
+          skipped = {(r["peer"], r["scenario"]) for r in cases if r["status"] == "skipped"}
+          assert skipped <= {("dropbear", "cancel")}
+          assert all(r["exit_code"] == 0 and r["status"] in ("passed", "skipped") for r in cases)
+          assert data["pass"] == len(expected) - len(skipped) and data["skip"] == len(skipped) and data["fail"] == 0
+          PY
+          ./zig build --build-file libs/ssh/build.zig test-rekey-peers --summary all | tee "$RESULT_DIR/host-peers/rekey-console.log"
+          grep -Fqx 'ssh-rekey: PASS 4 FAIL 0' "$RESULT_DIR/host-peers/rekey-console.log"
+
+      - name: Upload focused evidence (never upload generated keys)
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz17-ssh-focused-amd64-${{ env.SOURCE_REVISION }}
+          path: ${{ env.RESULT_DIR }}/
+          if-no-files-found: error
