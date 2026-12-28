@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "run": 52234847496,
+  "job": 161530704475,
+  "driver": "94837a9829fa8b686c7f0565b40eade77c7f8723",
+  "archive": {
+    "id": 18026125858,
+    "sha256": "12b1de97484483b7e4b099a5697a31bc8d396bba8ecf31e2e9caee31e490e9af",
+    "size": 4625
+  },
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "candidate": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "prior": {
+    "run": 52233504686,
+    "job": 161526454676,
+    "artifact": 18024113954,
+    "sha256": "0660dbd2412dbf4bc672ab67a681a5caf4e5838de0c0d2a1db7faf8306a8b13b",
+    "stderr": "bwrap: Can't create file /run/user: Read-only file system"
+  },
+  "observed": {
+    "status": 77,
+    "stderr": "bwrap: Can't mount proc on /proc: Operation not permitted",
+    "classification": "needs_environment",
+    "native_case_executed": false
+  },
+  "disposition": "Empty container-private mount target /run/user removed original filesystem layout refusal. Existing approved nested namespace envelope still denies nested proc mount. Stop; no wider caps/host namespace/sysctl, no test change, no changed protected outcome. Needs an already authorized native Linux ordinary-user environment that admits full bwrap shape including nested PID/proc mount. Use unchanged preflight and pinned witness; do not claim native qualification based on userns alone."
+}
