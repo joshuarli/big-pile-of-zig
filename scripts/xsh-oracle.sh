@@ -182,7 +182,7 @@ for argument in "$@"; do
     continue
   fi
   if [ "$registered_mode" = behavior ] && [ "$registered_profile" = required ] &&
-    [ -f "$case_dir/expected.zon" ] && rg -q '6e6f742d72756e3a' "$case_dir/expected.zon"; then
+    [ -f "$case_dir/expected.zon" ] && grep -Fq '6e6f742d72756e3a' "$case_dir/expected.zon"; then
     die "required behavior case compares a fixed not-run marker: $relative"
   fi
 
