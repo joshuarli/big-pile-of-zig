@@ -136,11 +136,18 @@ fn parse(args: *cli.Args) ParseResult {
     } };
 }
 
+// Stdout carries the existing best-effort status text, not the primary
+// document or exit status. This preserves the old stdx.stdio contract:
+// a failed write or flush must not replace the command's actual status.
+fn bestEffortOutput(result: Io.Writer.Error!void) void {
+    result catch return;
+}
+
 pub fn main(init: std.process.Init) u8 {
     var buffer: [4096]u8 = undefined;
     var output = Io.File.stdout().writerStreaming(init.io, &buffer);
     const stdout = &output.interface;
-    defer stdout.flush() catch {};
+    defer bestEffortOutput(stdout.flush());
 
     const arena = init.arena.allocator();
     var args: cli.Args = .init(init.minimal.args);
@@ -148,14 +155,14 @@ pub fn main(init: std.process.Init) u8 {
 
     switch (parse(&args)) {
         .help => {
-            stdout.writeAll(usage) catch {};
+            bestEffortOutput(stdout.writeAll(usage));
             return 0;
         },
         .version => {
-            stdout.print("{s} {s}\n", .{
+            bestEffortOutput(stdout.print("{s} {s}\n", .{
                 docgen.model.generator_name,
                 docgen.model.generator_version,
-            }) catch {};
+            }));
             return 0;
         },
         .invalid => |err| {
@@ -197,7 +204,7 @@ fn run(arena: Allocator, io: Io, stdout: *Io.Writer, config: Config) u8 {
     Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = output }) catch |err|
         return fail(out_path, err);
 
-    stdout.print("wrote {s} ({d} symbols)\n", .{ out_path, document.symbols.len }) catch {};
+    bestEffortOutput(stdout.print("wrote {s} ({d} symbols)\n", .{ out_path, document.symbols.len }));
     return 0;
 }
 
