@@ -96,11 +96,10 @@ fn swapGuid(bytes: [16]u8) [16]u8 {
 
 fn formatGuid(a: std.mem.Allocator, raw: [16]u8) error{OutOfMemory}![]const u8 {
     const hex = std.fmt.bytesToHex(swapGuid(raw), .lower);
-    return std.fmt.allocPrint(a, "{s}-{s}-{s}-{s}-{s}", .{ hex[0..8], hex[8..12], hex[12..16], hex[16..20], hex[20..32] });
+    return a.print("{s}-{s}-{s}-{s}-{s}", .{ hex[0..8], hex[8..12], hex[12..16], hex[16..20], hex[20..32] });
 }
 
-
-const Read = union(enum) { table: Table, failure: Failure };
+pub const Read = union(enum) { table: Table, failure: Failure };
 const invalid_gpt: Failure = .{ .message = "invalid GPT geometry or checksum" };
 
 pub fn read(device: Device, a: std.mem.Allocator) error{OutOfMemory}!Read {
@@ -127,7 +126,7 @@ pub fn read(device: Device, a: std.mem.Allocator) error{OutOfMemory}!Read {
         if (overlaps(parts.items, value)) return .{ .failure = .{ .message = "DOS partition extents overlap" } };
         try parts.append(a, value);
     }
-    return .{ .table = .{ .label = "dos", .id = try std.fmt.allocPrint(a, "0x{x:0>8}", .{get(u32, sector, 440)}), .sector_size = @intCast(device.sector), .partitions = parts.items } };
+    return .{ .table = .{ .label = "dos", .id = try a.print("0x{x:0>8}", .{get(u32, sector, 440)}), .sector_size = @intCast(device.sector), .partitions = parts.items } };
 }
 
 fn readGpt(device: Device, a: std.mem.Allocator, header: []u8, sectors: u64) error{OutOfMemory}!Read {
@@ -189,8 +188,13 @@ fn readGpt(device: Device, a: std.mem.Allocator, header: []u8, sectors: u64) err
             try name.appendSlice(a, encoded[0..bytes]);
         }
         const part: Partition = .{
-            .index = @intCast(i + 1), .start = @intCast(start), .end = @intCast(end), .size = @intCast(end - start + 1),
-            .kind = try formatGuid(a, entry[0..16].*), .uuid = try formatGuid(a, uuid), .name = name.items,
+            .index = @intCast(i + 1),
+            .start = @intCast(start),
+            .end = @intCast(end),
+            .size = @intCast(end - start + 1),
+            .kind = try formatGuid(a, entry[0..16].*),
+            .uuid = try formatGuid(a, uuid),
+            .name = name.items,
         };
         try parts.append(a, part);
     }
@@ -241,8 +245,7 @@ fn writeWith(writer: anytype, a: std.mem.Allocator, sector_size: usize, bytes: u
     if (table.sector_size < 0 or sector_size < 512 or table.sector_size != sector_size or
         !std.math.isPowerOfTwo(sector_size) or bytes % sector_size != 0)
         return .{ .message = "table sector size does not match device geometry" };
-    const label: partition.Label = if (std.mem.eql(u8, table.label, "gpt")) .gpt else if (std.mem.eql(u8, table.label, "dos")) .dos else
-        return .{ .message = "partition-table label must be `dos` or `gpt`" };
+    const label: partition.Label = if (std.mem.eql(u8, table.label, "gpt")) .gpt else if (std.mem.eql(u8, table.label, "dos")) .dos else return .{ .message = "partition-table label must be `dos` or `gpt`" };
     const geometry = partition.Geometry{ .total_bytes = bytes, .sector_size = sector_size };
     const description = partition.Table{
         .label = label,
@@ -650,6 +653,18 @@ test "partition adapter actual owned regular file matches published GPT and DOS 
     try testing.expect((try write(device, testing.allocator, sampleGpt())) == null);
     try testing.expect(device.readAt(&bytes, 0) == null);
     try expectDigest(&bytes, "0f7a2959bf975bd2e17cfd1e317a2a9ce0afeb615ce173ead0ea2fab152fc865");
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const parsed = switch (try read(device, arena.allocator())) {
+        .table => |value| value,
+        .failure => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqualStrings("gpt", parsed.label);
+    try testing.expectEqualStrings(disk_id, parsed.id);
+    try testing.expectEqual(@as(usize, 2), parsed.partitions.len);
+    try testing.expectEqualStrings(part_id, parsed.partitions[0].uuid);
+    try testing.expectEqualStrings("root🚀", parsed.partitions[0].name);
+    try testing.expectEqualStrings("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", parsed.partitions[1].uuid);
     var invalid = sampleDos();
     invalid.id = "invalid";
     try expectMessage(try write(device, testing.allocator, invalid), "invalid DOS disk identifier");
@@ -658,4 +673,46 @@ test "partition adapter actual owned regular file matches published GPT and DOS 
     try testing.expect((try write(device, testing.allocator, sampleDos())) == null);
     try testing.expect(device.readAt(&bytes, 0) == null);
     try expectDigest(&bytes, "d07c801663604731f0b648336a8cd8c71c05932117e74411a6e02cf31104d5f9");
+    const parsed_dos = switch (try read(device, arena.allocator())) {
+        .table => |value| value,
+        .failure => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqualStrings("dos", parsed_dos.label);
+    try testing.expectEqualStrings("0x87654321", parsed_dos.id);
+    try testing.expectEqual(@as(usize, 1), parsed_dos.partitions.len);
+    try testing.expectEqual(@as(i64, 4), parsed_dos.partitions[0].index);
+    try testing.expectEqualStrings("83", parsed_dos.partitions[0].kind);
+}
+
+test "partition adapter replays every pinned ordinary regular-file oracle row" {
+    const oracle = @import("host_partitions_oracle.zig").Cases(Table);
+    var image: [131072]u8 = undefined;
+    var saved_gpt: [131072]u8 = undefined;
+    var have_gpt = false;
+    for (oracle.rows) |case| {
+        const fixture = image[0..case.size];
+        if (case.previous_gpt) {
+            try testing.expect(have_gpt);
+            @memcpy(fixture, saved_gpt[0..case.size]);
+        } else @memset(fixture, case.fill);
+        try expectDigest(fixture, case.input_sha256);
+        var writer = FakeWriter{ .image = fixture };
+        const failure = try writeWith(&writer, testing.allocator, 512, fixture.len, false, case.table);
+        if (std.mem.eql(u8, case.status, "ok")) {
+            testing.expect(failure == null) catch |err| {
+                std.debug.print("partition oracle {s} failure={any}\n", .{ case.name, failure });
+                return err;
+            };
+        } else {
+            try expectMessage(failure, case.status);
+        }
+        expectDigest(fixture, case.output_sha256) catch |err| {
+            std.debug.print("partition oracle {s}\n", .{case.name});
+            return err;
+        };
+        if (std.mem.eql(u8, case.name, "fixed-gpt")) {
+            @memcpy(&saved_gpt, fixture);
+            have_gpt = true;
+        }
+    }
 }
