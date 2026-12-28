@@ -239,7 +239,9 @@ fn refusalFrom(gpa: std.mem.Allocator, p: ir.Program, root: u32, seen: *std.Dyna
             },
             .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             .io_stdin_bytes, .process_script_path, .path_stream, .path_lines_open,
-            .test_stop, .test_timeout, .test_temp,
+            // Test temporary paths borrow the test root counter, and each
+            // worker creates its own path with its own Io.
+            .test_stop, .test_timeout,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
             .pure_call, .run_stream => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
@@ -2285,8 +2287,14 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const context = s.typeOf(args[0]) orelse return "test temporary context out of bounds";
             const view = s.table();
             if (!view.isRecord(context)) return "test temporary context is not a record";
-            const root = view.field(context, "temp_root") orelse return "test temporary context lacks temp_root";
-            if (view.desc(context).record[root].ty != .path) return "test temporary root is not a path";
+            // TestContext is structural (not a capability): require the full
+            // checked shape, even when only temp_root is used at runtime.
+            for ([_][]const u8{ "file", "core_dir", "temp_root", "xsh_bin" }) |name| {
+                const field = view.field(context, name) orelse return "test temporary context lacks a path field";
+                if (view.desc(context).record[field].ty != .path) return "test temporary context field is not a path";
+            }
+            const name = view.field(context, "name") orelse return "test temporary context lacks name";
+            if (view.desc(context).record[name].ty != .str) return "test temporary context name is not a string";
             if (args[1] != ir.none and !s.is(args[1], .str)) return "test temporary name is not a string";
             if (args[2] != ir.none and (inst.c != 2 or !s.is(args[2], .bytes))) return "test temporary contents are not bytes";
         },

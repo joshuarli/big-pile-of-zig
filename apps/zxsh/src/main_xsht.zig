@@ -2342,17 +2342,18 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
             const index = slot.running.?;
             queues[slot.file].active -= 1;
             const trace_size = if (run.coverage) |coverage| coverage.traceSize(files[slot.file].path) else 0;
-            if (readResult(run.arena, slot.channel, trace_size)) |result| {
+            if (readResult(run.arena, slot.channel, trace_size)) |received| {
                 slot.running = null;
+                var result = received;
+                if (result.verdict == .forced) {
+                    admitting = false;
+                    totals.forced = true;
+                    try retireForced(run, slot, cases[index].root.?, &result);
+                }
                 cases[index].result = result;
                 if (result.cleanup_failure.len != 0) {
                     admitting = false;
                     if (totals.cleanup_failure == null) totals.cleanup_failure = result.cleanup_failure;
-                }
-                if (result.verdict == .forced) {
-                    admitting = false;
-                    totals.forced = true;
-                    retire(run, slot);
                 }
             } else |_| cases[index].result = try lostResult(run, slot, cases[index].root.?);
         }
@@ -2453,6 +2454,69 @@ fn retire(run: Run, slot: *Slot) void {
     // deinit kills a worker that is still running.
     if (!busy) _ = child.wait(run.io, worker_grace) catch null;
     child.deinit(run.io);
+}
+
+/// A forced timeout can still have an evaluator working on its temporary
+/// directory. Only the parent can remove that root after the worker is reaped.
+fn retireForced(run: Run, slot: *Slot, root: []const u8, result: *TestResult) !void {
+    retire(run, slot);
+    if (!run.keep_temp) removeTestDirectory(run.io, root) catch |failure| {
+        const detail = fileErrorMessage(failure);
+        result.cleanup_failure = try std.fmt.allocPrint(run.arena, "cannot remove native test directory {s}: {s}", .{ root, detail });
+    };
+}
+
+test "forced native test cleanup waits for late worker writes" {
+    const testing = std.testing;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var output: std.Io.Writer.Allocating = .init(arena);
+    var environment: std.process.Environ.Map = .init(arena);
+    defer environment.deinit();
+    var run: Run = .{
+        .gpa = testing.allocator, .arena = arena, .io = testing.io,
+        .out = &output.writer, .err = &output.writer, .events = null,
+        .executable = "", .env = &environment, .xsh_bin = "", .temp_base = base,
+        .test_limit = null, .keep_temp = false, .stop_on_refusal = false, .run_nanos = 0,
+        .exact_ids = &.{},
+    };
+
+    // Simulate a worker that has reported forced timeout but has not yet
+    // terminated. A premature deletion makes it recreate the root; the
+    // independent done marker proves that the child reached its final write.
+    for ([_]bool{ false, true }) |keep| {
+        run.keep_temp = keep;
+        const name = if (keep) "preserved" else "removed";
+        const done_name = if (keep) "done-preserved" else "done-removed";
+        try tmp.dir.createDir(testing.io, name, .default_dir);
+        const root = try std.fs.path.join(arena, &.{ base, name });
+        const done = try std.fs.path.join(arena, &.{ base, done_name });
+        var slot: Slot = .{ .child = try process.Child.spawn(testing.allocator, testing.io, .{
+            .argv = &.{ "/bin/sh", "-c", "i=0; while [ -d \"$1\" ] && [ \"$i\" -lt 20 ]; do i=$((i+1)); sleep 0.005; done; mkdir -p \"$1\" && printf late > \"$1/marker\" && printf done > \"$2\"", "late-worker", root, done },
+            .stdin = .ignore, .stdout = .ignore, .stderr = .ignore,
+        }) };
+        defer retire(run, &slot);
+        var result: TestResult = .{ .verdict = .forced };
+        try retireForced(run, &slot, root, &result);
+        try testing.expectEqualStrings("", result.cleanup_failure);
+        try testing.expect(slot.child == null);
+        try testing.expectEqualStrings("done", try tmp.dir.readFileAlloc(testing.io, done_name, arena, .limited(8)));
+        if (keep) {
+            const marker = try std.fs.path.join(arena, &.{ name, "marker" });
+            try testing.expectEqualStrings("late", try tmp.dir.readFileAlloc(testing.io, marker, arena, .limited(8)));
+        } else try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, name, .{}));
+    }
+    run.keep_temp = false;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "not-a-directory", .data = "unrelated" });
+    var absent: Slot = .{};
+    var result: TestResult = .{ .verdict = .forced };
+    try retireForced(run, &absent, try std.fs.path.join(arena, &.{ base, "not-a-directory" }), &result);
+    try testing.expect(result.cleanup_failure.len != 0);
+    try testing.expectEqualStrings("unrelated", try tmp.dir.readFileAlloc(testing.io, "not-a-directory", arena, .limited(16)));
 }
 
 /// How long a worker may take to end once asked, before it is killed.
@@ -2729,7 +2793,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         }
         if (canceled_at) |at| {
             if (std.Io.Clock.Timestamp.untilNow(at, run.io).raw.nanoseconds >= 6 * std.time.ns_per_s) {
-                abandonTest(run, channel, temp_root, &clock, started);
+                abandonTest(run, channel, &clock, started);
             }
         }
         // A canceled sleep is retried so the live evaluator is never abandoned.
@@ -2797,19 +2861,17 @@ fn removeTestDirectory(io: std.Io, root: []const u8) !void {
 /// An evaluator blocked inside an OS operation cannot be joined safely. Once
 /// both cancellation grace periods have elapsed, report the timeout and end
 /// the worker without freeing memory still owned by that evaluator.
-fn abandonTest(run: Run, channel: std.c.fd_t, root: []const u8, clock: *zxsh.eval.TestClock, started: std.Io.Clock.Timestamp) noreturn {
+fn abandonTest(run: Run, channel: std.c.fd_t, clock: *zxsh.eval.TestClock, started: std.Io.Clock.Timestamp) noreturn {
     clock.stopWorkerGroups();
     const group = clock.owned_group.load(.acquire);
     if (group > 0) _ = std.c.kill(-group, .KILL);
-    // A failed report or cleanup must still end the worker.
+    // A failed report must still end the worker. The parent removes the
+    // test root, if requested, only after this process has ended.
     sendResult(std.heap.page_allocator, channel, .{
         .verdict = .forced,
         .limit_ns = @intCast(clock.limit().?.nanoseconds),
         .elapsed_ns = elapsedNanos(run.io, started),
     }) catch |e| std.log.err("cannot report forced timeout: {s}", .{@errorName(e)});
-    if (!run.keep_temp) removeTestDirectory(run.io, root) catch |e| {
-        std.log.err("cannot remove test temporary directory {s}: {s}", .{ root, @errorName(e) });
-    };
     std.c._exit(1);
 }
 

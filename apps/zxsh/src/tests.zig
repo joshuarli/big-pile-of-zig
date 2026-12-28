@@ -22613,6 +22613,57 @@ test "the verifier rejects host calls without complete failure spans" {
     }
 }
 
+test "the verifier retains structural checks for worker test temporaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\test temporary { |ctx|
+        \\  let partial = {temp_root: ctx.temp_root}
+        \\  let name = "name"
+        \\  let path = test.temp_path(ctx, name)
+        \\  assert partial.temp_root != path
+        \\}
+        \\
+    );
+    const index: u32 = for (program.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+    try testing.expect(try verify.workerCode(arena, program, index));
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.code[changed.find(index, .test_temp)].c = 3;
+        try expectRejected(arena, changed.program(), "bad test temporary operation");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[0] = args[1];
+        try expectRejected(arena, changed.program(), "test temporary context is not a record");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[0] = changed.code[changed.find(index, .record_new)].a;
+        try expectRejected(arena, changed.program(), "test temporary context lacks a path field");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[1] = args[0];
+        try expectRejected(arena, changed.program(), "test temporary name is not a string");
+    }
+    const denied = try prepared(arena, "test stopped { |ctx| test.timeout(ctx, 1s) }\n");
+    const stopped: u32 = for (denied.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    try testing.expect(!try verify.workerCode(arena, denied, stopped));
+}
+
 test "the verifier checks process wait_timeout and signal operand and payload shapes" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

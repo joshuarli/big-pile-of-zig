@@ -1982,6 +1982,41 @@ test "error annotations release on allocation failure and transfer" {
     try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
 }
 
+test "worker temporary paths and result transfer clean up on allocation failure" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var arena_state: std.heap.ArenaAllocator = .init(heap);
+            defer arena_state.deinit();
+            var parent: Machine = .{ .arena = arena_state.allocator(), .heap = heap, .host = undefined, .p = undefined };
+            defer if (parent.spare_success) |box| heap.destroy(box);
+            var worker_arena: std.heap.ArenaAllocator = .init(heap);
+            defer worker_arena.deinit();
+            var worker: Machine = .{ .arena = worker_arena.allocator(), .heap = heap, .host = undefined, .p = undefined, .cwd = "/test/root", .shared_temp_paths = parent.tempPathCounter() };
+            defer if (worker.spare_success) |box| heap.destroy(box);
+
+            // Native TestContext is a record, whose borrowed path is copied
+            // into the worker. Exercise transfer, logical and host path
+            // allocation, result boxing and export independently of threads.
+            const names = [_]ir.types.Field{.{ .name = "temp_root", .ty = .path }};
+            var values = [_]Slot{.{ .path = .{ .bytes = "relative", .obj = null } }};
+            var context: RecordObj = .{ .refs = 1, .names = &names, .values = &values };
+            const copied = try worker.transferSlot(.{ .record = &context }, 0);
+            defer worker.release(copied);
+            const logical = try worker.scriptPath(copied.record.values[0].path.bytes, "same/name");
+            const absolute = try worker.hostPath(worker.arena, logical);
+            try std.testing.expectEqualStrings("relative/same_name-1", logical);
+            try std.testing.expectEqualStrings("/test/root/relative/same_name-1", absolute);
+            const boxed = try worker.successValue(try worker.ownPath(try heap.dupe(u8, logical)));
+            defer worker.release(boxed);
+            const exported = try parent.transferSlot(boxed, 0);
+            defer parent.release(exported);
+            try std.testing.expectEqualStrings(logical, exported.result_ok.?.value.path.bytes);
+            try std.testing.expect(exported.result_ok.?.value.path.bytes.ptr != boxed.result_ok.?.value.path.bytes.ptr);
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
+}
+
 test "command and status retain their runtime identities" {
     const testing = std.testing;
     var program: ir.Program = undefined;
@@ -31276,19 +31311,26 @@ const Machine = struct {
 
     fn testTemp(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
+        if (s[ops[0]] != .record) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "test temporary context is not a record", .span = inst.span } });
         const context = s[ops[0]].record;
         const root_index = for (context.names, 0..) |field, i| {
             if (std.mem.eql(u8, field.name, "temp_root")) break i;
         } else return self.fail(.{ .runtime_error = .{ .kind = "missing-field", .message = "missing `temp_root`", .span = inst.span } });
+        if (context.values[root_index] != .path) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "test temporary root is not a path", .span = inst.span } });
         const root = context.values[root_index].path.bytes;
         const name = if (ops[1] == ir.none) "" else s[ops[1]].str.bytes;
         const path = try self.scriptPath(root, name);
+        // The returned path is logical; filesystem effects must use the
+        // evaluator's cwd, including when a worker receives a relative root.
         if (inst.c == 1) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
+            const absolute = try self.hostPath(self.arena, path);
+            std.Io.Dir.cwd().createDirPath(self.host.io, absolute) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         } else if (inst.c == 2) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, root) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
+            const absolute = try self.hostPath(self.arena, path);
+            const parent = try self.hostPath(self.arena, root);
+            std.Io.Dir.cwd().createDirPath(self.host.io, parent) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
             const contents = if (ops[2] == ir.none) "" else s[ops[2]].bytes.bytes;
-            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
+            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = absolute, .data = contents }) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         }
         try self.storeFallibleValue(s, inst.a, try self.ownPath(try self.heap.dupe(u8, path)));
     }
