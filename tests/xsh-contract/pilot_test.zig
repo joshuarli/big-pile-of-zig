@@ -159,7 +159,7 @@ test "qualification registry names every case origin and records aggregate cover
     defer arena.deinit();
     const alloc = arena.allocator();
     const rows = try parseRegistry(alloc);
-    try testing.expectEqual(@as(usize, 156), rows.len);
+    try testing.expectEqual(@as(usize, 157), rows.len);
 
     var expected_rows: usize = 0;
     var fixture_rows: usize = 0;
@@ -182,8 +182,8 @@ test "qualification registry names every case origin and records aggregate cover
         try testing.expect(nested);
     }
     try testing.expectEqual(@as(usize, 11), fixture_rows);
-    try testing.expectEqual(@as(usize, 145), behavior_rows);
-    try testing.expectEqual(@as(usize, 145), required_rows);
+    try testing.expectEqual(@as(usize, 146), behavior_rows);
+    try testing.expectEqual(@as(usize, 146), required_rows);
 
     const cases = try contract.loadAll(alloc, testing.io, ".");
     try testing.expectEqual(@as(usize, 150), cases.len);

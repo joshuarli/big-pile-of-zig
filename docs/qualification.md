@@ -63,7 +63,7 @@ native-crypto sign-off.
   case whose capability is absent is `unavailable` and fails the readiness
   profile; a supplementary case is `skipped-capability`.
 - `profile` is `required` for behavior coverage and `supplementary` for
-  fixture-only recordings. There are 156 cases: 145 required behavior cases
+  fixture-only recordings. There are 157 cases: 146 required behavior cases
   and 11 supplementary fixture cases.
 
 `./zig build test-xsh-contract` asserts the registry covers every case, that
