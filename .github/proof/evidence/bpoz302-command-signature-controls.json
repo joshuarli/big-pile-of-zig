@@ -1,0 +1,136 @@
+{
+  "schema": "bpoz302-command-signature-discriminator/1",
+  "provenance": {
+    "observedCandidate": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+    "observedPartition": "740d9ffe5b2155c60d6aba624c43b7a739c43bc7",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "referenceTestPath": "tests/xsh/lint-command-signature.xsh",
+    "referenceTestBlob": "fd6203ef60337b57c49aa943fdc23b3f05798050",
+    "note": "Expected fields below are transcribed from the pinned reference test's own assertion contract, not fresh observations. Cases are checker/linter inputs only; never execute run commands."
+  },
+  "commands": [
+    [
+      "check",
+      "{absolute}/command.xsh"
+    ],
+    [
+      "lint",
+      "--only",
+      "lint.command-signature,lint.command-signature-advisory",
+      "{absolute}/command.xsh"
+    ],
+    [
+      "lint",
+      "--fix",
+      "--only",
+      "lint.command-signature,lint.command-signature-advisory",
+      "{absolute}/command.xsh"
+    ]
+  ],
+  "requirements": [
+    "Check returns 0 and does not run the command.",
+    "Lint and lint --fix return asserted status, diagnostic headers, labels and source coordinates; no fixes suggested, source and config SHA unchanged.",
+    "Run from isolated case directory with absolute source argument; archive raw stderr/stdout/status and fixture hashes. Normalize only actual case-root prefix and summary timing in parity comparison."
+  ],
+  "cases": [
+    {
+      "id": "valid",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  -c\n  -t\n  -z\n  --binary\n  --check\n  --tag\n  --text\n  --zero\n  --quiet\n  --status\n  --strict\n  --warn\n  --ignore-missing\n",
+      "source": "proc main() {\n  run sha256sum -bc --quiet --check -- --not-a-flag\n}\n",
+      "status": 0,
+      "headers": [],
+      "labels": [],
+      "locations": []
+    },
+    {
+      "id": "complete-typo",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  -c\n  -t\n  -z\n  --binary\n  --check\n  --tag\n  --text\n  --zero\n  --quiet\n  --status\n  --strict\n  --warn\n  --ignore-missing\n",
+      "source": "proc main() {\n  run sha256sum --quite file\n}\n",
+      "status": 1,
+      "headers": [
+        "err[lint.command-signature]: `sha256sum` has no listed flag `--quite`"
+      ],
+      "labels": [
+        "^^^^^^^ version 9.5 has no such flag"
+      ],
+      "locations": [
+        "command.xsh:2:17"
+      ]
+    },
+    {
+      "id": "partial",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = false\nflags = -b\n  -c\n  -t\n  -z\n  --binary\n  --check\n  --tag\n  --text\n  --zero\n  --quiet\n  --status\n  --strict\n  --warn\n  --ignore-missing\n",
+      "source": "proc main() {\n  run sha256sum --anything -q\n}\n",
+      "status": 1,
+      "headers": [
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--anything`",
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `-q`"
+      ],
+      "labels": [
+        "^^^^^^^^^^ the signature is partial",
+        "^^ the signature is partial"
+      ],
+      "locations": [
+        "command.xsh:2:17",
+        "command.xsh:2:28"
+      ]
+    },
+    {
+      "id": "version-drift",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.6\ncomplete = true\nflags = -b\n  -c\n  -t\n  -z\n  --binary\n  --check\n  --tag\n  --text\n  --zero\n  --quiet\n  --status\n  --strict\n  --warn\n  --ignore-missing\n",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "status": 1,
+      "headers": [
+        "warn[lint.command-signature-advisory]: `sha256sum` has no listed flag `--quite`"
+      ],
+      "labels": [
+        "^^^^^^^ the signature was reviewed for version 9.5 but version 9.6 is pinned"
+      ],
+      "locations": [
+        "command.xsh:2:17"
+      ]
+    },
+    {
+      "id": "absent-tool",
+      "config": "[command-signature.xsh-46-absent-tool]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\nflags = -b\n  -c\n  -t\n  -z\n  --binary\n  --check\n  --tag\n  --text\n  --zero\n  --quiet\n  --status\n  --strict\n  --warn\n  --ignore-missing\n",
+      "source": "proc main() {\n  run xsh-46-absent-tool --bad\n}\n",
+      "status": 1,
+      "headers": [
+        "err[lint.command-signature]: `xsh-46-absent-tool` has no listed flag `--bad`"
+      ],
+      "labels": [
+        "^^^^^ version 1 has no such flag"
+      ],
+      "locations": [
+        "command.xsh:2:26"
+      ]
+    },
+    {
+      "id": "no-config",
+      "config": "",
+      "source": "proc main() {\n  run sha256sum --quite\n}\n",
+      "status": 0,
+      "headers": [],
+      "labels": [],
+      "locations": []
+    },
+    {
+      "id": "dynamic",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  -c\n  -t\n  -z\n  --binary\n  --check\n  --tag\n  --text\n  --zero\n  --quiet\n  --status\n  --strict\n  --warn\n  --ignore-missing\n",
+      "source": "proc probe(tool: Str, command: List[Str], extra: List[Str]) {\n  run @command --bogus\n  run sha256sum @extra --bogus\n  run sha256sum (tool) --bogus\n  run other --bogus\n}\nproc main() {}\n",
+      "status": 0,
+      "headers": [],
+      "labels": [],
+      "locations": []
+    },
+    {
+      "id": "value-flags",
+      "config": "[command-signature.sha256sum]\nreviewed-version = 9.5\npinned-version = 9.5\ncomplete = true\nflags = -b\n  -c\n  -t\n  -z\n  --binary\n  --check\n  --tag\n  --text\n  --zero\n  --quiet\n  --status\n  --strict\n  --warn\n  --ignore-missing\nvalue-flags = -o\n  --output\n",
+      "source": "proc main() {\n  run sha256sum -o -weird --output=-weird --output -weird -bo -weird file\n}\n",
+      "status": 0,
+      "headers": [],
+      "labels": [],
+      "locations": []
+    }
+  ]
+}
