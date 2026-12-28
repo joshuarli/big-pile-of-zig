@@ -1,0 +1,74 @@
+=== S1 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen success
+   +- compile exe docgen fast native success 37s MaxRSS:515M
+
+wall=211.601 user=197.220 sys=14.637
+300ea18d823db514669f8bf98f639bc28ad17f24c76027c6fbeeb1644978b015  /tmp/bpoz-182-probe/stable-out/bin/docgen
+=== S2 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen cached
+   +- compile exe docgen fast native cached 11ms MaxRSS:31M
+
+wall=2.682 user=0.473 sys=1.693
+300ea18d823db514669f8bf98f639bc28ad17f24c76027c6fbeeb1644978b015  /tmp/bpoz-182-probe/stable-out/bin/docgen
+=== S3 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen cached
+   +- compile exe docgen fast native cached 12ms MaxRSS:31M
+
+wall=0.945 user=0.567 sys=0.370
+300ea18d823db514669f8bf98f639bc28ad17f24c76027c6fbeeb1644978b015  /tmp/bpoz-182-probe/stable-out/bin/docgen
+=== S4 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen cached
+   +- compile exe docgen fast native cached 10ms MaxRSS:31M
+
+wall=0.875 user=0.524 sys=0.340
+300ea18d823db514669f8bf98f639bc28ad17f24c76027c6fbeeb1644978b015  /tmp/bpoz-182-probe/stable-out/bin/docgen
+=== S5 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen cached
+   +- compile exe docgen fast native cached 8ms MaxRSS:31M
+
+wall=1.173 user=0.720 sys=0.451
+300ea18d823db514669f8bf98f639bc28ad17f24c76027c6fbeeb1644978b015  /tmp/bpoz-182-probe/stable-out/bin/docgen
+=== S6 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen success
+   +- compile exe docgen fast native success 34s MaxRSS:483M
+
+wall=35.385 user=31.153 sys=4.111
+3e0265b6ec57ba6fa5f40d5638f5c33fc7f4ee5ba852bf489b6bf131faa0b083  /tmp/bpoz-182-probe/stable-out/bin/docgen
+docgen 0.0.1
+=== S7 ===
+Build Summary: 3/3 steps succeeded
+install success
++- install docgen success
+   +- compile exe docgen fast native success 31s MaxRSS:475M
+
+wall=32.460 user=28.937 sys=3.013
+300ea18d823db514669f8bf98f639bc28ad17f24c76027c6fbeeb1644978b015  /tmp/bpoz-182-probe/stable-out/bin/docgen
+docgen 0.0.0
+=== S6 first setup error ===
+error: failed to open "tools/docgen/../../libs/cli": FileNotFound
+error: configure command exited with code 1: /tmp/bpoz-182-probe/stable-local/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/109e2009b0700000103eab9d3a1006a2/configurer --zig /workspace/scratch/6e35abd95a32/fx-release-105cf1a/tools/zig-0.17.1-x86_64-unknown-linux-musl/bin/zig --build-root tools/docgen -Doptimize=ReleaseFast
+wall=3.208 user=3.700 sys=2.031
+=== exact edit ===
+--- /tmp/bpoz-182-probe/A/tools/docgen/src/model.zig	2026-12-27 19:32:11.000000000 -0800
++++ /tmp/bpoz-182-probe/C/tools/docgen/src/model.zig	2026-12-27 20:14:26.035295409 -0800
+@@ -10,7 +10,7 @@
+ /// Name of the tool recorded in `Document.generator`.
+ pub const generator_name = "docgen";
+ /// Mirrors `.version` in `build.zig.zon`.
+-pub const generator_version = "0.0.0";
++pub const generator_version = "0.0.1";
+ 
+ pub const Format = enum {
+     html,
