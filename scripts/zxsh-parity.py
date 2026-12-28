@@ -481,6 +481,7 @@ DEV_FIXTURES = {
     TEST_CHECK_FRESH: (
         'formal/scripts/check-fresh.xsh',
         'formal/scripts/check-sandbox.xsh',
+        'formal/coverage.json',
         'formal/lakefile.toml',
         'formal/lean-toolchain',
         'formal/Xsh.lean',
@@ -509,7 +510,9 @@ DEV_FIXTURES = {
         'bench/consolidation/xsh/json.xsh',
         'dev/performance/focused_driver.xsh',
         'dev/performance/focused.xsh'),
-    'dev/tests/test-performance-par-map.xsh': ('dev/performance/par_map/artifact-hashes.xsh',),
+    'dev/tests/test-performance-par-map.xsh': (
+        'dev/performance/par_map/artifact-hashes.xsh',
+        'dev/performance/par_map/setup-one.xsh', 'dev/performance/par_map/setup-many.xsh'),
     'dev/tests/test-performance-workloads.xsh': (
         'bench/stdlib-port/cold_trivial.xsh',
         'bench/stdlib-port/cold_template.xsh',
@@ -671,9 +674,22 @@ class TargetTree:
                         break
         if staged and config is not None:
             staged[config] = self.read(config)
-        return staged
+        return self.with_test_roots(staged)
+
+    def with_test_roots(self, staged: dict[str, Staged]) -> dict[str, Staged]:
+        """xsht test refuses a project whose `test_roots` name a directory
+        that does not exist, so the ones of a staged tree config are staged
+        empty."""
+        config = staged.get('xsht-config.ini')
+        if not isinstance(config, bytes) or 'xsht-config.ini' not in self.paths:
+            return staged
+        roots = config_list(config.decode('utf-8'), 'test_roots')
+        return {**{root: Directory() for root in roots if f'{root}/' in self.directories}, **staged}
 
     def native_files(self, entry: str) -> dict[str, Staged]:
+        return self.with_test_roots(self.native_closure(entry))
+
+    def native_closure(self, entry: str) -> dict[str, Staged]:
         """The native test, its imports, and the fixtures their path literals
         name. TestContext paths resolve relative to the original test file."""
         if entry not in self.paths:
@@ -695,7 +711,7 @@ class TargetTree:
                           or (posixpath.dirname(path) == 'bench/codemode/harness_xsh' and path.endswith('.xsh')))
         if entry in (TEST_ORCHESTRATION, TEST_LUNA_QUEUE):
             staged.update((path, self.staged(path)) for path in self.paths
-                          if path.startswith('bench/codemode/tasks/dev/')
+                          if path.startswith(('bench/codemode/tasks/dev/', 'bench/codemode/tasks/pre/'))
                           or (posixpath.dirname(path) == 'bench/codemode/contexts' and path.endswith('.md')))
         if entry == TEST_FROZEN_WITNESSES:
             corpus = self.read('dev/performance/corpus/frozen_witness_corpus.xsh') or b''
@@ -864,7 +880,11 @@ def local_tree() -> LocalTree:
 
 @cache
 def module_path(config: str) -> tuple[str, ...]:
-    """The `module_path` entries of a config's top section: one value, then
+    return config_list(config, 'module_path')
+
+
+def config_list(config: str, name: str) -> tuple[str, ...]:
+    """The entries of `name` in a config's top section: one value, then
     indented continuation lines."""
     entries: list[str] = []
     collecting = False
@@ -876,7 +896,7 @@ def module_path(config: str) -> tuple[str, ...]:
             continue
         collecting = False
         key, separator, value = line.partition('=')
-        if separator and key.strip() == 'module_path':
+        if separator and key.strip() == name:
             collecting = True
             if value.strip():
                 entries.append(value.strip())
@@ -1766,6 +1786,9 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
 
 TESTS = APP / 'compat' / 'inventory' / 'tests.tsv'
 NATIVE_TIMEOUT = 120.0
+# Files that need more on four cores, where the reference itself is near the limit. At XSH b2930301 the
+# gates' tests start several hundred commands: 80 seconds for the reference.
+NATIVE_FILE_TIMEOUTS = {TEST_GATES: 360.0}
 NATIVE_REFERENCE_TIMEOUT = 15 * 60.0
 
 
@@ -2033,7 +2056,7 @@ CARGO_MUSL_UNAVAILABLE = 'staged PATH lacks x86_64-linux-musl-gcc for the Linux 
 # must match on every host that has IPv6.
 IPV6_SOCKET_REFUSED = 'linux-socket: Address family not supported by protocol (os error 97)'
 IPV6_CASES = {
-    'core/tests/test-nc.xsh::test_nc_connects_over_ipv6_loopback': 'no IPv6 loopback in this network namespace',
+    'core/tests/test-nc.xsh::test_nc_connects_over_ipv6_loopback': 'IPv6 TCP socket family is unavailable',
     'core/tests/test-ping.xsh::test_ping_reports_replies_over_ipv6': 'ICMP datagram sockets are not permitted for this group',
     'core/tests/test-tracepath.xsh::test_tracepath_discovers_the_ipv6_loopback_mtu':
         'requires a UDP socket for the requested address family',
@@ -2074,6 +2097,24 @@ def proc_modules_unavailable() -> bool:
     return not Path('/proc/modules').exists()
 
 
+# They expect cksum to use AVX-512 wherever the CPU has it, but its CRC needs VPCLMULQDQ too.
+CKSUM_AVX512_CASES = {
+    f'core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_{name}': 'cksum: avx512 support not detected'
+    for name in ('flag', 'with_glibc_tunables')
+}
+CKSUM_AVX512_UNAVAILABLE = 'the CPU has AVX-512 without VPCLMULQDQ, so this case was not measured'
+
+
+@cache
+def cksum_avx512_unavailable() -> bool:
+    try:
+        lines = Path('/proc/cpuinfo').read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return False
+    flags = next((line.split() for line in lines if line.startswith('flags')), [])
+    return 'avx512f' in flags and 'vpclmulqdq' not in flags
+
+
 def cargo_musl_unavailable() -> bool:
     return shutil.which('x86_64-linux-musl-gcc', path=SYSTEM_PATH) is None
 
@@ -2098,7 +2139,8 @@ def mountpoint_show_unavailable() -> bool:
 def unmeasured_reason(case_id: str) -> str:
     """Why a host that lacks a kernel feature cannot measure this case."""
     for cases, reason in ((IPV6_CASES, IPV6_UNAVAILABLE), (PROC_MODULES_CASES, PROC_MODULES_UNAVAILABLE),
-                          (MOUNTPOINT_SHOW_FAILURES, MOUNTPOINT_SHOW_UNAVAILABLE)):
+                          (MOUNTPOINT_SHOW_FAILURES, MOUNTPOINT_SHOW_UNAVAILABLE),
+                          (CKSUM_AVX512_CASES, CKSUM_AVX512_UNAVAILABLE)):
         if case_id in cases:
             return reason
     return ''
@@ -2107,7 +2149,8 @@ def unmeasured_reason(case_id: str) -> str:
 def unmeasured_detail(case_id: str) -> str:
     """The message this case stops at on this host, or '' where it can run."""
     for cases, unavailable in ((IPV6_CASES, ipv6_unavailable), (PROC_MODULES_CASES, proc_modules_unavailable),
-                               (MOUNTPOINT_SHOW_FAILURES, mountpoint_show_unavailable)):
+                               (MOUNTPOINT_SHOW_FAILURES, mountpoint_show_unavailable),
+                               (CKSUM_AVX512_CASES, cksum_avx512_unavailable)):
         if case_id in cases:
             return cases[case_id] if unavailable() else ''
     return ''
@@ -2306,6 +2349,7 @@ def recorded_failure_controls() -> tuple[int, int]:
             fixture_checks += 1
     for name, case_id, detail in [(name, *item) for name, cases in (
             ('ipv6', IPV6_CASES), ('proc_modules', PROC_MODULES_CASES), ('mountpoint_show', MOUNTPOINT_SHOW_FAILURES),
+            ('cksum_avx512', CKSUM_AVX512_CASES),
     ) for item in cases.items()]:
         outcome = 'skipped' if name == 'ipv6' and detail != IPV6_SOCKET_REFUSED else 'failed'
         refused = {'outcome': outcome, 'reason': {'detail': detail}}
@@ -2510,7 +2554,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         base = native_file_dir(run_dir, path, path.replace('/', '__')) if scope.platform == LINUX else run_dir / path.replace('/', '__')
         files = tree.native_files(path)
         missing = missing_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
-        run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
+        run = observe_native_file(reference, path, files, base, tools, NATIVE_FILE_TIMEOUTS.get(path, NATIVE_TIMEOUT))
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         candidate_events = finished_cases(base / 'events.jsonl')

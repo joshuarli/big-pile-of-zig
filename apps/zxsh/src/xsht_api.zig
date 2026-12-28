@@ -18,7 +18,7 @@ const Item = struct {
     example: ?Str,
     tags: []const Str,
     signatures: []const Str,
-    variants: []const struct { name: Str, summary: Str } = &.{},
+    variants: []const struct { name: Str, payload: ?Str = null, summary: Str } = &.{},
 
     fn contains(self: Item, term: Str) bool {
         for ([_]Str{ self.id, self.summary, self.contract }) |field| {
@@ -37,6 +37,7 @@ const Item = struct {
         if (self.variants.len != 0) try out.print("variants: {d}\n", .{self.variants.len});
         for (self.variants) |variant| {
             try out.print("variant: {s}\n", .{variant.name});
+            if (variant.payload) |payload| try out.print("variant-payload: {s}\n", .{payload});
             if (variant.summary.len != 0) try out.print("variant-purpose: {s}\n", .{variant.summary});
         }
         if (self.tags.len != 0) try list(out, "tags", self.tags);

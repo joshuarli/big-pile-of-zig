@@ -34,7 +34,7 @@ pub fn prepareForFix(arena: std.mem.Allocator, io: std.Io, env: *const std.proce
             try err.print("xsht: {s}\n", .{message});
             return null;
         },
-        .loaded => |loaded| return .{ .loaded = loaded, .prepared = try zxsh.prepareLoadedAnalyzed(arena, loaded, .lint, analysis) },
+        .loaded => |loaded| return .{ .loaded = loaded, .prepared = try zxsh.prepareImporting(arena, io, env, cwd, loaded, .lint, analysis) },
     }
 }
 
@@ -61,7 +61,7 @@ fn rewriteModules(arena: std.mem.Allocator, graph: zxsh.loader.Loaded, edits: []
         while (next < edits.len and edits[next].span.start <= range.end) : (next += 1) {
             const span = &edits[next].span;
             if (span.start == range.end and span.end > range.end) break;
-            if (file.embedded_template or span.start < range.start or span.end > range.end or span.end < span.start) return null;
+            if (file.embedded != null or span.start < range.start or span.end > range.end or span.end < span.start) return null;
             span.start -= range.start;
             span.end -= range.start;
         }
@@ -341,7 +341,7 @@ test "checked lint preserves a declined pattern test after fixing another findin
         \\let selected = match result {
         \\  # Keep this rationale with the success arm.
         \\  Ok(_) => true,
-        \\  else => false,
+        \\  else => false
         \\}
         \\print $count
         \\

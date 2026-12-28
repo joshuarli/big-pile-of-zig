@@ -106,6 +106,10 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
     return runScriptInner(argv_source, env, gpa, faked);
 }
 
+/// Pool workers only make system calls. How many of them start varies from run to run, and a limit on
+/// address space (`ulimit -v`) counts their stacks in full, so what one takes has to be small.
+const pool_stack = 1024 * 1024;
+
 noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator, faked: bool) !u8 {
     installShutdownHandlers();
     const stdin_closed = try descriptorClosed(0);
@@ -114,7 +118,7 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
     if (stdout_absent and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 1) return error.Unexpected;
     const stderr_closed = try descriptorClosed(2);
     if (stderr_closed and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 2) return error.Unexpected;
-    const runtime = if (lowDescriptorLimit()) null else try zio.Runtime.init(gpa, .{});
+    const runtime = if (lowDescriptorLimit()) null else try zio.Runtime.init(gpa, .{ .thread_pool = .{ .stack_size = pool_stack } });
     defer if (runtime) |rt| rt.deinit();
     var threaded: std.Io.Threaded = if (runtime == null) .init(gpa, .{ .argv0 = .init(argv_source) }) else undefined;
     defer if (runtime == null) threaded.deinit();

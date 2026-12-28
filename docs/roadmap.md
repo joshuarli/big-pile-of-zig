@@ -735,7 +735,7 @@ invoking PATH and recorded with its version in the receipt. A missing tool
 fails a paired case or witness. A native file or frontier row that needs it
 fails the run when it would otherwise score a difference.
 
-The native runner gives each file 120 seconds and kills the test session,
+The native runner gives each file 120 seconds (`dev/tests/test-gates.xsh` 360) and kills the test session,
 including nested process groups, if the watchdog fires. It then times the
 pinned Rust `xsht test` on the same staged file with a 15-minute watchdog.
 If Rust completes in at least 60 seconds, the runner retries the candidate

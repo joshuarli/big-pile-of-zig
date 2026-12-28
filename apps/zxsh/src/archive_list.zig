@@ -64,6 +64,8 @@ pub const Error = error{ OutOfMemory, Failed };
 
 const block = 512;
 const max_extension: u64 = 1 << 20;
+/// A pair takes at least four bytes of a sparse map.
+const max_extents: usize = max_extension / 4;
 const cpio_header = 110;
 const max_cpio_name: u64 = 1 << 16;
 const max_link: u64 = 1 << 16;
@@ -102,6 +104,22 @@ pub const Listing = struct {
     zip: ?ZipState = null,
     zip_body: ?*ZipBody = null,
     cpio_check: ?CpioCheck = null,
+    /// Members' bodies are read, not only listed: a sparse member keeps its extents, and its
+    /// stored size is held to the entry limit until the body expands it.
+    bodies: bool = false,
+    sparse: ?Sparse = null,
+
+    /// The body of a GNU sparse member: the data between its holes.
+    const Sparse = struct {
+        logical: u64,
+        /// The data the map has placed so far.
+        data: u64 = 0,
+        end: u64 = 0,
+        extents: std.ArrayList(Extent) = .empty,
+        charged: u64 = 0,
+    };
+
+    const Extent = struct { start: u64, end: u64 };
 
     const ZipBody = struct {
         contents: zip.Archive.Contents,
@@ -120,6 +138,7 @@ pub const Listing = struct {
 
     pub fn deinit(self: *Listing) void {
         self.closeZipBody();
+        self.dropSparse();
         if (self.decoder) |*decoder| decoder.deinit();
         if (self.compressed_file) |file| self.gpa.destroy(file);
         if (self.zip) |*state| state.archive.deinit();
@@ -228,6 +247,25 @@ pub const Listing = struct {
             }
         }
         return count;
+    }
+
+    /// The extents of the sparse member's stored data, once its logical size and holes are
+    /// admitted; null when the member is not sparse. `readBody` reads that data in order.
+    pub fn openSparse(self: *Listing) Error!?[]const Extent {
+        const sparse = if (self.sparse) |*sparse| sparse else return null;
+        try self.declareEntrySize(sparse.logical);
+        if (std.math.cast(i64, sparse.logical) == null) return self.failText(.Limit, null, "sparse file size exceeds the host file offset range", .{});
+        // Reading meters only the stored bytes.
+        self.output +|= sparse.logical - self.remaining;
+        if (self.output > self.limits.total_output) return self.failText(.Limit, null, "decoded output exceeds {d} bytes", .{self.limits.total_output});
+        return sparse.extents.items;
+    }
+
+    fn dropSparse(self: *Listing) void {
+        const sparse = if (self.sparse) |*sparse| sparse else return;
+        sparse.extents.deinit(self.gpa);
+        self.index -= sparse.charged;
+        self.sparse = null;
     }
 
     fn readZipBody(self: *Listing, out: []u8) Error!usize {
@@ -521,6 +559,7 @@ pub const Listing = struct {
     }
 
     fn nextTar(self: *Listing) Error!?Meta {
+        self.dropSparse();
         try self.skipBody();
         if (self.ended) return null;
         const meta = (try self.tarMeta()) orelse {
@@ -530,9 +569,9 @@ pub const Listing = struct {
         try self.countEntry();
         try self.chargeIndex(indexBytes(meta));
         const size = meta.size orelse 0;
-        try self.declareEntrySize(size);
-        self.remaining = size;
-        self.padding = tarPadding(size);
+        if (!self.bodies or self.sparse == null) try self.declareEntrySize(size);
+        self.remaining = if (self.sparse) |sparse| sparse.data else size;
+        self.padding = tarPadding(self.remaining);
         return meta;
     }
 
@@ -565,7 +604,14 @@ pub const Listing = struct {
         uid: ?u64 = null,
         gid: ?u64 = null,
         mtime: ?i64 = null,
-        sparse: bool = false,
+        sparse: ?PaxSparse = null,
+    };
+
+    const PaxSparse = struct {
+        major_one: bool = false,
+        minor_zero: bool = false,
+        name: ?[]const u8 = null,
+        real_size: ?[]const u8 = null,
     };
 
     fn tarMeta(self: *Listing) Error!?Meta {
@@ -613,10 +659,156 @@ pub const Listing = struct {
                 },
                 else => {},
             }
-            const pax: Pax = if (has_pax) try self.parsePax(self.pax.items) else .{};
+            var pax: Pax = if (has_pax) try self.parsePax(self.pax.items) else .{};
+            self.readSparse(&header, pax.size orelse size, &pax) catch |err| {
+                if (err == error.Failed) self.failure.offset = offset;
+                return err;
+            };
             const entry = try self.tarEntry(&header, size, if (has_long_name) untilNul(self.long_name.items) else null, if (has_long_link) untilNul(self.long_link.items) else null, pax, offset);
             return entry;
         }
+    }
+
+    /// Reads the map of a sparse member, which precedes its data. Even a skipped member needs a
+    /// valid one, since the map says where the next header is.
+    fn readSparse(self: *Listing, header: *const [block]u8, stored: u64, pax: *Pax) Error!void {
+        if (header[156] == 'S') {
+            if (self.bodies) try self.declareEntrySize(stored);
+            return self.readOldSparse(header, stored);
+        }
+        const sparse = pax.sparse orelse return;
+        if (!sparse.major_one or !sparse.minor_zero) return self.failText(.Unsupported, null, "only GNU sparse PAX 1.0 tar metadata is supported", .{});
+        if (header[156] != 0 and header[156] != '0') return self.failText(.Corrupt, null, "GNU sparse PAX 1.0 member is not a file", .{});
+        const name = sparse.name orelse return self.failText(.Corrupt, null, "GNU sparse PAX 1.0 header is missing its original name", .{});
+        const real_size = sparse.real_size orelse return self.failText(.Corrupt, null, "GNU sparse PAX 1.0 header is missing its logical size", .{});
+        self.sparse = .{ .logical = try self.paxUnsigned(real_size, "GNU sparse logical size") };
+        if (self.bodies) try self.declareEntrySize(stored);
+        try self.readPaxSparseMap(stored);
+        pax.path = name;
+    }
+
+    /// The sparse table of an old GNU header, or of an extension block: 24-byte pairs of an
+    /// offset and a length, a flag after them when an extension block follows.
+    fn readOldSparse(self: *Listing, header: *const [block]u8, stored: u64) Error!void {
+        if (!isGnu(header)) return self.failText(.Corrupt, null, "old GNU sparse member is missing its GNU header", .{});
+        const logical = octal(header[483..495]) catch |err| {
+            const message = try self.fieldMessage(header, err, "real_size");
+            return self.failText(.Corrupt, null, "{s}", .{message});
+        };
+        self.sparse = .{ .logical = logical };
+        try self.addOldExtents(header[386..482]);
+        var extended = header[482] == 1;
+        var map_bytes: u64 = 0;
+        while (extended) {
+            map_bytes += block;
+            try self.chargeSparseMap(map_bytes);
+            var extension: [block]u8 = undefined;
+            try self.readExact(&extension, "an old GNU sparse extension");
+            try self.addOldExtents(extension[0..504]);
+            extended = extension[504] == 1;
+        }
+        try self.finishSparseMap(stored);
+    }
+
+    fn addOldExtents(self: *Listing, table: []const u8) Error!void {
+        var at: usize = 0;
+        while (at < table.len) : (at += 24) {
+            const offset = table[at..][0..12];
+            const length = table[at + 12 ..][0..12];
+            if (offset[0] == 0 or length[0] == 0) continue;
+            const bytes = octal(length) catch |err| return self.sparseFieldFailure(length, err, "length");
+            if (bytes != 0 and self.sparse.?.data % block != 0) return self.failText(.Corrupt, null, "old GNU sparse tar extent is not block-aligned", .{});
+            try self.addExtent(octal(offset) catch |err| return self.sparseFieldFailure(offset, err, "offset"), bytes);
+        }
+    }
+
+    fn sparseFieldFailure(self: *Listing, field: []const u8, err: FieldError, comptime name: []const u8) Error {
+        var raw: std.ArrayList(u8) = .empty;
+        defer raw.deinit(self.gpa);
+        try appendLossy(self.gpa, &raw, untilNul(field));
+        return self.failText(.Corrupt, null, "{s}{s} when getting " ++ name ++ " from sparse header", .{ switch (err) {
+            error.NotUtf8 => "numeric field did not have utf-8 text: ",
+            error.NotNumber => "numeric field was not a number: ",
+        }, raw.items });
+    }
+
+    /// The map of a PAX 1.0 sparse member: decimal lines at the start of the stored data, a count
+    /// and then an offset and a length for each extent, padded to a block.
+    fn readPaxSparseMap(self: *Listing, stored: u64) Error!void {
+        var map_bytes: u64 = 0;
+        var left: ?u64 = null;
+        var start: ?u64 = null;
+        var number: ?u64 = null;
+        while (true) {
+            map_bytes += block;
+            if (map_bytes > stored) return self.failText(.Corrupt, null, "GNU sparse PAX 1.0 map exceeds the stored member size", .{});
+            try self.chargeSparseMap(map_bytes);
+            var chunk: [block]u8 = undefined;
+            try self.readExact(&chunk, "a GNU sparse PAX 1.0 map");
+            for (chunk, 0..) |byte, index| {
+                if (left == 0) {
+                    if (!std.mem.allEqual(u8, chunk[index..], 0)) return self.failText(.Corrupt, null, "nonzero padding after GNU sparse PAX 1.0 map", .{});
+                    break;
+                }
+                switch (byte) {
+                    '\n' => {
+                        const value = number orelse return self.failText(.Corrupt, null, "empty number in GNU sparse PAX 1.0 map", .{});
+                        number = null;
+                        if (left == null) {
+                            left = value;
+                        } else if (start) |from| {
+                            try self.addExtent(from, value);
+                            start = null;
+                            left.? -= 1;
+                        } else start = value;
+                    },
+                    '0'...'9' => {
+                        const shifted = std.math.mul(u64, number orelse 0, 10) catch return self.sparseNumberOverflow();
+                        number = std.math.add(u64, shifted, byte - '0') catch return self.sparseNumberOverflow();
+                    },
+                    else => return self.failText(.Corrupt, null, "invalid number in GNU sparse PAX 1.0 map", .{}),
+                }
+            }
+            if (left == 0) return self.finishSparseMap(stored - map_bytes);
+        }
+    }
+
+    fn sparseNumberOverflow(self: *Listing) Error {
+        return self.failText(.Corrupt, null, "number overflows in GNU sparse PAX 1.0 map", .{});
+    }
+
+    fn chargeSparseMap(self: *Listing, map_bytes: u64) Error!void {
+        if (self.limits.canceled.requested()) return self.failText(.Canceled, null, "operation canceled", .{});
+        if (map_bytes > max_extension) return self.failText(.Limit, null, "GNU sparse tar map exceeds the header limit", .{});
+        try self.chargeIndex(block);
+    }
+
+    fn addExtent(self: *Listing, start: u64, length: u64) Error!void {
+        const sparse = &self.sparse.?;
+        if (start < sparse.end) return self.failText(.Corrupt, null, "GNU sparse tar extents overlap or are out of order", .{});
+        const end = std.math.add(u64, start, length) catch std.math.maxInt(u64);
+        if (end > sparse.logical or end - start != length) return self.failText(.Corrupt, null, "GNU sparse tar extent exceeds the logical size", .{});
+        sparse.end = end;
+        sparse.data = std.math.add(u64, sparse.data, length) catch return self.failText(.Corrupt, null, "GNU sparse tar extent sizes overflow", .{});
+        if (length == 0 or !self.bodies) return;
+        const extents = &sparse.extents;
+        if (extents.items.len >= max_extents) return self.failText(.Limit, null, "GNU sparse tar map has too many extents", .{});
+        if (extents.items.len == extents.capacity) {
+            const capacity = std.math.clamp(extents.capacity * 2, 4, max_extents);
+            const bytes = capacity * @sizeOf(Extent);
+            // Both tables exist while the larger one is filled.
+            try self.chargeIndex(bytes);
+            const before = sparse.charged;
+            sparse.charged += bytes;
+            try extents.ensureTotalCapacityPrecise(self.gpa, capacity);
+            self.index -= before;
+            sparse.charged -= before;
+        }
+        extents.appendAssumeCapacity(.{ .start = start, .end = end });
+    }
+
+    fn finishSparseMap(self: *Listing, stored: u64) Error!void {
+        if (self.sparse.?.data != stored) return self.failText(.Corrupt, null, "GNU sparse tar extents do not match the stored member size", .{});
     }
 
     fn untilNul(bytes: []const u8) []const u8 {
@@ -652,14 +844,24 @@ pub const Listing = struct {
                 if (!std.unicode.utf8ValidateSlice(value)) return self.failText(.Corrupt, null, "pax mtime is not a number", .{});
                 pax.mtime = std.fmt.parseInt(i64, whole, 10) catch return self.failText(.Corrupt, null, "pax mtime is not a number", .{});
             } else if (std.mem.startsWith(u8, key, "GNU.sparse.")) {
-                pax.sparse = true;
+                if (pax.sparse == null) pax.sparse = .{};
+                const sparse = &pax.sparse.?;
+                const field = key["GNU.sparse.".len..];
+                if (std.mem.eql(u8, field, "major")) {
+                    sparse.major_one = std.mem.eql(u8, value, "1");
+                } else if (std.mem.eql(u8, field, "minor")) {
+                    sparse.minor_zero = std.mem.eql(u8, value, "0");
+                } else if (std.mem.eql(u8, field, "name")) {
+                    sparse.name = value;
+                } else if (std.mem.eql(u8, field, "realsize")) sparse.real_size = value;
             }
         }
         return pax;
     }
 
     fn paxUnsigned(self: *Listing, value: []const u8, what: []const u8) Error!u64 {
-        return std.fmt.parseInt(u64, value, 10) catch self.failText(.Corrupt, null, "pax {s} is not a number", .{what});
+        const digits = std.mem.indexOfAny(u8, value, "_-") == null;
+        return (if (digits) std.fmt.parseInt(u64, value, 10) else error.InvalidCharacter) catch self.failText(.Corrupt, null, "pax {s} is not a number", .{what});
     }
 
     fn verifyChecksum(self: *Listing, header: *const [block]u8, offset: u64) Error!void {
@@ -718,7 +920,7 @@ pub const Listing = struct {
     }
 
     fn fieldMessage(self: *Listing, header: *const [block]u8, err: FieldError, comptime field: []const u8) Error![]const u8 {
-        const range: [2]usize = comptime if (std.mem.eql(u8, field, "cksum")) .{ 148, 156 } else if (std.mem.eql(u8, field, "size")) .{ 124, 136 } else if (std.mem.eql(u8, field, "mode")) .{ 100, 108 } else if (std.mem.eql(u8, field, "uid")) .{ 108, 116 } else if (std.mem.eql(u8, field, "gid")) .{ 116, 124 } else if (std.mem.eql(u8, field, "mtime")) .{ 136, 148 } else if (std.mem.eql(u8, field, "device_major")) .{ 329, 337 } else .{ 337, 345 };
+        const range: [2]usize = comptime if (std.mem.eql(u8, field, "cksum")) .{ 148, 156 } else if (std.mem.eql(u8, field, "size")) .{ 124, 136 } else if (std.mem.eql(u8, field, "mode")) .{ 100, 108 } else if (std.mem.eql(u8, field, "uid")) .{ 108, 116 } else if (std.mem.eql(u8, field, "gid")) .{ 116, 124 } else if (std.mem.eql(u8, field, "mtime")) .{ 136, 148 } else if (std.mem.eql(u8, field, "real_size")) .{ 483, 495 } else if (std.mem.eql(u8, field, "device_major")) .{ 329, 337 } else .{ 337, 345 };
         const raw = untilNul(header[range[0]..range[1]]);
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(self.gpa);
@@ -777,7 +979,7 @@ pub const Listing = struct {
             name = self.name.items;
         } else name = try self.headerPath(header);
         if (name.len == 0) return self.failOffset(.Corrupt, offset, "member has an empty name", .{});
-        const kind: Kind = if (pax.sparse) .Other else switch (header[156]) {
+        const kind: Kind = if (self.sparse != null) .File else switch (header[156]) {
             '5' => .Directory,
             0, '0', '7' => if (name[name.len - 1] == '/') .Directory else .File,
             '2' => .Symlink,
@@ -787,7 +989,7 @@ pub const Listing = struct {
             '4' => .BlockDevice,
             else => .Other,
         };
-        var meta: Meta = .{ .name = name, .kind = kind, .size = pax.size orelse header_size };
+        var meta: Meta = .{ .name = name, .kind = kind, .size = if (self.sparse) |sparse| sparse.logical else pax.size orelse header_size };
         if (try self.optionalField(header, 100, 108, false, "mode", offset)) |mode| meta.mode = @truncate(mode);
         meta.modified = if (pax.mtime) |seconds| seconds else if (try self.optionalField(header, 136, 148, true, "mtime", offset)) |seconds| std.math.cast(i64, seconds) orelse std.math.maxInt(i64) else null;
         meta.uid = if (pax.uid) |uid| std.math.cast(u32, uid) else if (try self.optionalField(header, 108, 116, true, "uid", offset)) |uid| std.math.cast(u32, uid) else null;

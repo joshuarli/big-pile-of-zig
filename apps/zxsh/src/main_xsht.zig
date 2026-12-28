@@ -185,6 +185,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
     }
     if (std.mem.eql(u8, command, "api")) return @import("xsht_api.zig").run(arena, io, &out.interface, &err.interface, args);
+    if (std.mem.eql(u8, command, "guide")) return @import("xsht_guide.zig").run(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "highlight")) return highlight(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "ast")) return inspectSyntax(arena, io, &out.interface, &err.interface, args);
@@ -376,10 +377,16 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             try err.interface.writeAll("xsht: `--exact-id` cannot combine with FILTER or `--exact`\n");
             return 2;
         }
+    }
+    var project = try Discovery.init(arena, io, &err.interface);
+    project.checkTestRoots() catch |failure| switch (failure) {
+        error.DiscoveryFailed => return 2,
+        else => return failure,
+    };
+    if (exact_ids.items.len != 0) {
         if (try selectExact(arena, io, env, &err.interface, exact_ids.items, &files)) |status| return status;
     } else if (project_filters != null) {
-        var discovery = try Discovery.init(arena, io, &err.interface);
-        const discovered = discovery.testFiles() catch |failure| switch (failure) {
+        const discovered = project.testFiles() catch |failure| switch (failure) {
             error.DiscoveryFailed => return 2,
             else => return failure,
         };
@@ -683,6 +690,11 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         return 2;
     }
     var exact_paths: std.ArrayList([]const u8) = .empty;
+    var project = try Discovery.init(arena, io, err);
+    project.checkTestRoots() catch |failure| switch (failure) {
+        error.DiscoveryFailed => return 2,
+        else => return failure,
+    };
     if (progress) try findingTests(err);
     const paths = if (exact_ids.items.len != 0) selected: {
         if (filters.items.len != 0 or exact) {
@@ -692,8 +704,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         if (try selectExact(arena, io, env, err, exact_ids.items, &exact_paths)) |status| return status;
         break :selected exact_paths.items;
     } else discovered: {
-        var discovery = try Discovery.init(arena, io, err);
-        break :discovered discovery.testFiles() catch |failure| switch (failure) {
+        break :discovered project.testFiles() catch |failure| switch (failure) {
             error.DiscoveryFailed => return 2,
             else => return failure,
         };
@@ -992,7 +1003,8 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             status = 2;
             continue;
         };
-        const preparation = try zxsh.prepareScript(file, io, env, path, original, .check);
+        var analysis: zxsh.Analysis = undefined;
+        const preparation = try zxsh.prepareScriptAnalyzed(file, io, env, path, original, .check, &analysis);
         const prepared = switch (preparation) {
             .project_error => |message| {
                 try err.print("xsht: {s}\n", .{message});
@@ -1006,17 +1018,9 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             .rejected => |rejected| .{ rejected.source, rejected.diagnostics },
         };
         if (prepared == .rejected and prepared.rejected.hasUnsupported()) notePreparationRefusal(io, env, "child xsht format preparation is not supported by zxsh yet");
-        var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         var blocked = false;
         for (diagnostics) |diagnostic| {
             if (formatIgnores(source, diagnostic)) continue;
-            if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
-                const span = diagnostic.span;
-                if (span.end <= original.len) {
-                    try handler_tools.removeParens(file, &removals, original, span);
-                }
-                continue;
-            }
             blocked = true;
             var rendered: std.Io.Writer.Allocating = .init(file);
             try zxsh.diag.render(&rendered.writer, source, diagnostic);
@@ -1028,6 +1032,15 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             status = 2;
             continue;
         }
+        // Notes that formatting ignores can refuse a script that has facts too.
+        const facts: ?*const zxsh.Analysis = switch (prepared) {
+            .program => &analysis,
+            .rejected => |*rejected| if (rejected.analysis) |*kept| kept else null,
+        };
+        var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+        if (facts) |checked| for (checked.facts.redundant_parens.items) |finding| {
+            if (finding.span.end <= original.len) try handler_tools.removeParens(file, &removals, original, finding.span);
+        };
         const format_source = if (removals.items.len == 0) source else rewritten: {
             const stripped = (try handler_tools.applyEdits(file, original, removals.items)) orelse
                 return refuse(io, env, err, "formatting overlapping redundant parentheses is not supported by zxsh yet");
@@ -1116,8 +1129,13 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         while (names.next()) |rule_name| {
             for (rules.?) |rule| {
                 if (std.mem.eql(u8, rule.code, rule_name)) break;
-            } else {
-                try err.print("xsht: unknown lint rule '{s}' for `xsht lint --only`\n", .{rule_name});
+            } else if (!std.mem.eql(u8, rule_name, xsht_fix.exact_repairs)) {
+                var nearest: zxsh.NearestName = .{ .unknown = rule_name };
+                for (rules.?) |rule| try nearest.consider(arena, rule.code);
+                try err.print("xsht: unknown lint rule '{s}' for `xsht lint --only`", .{rule_name});
+                if (nearest.name) |nearby| {
+                    try err.print("; did you mean '{s}'?\n", .{nearby});
+                } else try err.print("; '{s}' selects every repair with one meaning\n", .{xsht_fix.exact_repairs});
                 return .{ .status = 2 };
             }
             try only.append(arena, rule_name);
@@ -1159,6 +1177,7 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     };
     const files = try arena.dupe([]const u8, discovered);
     std.mem.sort([]const u8, files, {}, pathLessThan);
+    if (try repairRejectedFiles(arena, io, err, files, only)) |status| return status;
     var named: std.StringHashMapUnmanaged(void) = .empty;
     for (files) |path| try named.put(arena, std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path, {});
     // Each script of the command goes before the modules that it brings.
@@ -1195,6 +1214,29 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     const elapsed = inSeconds(elapsedNanos(io, started));
     try err.print("xsht lint: {d} {s} in {d:.2}s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix {d:.2}s)\n", .{ named.count(), if (named.count() == 1) "file" else "files", elapsed, elapsed });
     return @intFromEnum(status);
+}
+
+/// Repairs the rejected spellings on disk before the scripts are loaded. A script with
+/// other errors keeps its repairs, and the run then reports the rest. One under an
+/// invalid config stays as it is, and the run reports that.
+fn repairRejectedFiles(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, files: []const []const u8, only: []const []const u8) !?u8 {
+    var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer state.deinit();
+    for (files) |path| {
+        _ = state.reset(.retain_capacity);
+        const work = state.allocator();
+        var silent: std.Io.Writer.Discarding = .init(&.{});
+        var discovery = try Discovery.init(work, io, &silent.writer);
+        _ = discovery.keyedRules(path, only) catch |failure| switch (failure) {
+            error.DiscoveryFailed => continue,
+            else => return failure,
+        };
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, work, .limited(zxsh.max_source_bytes)) catch continue;
+        const repaired = (try xsht_fix.repairSpelling(work, path, text, only)) orelse continue;
+        const result = try handler_tools.install(arena, io, .cwd(), err, path, text, repaired);
+        if (result.status != .ok) return @intFromEnum(result.status);
+    }
+    return null;
 }
 
 fn readExactIds(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u8 {
@@ -1323,12 +1365,10 @@ const CheckStage = enum { discover, load, check, lower, lint };
 
 const SummaryEntry = struct { count: usize, first: []const u8 };
 
-/// What the findings make of the exit status: 2 for needless parentheses,
-/// which are an error of the check, and 1 for another that blocks.
+/// What the findings make of the exit status: 1 for one that blocks.
 fn findingsStatus(findings: []const zxsh.diag.Diagnostic, only: []const []const u8) u8 {
     var status: u8 = 0;
     for (findings) |finding| {
-        if (std.mem.eql(u8, finding.code, "check.redundant-parens")) return 2;
         if (xsht_lint.blocksLint(finding) and (only.len == 0 or namesRule(only, finding.code))) status = 1;
     }
     return status;
@@ -1344,7 +1384,7 @@ fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Dis
     var collected: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
     for (analysis.loaded.?.files, 0..) |file, index| {
         // The script itself is linted as one, whoever imports it too.
-        if (file.embedded_template or (index != 0 and linted.get(file.absolute) orelse false)) continue;
+        if (file.embedded != null or (index != 0 and linted.get(file.absolute) orelse false)) continue;
         if (index != 0 or !linted.contains(file.absolute)) try linted.put(kept, try kept.dupe(u8, file.absolute), index != 0);
         const path = file.import_path;
         const infer_returns = (try discovery.inferPureReturns(path)) or (explicit_pure and !try discovery.annotateIncludesReturns(path));
@@ -1353,17 +1393,13 @@ fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Dis
         keyed.module = index != 0;
         const inside = try analysis.loaded.?.closure(arena, index);
         keyed.check_noted = for (notes) |note| {
-            if (!std.mem.startsWith(u8, note.code, "check.") or std.mem.eql(u8, note.code, "check.redundant-parens")) continue;
+            if (!std.mem.startsWith(u8, note.code, "check.")) continue;
             const at = for (source.files, 0..) |held, number| {
                 if (note.span.start >= held.start and note.span.start < held.end) break number;
             } else 0;
             if (inside[at]) break true;
         } else false;
         try collected.appendSlice(arena, try bundle.collectFile(index, infer_returns, keyed, false));
-        if (index != 0 and (only.len == 0 or namesRule(only, "check.redundant-parens"))) for (analysis.facts.module_parens.items) |finding| {
-            const held = source.files[index];
-            if (finding.span.start >= held.start and finding.span.start < held.end) try collected.append(arena, finding);
-        };
     }
     try collected.appendSlice(arena, try xsht_lint.Findings.collectReachability(arena, source, analysis));
     for (notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try collected.append(arena, note);
@@ -1587,7 +1623,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (tool == .lint) {
                     if (!hasLintCheckErrors(r.diagnostics)) {
                         var lint_diagnostics_list: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
-                        var parens: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
                         for (r.diagnostics) |finding| {
                             if (xsht_fix.lintCode(finding.code)) |mapped| {
                                 var mapped_finding = finding;
@@ -1597,9 +1632,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                                 try lint_diagnostics_list.append(work, mapped_finding);
                             } else if (!lintHidesCheckDiagnostic(finding.code)) {
                                 try lint_diagnostics_list.append(work, finding);
-                            } else if ((only.len == 0 or namesRule(only, finding.code)) and std.mem.eql(u8, finding.code, "check.redundant-parens")) {
-                                try parens.append(work, finding);
-                                status = 2;
                             }
                         }
                         const lint_diagnostics = lint_diagnostics_list.items;
@@ -1622,10 +1654,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                             };
                             stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
                             status = @max(status, findingsStatus(findings, only));
-                            const shown = try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, findings, parens.items });
+                            const shown = try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, findings });
                             break :blk .{ .lint, r.source, shown };
                         }
-                        break :blk .{ .lint, r.source, try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, parens.items }) };
+                        break :blk .{ .lint, r.source, lint_diagnostics };
                     }
                 }
                 status = 2;
@@ -1782,8 +1814,7 @@ fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, e
         else
             xsht_annotate.Policy.defaults,
     };
-    const width = try discovery.lineWidth(path);
-    const rewritten = (try xsht_annotate.rewrite(arena, source, analysis, policy, width)) orelse return null;
+    const rewritten = (try xsht_annotate.rewrite(arena, source, analysis, policy)) orelse return null;
     if (std.mem.eql(u8, source.text[0..source.files[0].end], rewritten)) return rewritten;
     const checked = try zxsh.prepareScript(arena, io, env, path, rewritten, .check);
     if (checked != .prepared or checked.prepared != .program) return null;
@@ -1797,7 +1828,7 @@ fn namesRule(only: []const []const u8, code: []const u8) bool {
 }
 
 fn lintHidesCheckDiagnostic(code: []const u8) bool {
-    return std.mem.eql(u8, code, "check.removed-membership") or std.mem.eql(u8, code, "check.redundant-parens");
+    return std.mem.eql(u8, code, "check.removed-membership");
 }
 
 fn hasLintCheckErrors(diagnostics: []const zxsh.diag.Diagnostic) bool {
@@ -1966,21 +1997,11 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
                     } else return refuse(io, env, err, "trace events for this stream producer are not supported by zxsh yet");
                 },
                 .par_map => {
-                    const callback = program.ir.functions[instruction.d].code;
-                    for (program.ir.code[callback.start..callback.end()]) |body| switch (body.op) {
-                        .call, .closed_call, .pure_call, .proc_call, .cli_call, .host_call, .run, .par_map, .result_propagate =>
-                            return refuse(io, env, err, "nested events in parallel callbacks are not supported by zxsh yet"),
-                        else => {},
-                    };
-                    for (program.ir.trace_stages) |stage| {
-                        if (stage.start >= callback.start and stage.start < callback.end())
-                            return refuse(io, env, err, "nested stages in parallel callbacks are not supported by zxsh yet");
-                    }
                     for (program.ir.trace_stages) |stage| {
                         if (stage.kind == .par_map and stage.start == pc and stage.end == pc + 1) break;
                     } else return refuse(io, env, err, "trace events for this parallel stage are not supported by zxsh yet");
                 },
-                .context_register => if (instruction.a != 1) return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
+                .tempdir_enter => if (instruction.b != zxsh.ir.none) return refuse(io, env, err, "trace events for a `tempdir` at a given path are not supported by zxsh yet"),
                 else => {},
             };
             const entry = program.source.files[0];

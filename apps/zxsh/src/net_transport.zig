@@ -13,6 +13,9 @@ pub const max_active = 32;
 pub const max_pending = 128;
 pub const overload_kind = "net-overload";
 pub const overload_message = "network operation admission is full";
+/// How many responses `net.open` holds at once, which leaves half the workers for other requests.
+pub const max_open = max_active / 2;
+pub const open_message = std.fmt.comptimePrint("{d} responses are already open", .{max_open});
 
 /// How long a waiter blocks before it checks its own deadline again.
 const wait_slice_ns = 25 * std.time.ns_per_ms;
@@ -71,6 +74,8 @@ pub const Transport = struct {
     spare: std.ArrayList(*Operation) = .empty,
     threads: std.ArrayList(std.Thread) = .empty,
     admitted: usize = 0,
+    /// Responses that `open` made and `close` has not ended. Only the evaluator's thread uses it.
+    open_responses: usize = 0,
     idle: usize = 0,
     stopping: bool = false,
 
@@ -147,6 +152,31 @@ pub const Transport = struct {
         return operation;
     }
 
+    /// Starts a request whose body its reader takes while it arrives, or returns null when
+    /// admission is full.
+    pub fn open(self: *Transport, agent: *host_http.Agent, request: host_http.Request, span: u32) error{OutOfMemory}!?*Operation {
+        const flow = try gpa.create(host_http.Flow);
+        errdefer gpa.destroy(flow);
+        flow.* = .{ .io = self.io() };
+        var streamed = request;
+        streamed.transfer = .{ .open = flow };
+        const operation = try self.submit(agent, streamed, span) orelse {
+            gpa.destroy(flow);
+            return null;
+        };
+        self.open_responses += 1;
+        return operation;
+    }
+
+    /// Ends a response, whose connection closes unless its body was complete.
+    pub fn close(self: *Transport, operation: *Operation) void {
+        const flow = operation.request.transfer.open;
+        self.release(operation);
+        self.open_responses -= 1;
+        flow.deinit(gpa);
+        gpa.destroy(flow);
+    }
+
     fn dispatchQueued(self: *Transport) void {
         if (self.queue.items.len > self.idle and self.threads.items.len < max_active) self.spawnWorker();
         self.work.signal(self.io());
@@ -171,6 +201,7 @@ pub const Transport = struct {
     fn finish(self: *Transport, operation: *Operation, outcome: host_http.Outcome) void {
         operation.outcome = outcome;
         operation.state = .done;
+        if (operation.request.transfer == .open) operation.request.transfer.open.finish(outcome);
         self.admitted -= 1;
         self.finished.broadcast(self.io());
     }
@@ -276,6 +307,7 @@ fn copyRequest(arena: std.mem.Allocator, request: host_http.Request) error{OutOf
     if (request.body_file) |path| copy.body_file = try arena.dupe(u8, path);
     copy.transfer = switch (request.transfer) {
         .request => .request,
+        .open => |flow| .{ .open = flow },
         .download => |download| .{ .download = .{ .dest = try arena.dupe(u8, download.dest), .atomic = download.atomic, .overwrite = download.overwrite } },
         .upload => |source| .{ .upload = try arena.dupe(u8, source) },
     };

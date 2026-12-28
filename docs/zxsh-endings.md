@@ -1,7 +1,8 @@
 # How a script ends
 
 What XSH does when a script ends, fails or is stopped by a signal, and which exit status it gives. zxsh has to do the
-same. Everything here was read in XSH's source and run at the compatibility target, `6aa5a740`.
+same. Everything here was read in XSH's source and run at `6aa5a740`, the compatibility target at the time. XSH
+`b2930301` ends some scripts otherwise: `changed.txt` below has them, and the small set is checked against it.
 
 `scripts/zxsh_endings/lifecycle.py` is this text as a program: the states, and one function that takes a state and the
 next statement or signal to the next state. It also writes the script for a list of statements, and says what the
@@ -15,7 +16,8 @@ script prints and how it exits. Where the text or the model differs from XSH, XS
 python3 -I scripts/zxsh-endings.py "$ZXSH"                     # the same for a zxsh that is built already
 python3 -I scripts/zxsh-endings.py "$ZXSH" --set effects       # only what stopped scripts leave behind
 python3 -I scripts/zxsh-endings.py "$ZXSH" --random 7          # 5,000 random scripts, the same for the same seed
-python3 -I scripts/zxsh-endings.py "$XSH" --xsh --full         # the model against XSH at the target
+python3 -I scripts/zxsh-endings.py "$XSH" --xsh --full         # the model against XSH 6aa5a740
+python3 -I scripts/zxsh-endings.py "$XSH" --xsh                # the small set against XSH b2930301
 python3 -I scripts/zxsh_endings/plant.py                       # what the small set would miss
 ```
 
@@ -32,6 +34,11 @@ there after 20 seconds hangs, and is reported apart, with its processes and, whe
 thread. A script counts as different if three runs in a row are, since a busy machine can stretch a wait. What differed
 only at first is printed too: under load two equal signals can reach a script as one. A wrong 0 in any of the runs fails
 the check. `--path` prints one script and runs it.
+
+`changed.txt` lists the scripts of the small set that XSH `b2930301` ends in another way than the model says, about 100
+of 7,177, with what it does. Its result counts for them, not the model's. The random and the full sets still hold the
+model alone, so a difference there has to be compared with XSH itself. `--xsh --record` writes the file from ten runs of
+each such script.
 
 `known.txt` lists by name the scripts that zxsh is known to end in another way or to refuse, each with the right result
 and with zxsh's. They pass only with exactly that, or also with the right result if the line ends in "or right". A wrong
@@ -269,7 +276,7 @@ The cause is in `src/runtime/eval.rs`: `service_pending_signal` marks the signal
 hook fails (5535-5581), and the top level takes a status only if there is one (6984), where the rest says
 `unwrap_or(3)` (5207). The model marks these paths with `lost`.
 
-**zxsh keeps 3 there, on purpose**, as decided on 23 December 2026. It is the one difference from XSH: the check
+**zxsh keeps 3 there, on purpose**, as decided on 23 December 2026, and XSH `b2930301` gives 3 there too. The check
 expects 3 on these paths and XSH's own result on all others. The shortest ones are at the end of `regressions.txt`.
 
 ## 10. What a stop does outside the script
@@ -319,7 +326,7 @@ interrupted work takes its time to end. XSH does this:
 Nothing there is ordered by sleeping. Each command says in a FIFO when it starts and ends, and waits for a word before
 it ends. The runner sends a signal only when it has heard of everything that should run and the system shows the script
 and all its commands asleep, so in their waits. Then XSH does the same in every run, also on an overloaded machine: 204
-scripts gave one result each, ten times. `--xsh --record` does that and writes `effects.txt`.
+scripts gave one result each, ten times. `--xsh --record` does that and writes `effects.txt`, with `changed.txt`.
 
 There are two pauses. One of 0.2 seconds, or twice that, before a command in cleanup may end gives zxsh time to stop it
 wrongly. One of 0.03 seconds after a hook lets XSH kill what it kills at once. They can hide a mistake but not make one

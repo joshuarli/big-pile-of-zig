@@ -258,7 +258,25 @@ pub const Status = struct {
         const pgid = self.pgid orelse self.pid;
         const number: posix.SIG = @fromBackingInt(@as(u32, signal_number));
         const rc = c.kill(-pgid, number);
-        return rc == 0 or c.errno(rc) != .PERM;
+        const delivered = rc == 0 or c.errno(rc) != .PERM;
+        self.signalLeavers(pgid, number);
+        return delivered;
+    }
+
+    /// Signals the children that were started in the group `pgid` and are in
+    /// another one now. That other group is never signalled. `SIGKILL` goes to
+    /// every child, which one that moves between the look and the signal needs
+    /// and which the others do not notice. The caller holds both locks.
+    fn signalLeavers(self: *Status, pgid: pid_t, number: posix.SIG) void {
+        var cursor = live.first;
+        while (cursor) |node| : (cursor = node.next) {
+            const status: *Status = @alignCast(@fieldParentPtr("node", node));
+            if (status.pgid != pgid) continue;
+            if (status != self) status.mutex.lockUncancelable(status.io);
+            defer if (status != self) status.mutex.unlock(status.io);
+            if (status.term != null) continue;
+            if (number == .KILL or @import("post_fork.zig").processGroup(status.pid) != pgid) _ = status.signal_fn(status.pid, @intCast(@intFromEnum(number)));
+        }
     }
 
     pub fn cancel(self: *Status, io: std.Io, grace: std.Io.Duration) WaitError!?Term {
@@ -281,8 +299,12 @@ pub const Status = struct {
         self.lock();
         defer self.unlock();
         if (self.lost) return;
-        const target: pid_t = if (self.pgid) |pgid| -pgid else if (self.term == null) self.pid else return;
-        _ = c.kill(target, .KILL);
+        const pgid = self.pgid orelse {
+            if (self.term == null) _ = c.kill(self.pid, .KILL);
+            return;
+        };
+        _ = c.kill(-pgid, .KILL);
+        self.signalLeavers(pgid, .KILL);
     }
 
     /// Sends `SIGTERM` to the process group, or to the child alone when it
@@ -305,6 +327,8 @@ pub const Status = struct {
     fn killOwnGroup(self: *Status, pgid: pid_t, number: posix.SIG) void {
         self.lock();
         defer self.unlock();
-        if (!self.lost) _ = c.kill(-pgid, number);
+        if (self.lost) return;
+        _ = c.kill(-pgid, number);
+        self.signalLeavers(pgid, number);
     }
 };

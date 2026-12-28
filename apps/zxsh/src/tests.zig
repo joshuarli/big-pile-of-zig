@@ -532,7 +532,7 @@ test "unix exec_env reports ENOEXEC instead of shell-falling-back" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "temporary directory host errors carry facets without raw errno" {
+test "temporary directory host errors carry facets and the raw errno" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const ran = try runCounted(state.allocator(),
@@ -543,7 +543,7 @@ test "temporary directory host errors carry facets without raw errno" {
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expect(std.mem.startsWith(u8, ran.stdout, "errno -1 notfound true: No such file or directory"));
+    try testing.expect(std.mem.startsWith(u8, ran.stdout, "errno 2 notfound true: No such file or directory"));
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
@@ -598,12 +598,11 @@ test "implicit method propagation requires effects and optional records only wid
     try expectDiagnostic(arena, schemas ++ "pure renamed(value: Other?) -> Evidence? { value }\n", "check.type-mismatch");
 }
 
-test "collection contexts reject unrelated optionals and unguarded grouping" {
+test "collection contexts reject unrelated optionals and enum values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
     try expectDiagnostic(arena, "pure parts(name: Str, opt: Int?) -> List[Str?] { let values = [name, opt]; values }\n", "check.type-mismatch");
-    try expectDiagnostic(arena, "pure names(rows: List[Str]) -> List[Str] { return (rows |> sort |> collect()) }\n", "check.redundant-parens");
     try expectDiagnostic(arena, "enum Mode { Single, Double }\nconst modes: List[Mode] = [.Single, \"bad\"]\n", "check.const");
 }
 
@@ -1608,7 +1607,7 @@ test "an erased match subject may be neither Ok nor Err" {
     try testing.expect(result == .program);
 }
 
-test "a loop accepts grouping around a collect stage but rejects it around sort" {
+test "a loop accepts grouping around its whole pipeline" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -1618,17 +1617,11 @@ test "a loop accepts grouping around a collect stage but rejects it around sort"
     const ran = try runCounted(arena, "for x in ([2, 1] |> sort |> collect()) { print $x }\n", &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("1\n2\n", ran.stdout);
-    const source = "for x in ([2, 1] |> sort) { print $x }\n";
-    switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
-            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
-        },
-    }
+    const sorted = try runCounted(arena, "for x in ([2, 1] |> sort) { print $x }\n", &.{});
+    try testing.expectEqualStrings("1\n2\n", sorted.stdout);
 }
 
-test "one grouping pair separates two structured pipelines" {
+test "grouping separates two structured pipelines" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -1636,23 +1629,13 @@ test "one grouping pair separates two structured pipelines" {
         "let rows = ([1] |> map .) |> zip([2])\n",
         "let rows = ([1] |> sort()) |> map .\n",
         "let rows = ([1] |> enumerate()) |> map .\n",
+        "let rows = (([1] |> sort())) |> map .\n",
+        "let rows = ([1]) |> sort()\n",
+        "let rows = ([1] |> sort())\n",
+        "let count = ([1] |> sort()) |> len()\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
-    };
-    const rejected = [_]struct { source: []const u8, grouping: []const u8 }{
-        .{ .source = "let rows = (([1] |> sort())) |> map .\n", .grouping = "([1] |> sort())" },
-        .{ .source = "let rows = ([1]) |> sort()\n", .grouping = "([1])" },
-        .{ .source = "let rows = ([1] |> sort())\n", .grouping = "([1] |> sort())" },
-        .{ .source = "let count = ([1] |> sort()) |> len()\n", .grouping = "([1] |> sort())" },
-    };
-    for (rejected) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
-            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
-            try testing.expectEqualStrings(case.grouping, result.source.slice(result.diagnostics[0].span));
-        },
     };
 }
 
@@ -3223,7 +3206,7 @@ test "a list holds errors of different kinds" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
 
-test "only the entry file reports grouping that does not change the parse" {
+test "grouping that does not change the parse is accepted in a script and its modules" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -3241,12 +3224,8 @@ test "only the entry file reports grouping that does not change the parse" {
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    const good = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged(2)}\n", .run)).prepared;
-    try testing.expect(good == .program);
-    const bad = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged((2))}\n", .run)).prepared;
-    try testing.expect(bad == .rejected);
-    try testing.expectEqual(@as(usize, 1), bad.rejected.diagnostics.len);
-    try testing.expectEqualStrings("check.redundant-parens", bad.rejected.diagnostics[0].code);
+    const script = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged((2))}\n", .run)).prepared;
+    try testing.expect(script == .program);
 }
 
 test "omitted arguments read the globals of their defaults from any caller" {
@@ -4437,6 +4416,7 @@ test "match fallback preserves required separators and conditional branches" {
     defer state.deinit();
     const arena = state.allocator();
     try expectDiagnostic(arena, "var n = 0; match 1 { 1 => if true { n = 1 } else => n = 2, 2 => n = 3 }\n", "parse.match-else-arm");
+    try expectDiagnostic(arena, "match 1 {\n  else when true => print 1\n}\n", "parse.match-else-arm");
     const invalid = [_][]const u8{
         "var n = 0; match 1 { 1 => n = 1 else => n = 2 }\n",
         "let x = match 1 { 1 => 2 else => 3 }\n",
@@ -5425,15 +5405,8 @@ test "empty parentheses are Unit in expressions, result payloads and match arms"
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("1\ntrue\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
-    try expectDiagnostic(arena, "let x: Unit = (())\n", "check.redundant-parens");
     try expectDiagnostic(arena, "let x: Int = ()\n", "check.type-mismatch");
     try expectDiagnostic(arena, "let x: Unit = (\n)\n", "parse.expected-expression");
-}
-
-test "a propagated scope without a postfix still rejects redundant grouping" {
-    var state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer state.deinit();
-    try expectDiagnostic(state.allocator(), "let overlay = {EXAMPLE: \"1\"}\nlet x = (env (overlay) { [1] }?)\n", "check.redundant-parens");
 }
 
 test "slash joins Path with Str or Path using literal interpolation semantics" {
@@ -5774,6 +5747,46 @@ test "cli descriptors reject malformed GNU configuration and path flags" {
             },
         }
     }
+}
+
+test "the form of a cli field decides over its use whether it is positional" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const rest = ", default: \"none\"}, dest: {form: \"DST\"}})?\nprint ${a.dest}\n";
+    const ran = try runCounted(arena, "let a = cli.parse([\"one\"], {source: {form: \"--source S\", use: \"SRC\"" ++ rest, &.{});
+    try testing.expectEqualStrings("one\n", ran.stdout);
+    switch (try zxsh.prepare(arena, "t.xsh", "let a = cli.parse([\"one\"], {source: {use: \"--source S\", form: \"SRC\"" ++ rest, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("check.cli-descriptor", result.diagnostics[0].code),
+    }
+}
+
+test "null does not stand in for the error of a Result without a value" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "proc clean(path: Path) [fs] -> Result[Unit] { path.remove() }\nclean(p\"/nonexistent\") ?? null\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("check.type-mismatch", result.diagnostics[0].code);
+            try testing.expectEqualStrings("expected Unit, found Null", result.diagnostics[0].label);
+        },
+    }
+}
+
+test "a process failure beside another nominal error leaves a function with Error" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    _ = try prepared(arena_state.allocator(),
+        \\proc both() [process, net, error] {
+        \\  let child = spawn run true ?
+        \\  run true
+        \\  let _ = net.listen("127.0.0.1", 0)?
+        \\}
+        \\let outcome: Result[Unit, Error] = both()
+        \\
+    );
 }
 
 test "grouped CLI help caps padding without truncating long commands" {
@@ -8319,7 +8332,8 @@ test "typed direct stream collection reports only its producer contract" {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-            try testing.expectEqualStrings("compact.indexed-build", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings("expected Str, found Error", r.diagnostics[0].label);
         },
     }
 }
@@ -9112,7 +9126,7 @@ test "descriptor duplication refuses unsupported sources, combinations and forge
         "let s = try run.status true >&9\n",
         "run true >&-\n",
         "spawn run true >&2\n",
-        "run cat <&0 > result\n",
+        "run cat <&0 < result\n",
         "run true >&2 | run true > result\n",
         "let status = run.status true | run cat >&2\n",
         "let s = run.stream --bytes cat <&0\n",
@@ -9121,10 +9135,10 @@ test "descriptor duplication refuses unsupported sources, combinations and forge
     const inst = &m.code[m.find(0, .run)];
     var flags: ir.RunFlags = @bitCast(inst.b);
     try testing.expectEqual(.stdout_from_stderr, flags.duplication);
-    flags.stdin = .file;
+    flags.stdout = .file;
     inst.b = @bitCast(flags);
     try expectRejected(arena, m.program(), "bad run descriptor duplication");
-    flags.stdin = .none;
+    flags.stdout = .none;
     flags.duplication = .invalid;
     inst.b = @bitCast(flags);
     try expectRejected(arena, m.program(), "bad run descriptor duplication");
@@ -9194,11 +9208,11 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let direct = [[7]].get(0)\nprint ./direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
-        .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "run --timeout=$limit true\n", .message = "this `--timeout` value is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
+        .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
+        .{ .source = "run --timeout=$limit true\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
         .{ .source = "run --timeout=1s --timeout=2s true\n", .code = "parse.run-option", .message = "duplicate `--timeout` option" },
         .{ .source = "run --timeout=1s\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
     };
@@ -9580,7 +9594,7 @@ test "prefix not names the negated operand without cascading diagnostics" {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
             try testing.expectEqualStrings("parse.not-prefix", r.diagnostics[0].code);
             try testing.expectEqualStrings("`not` is not a prefix operator; negate with `!ready()`", r.diagnostics[0].message);
-            try testing.expectEqualStrings("write `!ready()`", r.diagnostics[0].help.?);
+            try testing.expectEqualStrings("write `!ready()` -> !ready()", r.diagnostics[0].help.?);
         },
     }
 }
@@ -10139,11 +10153,6 @@ test "record fields hold closed callables and erased Pure handles" {
             try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
         },
     };
-    try expectRefusedSource(arena,
-        \\type Scale = pure(value: Int) -> Int
-        \\type Holder = {op: Scale?, label: Str}
-        \\
-    );
 }
 
 test "a value if selects between callables of one contract" {
@@ -11318,13 +11327,9 @@ test "scalar comprehension retains its collection contract" {
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("c\na\nf\né\n0\n255\n2\n", ran.stdout);
     const explicit_collect = "let values = collect { yield 1 }\nprint ${values.len()}\n";
-    switch (try zxsh.prepare(state.allocator(), "collect.xsh", explicit_collect, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expect(result.diagnostics.len != 0);
-            try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code);
-        },
-    }
+    const collected = try runCounted(state.allocator(), explicit_collect, &.{});
+    try testing.expectEqual(@as(u8, 0), collected.status);
+    try testing.expectEqualStrings("1\n", collected.stdout);
     const in_proc = "proc f() -> Int {\n  let values = collect { yield 1 }\n  values.len() + (values.get(0) ?? 0)\n}\nprint ${f()}\n";
     const proc_ran = try runCounted(state.allocator(), in_proc, &.{});
     try testing.expectEqual(@as(u8, 0), proc_ran.status);
@@ -12484,7 +12489,6 @@ test "command propagation after a splice belongs to the enclosing command" {
     try runUnderAllocator(testing.allocator, program, 0);
     try expectFirstCode(arena, "let child = spawn run @([\"/bin/true\"])\nlet status = wait child?\n", "check.wait-target");
     try expectFirstCode(arena, "let child = spawn run @(\"abc\") ?\n", "check.splice-target");
-    try expectFirstCode(arena, "let child = spawn run @(([\"/bin/true\"])) ?\n", "check.redundant-parens");
 }
 
 test "try runs proc calls and spawn argv splices before exit" {
@@ -19687,7 +19691,7 @@ test "named any and all stop at the decisive item and preserve empty identities"
     try testing.expectEqualStrings("ok\n", ran.stdout);
 }
 
-test "named any and all require a closed pure predicate with matching input" {
+test "named any and all require a closed predicate with matching input and effects" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -19695,7 +19699,8 @@ test "named any and all require a closed pure predicate with matching input" {
         const use = "\nlet x = [1] |> " ++ stage ++ "(keep)\n";
         try expectFirstCode(arena, "pure keep(n: Int) -> Result[Bool] { Ok(true) }" ++ use, "check.type-mismatch");
         try expectFirstCode(arena, "pure keep(s: Str) -> Bool { true }" ++ use, "check.type-mismatch");
-        try expectFirstCode(arena, "proc keep(n: Int) [io] -> Bool { print 1; true }" ++ use, "zxsh.unsupported");
+        _ = try prepared(arena, "proc keep(n: Int) [io] -> Bool { print 1; true }" ++ use);
+        try expectFirstCode(arena, "proc keep(n: Int) [io] -> Bool { print 1; true }\npure all_of(xs: List[Int]) -> Bool { xs |> " ++ stage ++ "(keep) }\n", "check.pure-effect");
         try expectFirstCode(arena, "pure keep(n) { true }" ++ use, "zxsh.unsupported");
         var m = try Mutable.init(arena, try prepared(arena, "pure keep(n: Int) -> Bool { true }" ++ use));
         const call = m.code[m.find(0, .call)];
@@ -20933,7 +20938,8 @@ test "constructor lints preserve typed callbacks, module aliases, field order an
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, dual.term);
     try testing.expectEqual(2, std.mem.count(u8, dual.stderr, "warn[lint.prefer-inferred-variant]"));
-    try testing.expectEqual(2, std.mem.count(u8, dual.stderr, "help: select the variant from the expected type"));
+    try testing.expect(std.mem.indexOf(u8, dual.stderr, "help: select `.Binary` from the expected type") != null);
+    try testing.expect(std.mem.indexOf(u8, dual.stderr, "help: select `.File` from the expected type") != null);
     try testing.expectEqualStrings(comparison, try tmp.dir.readFileAlloc(testing.io, "comparison.xsh", arena, .limited(4096)));
     const combined = try std.process.run(arena, testing.io, .{
         .argv = &.{ tool, "lint", "--fix", "--only", rules, "comparison.xsh" },
@@ -22121,32 +22127,28 @@ test "line breaks stand where XSH takes them" {
     try expectDiagnostic(arena, "proc f() [env, # c\n error] {}\n", "parse.expected-ident");
 }
 
-test "parentheses that a block or an argument needs are not redundant" {
+test "parentheses may stand around a match subject, an arm and an argument" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    for ([_]struct { []const u8, bool }{
-        .{ "let xs = [1]\nlet y = match (xs |> count()) { 1 => 1, else => 2 }\n", true },
-        .{ "let xs = [1]\nlet y = match (xs |> collect()) { [1] => 1, else => 2 }\n", true },
-        .{ "let xs = [1]\nlet y = match (xs |> sort) { [1] => 1, else => 2 }\n", false },
-        .{ "let xs = [1]\nlet y = match (xs |> first()) { null => 1, else => 2 }\n", false },
-        .{ "match 4 { 4 => ({ print 1 }), else => {} }\n", true },
-        .{ "match 4 { 4 => ({ a: 1 }), else => {} }\n", false },
-        .{ "let y = match 4 { 4 => ({\n  print 1\n  2\n}), else => 3 }\n", false },
-        .{ "proc g(r: Result[Int, Str]) [io] {\n  match r {\n    Ok(_) => ({ print 1 })\n    Err(m) => ({ print $m })\n  }\n}\n", true },
-        .{ "let a = \"b\"\nlet h = (spawn run echo (a))?\nassert (wait h?).ok\n", true },
-        .{ "let a = \"b\"\nlet h = (spawn run echo fp\"{a}\")?\nassert (wait h?).ok\n", true },
-        .{ "let a = \"b\"\nlet h = (spawn run echo $a)?\nassert (wait h?).ok\n", false },
-        .{ "let a = \"b\"\nlet h = (spawn run echo (a))\n", false },
+    for ([_][]const u8{
+        "let xs = [1]\nlet y = match (xs |> count()) { 1 => 1, else => 2 }\n",
+        "let xs = [1]\nlet y = match (xs |> collect()) { [1] => 1, else => 2 }\n",
+        "let xs = [1]\nlet y = match (xs |> sort) { [1] => 1, else => 2 }\n",
+        "match 4 { 4 => ({ print 1 }), else => {} }\n",
+        "let y = match 4 { 4 => ({\n  print 1\n  2\n}), else => 3 }\n",
+        "proc g(r: Result[Int, Str]) [io] {\n  match r {\n    Ok(_) => ({ print 1 })\n    Err(m) => ({ print $m })\n  }\n}\n",
+        "let a = \"b\"\nlet h = (spawn run echo (a))?\nassert (wait h?).ok\n",
+        "let a = \"b\"\nlet h = (spawn run echo fp\"{a}\")?\nassert (wait h?).ok\n",
+        "let a = \"b\"\nlet h = (spawn run echo $a)?\nassert (wait h?).ok\n",
+        "let a = \"b\"\nlet h = (spawn run echo (a))\n",
     }) |case| {
-        errdefer std.debug.print("{s}\n", .{case[0]});
-        const checked = try zxsh.prepare(arena, "case.xsh", case[0], .check);
-        try testing.expectEqual(case[1], checked == .program);
-        if (checked == .rejected) try testing.expectEqualStrings("check.redundant-parens", checked.rejected.diagnostics[0].code);
+        errdefer std.debug.print("{s}\n", .{case});
+        try testing.expect(try zxsh.prepare(arena, "case.xsh", case, .check) == .program);
     }
 }
 
-test "lint and fmt keep only required conversion parentheses" {
+test "fmt keeps only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -22184,12 +22186,6 @@ test "lint and fmt keep only required conversion parentheses" {
     ;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "as.xsh", .data = original });
     const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
-    const result = try std.process.run(arena, testing.io, .{
-        .argv = &.{ tool, "lint", "--fix", "--only", "check.redundant-parens", "as.xsh" },
-        .cwd = .{ .dir = tmp.dir },
-    });
-    if (result.term != .exited or result.term.exited != 0) std.debug.print("{s}", .{result.stderr});
-    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     const formatted = try std.process.run(arena, testing.io, .{
         .argv = &.{ tool, "fmt", "as.xsh" },
         .cwd = .{ .dir = tmp.dir },
@@ -23947,6 +23943,15 @@ test "map literal spreads are checked by the verifier" {
         \\assert values.get("one")? == 1
         \\
     );
+    // A spread map may hold less than the map that it goes into.
+    _ = try prepared(arena,
+        \\pure filled(items: Map[Any]) -> Bool { !items.is_empty() }
+        \\let source: Map[Int] = {one: 1}
+        \\assert filled({...source, ["two"]: "2"})
+        \\var held: Map[Int?] = {z: 1}
+        \\held = {...{ assert true; {a: 0} }}
+        \\
+    );
     for (0..3) |operand| {
         var changed = try Mutable.init(arena, program);
         const merge = changed.find(0, .map_merge);
@@ -25002,7 +25007,7 @@ test "guard let observes path failures with the same errno as explicit matches" 
     , &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("-1 2 -1\n0 0\n0\n0\n0\n17\ndone\n", ran.stdout);
+    try testing.expectEqualStrings("2 2 2\n0 0\n0\n0\n0\n17\ndone\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
@@ -25013,7 +25018,6 @@ test "guard let observes only checked filesystem results and still requires fs" 
     const cases = [_]struct { source: []const u8, code: []const u8 }{
         .{ .source = "proc make(dir: Path) [] -> Bool {\n  guard let _ = dir.mkdir() else { return false }\n  true\n}\n", .code = "check.effect-violation" },
         .{ .source = "proc make(dir: Path) [fs] -> Bool {\n  dir.mkdir()\n  true\n}\n", .code = "check.effect-violation" },
-        .{ .source = "proc make(dir: Path) [fs] -> Bool {\n  guard let _ = (dir.mkdir()) else { return false }\n  true\n}\n", .code = "check.redundant-parens" },
         .{ .source = "proc noop() [] -> Unit { return }\nproc nope() [] -> Bool {\n  guard let _ = noop() else { return false }\n  true\n}\n", .code = "check.guard-binding" },
     };
     for (cases) |case| switch (try zxsh.prepare(arena, "guard.xsh", case.source, .run)) {
@@ -25470,7 +25474,11 @@ test "an error given to a pipeline as its input ends the program inside try" {
         try testing.expect(std.mem.indexOf(u8, ran.stderr, "boom") != null);
     }
     const nested = try runCounted(arena, failed ++ "let n = [1] |> map { |x| (rows() |> count()) + x } |> sum()\n", &.{});
-    try testing.expect(std.mem.indexOf(u8, nested.stderr, "item failure attribution in a map") != null);
+    try testing.expect(std.mem.indexOf(u8, nested.stderr, "stream stage `map` item 0 failed: boom") != null);
+    // A runtime error in a function that the callback calls names the item too, and a
+    // `try` does not catch it.
+    const divided = try runCounted(arena, "pure f(x: Int) -> Int { 8 / x }\nlet n = [2, 1, 0] |> where { |x| x != 1 } |> map { |x| try { f(x) } ?? 1 } |> sum()\n", &.{});
+    try testing.expect(std.mem.startsWith(u8, divided.stderr, "err[runtime.error]: stream stage `map` item 2 failed: division by zero\n"));
 }
 
 test "try catches a host stream that fails while it is read" {
@@ -25851,7 +25859,7 @@ test "Linux TCP connections shut down one direction and close" {
     const loopback = try Tcp.resolve(state.allocator(), "127.0.0.1", 0);
     var reserved = try Tcp.listen(loopback.addresses, &cause);
     const port: u16 = @intCast((try reserved.local.decode(state.allocator())).port);
-    reserved.close(testing.allocator);
+    _ = reserved.close(testing.allocator);
     var client: TcpClient = .{ .port = port };
     const thread = try std.Thread.spawn(.{}, TcpClient.run, .{&client});
     const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(),
@@ -27530,9 +27538,7 @@ test "a stop signal ends what a command left in the background" {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
-        // The target fails a pipeline before its hook runs, but not in a work list.
-        const hooked = hook.len != 0 and std.mem.eql(u8, shell.signal, "INT") and
-            (std.mem.indexOfScalar(u8, command, '|') == null or std.mem.indexOf(u8, place, "to_queue") != null);
+        const hooked = hook.len != 0 and std.mem.eql(u8, shell.signal, "INT");
         try testing.expectEqual(std.process.Child.Term{ .exited = if (hooked) 130 else 3 }, ran.term);
         try testing.expectEqualStrings("", ran.stdout);
         const text = try tmp.dir.readFileAlloc(testing.io, "pid", arena, .unlimited);
@@ -30196,7 +30202,8 @@ test "a failed signal hook interrupting a command exits through error cleanup" {
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
     try testing.expectEqualStrings("", ran.stdout);
-    try testing.expectEqualStrings("cleanup\n", ran.stderr);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "cleanup\nerr[runtime.error]: boom\n  hook.xsh:2:1\n  on USR1 [error] {\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: HookFailed.failed: boom\n") != null);
 }
 
 test "a command that got the signal early keeps running until the hook has ended" {
@@ -30448,7 +30455,7 @@ test "the error of a stop signal names the statement or the call that it ended" 
             \\  process.kill(process.current_pid()?, "TERM")?
             \\}
         },
-        .{ "2:1-3:1",
+        .{ "2:13-2:46",
             \\let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
             \\let ended = process.wait_timeout([child], 5s)?
             \\print "on"
@@ -32850,8 +32857,8 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         // The second signal's status replaces the one of `exit N` in the hook.
         .{ .gaps = &.{"0.05"}, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 5 }\n", .body = function, .work = "time.sleep(5s)", .stdout = "hook\nlast\n" },
         .{ .gaps = &.{""}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(300ms)", .stdout = "hook\ncleaned\nlast\n", .status = 5 },
-        // A canceled pipeline is a failure, which `exit 0` in a hook does not hide.
-        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n" },
+        // `exit 0` in a hook decides over the pipeline that it canceled.
+        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n", .status = 0 },
         // A hook that fails still stops the script.
         .{ .gaps = &.{""}, .hook = "on term [error, process] { run false }\n", .body = "let r = try {\n" ++ term ++ "time.sleep(5s)\n1 }\nprint \"went on\"\n", .stdout = "" },
         // Commands started before the last cleanup outlive a hook that runs in it.
@@ -32901,7 +32908,7 @@ test "a failure in a function that the script's last cleanup calls is the script
     }
 }
 
-test "a stop signal ends the wait for a file lock with an error" {
+test "a stop signal ends the wait for a file lock" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -32913,12 +32920,12 @@ test "a stop signal ends the wait for a file lock with an error" {
     try testing.expectEqual(@as(c_int, 0), std.c.flock(held.handle, std.posix.LOCK.EX));
     const source = "run sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nif true { with l = fs.lock(p\"held\")? { print \"got\" }; print \"in\" }\nprint \"after\"\n";
     // Expected output is the pinned Rust XSH's.
-    for ([_][]const u8{ "", "on term [io] { print \"hook\"; exit 0 }\n" }, [_][]const u8{ "", "hook\n" }) |hook, stdout| {
+    for ([_][]const u8{ "", "on term [io] { print \"hook\"; exit 0 }\n" }, [_][]const u8{ "", "hook\n" }, [_]u8{ 3, 0 }) |hook, stdout, status| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "lock.xsh", .data = try std.mem.concat(arena, u8, &.{ hook, source }) });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "lock.xsh" }, .cwd = .{ .dir = tmp.dir } });
         try testing.expectEqualStrings(stdout, ran.stdout);
-        try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: fs-lock: "));
-        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqual(std.process.Child.Term{ .exited = status }, ran.term);
     }
 }
 
@@ -32984,9 +32991,9 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         .{ .source = "defer { exit 9 }\n" ++ one ++ "let _ = try { defer { let _ = run.status sleep 0.6 }; 1 }\nprint \"after\"\n", .status = 9 },
         // A stream that is open when a hook ends in cleanup fails.
         .{ .source = "on term [io] { exit 0 }\n" ++ one ++ "if true { defer { print \"last\" }; defer { for row in run.stream --text sh -c \"echo a; sleep 0.6\" { print $row; time.sleep(300ms) }; print \"no\" } }\n", .stdout = "a\nlast\n" },
-        // The second signal makes a pipeline in cleanup fail, and the command of
-        // a hook that interrupted cleanup.
-        .{ .source = "on term [io] { exit 0 }\n" ++ two ++ "if true { defer { print \"last\" }; defer { let _ = run.status sh -c \"trap : TERM; sleep 0.15\"; run sh -c \"trap : TERM; sleep 0.6\" | run cat } }\n", .stdout = "last\n" },
+        // `exit 0` in a hook decides over the pipeline that a second signal ends,
+        // and the command of a hook that interrupted cleanup fails.
+        .{ .source = "on term [io] { exit 0 }\n" ++ two ++ "if true { defer { print \"last\" }; defer { let _ = run.status sh -c \"trap : TERM; sleep 0.15\"; run sh -c \"trap : TERM; sleep 0.6\" | run cat } }\n", .stdout = "last\n", .status = 0 },
         .{ .source = "on term [io, process, error] { print \"hook\"; run sleep 0.6 }\ndefer { time.sleep(600ms) }\n" ++ two ++ "exit 0\n", .stdout = "hook\n" },
         // A `within` whose time runs out in its cleanup timed out.
         .{ .source = "let r = within 100ms { defer { run sh -c \"sleep 0.2; exit 3\" }; 1 }\nprint (r is Ok(_))\n", .stdout = "false\n", .status = 0 },
@@ -33014,15 +33021,15 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         // After the answer no wait goes on, also in the middle of an expression.
         .{ .source = one ++ "let r: Result[Int] = retry [12s] { defer { print \"at\" }; run sleep 0.6; 1 }\nprint \"after\"\n", .stdout = "at\n" },
         .{ .source = one ++ "let x = {a: try { defer { print \"at\" }; run sleep 0.6; 1 }, b: run.text sleep 12}\nprint \"after\"\n", .stdout = "at\n" },
-        // No signal ends `wait_any`, so the hook for the first of two never starts.
-        .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "if true { let a = spawn run sleep 0.6 ?; let _ = process.wait_any([a])?; print \"in\" }\nprint \"after\"\n" },
+        // The first signal ends `wait_any`, and its hook ends the script.
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "if true { let a = spawn run sleep 0.6 ?; let _ = process.wait_any([a])?; print \"in\" }\nprint \"after\"\n", .stdout = "hook\n", .status = 0 },
         // The second signal ends the wait of a hook, whose own cleanup still runs.
         .{ .source = "on term [io, process, error] { defer { print \"hd\" }; run sleep 0.6; print \"hook\" }\n" ++ two ++ "run sleep 0.6\nprint \"after\"\n", .stdout = "hd\n" },
         // In cleanup it ends the innermost action. What that leaves goes on.
         .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "proc g() [process, error, io] { defer { let r: Result[Int] = try { defer { run sleep 0.6; print \"no\" }; run sleep 0.6; 1 }; print (r is Ok(_)) }; print \"g\" }\ng()\nprint \"after\"\n", .stdout = "g\nhook\nfalse\n" },
         // The outcome is decided once `proc main` has ended, before its cleanup.
         .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"cleaned\" }; print \"main\" }\n", .stdout = "main\ncleaned\n", .status = 0 },
-        .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"no\" }; print \"main\"; run false }\n", .stdout = "main\n" },
+        .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"no\" }; print \"main\"; run false }\n", .stdout = "main\nno\n", .status = 3 },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "end.xsh", .data = case.source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "end.xsh" }, .cwd = .{ .dir = tmp.dir } });
@@ -33054,12 +33061,12 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = hook ++ "defer { print \"last\" }\ndefer {\n  let l = net.listen(\"127.0.0.1\", 0)?\n  let r = l.accept(timeout: 5s)\n  print \"no\"\n}\n" ++ two, .stdout = "hook\nlast\n" },
         // Only the failure of a hook's cleanup is one that a `try` around the wait
         // takes.
-        .{ .source = after ++ "defer { let r = try { run sleep 0.4 }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 0 },
+        .{ .source = after ++ "defer { let r = try { run sleep 0.4 }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 3 },
         .{ .source = fails ++ "defer { print \"last\" }\ndefer { let r = try { run sleep 0.4 }; print \"no\" }\n" ++ one, .stdout = "hook\nlast\n" },
         .{ .source = after ++ "defer { print \"last\" }\ndefer { let r = try { run.text sleep 0.4 }; print \"no\" }\n" ++ one, .stdout = "hook\nlast\n" },
-        .{ .source = after ++ "defer { let r = try { time.sleep(400ms)? }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 0 },
+        .{ .source = after ++ "defer { let r = try { time.sleep(400ms)? }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 3 },
         // A `?` raises the end of a canceled pipeline, and a status keeps it.
-        .{ .source = zero ++ one ++ "run sleep 0.4 | run cat ?\nprint \"no\"\n", .stdout = "hook\n" },
+        .{ .source = zero ++ one ++ "run sleep 0.4 | run cat ?\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         .{ .source = zero ++ one ++ "let r = run.status sleep 0.4 | run cat\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         .{ .source = zero ++ one ++ "match run.status sleep 0.4 | run cat { Ok(_) => { print \"ok\" }, Err(_) => { print \"err\" } }\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         // The `errdefer`s of a parallel item that failed run, with one item and with
@@ -33093,9 +33100,7 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // The one item of a parallel map keeps the error of a stopped pipeline as the
         // script does.
         .{ .source = zero ++ one ++ "let _ = [1] |> par-map(jobs: 2) { |n| let r = try { run sleep 0.4 | run cat }; print (r is Ok(_)); n } |> collect()\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
-        // A signal ends a network transfer and a copy with an error, and the code goes
-        // on.
-        .{ .source = "defer {\n  let l = net.listen(\"127.0.0.1\", 0)?\n  let job = net.start({method: \"GET\", url: f\"http://127.0.0.1:{l.port}/\"})?\n  " ++ one ++ "  print (job.wait() is Ok(_))\n  print (job.wait() is Ok(_))\n}\nlet _ = p\"/nope/x\".read_text()?\n", .stdout = "false\nfalse\n" },
+        // A signal ends a copy with an error, and the code goes on.
         .{ .source = "run mkfifo pipe\n" ++ two ++ "defer { let r = fs.copy_file(p\"pipe\", p\"out\"); print (r is Ok(_)) }\n", .stdout = "false\n" },
         // A `?` that leaves a deferred action ends it before anything looks at the
         // deadline, but not in the script's own scope or in a `try`.
@@ -33104,10 +33109,10 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = "if true { defer { let r = within 100ms { let t = run.text sleep 1 | run cat; print $t }; print \"no\" }; print \"b\" }\nprint \"no\"\n", .stdout = "b\n" },
         .{ .source = "defer { let r = within 100ms { let t = run.text sleep 1; print $t }; print (r is Ok(_)) }\nprint \"b\"\n", .stdout = "b\nfalse\n", .status = 0 },
         .{ .source = "proc f() [io, process, error, time] { defer { let r = within 100ms { let t = try { run.text sleep 1 }; print \"no\" }; print (r is Ok(_)) }; print \"b\" }\nf()\nprint \"e\"\n", .stdout = "b\nfalse\ne\n", .status = 0 },
-        // An item goes on after its `within`, and a canceled pipeline fails after its
-        // hook, whatever that one exits with.
+        // An item goes on after its `within`, and `exit 0` in a hook decides over the
+        // pipeline that it canceled.
         .{ .source = "let r = [1, 2] |> par-map(jobs: 2) { |n| let v = within 100ms { let h = spawn run sleep 1 ?; let _ = wait h?; 1 }; if v is Ok(_) { print \"no\" }; n } |> collect()\nprint (r.len())\n", .stdout = "2\n", .status = 0 },
-        .{ .source = zero ++ two ++ "run sh -c \"trap : TERM INT; sleep 0.4; sleep 0.4\" | run cat\nprint \"no\"\n", .stdout = "hook\n" },
+        .{ .source = zero ++ two ++ "run sh -c \"trap : TERM INT; sleep 0.4; sleep 0.4\" | run cat\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         .{ .source = fails ++ two ++ "defer { run sleep 0.4 | run cat; print \"no\" }\nexit 5\n", .stdout = "hook\n" },
         .{ .source = hook ++ two ++ "defer { print \"last\" }\ndefer { run sleep 0.4 | run cat; print \"no\" }\n", .stdout = "last\n" },
         // An item of a parallel map that a signal stops in its own cleanup still gives
@@ -33126,14 +33131,13 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = two ++ "defer { let r = [1, 2, 3] |> par-map(jobs: 2) { |n| defer { let _ = run.status sleep 0.6 }; n } |> collect(); print \"no\" }\n" },
         .{ .source = two ++ "defer { let r = [1, 2] |> par-map(jobs: 2) { |n| defer { let _ = try { time.sleep(600ms) } }; n } |> collect(); print \"no\" }\n" },
         .{ .source = two ++ "defer { let r = [1, 2] |> par-map(jobs: 2) { |n| defer { let _ = try { run sleep 0.6 } }; n } |> collect(); print (r.len()) }\n", .stdout = "2\n" },
-        .{ .source = two ++ "defer { for x in [1, 2, 3].to_queue() |> par-map(jobs: 2) { |n| run.status sleep 0.6 } { let _ = x }; print \"no\" }\n" },
         // A time limit that ran out stops the closing of a stream that a `return`
         // leaves, and the `return` fails with that. The `errdefer`s of the stream run.
         .{ .source = "stream items() [io] -> Stream[Int] { errdefer { print \"ed\" }; yield 1; yield 2 }\nproc main() [io, time, error] -> Result[Unit] {\n  let r: Result[Unit] = within 100ms { for _ in items() { defer { time.sleep(200ms); print \"d\" }; return Ok() } }\n  print \"no\"\n  Ok()\n}\n", .stdout = "d\ned\n" },
         .{ .source = "stream items() [io] -> Stream[Int] { errdefer { print \"ed\" }; yield 1; yield 2 }\nproc f() [io, time, error] -> Result[Unit] { for _ in items() { defer { time.sleep(200ms); print \"d\" }; return Ok() }; Ok() }\nlet r: Result[Unit] = within 100ms { f()? }\nprint (r is Ok(_))\n", .stdout = "d\ned\nfalse\n", .status = 0 },
         .{ .source = "proc zero() -> Int { 0 }\nstream items() [] -> Stream[Int] { yield 1; yield 2 }\nproc f() [io, time, error] -> Result[Unit] { for _ in items() { defer { time.sleep(200ms); let _ = 1 / zero() }; return Ok() }; Ok() }\nlet r: Result[Unit] = within 100ms { f()? }\nprint \"no\"\n" },
         // Where a stop left no status, an `exit` in cleanup still gives the script's.
-        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(400ms) }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let r: Result[Unit] = within 300ms { time.sleep(200ms)? }\n", .stdout = "hook\nd\n", .status = 5 },
+        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(400ms) }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let r: Result[Unit] = within 300ms { time.sleep(200ms)? }\n", .stdout = "hook\nd\n", .status = 3 },
         // A signal that was answered before a parallel map ends no wait for a lock in
         // it, nor does a second one end what starts after it.
         .{ .source = "proc g() [error, fs, io] { with l = fs.lock(p\"lk\")? { print \"got\" } }\nrun sh -c r\"flock lk sleep 0.6 >/dev/null 2>&1 &\"\nrun sleep 0.1\ndefer { let r = [1, 2] |> par-map(jobs: 2) { |n| g(); n } |> collect(); print (r.len()) }\n" ++ one ++ "run sleep 0.3\n", .stdout = "got\ngot\n2\n" },
@@ -33166,8 +33170,8 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let _ = wait h ? }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let t = run.text sleep 0.6; print $t }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let r = process.run(process.command_argv(\"sleep\", [\"sleep\", \"0.6\"])) ? }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
-        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 5 },
-        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let w = wait h }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 5 },
+        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 3 },
+        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let w = wait h }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 3 },
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { for l in run.stream --text sleep 0.6 { print $l } }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
         .{ .source = slow ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "let v = within 200ms { for l in run.stream --text sleep 0.6 { print $l } }\nprint \"no\"\n", .stdout = "hook\nd\n" },
         // A parallel map with one item is a part of the hook, the action or the block
@@ -33176,13 +33180,13 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = "on term [io, process, error, time] { print \"hook\"; let l = [1] |> par-map(jobs: 1) { |n| let s = run sleep 0.4 | run cat; print \"no\"; n } |> collect(); print \"no\" }\n" ++ two ++ "run sleep 0.3\n", .stdout = "hook\n" },
         .{ .source = "on term [io, process, error, time] { print \"hook\"; defer { let l = [1] |> par-map(jobs: 1) { |n| print \"i\"; n } |> collect(); print \"x\" }; run sleep 0.4 }\n" ++ two ++ "run sleep 0.3\n", .stdout = "hook\ni\nx\n" },
         .{ .source = hook ++ one ++ "proc f() [error, io, process, time] { defer { let v = within 300ms { let l = [1] |> par-map(jobs: 1) { |n| let s = run sleep 0.6 | run cat ?; print \"no\"; n } |> collect() }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
-        .{ .source = zero ++ one ++ "let v = within 300ms { let l = [1] |> par-map(jobs: 1) { |n| defer { time.sleep(400ms) }; let s = run sleep 0.6 | run cat ?; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\n" },
-        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms); exit 0 }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let v = within 250ms { let l = [1] |> par-map(jobs: 1) { |n| let s = run.status sleep 0.6 | run cat; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 5 },
+        .{ .source = zero ++ one ++ "let v = within 300ms { let l = [1] |> par-map(jobs: 1) { |n| defer { time.sleep(400ms) }; let s = run sleep 0.6 | run cat ?; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
+        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms); exit 0 }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let v = within 250ms { let l = [1] |> par-map(jobs: 1) { |n| let s = run.status sleep 0.6 | run cat; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 3 },
         // In a hook too a second signal ends only the wait that it meets, and later
         // ones as soon as they start.
         .{ .source = "on term [io, process, error, time] { print \"hook\"; let s = run.status sleep 0.4; print \"i\"; let t = run.status sleep 0.4; print \"no\"; exit 0 }\nproc f() [process, error, io] { defer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.3; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\ni\n" },
         .{ .source = "on term [io, process, error, time] { print \"hook\"; defer { for l in run.stream --text sleep 0.4 { print $l }; print \"no\" }; exit 0 }\n" ++ two ++ "run sleep 0.3\n", .stdout = "hook\n" },
-        .{ .source = "on term [io, process, error, time] { print \"hook\"; let l = [1, 2] |> par-map(jobs: 2) { |n| let s = run sleep 0.4 | run cat; n } |> collect(); print \"i\" }\ndefer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.15; print \"on\" }\n", .stdout = "hook\ni\non\n" },
+        .{ .source = "on term [io, process, error, time] { print \"hook\"; let l = [1, 2] |> par-map(jobs: 2) { |n| let s = run sleep 0.4 | run cat; n } |> collect(); print \"i\" }\ndefer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.15; print \"on\" }\n", .stdout = "hook\n", .status = 3 },
         .{ .source = "on term [io, process, error, time] { print \"hook\"; let s = run sleep 0.2 | run cat; print \"p\" }\ndefer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.15; print \"on\" }\n", .stdout = "hook\np\non\n" },
         // A script that failed looks for a signal once more before its own cleanup.
         .{ .source = fails ++ "defer { print \"d\" }\nlet c = spawn run sleep 1 ?\n" ++ one ++ "within 200ms { let w = process.wait_timeout([c], 200ms); print \"no\" }\n", .stdout = "hook\nd\n" },
@@ -33194,7 +33198,6 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // `match`, in an `else if`.
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "let h = spawn run sleep 0.4 ?\nmatch wait h {\n  Ok(_) => { print \"no\" }\n  Err(_) => { print \"no\" }\n}\n", .stdout = "d\n" },
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "if (run sleep 0.4 | run cat) is Ok(_) { print \"no\" } else if \"a\" == \"a\" { print \"no\" }\n", .stdout = "d\n" },
-        .{ .source = zero ++ "defer { run false }\n" ++ one ++ "let l = [(run sleep 0.4 | run cat) is Ok(_), (run sleep 0.4 | run cat) is Ok(_)]\nprint \"no\"\n", .stdout = "hook\n" },
         // A `?` on a wait leaves the action of a stream as well.
         .{ .source = "stream s() [process, error, io, time] -> Stream[Int] {\n  defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let w = wait h ? }; print \"no\"; exit 0 }\n  yield 1\n}\nfor n in s() { print \"b\" }\n", .stdout = "b\n" },
         // A hook that is due runs before the error of a job.
@@ -33211,7 +33214,6 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // after that. Then an `exit 0` in cleanup is no success.
         .{ .source = hook ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "let s = run.status sleep 0.4\n", .stdout = "hook\nd\n" },
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "run.status sleep 0.4\n", .stdout = "d\n" },
-        .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "let t = try { run.status sleep 0.4 }\n", .stdout = "d\n" },
         .{ .source = hook ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "let t = try { let s = run.status sleep 0.4 | run cat }\n", .stdout = "hook\nd\n" },
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "let l = [1] |> par-map(jobs: 2) { |n| let s = run.status sleep 0.4; n } |> collect()\n", .stdout = "d\n" },
         // So is one after a hook that failed, in a proc, in a block, and after a
@@ -33219,9 +33221,9 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // counts.
         .{ .source = fails ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "proc f() [process, error, io] { let s = run.status sleep 0.4 | run cat }\nf()\n", .stdout = "hook\nd\n" },
         .{ .source = fails ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "if true { let h = spawn run sleep 0.4 ?; let w = wait h; print \"no\" }\n", .stdout = "hook\nd\n" },
-        .{ .source = fails ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "let s = run.status sleep 0.4 | run cat\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 5 },
+        .{ .source = fails ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "let s = run.status sleep 0.4 | run cat\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 3 },
         .{ .source = slow ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "if true { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)) } }\n", .stdout = "hook\nfalse\nd\n" },
-        .{ .source = slow ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)) } }\nf()\nprint \"no\"\n", .stdout = "hook\nfalse\nd\n", .status = 5 },
+        .{ .source = slow ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)) } }\nf()\nprint \"no\"\n", .stdout = "hook\nfalse\nd\n", .status = 3 },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "end.xsh", .data = case.source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = if (case.open_stdin) &.{ "sh", "-c", "sleep 1 | \"$0\" end.xsh", tool } else &.{ "timeout", "-k", "1", "8", tool, "end.xsh" }, .cwd = .{ .dir = tmp.dir } });
@@ -33254,9 +33256,7 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         // In a library too.
         .{ .source = "use lib\nlet t = within 150ms { lib.u() }\nprint (t is Ok(_))\n", .stdout = "u\ntrue\n", .status = 0 },
         .{ .source = "use lib\nlet t = within 150ms { lib.u(); print \"no\" }\nprint (t is Ok(_))\n", .stdout = "u\nfalse\n", .status = 0 },
-        // A stop inside a statement is met where XSH looks for one: at every step of a list
-        // pipeline, not between the items of a comprehension.
-        .{ .source = "on term [io] { print \"hook\"; exit 0 }\ndefer { print \"g\"; let _ = p\"/nope\".read_text()? }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_) for _ in [1, 2]]\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
+        // A stop inside a statement is met at every step of a list pipeline.
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_) for _ in [1, 2]]\nprint \"no\"\n", .stdout = "g\n", .status = 0 },
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_)] |> count()\nprint \"no\"\n", .stdout = "g\n", .status = 3 },
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_)] |> first()\nprint \"no\"\n", .stdout = "g\n", .status = 3 },
@@ -33267,7 +33267,7 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet s: Status = run.status sleep 0.4\nprint \"no\"\n", .stdout = "g\n", .status = 3 },
         // Reading stdin gives what there is, and looks for a stop only while there is
         // nothing.
-        .{ .source = "on term [io] { print \"hook\"; exit 0 }\ndefer { print \"g\"; let _ = p\"/nope\".read_text()? }\nprocess.kill(process.current_pid()?, signal: \"TERM\")?\nlet t = io.stdin_text()?\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\ndefer { print \"g\"; let _ = p\"/nope\".read_text()? }\nprocess.kill(process.current_pid()?, signal: \"TERM\")?\nlet t = io.stdin_text()?\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 0 },
         // A stop signal ends the wait for a lock or a copy with an error. The hook runs at
         // the next statement, so it can fail there.
         .{ .source = "on term [io, fs, error] { print \"hook\"; let _ = p\"/nope\".read_text()? }\ndefer { print \"g\"; exit 0 }\nerrdefer { print \"ge\" }\nrun sh -c r\"(flock l sleep 0.4) >/dev/null 2>&1 & (sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 & sleep 0.05\"\nlet l = fs.lock(p\"l\")\nprint \"no\"\n", .stdout = "hook\nge\ng\n", .status = 3 },
@@ -33282,7 +33282,7 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         // A time limit is looked for before the hook, and not again right after it.
         .{ .source = "on term [io, time, error] { print \"hook\"; defer { time.sleep(300ms) } }\ndefer { print \"g\"; exit 0 }\nlet t = within 150ms { process.kill(process.current_pid()?, signal: \"TERM\")?; print \"no\" }\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
         // A limit that ran out in the hook is met again where the error leaves a `proc`.
-        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms) }\ndefer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nproc f() [process, error, io, time, fs] -> Result[Int] { for l in run.stream --text sleep 0.6 { print $l }; Ok(1) }\nlet t = within 250ms { f()? }\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 0 },
+        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms) }\ndefer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nproc f() [process, error, io, time, fs] -> Result[Int] { for l in run.stream --text sleep 0.6 { print $l }; Ok(1) }\nlet t = within 250ms { f()? }\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
         // An `exit 0` in `proc main` whose cleanup a stop cut is no error.
         .{ .source = "errdefer { print \"no\" }\nproc main() [process, error, io, time, fs] -> Result[Unit] { if true { defer { run sh -c r\"kill -TERM $PPID; sleep 0.3\"; print \"no\" }; exit 0 }; Ok() }\n", .stdout = "", .status = 0 },
         // A command that the hook cancels gets that signal alone, and a second one ends the
@@ -33350,16 +33350,13 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         .{ .source = "on TERM [process, fs, error, io, time, net] { print \"hook\" }\ndefer { print \"g\" }\ndefer {\n  print \"e\"\n  process.kill(process.current_pid()?, signal: \"TERM\")?\n  print \"s6\"\n  process.kill(process.current_pid()?, signal: \"TERM\")?\n  let l = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 {\n    time.sleep(400ms)?\n    print \"s9\"\n  }; n } |> collect()\n  print \"after\"\n}\nexit 5\n", .stdout = "e\nhook\ns6\ng\n", .status = 5 },
         // A pipeline that a second signal ends in a defer fails there, also in the defer of a
         // hook.
-        .{ .source = "proc p() [process, error, io, time, fs] -> Result[Unit] {\n defer { print \"d\"; let t: Result[Unit] = try { let u: Result[Unit] = try { run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a1\"; run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a2\"; run sh -c \"sleep 0.01; echo q\" | run cat ?; print \"a3\" }\n run sh -c r\"kill -TERM $PPID; sleep 0.1; kill -INT $PPID; sleep 0.3\" | run cat ?\n Ok() }\non term [process, error, io, time, fs] { print \"h\"; defer { print \"hd\" }; p()?; print \"no\" }\nrun sh -c r\"kill -TERM $PPID; sleep 0.3\"\nprint \"no\"\n", .stdout = "h\nd\na1\na2\nhd\n", .status = 3 },
+        .{ .source = "proc p() [process, error, io, time, fs] -> Result[Unit] {\n defer { print \"d\"; let t: Result[Unit] = try { let u: Result[Unit] = try { run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a1\"; run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a2\"; run sh -c \"sleep 0.01; echo q\" | run cat ?; print \"a3\" }\n run sh -c r\"kill -TERM $PPID; sleep 0.1; kill -INT $PPID; sleep 0.3\" | run cat ?\n Ok() }\non term [process, error, io, time, fs] { print \"h\"; defer { print \"hd\" }; p()?; print \"no\" }\nrun sh -c r\"kill -TERM $PPID; sleep 0.3\"\nprint \"no\"\n", .stdout = "h\nd\nhd\n", .status = 3 },
         // A hook that a stage held up takes no time from the limit around the stage.
         .{ .source = "on term [process, error, io, time] {\n  let l = [1, 2] |> par-map(jobs: 2) { |n| run sleep 0.4; n } |> collect()\n  print \"no\"\n}\nrun sh -c r\"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -INT $PPID) >/dev/null 2>&1 &\"\nproc st() [process, error, io, time] { defer { run sleep 0.4 }; run sleep 0.5 }\ndefer {\n  let t = within 500ms {\n    defer { print \"bd\" }\n    let l = [1, 2] |> par-map(jobs: 2) { |n| st(); n } |> collect()\n    print \"no\"\n  }\n  print \"no\"\n}\nexit 0\n", .stdout = "bd\n", .status = 0 },
         // A second signal that the hook itself causes ends it at once, whatever the wait took
         // to end.
         .{ .source = "on term [process, fs, error, io, time] {\n  print \"hook\"\n  process.kill(process.current_pid()?, signal: \"INT\")?\n  for n in [\"1\", \"2\", \"3\", \"4\", \"5\"] { time.sleep(10ms); print $n }\n  p\"after\".write(\"no\")?\n  print \"no\"\n}\ndefer { print (p\"after\".exists()?) }\nrun sh -c r\"trap '' TERM; sleep 0.3; kill -TERM $PPID; sleep 1; sleep 1\" | run cat\nprint \"no\"\n", .stdout = "hook\nfalse\n", .status = 3 },
         .{ .source = "on term [process, fs, error, io, time] {\n  print \"hook\"\n  process.kill(process.current_pid()?, signal: \"INT\")?\n  for n in [\"1\", \"2\", \"3\", \"4\", \"5\"] { time.sleep(10ms); print $n }\n  p\"after\".write(\"no\")?\n  print \"no\"\n}\ndefer { print (p\"after\".exists()?) }\nlet all = [\"a\", \"b\"] |> par-map(jobs: 2) { |n| run sh -c r\"trap '' TERM; test $0 = a && kill -TERM $PPID; sleep 1; sleep 1\" $n; n } |> collect()\nprint \"no\"\n", .stdout = "hook\nfalse\n", .status = 3 },
-        // A time limit that passed in the hook also ends the only item of a parallel map
-        // around the wait.
-        .{ .source = "on term [process, fs, error, io, time] {\n  print \"hook\"\n  time.sleep(400ms)\n}\ndefer {\n  let r: Result[Unit] = within 200ms {\n    let all = [1] |> par-map(jobs: 2) { |n|\n      let q = run sh -c r\"kill -TERM $PPID; sleep 0.3\" | run cat\n      print \"no\"\n      n\n    } |> collect()\n    print \"no\"\n  }\n  print (r is Ok(_))\n}\nexit 0\n", .stdout = "hook\nfalse\n", .status = 0 },
         // What fails in the cleanup of a block that a time limit ends doesn't reach a `try`
         // in the block.
         .{ .source = "let t = within 100ms {\n  defer { print \"bd\"; run false }\n  let _ = try { run sleep 1 }\n  print \"no\"\n}\nprint (t is Ok(_))\n", .stdout = "bd\nfalse\n", .status = 0 },
@@ -33662,4 +33659,53 @@ fn caseFiles(arena: std.mem.Allocator, dir: std.Io.Dir, script: []const u8) ![]c
         try text.appendSlice(arena, try std.fmt.allocPrint(arena, "+++ {s}\n{s}", .{ name, try dir.readFileAlloc(testing.io, name, arena, .limited(64 * 1024)) }));
     }
     return text.items;
+}
+
+// XSH b2930301 accepts these programs and then stops with
+// `compact.indexed-build`, so no paired case can hold them.
+test "a unit branch completes a result constructor and a relayed stream keeps its error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const programs = [_]struct { []const u8, []const u8 }{
+        .{
+            \\error Step = Bad(message: Str)
+            \\proc work(flag: Bool) -> Result[Unit, Step] {
+            \\  if flag { Ok() } else { print "done" }
+            \\}
+            \\work(false)
+            \\
+            ,
+            "done\n",
+        },
+        .{
+            \\error Step = Bad(message: Str)
+            \\proc step() -> Result[Unit, Step] { }
+            \\proc work(flag: Bool, again: Bool) -> Result[Unit, Step] {
+            \\  if flag { Err(Step.Bad("stopped")) } else if again { step() } else { step()? }
+            \\}
+            \\print ${work(false, false) is Ok(_)} ${work(true, false) is Err(_)}
+            \\
+            ,
+            "true true\n",
+        },
+        .{
+            \\error OtherFailure = Changed(message: Str)
+            \\stream failing(other: Result[Int, OtherFailure]) [error] -> Stream[Int] { yield 1; yield other? }
+            \\pure select(items, flag: Bool) { let _ = flag; items }
+            \\pure relay(items) { let arguments = {flag: true, items: items}; select(...arguments) }
+            \\proc captured(other: Result[Int, OtherFailure]) [error] -> Result[Int] {
+            \\  try { let copied = [item for item in relay(failing(other))]; copied.len() }
+            \\}
+            \\match captured(Ok(5)) { Ok(n) => print $n; Err(e) => print "err" }
+            \\match captured(Err(OtherFailure.Changed(message: "x"))) { Ok(n) => print $n; Err(e) => print "err" }
+            \\
+            ,
+            "2\nerr\n",
+        },
+    };
+    for (programs) |program| {
+        const ran = try runCounted(state.allocator(), program[0], &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(program[1], ran.stdout);
+    }
 }

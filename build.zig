@@ -157,7 +157,7 @@ pub fn build(b: *std.Build) void {
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
     const parity_milestone = b.option([]const u8, "zxsh-milestone", "Require this ZXSH closing set and its witnesses in the native parity gate");
     const parity_command: []const []const u8 = &.{ "sh", "./scripts/zxsh-parity-gate.sh" };
-    const parity_dep = b.dependency("zxsh", .{ .target = target, .optimize = .ReleaseSafe, .@"native-tests" = true });
+    const parity_dep = zxshDependency(b, target, .ReleaseSafe, true, zxsh_revision);
     const parity_exe = parity_dep.artifact("zxsh");
     // zxsht runs nested scripts with the zxsh installed beside it.
     const zxsh_bin = b.addWriteFiles();
@@ -167,15 +167,9 @@ pub fn build(b: *std.Build) void {
     const fleet = b.step("zxsh-buildlib", "Run Buildlib's full check plan with the parity binaries");
     const buildlib = b.option([]const u8, "zxsh-buildlib", "Buildlib checkout to exercise during zxsh-parity");
     if (buildlib) |checkout| {
-        const scratch = b.pathResolve(&.{ checkout, ".work", "tmp" });
-        const prepare = b.addSystemCommand(&.{ "mkdir", "-p", scratch });
-        const run = b.addSystemCommand(&.{ "python3", "benchmarks/xsh_check.py", "--runtime", "zxsh", "--area", "all", "--xsh" });
-        run.step.dependOn(&prepare.step);
-        run.setCwd(.{ .cwd_relative = checkout });
-        run.setEnvironmentVariable("PYTHONPATH", "src");
-        run.setEnvironmentVariable("TMPDIR", scratch);
+        const run = b.addSystemCommand(&.{ "sh", "./scripts/zxsh-buildlib-gate.sh", checkout });
+        run.setCwd(b.path("."));
         run.addFileArg(zxsh);
-        run.addArg("--xsht");
         run.addFileArg(zxsht);
         fleet.dependOn(&run.step);
         parity_step.dependOn(fleet);

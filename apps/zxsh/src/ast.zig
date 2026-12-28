@@ -127,8 +127,10 @@ pub fn integerLiteral(expr: *const Expr) ?i64 {
 }
 
 pub fn negativeLiteralIndex(expr: *const Expr) ?u32 {
-    if (expr.kind != .unary or expr.kind.unary.op != .neg) return null;
-    const operand = expr.kind.unary.operand;
+    var value = expr;
+    while (value.kind == .paren) value = value.kind.paren;
+    if (value.kind != .unary or value.kind.unary.op != .neg) return null;
+    const operand = value.kind.unary.operand;
     if (operand.kind != .int or operand.kind.int <= 0) return null;
     return std.math.cast(u32, operand.kind.int);
 }
@@ -209,6 +211,10 @@ pub const BinaryOp = enum {
 
     pub fn isEquality(op: BinaryOp) bool {
         return op == .eq or op == .ne;
+    }
+
+    pub fn isComparison(op: BinaryOp) bool {
+        return op.isEquality() or op.isOrdering() or op.isMembership();
     }
 
     /// The operators that must be grouped explicitly when mixed.
@@ -428,7 +434,25 @@ pub const Expr = struct {
         count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
         key_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage },
         shape_pipeline: struct { source: *Expr, stage: Span, operator: ShapeStage },
-        parallel_pipeline: struct { source: *Expr, stage: Span, jobs: ?*Expr, callback: KeyCallback },
+        /// `settle` holds the argument that asked for it. Its callback's body is then
+        /// one `try` around what was written, and an item that fails gives its `Err`.
+        parallel_pipeline: struct {
+            source: *Expr,
+            stage: Span,
+            jobs: ?*Expr,
+            callback: KeyCallback,
+            settle: ?NamedArg = null,
+
+            pub fn settles(self: @This()) bool {
+                const argument = self.settle orelse return false;
+                return argument.value.kind == .boolean and argument.value.kind.boolean;
+            }
+
+            /// The callback's block as it was written.
+            pub fn written(self: @This()) *Block {
+                return if (self.settles()) self.callback.body.stmts[0].kind.expr.kind.recovery else self.callback.body;
+            }
+        },
         fold_pipeline: struct {
             source: *Expr,
             initial: *Expr,
@@ -704,6 +728,15 @@ pub const Overlay = struct { name: []const u8, value: Word };
 pub const Duplication = struct {
     span: Span,
     kind: enum { stdin_from_stdin, stdout_from_stderr, unsupported },
+
+    /// The stream of the command that it replaces.
+    pub fn stream(self: Duplication) ?Redirect.Stream {
+        return switch (self.kind) {
+            .stdin_from_stdin => .stdin,
+            .stdout_from_stderr => .stdout,
+            .unsupported => null,
+        };
+    }
 };
 
 pub const Redirect = struct {
@@ -745,8 +778,8 @@ pub const Effect = enum {
     process,
     env,
     time,
-    io,
     @"error",
+    io,
 };
 
 pub const Func = struct {

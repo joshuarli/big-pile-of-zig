@@ -20,6 +20,7 @@ pub const ThreadPool = struct {
     max_threads: usize,
 
     idle_timeout_ns: u64,
+    stack_size: usize,
 
     /// Workers alive or being spawned, including those in `starting`. Workers
     /// are detached, so this count is the only record of them: a worker drops
@@ -51,6 +52,8 @@ pub const ThreadPool = struct {
         min_threads: usize = 0,
         max_threads: ?usize = null,
         idle_timeout_ms: u64 = 60_000,
+        /// The stack of each worker, which a limit on address space counts in full.
+        stack_size: usize = std.Thread.SpawnConfig.default_stack_size,
     };
 
     /// Default `max_threads`. Workers spend most of their time blocked in
@@ -72,6 +75,7 @@ pub const ThreadPool = struct {
             .min_threads = min_threads,
             .max_threads = max_threads,
             .idle_timeout_ns = options.idle_timeout_ms * std.time.ns_per_ms,
+            .stack_size = options.stack_size,
         };
         errdefer self.deinit();
 
@@ -132,7 +136,7 @@ pub const ThreadPool = struct {
     /// not touch the pool after the spawn: once the worker runs, it can exit and
     /// let `stop()` return before this function does.
     fn spawnThread(self: *ThreadPool) !void {
-        const thread = try std.Thread.spawn(.{}, run, .{self});
+        const thread = try std.Thread.spawn(.{ .stack_size = self.stack_size }, run, .{self});
         thread.detach();
     }
 

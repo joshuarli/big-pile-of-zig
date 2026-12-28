@@ -473,6 +473,24 @@ docker run -d --init --platform linux/amd64 --name "$ZXSH_PARITY_FIXTURE_CONTAIN
 ./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-milestone=Z5
 ```
 
+The reference at `b2930301` has no release. `scripts/zxsh-reference.sh` builds
+it from source in XSH's own test image. Below `/srv/zxsh-reference` the build
+gives the bytes that the inventory names, about 15 minutes on four cores. Copy
+them to where the restore looks, which then verifies them and downloads nothing.
+
+```sh
+revision=b29303014216eda9e3ec3625f37d1b89d9003c34
+git clone https://github.com/laputa-systems/xsh /srv/zxsh-reference/xsh
+git -C /srv/zxsh-reference/xsh checkout --detach "$revision"
+scripts/zxsh-reference.sh build "$revision" /srv/zxsh-reference
+inventory="apps/zxsh/compat/inventory/linux-x86-64-musl/$revision"
+oracle="$PWD/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$inventory/reference.json" | cut -d' ' -f1)"
+verification=target/x86_64-unknown-linux-musl/verification
+git -C "$XSH_REPO" worktree add --detach "$oracle" "$revision"
+mkdir -p "$oracle/$verification"
+cp "/srv/zxsh-reference/xsh/$verification/"{xsh,xsht,xsh-test-helper} "$oracle/$verification/"
+```
+
 Only for an approved requalification, build a fresh Rust reference in a
 separate clean worktree at the pin. Never rebuild over the retained files.
 Set `oracle` to the new worktree before running the build.
@@ -594,6 +612,7 @@ twice in the same clean Linux checkout and fixture. Keep the build cache intact.
 
 ```sh
 ./zig build zxsh-qualify -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe \
+  -Dzxsh-source-revision="$(git rev-parse HEAD)" \
   -Dzxsh-buildlib="$BUILDLIB_REPO" -Dzxsh-repomod="$STUFF_REPO" \
   -Dzxsh-repomod-tools="$REPOMOD_TOOLS"
 ```
@@ -628,7 +647,8 @@ hashes for the commit. It cannot drop IDs, update the frontier or qualify a rele
 
 **Hosts that lack a kernel feature.** Some native cases need IPv6 sockets,
 `/proc/modules` or util-linux `mountpoint --show`. Docker's default seccomp
-profile can block the last one. The native gate checks for each feature. Where
+profile can block the last one. Two `cksum --debug` cases can't run on a CPU
+that has AVX-512 but not VPCLMULQDQ. The native gate checks for each feature. Where
 one is missing, it reports the listed cases as `needs_environment` if both
 tools stop at the recorded message in the same run. They are not measured
 there and do not count as matches. Protected IDs among them stay in the
@@ -698,22 +718,23 @@ establish coverage.
 
 ### Buildlib fleet checks
 
-Use Buildlib `650b363d` or later with its Python test environment active.
-Set `BUILDLIB_REPO` to the absolute checkout path. Run just the fleet
-workload with
+Use the exact Buildlib `27b1edeac487e88a971552f7f458ea6c3d38c63a`
+checkout and put `jaq` on PATH. Give the candidate the BPOZ source revision so Buildlib's
+`stage-xsh-release` can validate its version without a production fallback.
 
 ```sh
-./zig build zxsh-buildlib -Dtarget=x86_64-linux-musl -Dzxsh-buildlib="$BUILDLIB_REPO"
+./zig build zxsh-buildlib -Dtarget=x86_64-linux-musl \
+  -Dzxsh-source-revision="$(git rev-parse HEAD)" -Dzxsh-buildlib="$BUILDLIB_REPO"
 ```
 
-Pass the same `-Dzxsh-buildlib` option to `zxsh-parity` to include the
-workload on every qualification run. Both steps use the same ReleaseSafe
-artifacts. Both set `TMPDIR` to Buildlib's `.work/tmp` so native and
-Python installs inherit the same directory modes on setgid checkouts.
-The Buildlib wrapper runs its unchanged `all` plan with
-`--runtime zxsh`, prints the resolved local paths and SHA-256 digests,
-and fails the build on a workload failure. The default Rust mode still
-requires shipped product provenance.
+Pass both options to `zxsh-parity` or `zxsh-qualify` to include this
+workload with the same ReleaseSafe binaries. The gate uses Buildlib's
+pinned static Rust product and its unchanged native `compare_zxsh.xsh`.
+It requires all 579 cases and 10 commands to match and every exception for
+the old experimental build to be diagnosed as stale. It does not edit
+the exception list, update the consumer pin, or accept any new difference.
+The legacy Python-backed gate is historical evidence, not acceptance for
+this Buildlib revision.
 
 ### Historical Z4 replay
 

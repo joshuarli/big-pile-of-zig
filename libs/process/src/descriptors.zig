@@ -51,6 +51,16 @@ pub fn socket(domain: c_uint, kind: c_uint, protocol: c_uint, fd: *fd_t) posix.E
     return mark(fd[0..1]);
 }
 
+pub fn accept(listener: fd_t, fd: *fd_t) posix.E {
+    gate.enter();
+    defer gate.leave();
+    const opened = if (marks_at_once) c.accept4(listener, null, null, c.SOCK.CLOEXEC) else c.accept(listener, null, null);
+    const code = c.errno(opened);
+    if (code != .SUCCESS) return code;
+    fd.* = opened;
+    return mark(fd[0..1]);
+}
+
 pub fn socketPair(domain: c_uint, kind: c_uint, protocol: c_uint, ends: *[2]fd_t) posix.E {
     gate.enter();
     defer gate.leave();

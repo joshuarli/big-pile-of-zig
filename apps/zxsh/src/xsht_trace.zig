@@ -56,7 +56,7 @@ pub const Trace = struct {
             escalation_signal_name: ?[]const u8,
             escalation_signal_number: ?u8,
             forwarded: bool,
-            hook_error: ?ErrorDetail = null,
+            hook_error: ?Failure = null,
             matching_hook: bool,
             phase: []const u8,
             pre_cancel_ms: u64,

@@ -179,7 +179,6 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .extra = l.extra.items,
         .captures = captures.items,
         .spans = l.spans.items,
-        .map_bodies = l.map_bodies.items,
         .trace_stages = l.trace_stages.items,
         .assertions = l.assertions.items,
         .cli = l.cli_params,
@@ -217,6 +216,7 @@ fn processHandleFieldCall(builtin: check.Builtin) ?ir.ProcessCall {
         .process_handle_command => .command,
         .process_handle_argv => .argv,
         .process_handle_detached => .detached,
+        .process_handle_group_id => .group_id,
         else => null,
     };
 }
@@ -350,7 +350,6 @@ const Lowerer = struct {
     strings: std.ArrayList([]const u8) = .empty,
     extra: std.ArrayList(u32) = .empty,
     spans: std.ArrayList(Span) = .empty,
-    map_bodies: std.ArrayList(Span) = .empty,
     trace_stages: std.ArrayList(ir.TraceStage) = .empty,
     trace_terminal: ?struct { input: *const ast.Expr, span: Span, kind: enum { collect, count }, traced: bool = false } = null,
     assertions: std.ArrayList(ir.Assertion) = .empty,
@@ -415,6 +414,7 @@ const Lowerer = struct {
         result: ir.Type,
         enclosing_return: ir.Type,
         recovery: ?ir.Type,
+        settles: bool,
         span: Span,
     };
 
@@ -1334,6 +1334,11 @@ const Lowerer = struct {
         const dropped = if (drop != ir.none) try self.constInt(0) else ir.none;
         const numbers = shaped != null and shaped.?.operator == .enumerate;
         const produced = if (take_count != null or numbers) try self.constInt(0) else ir.none;
+        const maps = for (stages.items) |node| {
+            if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map) break true;
+        } else false;
+        const counted = maps and (streaming or range != null);
+        const reads = if (counted) try self.constInt(0) else if (maps) cursor else ir.none;
         const maximum = if (take_count) |count| blk: {
             const amount = try self.temp(.int);
             try self.copyInto(amount, try self.expr(count));
@@ -1396,8 +1401,6 @@ const Lowerer = struct {
             const item_pc = self.absolutePc();
             const binding = self.facts.map_pipelines.get(node.id).?.item;
             if (binding != value) try self.copyInto(binding, value);
-            if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map)
-                try self.map_bodies.append(self.arena, node.kind.pipeline.body.span);
             const body = node.kind.pipeline.body;
             const mapped = mapped: {
                 if (node.kind.pipeline.stage == .flat_map and body.stmts.len == 1 and body.stmts[0].kind == .expr) {
@@ -1412,6 +1415,7 @@ const Lowerer = struct {
             if (self.absolutePc() != item_pc) {
                 self.trace_stages.items[trace_index].item = item_pc;
                 self.trace_stages.items[trace_index].item_end = self.absolutePc();
+                self.trace_stages.items[trace_index].index = reads;
             }
             switch (node.kind.pipeline.stage) {
                 .map => value = mapped,
@@ -1511,6 +1515,7 @@ const Lowerer = struct {
         for (skipped.items) |skip| if (skip.depth == 0) {
             self.body.items[skip.branch].c = self.here();
         };
+        if (counted) try self.emit(.{ .op = .inc, .a = reads, .b = reads, .span = where });
         if (range != null) {
             try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = where });
         } else if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
@@ -1759,6 +1764,7 @@ const Lowerer = struct {
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
         self.functions.items[function].worker_return = callback.enclosing_return;
         self.functions.items[function].worker_recovery = callback.recovery;
+        self.functions.items[function].worker_settles = callback.settles;
         self.functions.items[function].worker_fatal = if (callback.recovery == null) parent.propagatesFatally(self.facts.table.view()) else .none;
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
@@ -1801,6 +1807,7 @@ const Lowerer = struct {
                 const desc = self.facts.table.desc(ty);
                 break :blk if (desc == .result or (desc == .typed_result and self.facts.table.desc(desc.typed_result.failure) == .error_family)) ty else null;
             } else null,
+            .settles = stage.settles(),
             .span = expression.span,
         });
     }
@@ -1849,6 +1856,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         const iteration = try self.beginKeyIteration(input, null, layout.single_worker, where);
         self.trace_stages.items[trace_index].item = self.absolutePc();
+        self.trace_stages.items[trace_index].index = iteration.index.?;
         {
             try self.emit(.{ .op = .scope_enter, .a = iteration.index.?, .b = 1, .span = stage_span });
             self.cleanup_depth += 1;
@@ -3972,12 +3980,21 @@ const Lowerer = struct {
                 const direct_stream = self.facts.for_streams.get(s) orelse if (taken) self.facts.collected_streams.get(pipeline.id) else null;
                 const taken_stream = if (taken and direct_stream == null) self.facts.bound_stream_collections.get(pipeline.id) else null;
                 const bound_stream = self.facts.bound_stream_loops.get(s) orelse taken_stream;
-                const expression_stream = self.facts.expression_stream_loops.get(s);
+                const instance_stream = if (self.instance) |instance| instance.stream_loops.get(s) else null;
+                const expression_stream = instance_stream orelse self.facts.expression_stream_loops.get(s);
                 if (direct_stream != null or bound_stream != null or expression_stream != null) {
                     try self.emit(.{ .op = .scope_enter, .span = iterable_span });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
                     const work = expression_stream != null and pipeline.kind == .parallel_pipeline;
+                    if (work) {
+                        // A null item would read as the end of the work.
+                        const outcome = self.facts.table.desc(self.typeOf(pipeline)).stream;
+                        if (outcome == .null or outcome == .any or self.facts.table.desc(outcome) == .optional) {
+                            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "a nullable work list item is not supported by zxsh yet", .span = pipeline.span, .label = "unsupported" });
+                            return error.Reported;
+                        }
+                    }
                     const source_pc = self.here();
                     const cursor = if (direct_stream) |stream| blk: {
                         break :blk try self.openStream(stream, iterable_span);
@@ -5562,6 +5579,12 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (result_constructor == .construct) return self.construct(e, call.args, call.named);
+                if (self.facts.builtins[e.id] == .env_get) {
+                    const name = try self.expr(call.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .env_get, .a = dst, .b = name, .c = ir.none, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .path_construct) {
                     const input = try self.expr(call.args[0]);
                     const dst = try self.temp(.path);
@@ -6025,6 +6048,19 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .json_decode, .a = result, .b = input, .span = try self.spanPair(e.span, e.span) });
                     return result;
                 }
+                if (self.facts.builtins[e.id] == .json_schema) {
+                    const at = try self.spanPair(e.span, e.span);
+                    const schema = self.facts.json_schemas.get(e.id).?;
+                    const text = try self.temp(.str);
+                    try self.emit(.{ .op = .const_str, .a = text, .b = try self.string(schema.text) });
+                    const decoded = try self.temp(schema.decoded);
+                    try self.emit(.{ .op = .json_decode, .a = decoded, .b = text, .span = at });
+                    const document = try self.temp(.any);
+                    try self.emit(.{ .op = .result_value, .a = document, .b = decoded, .d = ir.fatal_propagation, .span = at });
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .any_require, .a = result, .b = document, .c = @intFromEnum(ir.SchemaCheck.require), .d = ir.schema_unwrapped, .span = at });
+                    return result;
+                }
                 if (self.facts.builtins[e.id] == .json_edit) {
                     const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
                     const result = try self.temp(self.typeOf(e));
@@ -6224,6 +6260,15 @@ const Lowerer = struct {
                     },
                     else => {},
                 }
+                if (self.facts.builtins[e.id] == .fs_root_command) {
+                    const root = try self.expr(m.receiver);
+                    const values = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
+                    const plan = try self.temp(.command);
+                    try self.emit(.{ .op = .process_command, .a = plan, .b = try self.list(values), .span = try self.span(e.span) });
+                    const held = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .host_call, .a = held, .b = try self.list(&.{ root, plan }), .c = @intFromEnum(@import("host.zig").Call.fs_root_command), .d = ir.none, .span = try self.spanPair(e.span, e.span) });
+                    return held;
+                }
                 if (self.facts.builtins[e.id] == .fs_open_root) {
                     const input = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
                     const result = try self.temp(self.typeOf(e));
@@ -6345,9 +6390,13 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .process_run) {
-                    const plan = try self.expr(m.args[0]);
+                    const given = check.processRunArguments(m).?;
+                    const mask_first = if (given.umask) |mask| mask.span.start < given.command.span.start else false;
+                    const early_mask = if (mask_first) try self.expr(given.umask.?) else ir.none;
+                    const plan = try self.expr(given.command);
+                    const mask = if (mask_first) early_mask else if (given.umask) |mask| try self.expr(mask) else ir.none;
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .process_run, .a = dst, .b = plan, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .process_run, .a = dst, .b = plan, .c = mask, .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .bytes_from_text) {
@@ -6570,7 +6619,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .list_extend) {
-                    const other = try self.expr(m.args[0]);
+                    const other = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .list_concat, .a = dst, .b = try self.listMethodReceiver(receiver, e.span), .c = other });
                     return dst;
@@ -6909,7 +6958,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .c = self.integerParseMode(inner), .span = try self.spanPair(inner.span, propagation_span) });
                     return dst;
                 }
-                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .field or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .wait or inner.kind == .scope or (self.facts.builtins[inner.id] == .env_typed_read or self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
+                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .field or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .wait or inner.kind == .scope or (self.facts.builtins[inner.id] == .env_typed_read or self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink or self.facts.builtins[inner.id] == .fs_root_command) or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;
@@ -7003,7 +7052,7 @@ const Lowerer = struct {
                     .test_timeout => unreachable,
                     .test_script => try self.testScript(inner, dst, spans),
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .fs_symlink, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_segments, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_to_queue, .stream_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_command, .process_handle_argv, .process_handle_detached, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .fs_root_command, .process_script_path, .env_path_value, .env_typed_read, .fs_symlink, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_segments, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_decode, .json_schema, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_to_queue, .stream_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_command, .process_handle_argv, .process_handle_detached, .process_handle_group_id, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready => unreachable,
                 }
                 return dst;
             },
@@ -7411,6 +7460,11 @@ const Lowerer = struct {
             try self.emit(.{ .op = .failure_message, .a = message, .b = guard.present });
             return self.finishGuardedSelection(guard, message);
         }
+        if (record == .fs_lock) {
+            const selected = try self.temp(view.present(returned));
+            try self.emit(.{ .op = .fs_lock_field, .a = selected, .b = guard.present });
+            return self.finishGuardedSelection(guard, selected);
+        }
         if (record == .process_handle) {
             const call: ir.ProcessCall = if (std.mem.eql(u8, name, "pid"))
                 .pid
@@ -7420,6 +7474,8 @@ const Lowerer = struct {
                 .argv
             else if (std.mem.eql(u8, name, "detached"))
                 .detached
+            else if (std.mem.eql(u8, name, "group_id"))
+                .group_id
             else
                 unreachable;
             const selected = try self.temp(view.present(returned));
@@ -9121,7 +9177,27 @@ const Lowerer = struct {
                     .alternation => |alternation| alternation.patterns[0].list,
                     .record => unreachable,
                 };
-                try self.bindListPattern(subject, items, bindings);
+                if (self.facts.scalar_list_alternatives.get(arm)) |orders| {
+                    // One of the patterns matched: the first that does gives the names.
+                    const patterns = arm.structural_pattern.?.alternation.patterns;
+                    const exits = try self.arena.alloc(u32, patterns.len - 1);
+                    for (patterns, orders, 0..) |pattern, order, i| {
+                        const next: ?u32 = if (i < exits.len) blk: {
+                            const hit = try self.temp(.bool);
+                            try self.structuralPatternCondition(subject, pattern, hit);
+                            const branch_at = self.here();
+                            try self.emit(.{ .op = .branch, .a = hit, .b = branch_at + 1 });
+                            break :blk branch_at;
+                        } else null;
+                        try self.bindListPattern(subject, pattern.list, order);
+                        if (next) |branch_at| {
+                            exits[i] = self.here();
+                            try self.emit(.{ .op = .jump });
+                            self.body.items[branch_at].c = self.here();
+                        }
+                    }
+                    for (exits) |exit| self.patchTarget(exit, self.here());
+                } else try self.bindListPattern(subject, items, bindings);
             }
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {
@@ -9218,7 +9294,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .branch, .a = cond, .b = at + 1 });
                 break :blk at;
             } else null;
-            if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block))) {
+            if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block) or check.leaves(arm.value.kind.block))) {
                 try self.block(arm.value.kind.block);
             } else {
                 if (dst == ir.none) {

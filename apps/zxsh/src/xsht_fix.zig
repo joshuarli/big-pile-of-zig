@@ -1,13 +1,14 @@
 //! `xsht lint --fix` on one script, as Rust XSH does it: every round applies
-//! the edits that do not overlap, formats the text unless `--only` selects the
-//! edits, and checks the whole program again. A text that checks worse than the
-//! script did is never written.
+//! the edits that do not overlap and checks the whole program again. Every other
+//! byte stays as it was written. A text that checks worse than the script did is
+//! never written.
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const diag = zxsh.diag;
 const Span = @import("source.zig").Span;
 const handler_tools = @import("handler_tools.zig");
 const lexer = @import("lexer.zig");
+const parser = @import("parser.zig");
 const xsht_format = @import("xsht_format.zig");
 const xsht_lint = @import("xsht_lint.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
@@ -105,7 +106,7 @@ const Fixer = struct {
         keyed.module = self.options.imported;
         keyed.check_noted = !script.clean();
         for (script.checks) |finding| {
-            if (finding.severity == .err and !std.mem.eql(u8, finding.code, "check.redundant-parens")) keyed.check_failures += 1;
+            if (finding.severity == .err) keyed.check_failures += 1;
         }
         const all = try self.discovery.filterLintFindings(script.source, try std.mem.concat(work, diag.Diagnostic, &.{
             try xsht_lint.Findings.collectGatedState(work, script.source, script.analysis, infer_returns, keyed, false),
@@ -125,7 +126,7 @@ const Fixer = struct {
         var selected: std.ArrayList(diag.Diagnostic) = .empty;
         for (checks) |finding| {
             const alias = lintCode(finding.code);
-            if (named(only, finding.code) or (alias != null and named(only, alias.?))) try selected.append(work, finding);
+            if (selects(only, finding) or (alias != null and named(only, alias.?))) try selected.append(work, finding);
         }
         return selected.items;
     }
@@ -163,27 +164,27 @@ const Fixer = struct {
     }
 
     /// `text` without the needless parentheses inside `places`, which a rule
-    /// writes around what it puts together. A formatted text has none.
+    /// writes around what it puts together.
     fn ungrouped(self: *Fixer, work: std.mem.Allocator, text: []const u8, places: []Span) ![]const u8 {
         for (places) |place| {
             if (std.mem.indexOfScalar(u8, text[place.start..place.end], '(') != null) break;
         } else return text;
         var candidate = text;
         while (true) {
-            const diagnostics = switch (try zxsh.prepareScript(work, self.io, self.env, self.path, candidate, .lint)) {
+            var analysis: zxsh.Analysis = undefined;
+            const facts = switch (try zxsh.prepareScriptAnalyzed(work, self.io, self.env, self.path, candidate, .lint, &analysis)) {
                 .prepared => |prepared| switch (prepared) {
-                    .program => return candidate,
-                    .rejected => |rejected| rejected.diagnostics,
+                    .program => analysis.facts,
+                    .rejected => |rejected| (rejected.analysis orelse return candidate).facts,
                 },
                 .project_error => return candidate,
             };
             var removals: std.ArrayList(diag.SourceEdit) = .empty;
-            for (diagnostics) |finding| {
-                if (!std.mem.eql(u8, finding.code, "check.redundant-parens")) continue;
+            for (facts.redundant_parens.items) |finding| {
                 for (places) |place| {
                     if (finding.span.start >= place.start and finding.span.end <= place.end) break;
                 } else continue;
-                try appendEdits(work, &removals, finding, candidate);
+                try appendEdits(work, &removals, finding, candidate, &.{});
             }
             var removed: std.ArrayList(Span) = .empty;
             const shorter = (try edited(work, candidate, removals.items, &removed)) orelse return candidate;
@@ -207,12 +208,8 @@ const Fixer = struct {
     fn apply(self: *Fixer, work: std.mem.Allocator, text: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
         var written: std.ArrayList(Span) = .empty;
         const rewritten = (try edited(work, text, edits, &written)) orelse return null;
-        if (self.options.only.len != 0) {
-            const shorter = try self.ungrouped(work, rewritten, written.items);
-            return shorter;
-        }
-        const source = try zxsh.Source.init(work, self.path, rewritten);
-        return (try xsht_format.format(work, source, try self.discovery.lineWidth(self.path))) orelse rewritten;
+        const fixed = try self.ungrouped(work, rewritten, written.items);
+        return fixed;
     }
 
     fn run(self: *Fixer, original: []const u8, prepared: zxsh.Prepared, analysis: *const zxsh.Analysis) !Outcome {
@@ -233,7 +230,12 @@ const Fixer = struct {
             own[own_count] = finding;
             own_count += 1;
         };
-        const allowed = try signatures(self.arena, own[0..own_count]);
+        var allowed = try signatures(self.arena, own[0..own_count]);
+        // The checker cannot judge what a module gives that the script does not
+        // import. An import is added alone, and the later rounds answer to what the
+        // checker then finds, which the run reports whether it was selected or not.
+        var importing = false;
+        var before_import: ?Signatures = null;
         var seen: std.StringHashMapUnmanaged(void) = .empty;
         try seen.put(self.arena, original, {});
         var candidate = original;
@@ -243,10 +245,15 @@ const Fixer = struct {
         for (0..64) |round| {
             const work = if (round == 0) self.arena else state.allocator();
             const findings = try self.lint(work, script, round);
-            const checks = try self.selectedChecks(work, if (round == 0) own[0..own_count] else script.checks);
+            var checks = try self.selectedChecks(work, if (round == 0) own[0..own_count] else script.checks);
+            if (before_import) |known| checks = try std.mem.concat(work, diag.Diagnostic, &.{ checks, try self.revealed(work, known, script.checks) });
             var edits: std.ArrayList(diag.SourceEdit) = .empty;
-            for (findings) |finding| try appendEdits(work, &edits, finding, candidate);
-            for (checks) |finding| try appendEdits(work, &edits, finding, candidate);
+            if (round == 0) for (checks) |finding| {
+                if (std.mem.eql(u8, finding.code, "check.missing-import")) try appendEdits(work, &edits, finding, candidate, self.options.only);
+            };
+            importing = edits.items.len != 0;
+            if (!importing) for (findings) |finding| try appendEdits(work, &edits, finding, candidate, self.options.only);
+            if (!importing) for (checks) |finding| try appendEdits(work, &edits, finding, candidate, self.options.only);
             if (edits.items.len == 0) return if (round == 0) self.unfixed(script, checks, findings) else self.finish(script.source, checks, candidate);
             const next = (try self.apply(work, candidate, edits.items)) orelse {
                 try self.report.show(self.err, script.source, findings);
@@ -269,10 +276,29 @@ const Fixer = struct {
                 },
             };
             script = (try checkedBy(state.allocator(), again, fresh)) orelse return self.refused(again.rejected.source, again.rejected.diagnostics);
-            if (!try preserved(state.allocator(), allowed, script.checks)) return self.refused(script.source, script.checks);
+            if (importing) {
+                before_import = allowed;
+                allowed = .empty;
+                for (script.checks) |finding| {
+                    const entry = try allowed.getOrPutValue(self.arena, try signature(self.arena, finding), 0);
+                    entry.value_ptr.* += 1;
+                }
+            } else if (!try preserved(state.allocator(), allowed, script.checks)) return self.refused(script.source, script.checks);
         }
         try self.err.print("xsht: safe fixes for {s} exceeded the convergence limit\n", .{self.path});
         return .{ .status = 2 };
+    }
+
+    /// The findings of `checks` that `known` does not hold and the run did not select.
+    fn revealed(self: *Fixer, work: std.mem.Allocator, known: Signatures, checks: []const diag.Diagnostic) ![]const diag.Diagnostic {
+        var found: std.ArrayList(diag.Diagnostic) = .empty;
+        var counts: Signatures = .empty;
+        for (checks) |finding| {
+            const entry = try counts.getOrPutValue(work, try signature(work, finding), 0);
+            entry.value_ptr.* += 1;
+            if (entry.value_ptr.* > (known.get(entry.key_ptr.*) orelse 0) and !selects(self.options.only, finding)) try found.append(work, finding);
+        }
+        return found.items;
     }
 
     /// Keeps the errors that the check of this script finds in its modules, for
@@ -348,6 +374,55 @@ pub fn fix(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     };
 }
 
+/// The `--only` name of every edit that is the one meaning of what it replaces.
+pub const exact_repairs = "exact";
+
+/// The codes whose findings `exact_repairs` reports also where one of them has two
+/// readings and so no edit.
+const exact_codes = [_][]const u8{
+    "parse.detached-else", "parse.dollar-name", "parse.match-guard", "parse.quoted-field-label", "parse.try-expression",
+    "parse.unsupported-boolean-operator", "parse.not-prefix", "check.ambiguous-grouping", "check.missing-import",
+    "check.mixed-logical", "check.removed-abort", "check.removed-fs-function", "check.removed-set-function",
+};
+
+/// Whether `only` selects a finding. A named code selects all of its edits.
+fn selects(only: []const []const u8, finding: diag.Diagnostic) bool {
+    if (only.len == 0 or named(only, finding.code)) return true;
+    if (!named(only, exact_repairs)) return false;
+    if (named(&exact_codes, finding.code)) return true;
+    if (finding.fix_edit) |edit| if (edit.exact) return true;
+    for (finding.fix_edits) |edit| if (edit.exact) return true;
+    return false;
+}
+
+/// `text` with the spellings that the parser rejects and one edit repairs, or null
+/// where it has none. The edits are kept only while they leave fewer errors.
+pub fn repairSpelling(work: std.mem.Allocator, path: []const u8, text: []const u8, only: []const []const u8) !?[]const u8 {
+    var repaired: ?[]const u8 = null;
+    var found = try parseErrors(work, path, text);
+    while (found.len != 0) {
+        const current = repaired orelse text;
+        var edits: std.ArrayList(diag.SourceEdit) = .empty;
+        for (found) |finding| {
+            if (std.mem.startsWith(u8, finding.code, "parse.") and named(&exact_codes, finding.code)) try appendEdits(work, &edits, finding, current, only);
+        }
+        var written: std.ArrayList(Span) = .empty;
+        const next = (try Fixer.edited(work, current, edits.items, &written)) orelse break;
+        const left = try parseErrors(work, path, next);
+        if (left.len >= found.len) break;
+        found = left;
+        repaired = next;
+    }
+    return repaired;
+}
+
+fn parseErrors(work: std.mem.Allocator, path: []const u8, text: []const u8) ![]const diag.Diagnostic {
+    if (!std.unicode.utf8ValidateSlice(text)) return &.{};
+    var diags: diag.List = .{ .arena = work };
+    _ = try parser.parse(work, try zxsh.Source.init(work, path, text), &diags);
+    return diags.ordered();
+}
+
 fn named(only: []const []const u8, code: []const u8) bool {
     return for (only) |rule| {
         if (std.mem.eql(u8, rule, code)) break true;
@@ -363,22 +438,17 @@ pub fn lintCode(code: []const u8) ?[]const u8 {
 
 /// Findings about how the script is spelled, which are fixed and not counted.
 pub fn spelling(finding: diag.Diagnostic) bool {
-    return std.mem.eql(u8, finding.code, "check.redundant-parens") or std.mem.eql(u8, finding.code, "check.removed-membership");
+    return std.mem.eql(u8, finding.code, "check.removed-membership");
 }
 
 /// The edits of `finding` in the script itself, not in a module of it.
-fn appendEdits(work: std.mem.Allocator, edits: *std.ArrayList(diag.SourceEdit), finding: diag.Diagnostic, text: []const u8) !void {
-    if (std.mem.eql(u8, finding.code, "check.redundant-parens")) {
-        // One edit for the pair, which waits when what it holds is changed too.
-        if (finding.span.end > text.len) return;
-        const kept = std.mem.trim(u8, text[finding.span.start + 1 .. finding.span.end - 1], " \t\r\n");
-        const item = std.mem.eql(u8, kept, ".") and std.mem.startsWith(u8, text[finding.span.end..], ".") and !std.mem.startsWith(u8, text[finding.span.end..], ".require(");
-        try edits.append(work, .{ .span = .{ .start = finding.span.start, .end = finding.span.end + @intFromBool(item) }, .replacement = kept });
-        return;
-    }
-    if (finding.migration_edit) |edit| if (edit.span.end <= text.len) try edits.append(work, edit);
-    if (finding.fix_edit) |edit| if (edit.span.end <= text.len) try edits.append(work, edit);
-    for (finding.fix_edits) |edit| if (edit.span.end <= text.len) try edits.append(work, edit);
+fn appendEdits(work: std.mem.Allocator, edits: *std.ArrayList(diag.SourceEdit), finding: diag.Diagnostic, text: []const u8, only: []const []const u8) !void {
+    const alias = lintCode(finding.code);
+    const all = only.len == 0 or named(only, finding.code) or (alias != null and named(only, alias.?));
+    const exact = named(only, exact_repairs);
+    if (all) if (finding.migration_edit) |edit| if (edit.span.end <= text.len) try edits.append(work, edit);
+    if (finding.fix_edit) |edit| if ((all or (exact and edit.exact)) and edit.span.end <= text.len) try edits.append(work, edit);
+    for (finding.fix_edits) |edit| if ((all or (exact and edit.exact)) and edit.span.end <= text.len) try edits.append(work, edit);
 }
 
 /// Whether `replacement` holds the comments of `replaced`, in their order.
@@ -420,12 +490,10 @@ fn signatures(arena: std.mem.Allocator, checks: []const diag.Diagnostic) !Signat
     return counts;
 }
 
-/// Whether `checks` holds nothing that the script did not have. Taking a pair
-/// of parentheses away lets the pairs inside it be judged, so these may grow.
+/// Whether `checks` holds nothing that the script did not have.
 fn preserved(work: std.mem.Allocator, allowed: Signatures, checks: []const diag.Diagnostic) !bool {
     var counts = try signatures(work, &.{});
     for (checks) |finding| {
-        if (std.mem.eql(u8, finding.code, "check.redundant-parens")) continue;
         const entry = try counts.getOrPutValue(work, try signature(work, finding), 0);
         entry.value_ptr.* += 1;
         if (entry.value_ptr.* > (allowed.get(entry.key_ptr.*) orelse 0)) return false;

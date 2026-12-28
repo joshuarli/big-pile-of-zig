@@ -100,6 +100,7 @@
 {"code":"lint.redundant-ok-return","summary":"Remove `return Ok()` in a `Result[Unit]` function, using bare `return` or none"}
 {"code":"lint.redundant-ok-tail","summary":"Remove `return Ok(...)` at a function tail since plain values are wrapped"}
 {"code":"lint.redundant-optional-fallback","summary":"Drop a `??` fallback on an Optional receiver proved present"}
+{"code":"lint.redundant-parens","summary":"Remove parentheses that do not change the parse"}
 {"code":"lint.redundant-path-display","summary":"Drop `.display()` from an interpolated Path; interpolation already renders it"}
 {"code":"lint.redundant-path-interpolation","summary":"Remove a single-value path interpolation that wraps one value"}
 {"code":"lint.redundant-path-parse","summary":"Remove a Path display then parse round trip on a value already a Path"}
@@ -120,6 +121,7 @@
 {"code":"lint.stringly-typed-match","summary":"Suggest a tag union type for a match with three or more string-literal arms"}
 {"code":"lint.unsorted-imports","summary":"Sort a contiguous import block by module path and alias"}
 {"code":"lint.try-result-assertion","summary":"Explain nested Result data when an assertion tests the outer try result"}
+{"code":"lint.try-result-match","summary":"Explain when a match or pattern test on try discards the final call's Result"}
 {"code":"lint.unused-callable","summary":"Flag an unexported callable not reachable from a bundle entry point"}
 {"code":"lint.unused-const","summary":"Flag a private constant that is never read"}
 {"code":"lint.unused-export","summary":"Flag an exported declaration no module references; note one only tests or its own module use"}
@@ -145,12 +147,19 @@
 {"code":"lint.prefer-collect","summary":"Build a list that is declared empty and then only appended to with `collect { ... }`"}
 {"code":"lint.prefer-wait-until","summary":"Note a loop that polls with `time.sleep` and a count, where `wait until CONDITION within LIMIT` states the condition and the limit"}
 {"code":"lint.redundant-discard","summary":"Remove `let _ =` from a propagated call whose value the registry marks discardable, such as `test.expect(...)?`"}
+{"code":"parse.detached-else","summary":"Reject `else` or `else if` on a new line after the closing `}` of an `if` block"}
+{"code":"parse.dollar-name","summary":"Reject `$name` in expression context; write `name`"}
+{"code":"parse.match-guard","summary":"Reject `when` before a match guard; write `if`"}
+{"code":"parse.quoted-field-label","summary":"Reject a quoted record field label that is an identifier; write the label bare"}
+{"code":"parse.try-expression","summary":"Reject `try` before an expression; a failing call already returns its `Result`"}
+{"code":"parse.unsupported-boolean-operator","summary":"Reject `&&` and `||` in favor of the `and` and `or` word forms"}
+{"code":"parse.not-prefix","summary":"Reject `not` as a prefix operator; negate with `!`"}
 {"code":"check.ambiguous-grouping","summary":"Group an `if` or `match` operand, or a pipeline that an operator applies to"}
 {"code":"check.bool-statement","summary":"Suggest `assert` for a Bool expression used as a statement, or `let _ =` to discard"}
 {"code":"check.dynamic-boundary","summary":"Validate an `Any` value with `.require(T)?` where the context names its concrete type"}
 {"code":"check.ignored-result","summary":"Discard a value a statement would otherwise drop silently with `let _ =`"}
+{"code":"check.missing-import","summary":"Import the module a qualified name belongs to"}
 {"code":"check.mixed-logical","summary":"Group `and` mixed with `or`, or `??` mixed with either, around the tighter operand"}
-{"code":"check.redundant-parens","summary":"Remove parentheses that do not change the parse"}
 {"code":"check.removed-abort","summary":"Rewrite a call of the removed `abort(STATUS)` as the statement `exit STATUS`"}
 {"code":"check.removed-fs-function","summary":"Rewrite a call of a removed `fs` function as the `Path` method of the same name"}
 {"code":"check.removed-set-function","summary":"Rewrite a call of the removed `set.add(set, item)` or `set.remove(set, item)` as the `Set[T]` method `set.add(item)` or `set.remove(item)`"}
