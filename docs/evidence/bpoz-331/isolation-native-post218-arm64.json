@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "scope": "native ARM64 named-stream isolation alternative only; not arm64 full native XSH outcome inventory",
+  "source": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+  "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+  "driver": "d6848d706df536116292168dc5ec0166ba0b8950",
+  "run": 52246522457,
+  "job": 161567739451,
+  "witness_artifact": 18029598968,
+  "products_artifact": 18030941624,
+  "caller_switch": false,
+  "actual_witness": {
+    "archive": {
+      "size": 24370,
+      "sha256": "db029b6da376f741e0ac3bfdcbb00fd6ffdd4c60832ed1afc3dff27ab51a2604",
+      "crc": true
+    },
+    "original": {
+      "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+      "host": "Linux aarch64",
+      "target": "aarch64-linux.7.0...7.0-musl",
+      "compiler": "0.17.1",
+      "execution": "native",
+      "capabilities": {
+        "abi": "aarch64",
+        "filesystem_available_blocks": 24840111,
+        "filesystem_block_bytes": 4096,
+        "kernel": "7.0.0-1024-azure",
+        "libc": "musl",
+        "libc_version": "1"
+      },
+      "counts": {
+        "native": 1,
+        "emulated": 0,
+        "cross_compiled": 0,
+        "pass": 1,
+        "fail": 0,
+        "skip": 0,
+        "unavailable": 0
+      },
+      "profiles": [
+        {
+          "profile": "isolation",
+          "execution": "native",
+          "status": "pass",
+          "detail": "exit 0; see logs/isolation.log"
+        }
+      ]
+    },
+    "actual": {
+      "container.status": "0\n",
+      "receipts/cache-image": "sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255 linux:arm64\n",
+      "receipts/cache-key": "linux-qualification-image-arm64-45e0108b86cb868fb4246bb7d4254ca48715b3a4978bc972c2aec7b2c4a905cf\n",
+      "receipts/cache-tar.sha256": "59dff98720964c1a720af43dbb5c7fdaab1d370f61751d2b08b45bf7e376b8d0  /home/runner/work/_temp/qualification-image-arm64.tar\n",
+      "receipts/host": "Linux runnervm8av96 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:41:02 UTC 2026 aarch64 GNU/Linux\n",
+      "receipts/isolation-image": "sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255 linux arm64 [bpoz-linux-qualification:arm64]\n",
+      "receipts/reference-image": "sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f linux arm64 [oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f]\n",
+      "receipts/source-blobs": "5b1d125c106688faec861091af4b16d1de122b05  tests/peers/ssh/Dockerfile.openssh\n02bb72e48343a497404894ab023c9c46bc4710a0  tests/gates/linux/probe.py\n4b6992ce76708b40b70c545fe9bea4d4c179ad3b  tests/gates/linux/sandbox-exec\n13f01ca70279e3ae6590f2edcbdcef86fb6b3a3f  tests/gates/linux/src/main.zig\n01f423bbd1c5d8dab1fab137d4ec3211e5f8fca1  tests/gates/linux/container-inner.sh\ncbbba941497581c342a826afcb2d6cd5e9ad43c9  scripts/gate-linux.sh\nb3691cdd8023c937d65340c28b0bf3b4079c6f89  tests/gates/linux/qualification_image.py\n3c11209a6f8f418ca55a851ff4ddcc201dc8e3b1  scripts/verify-linux-container.sh\n",
+      "receipts/products.sha256": "66a01645e88d09c3cc54d2029fcda6f080dd785fd69802652646f91bed75aa3c  rust/xsh\n52c3dc9fa1029aa44963e1209246bdd77ed2dbf8c4a5c748ad604442ee66d1d0  rust/xsh-test-helper\n3a11043b632d3b127d3c6659dc6cf3e897d9910315262a76926d939c6e923dde  rust/xsht\n16aa7e1ebf581e074edf7da0d7c1661cdd1b5f8af8f3f05c151a0ae7b112c495  zig/xsh-test-helper\nb17ef56008af5756af7f1e24290006d78ecb818c6d210385fb873142054bf22c  zig/zxsh\nd7feb7dfbeb189e2c1f82d082fa668fa13efe89e869a502d51e24a9ef96dbd0b  zig/zxsht\n",
+      "receipts/product.json": "{\n  \"revision\": \"8dbf435a7395f410bd80535aa3b8144b60ff22da\",\n  \"tree\": \"6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887\",\n  \"reference\": \"b29303014216eda9e3ec3625f37d1b89d9003c34\",\n  \"reference_tree\": \"0bc50ffddcef2dda4f770373a394a0fd36e72438\",\n  \"target\": \"aarch64-linux-musl\",\n  \"native_host\": true,\n  \"zig_optimize\": \"ReleaseSafe\",\n  \"zig_native_tests\": true,\n  \"rust_profile\": \"verification\",\n  \"runner\": \"GitHub Actions 1000072515\",\n  \"run\": \"52246522457\",\n  \"attempt\": \"1\",\n  \"scope\": \"isolation alternative only; no arm64 native inventory qualification\"\n}\n",
+      "receipts/build.complete": "source-build-static-arm64-complete\n",
+      "receipts/zig-command": "./zig build zxsh-build -Dzxsh-native-tests=true -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-source-revision=8dbf435a7395f410bd80535aa3b8144b60ff22da\n",
+      "receipts/rust-command": "cargo build --locked --profile verification --target aarch64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper\n",
+      "receipts/zig-toolchain.sha256": "e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454  toolchain/SHA256SUMS\n263b3f16a3625a3dcd676424bfebfe12a6b3ef41dd192a44f520c69cc02b5641  toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz\n",
+      "actual/alternative/gate.complete": "original-and-alternative-native-isolation-pass\n",
+      "actual/alternative/inner.complete": "python-socketpair-named-stream-rust-zig-pass\n",
+      "actual/alternative/outer-netns": "net:[4026532354]\n",
+      "actual/alternative/inner-netns": "net:[4026532462]\n",
+      "actual/alternative/outer-mntns": "mnt:[4026532349]\n",
+      "actual/alternative/inner-mntns": "mnt:[4026532408]\n",
+      "actual/alternative/outer-links": "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n",
+      "actual/alternative/inner-links": "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n",
+      "actual/alternative/inner-addresses": "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n1: lo    inet6 ::1/128 scope host \\       valid_lft forever preferred_lft forever\n",
+      "actual/alternative/inner-ipv4-routes": "",
+      "actual/alternative/inner-ipv6-routes": "",
+      "actual/alternative/inner-route-get.status": "2\n",
+      "actual/alternative/python.stdout": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable\n",
+      "actual/alternative/python.stderr": "",
+      "actual/alternative/python.status": "0\n",
+      "actual/alternative/named-python.stdout": "independent named abstract AF_UNIX stream exchanged exact bytes\n",
+      "actual/alternative/named-python.stderr": "",
+      "actual/alternative/named-python.status": "0\n",
+      "actual/alternative/original.status": "0\n",
+      "actual/alternative/inner.status": "0\n",
+      "actual/alternative/rust.stdout": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable\n",
+      "actual/alternative/rust.stderr": "",
+      "actual/alternative/rust.status": "0\n",
+      "actual/alternative/zig.stdout": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable\n",
+      "actual/alternative/zig.stderr": "",
+      "actual/alternative/zig.status": "0\n",
+      "actual/alternative/rust-visible.status": "1\n",
+      "actual/alternative/rust-visible.stdout": "",
+      "actual/alternative/rust-visible.stderr": "gate linux: FAIL; the denied source is visible inside the isolated namespace\n",
+      "actual/alternative/zig-visible.status": "1\n",
+      "actual/alternative/zig-visible.stdout": "",
+      "actual/alternative/zig-visible.stderr": "gate linux: FAIL; the denied source is visible inside the isolated namespace\n",
+      "actual/alternative/rust-no-opt-in.status": "1\n",
+      "actual/alternative/rust-no-opt-in.stdout": "",
+      "actual/alternative/rust-no-opt-in.stderr": "gate linux: FAIL; isolation probe requires the qualified gate opt-in\n",
+      "actual/alternative/zig-no-opt-in.status": "1\n",
+      "actual/alternative/zig-no-opt-in.stdout": "",
+      "actual/alternative/zig-no-opt-in.stderr": "gate linux: FAIL; isolation probe requires the qualified gate opt-in\n"
+    }
+  },
+  "independent_product_verification": {
+    "archive": {
+      "id": 18030941624,
+      "size": 97772302,
+      "sha256": "b6729e65b3ca49cfc87fcf37ca06786307bb0ae581152047dbf0eb556f7875d3",
+      "crc": true
+    },
+    "product": {
+      "revision": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+      "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "reference_tree": "0bc50ffddcef2dda4f770373a394a0fd36e72438",
+      "target": "aarch64-linux-musl",
+      "native_host": true,
+      "zig_optimize": "ReleaseSafe",
+      "zig_native_tests": true,
+      "rust_profile": "verification",
+      "runner": "GitHub Actions 1000072515",
+      "run": "52246522457",
+      "attempt": "1",
+      "scope": "isolation alternative only; no arm64 native inventory qualification"
+    },
+    "products": {
+      "rust/xsh": {
+        "sha256": "66a01645e88d09c3cc54d2029fcda6f080dd785fd69802652646f91bed75aa3c",
+        "bytes": 60301632,
+        "elf_machine": 183,
+        "elf_type": 2,
+        "PT_INTERP": false,
+        "DT_NEEDED": [],
+        "musl_symbols": [
+          "__init_libc"
+        ]
+      },
+      "rust/xsh-test-helper": {
+        "sha256": "52c3dc9fa1029aa44963e1209246bdd77ed2dbf8c4a5c748ad604442ee66d1d0",
+        "bytes": 1017864,
+        "elf_machine": 183,
+        "elf_type": 2,
+        "PT_INTERP": false,
+        "DT_NEEDED": []
+      },
+      "rust/xsht": {
+        "sha256": "3a11043b632d3b127d3c6659dc6cf3e897d9910315262a76926d939c6e923dde",
+        "bytes": 68596232,
+        "elf_machine": 183,
+        "elf_type": 2,
+        "PT_INTERP": false,
+        "DT_NEEDED": [],
+        "musl_symbols": [
+          "__init_libc"
+        ]
+      },
+      "zig/xsh-test-helper": {
+        "sha256": "16aa7e1ebf581e074edf7da0d7c1661cdd1b5f8af8f3f05c151a0ae7b112c495",
+        "bytes": 4631936,
+        "elf_machine": 183,
+        "elf_type": 2,
+        "PT_INTERP": false,
+        "DT_NEEDED": []
+      },
+      "zig/zxsh": {
+        "sha256": "b17ef56008af5756af7f1e24290006d78ecb818c6d210385fb873142054bf22c",
+        "bytes": 77490080,
+        "elf_machine": 183,
+        "elf_type": 2,
+        "PT_INTERP": false,
+        "DT_NEEDED": [],
+        "musl_symbols": [
+          "__init_libc"
+        ]
+      },
+      "zig/zxsht": {
+        "sha256": "d7feb7dfbeb189e2c1f82d082fa668fa13efe89e869a502d51e24a9ef96dbd0b",
+        "bytes": 92800760,
+        "elf_machine": 183,
+        "elf_type": 2,
+        "PT_INTERP": false,
+        "DT_NEEDED": [],
+        "musl_symbols": [
+          "__init_libc"
+        ]
+      }
+    },
+    "source_receipts": {
+      "receipts/products.sha256": "66a01645e88d09c3cc54d2029fcda6f080dd785fd69802652646f91bed75aa3c  rust/xsh\n52c3dc9fa1029aa44963e1209246bdd77ed2dbf8c4a5c748ad604442ee66d1d0  rust/xsh-test-helper\n3a11043b632d3b127d3c6659dc6cf3e897d9910315262a76926d939c6e923dde  rust/xsht\n16aa7e1ebf581e074edf7da0d7c1661cdd1b5f8af8f3f05c151a0ae7b112c495  zig/xsh-test-helper\nb17ef56008af5756af7f1e24290006d78ecb818c6d210385fb873142054bf22c  zig/zxsh\nd7feb7dfbeb189e2c1f82d082fa668fa13efe89e869a502d51e24a9ef96dbd0b  zig/zxsht\n",
+      "receipts/reference-image": "sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f linux arm64 [oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f]\n",
+      "receipts/isolation-image": "sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255 linux arm64 [bpoz-linux-qualification:arm64]\n",
+      "receipts/zig-toolchain.sha256": "e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454  toolchain/SHA256SUMS\n263b3f16a3625a3dcd676424bfebfe12a6b3ef41dd192a44f520c69cc02b5641  toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz\n",
+      "receipts/zig-command": "./zig build zxsh-build -Dzxsh-native-tests=true -Dtarget=aarch64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-source-revision=8dbf435a7395f410bd80535aa3b8144b60ff22da\n",
+      "receipts/rust-command": "cargo build --locked --profile verification --target aarch64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper\n",
+      "receipts/build.complete": "source-build-static-arm64-complete\n",
+      "receipts/zxsh-version": "xsh 0.0.1 (8dbf435a7395f410bd80535aa3b8144b60ff22da)\n",
+      "receipts/xsh-version": "xsh 0.0.1\n"
+    }
+  }
+}
