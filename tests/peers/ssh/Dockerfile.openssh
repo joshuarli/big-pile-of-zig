@@ -1,5 +1,126 @@
+# Exact signed APK inputs for the build and qualification stages. The cache key
+# already hashes this Dockerfile; keep the lock here rather than in an unkeyed
+# input. Base package inventory and selected additions are documented in
+# docs/linux-qualification.md. Do not replace an unavailable archive with a
+# newer variant: refresh the lock and qualify both architectures instead.
+FROM scratch AS apks-amd64
+ADD --checksum=sha256:10b6503b30f236e28abea6ace52fe963306456b5e0b0a4cc06f6a7718015683b https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/agetty-2.42.3-r1.apk /locked/qualification/agetty-2.42.3-r1.apk
+ADD --checksum=sha256:821b98599ca79bc1c5e83d2e24aa9dc8c608505f48d490d3b24c1b652ce5b928 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/blkid-2.42.3-r1.apk /locked/qualification/blkid-2.42.3-r1.apk
+ADD --checksum=sha256:a8b96eb678357e5baca59b4e7e1bcd639c85c5517fe5e050804aac236ff0a125 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/cfdisk-2.42.3-r1.apk /locked/qualification/cfdisk-2.42.3-r1.apk
+ADD --checksum=sha256:0df5d4cce014c0bc2686e01337b31db4e231c4384d32a401165212ba283add57 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/dmesg-2.42.3-r1.apk /locked/qualification/dmesg-2.42.3-r1.apk
+ADD --checksum=sha256:730bb6b5f45f8cf4704fa13021c129098bdff1e6e7cbac76c6ca2ed4e38aabee https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/findmnt-2.42.3-r1.apk /locked/qualification/findmnt-2.42.3-r1.apk
+ADD --checksum=sha256:5e10c9d1d2844ed98359fa228625bcd23535fe95e66246623bccb0cc72877529 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/flock-2.42.3-r1.apk /locked/qualification/flock-2.42.3-r1.apk
+ADD --checksum=sha256:2344b70dc160afdcbc3aaee5763e894b59b93b383daf9a75b40b461af814ecc5 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/fstrim-2.42.3-r1.apk /locked/qualification/fstrim-2.42.3-r1.apk
+ADD --checksum=sha256:87a5fd57a7408a9753ceafbb14243b97b93394d12151dcb70878d31bfca84f89 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/hexdump-2.42.3-r1.apk /locked/qualification/hexdump-2.42.3-r1.apk
+ADD --checksum=sha256:2512c2bff496ac2b8561a3c814d21d35ce10cda579b3d410f9f96da93a5aaac1 https://mirror.17166969.xyz/current/sha256-2512c2bff496ac2b8561a3c814d21d35ce10cda579b3d410f9f96da93a5aaac1.apk /locked/qualification/libblkid-2.42.3-r1.apk
+ADD --checksum=sha256:feeb65b050ec75766057ce8f3e9611eef3c03d9eeed17d31a900ab900ed2bcf2 https://mirror.17166969.xyz/current/sha256-feeb65b050ec75766057ce8f3e9611eef3c03d9eeed17d31a900ab900ed2bcf2.apk /locked/qualification/libcap-ng-0.8.5-r2.apk
+ADD --checksum=sha256:2a791c7957961f830cf31b04f35f814a63afcf633badc9052425ff1cf2f64380 https://mirror.17166969.xyz/current/sha256-2a791c7957961f830cf31b04f35f814a63afcf633badc9052425ff1cf2f64380.apk /locked/qualification/libeconf-0.8.3-r0.apk
+ADD --checksum=sha256:9775aae10e103c128e6b8424585f5d2dac6d8e8e386cc8365a46358ccd6aa7d0 https://mirror.17166969.xyz/current/sha256-9775aae10e103c128e6b8424585f5d2dac6d8e8e386cc8365a46358ccd6aa7d0.apk /locked/qualification/libfdisk-2.42.3-r1.apk
+ADD --checksum=sha256:e2ae003260f2c1ec13666c6e108d5e8e3d64974b0667166a02432bd3be263a7a https://mirror.17166969.xyz/current/sha256-e2ae003260f2c1ec13666c6e108d5e8e3d64974b0667166a02432bd3be263a7a.apk /locked/qualification/libmount-2.42.3-r1.apk
+ADD --checksum=sha256:cf8caa8a88bc4ce9d9e395567fefaf9ef7fbd55c50ae6155b35c1b58f3755023 https://mirror.17166969.xyz/current/sha256-cf8caa8a88bc4ce9d9e395567fefaf9ef7fbd55c50ae6155b35c1b58f3755023.apk /locked/qualification/libncursesw-6.6_p20260516-r0.apk
+ADD --checksum=sha256:5e3a457257d9c0e6799ab5d544ca4f172c4e19e02adcde94c72343ed3f6d8b26 https://mirror.17166969.xyz/current/sha256-5e3a457257d9c0e6799ab5d544ca4f172c4e19e02adcde94c72343ed3f6d8b26.apk /locked/qualification/libsmartcols-2.42.3-r1.apk
+ADD --checksum=sha256:9104e01a043d92f1f646e5750a6ba9d8a030f4d87f6c5690e8a015f0d9a4ab73 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libsodium-1.0.22-r0.apk /locked/qualification/libsodium-1.0.22-r0.apk
+ADD --checksum=sha256:8306e5bb577696c9069fe1dfd9e1dcc39d2d481c6a1b0e707fd03c3e21aa6aa2 https://mirror.17166969.xyz/current/sha256-8306e5bb577696c9069fe1dfd9e1dcc39d2d481c6a1b0e707fd03c3e21aa6aa2.apk /locked/qualification/libuuid-2.42.3-r1.apk
+ADD --checksum=sha256:73c327468bfd849bf078fb3d59516f1adc54685682dec6386d8d9d75c00e939d https://mirror.17166969.xyz/current/sha256-73c327468bfd849bf078fb3d59516f1adc54685682dec6386d8d9d75c00e939d.apk /locked/qualification/linux-pam-1.7.1-r2.apk
+ADD --checksum=sha256:c0b683fe21d6a4023f814d7071f7f3511926871cd54aa9f1a777434f4a340ec8 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/logger-2.42.3-r1.apk /locked/qualification/logger-2.42.3-r1.apk
+ADD --checksum=sha256:06e6e223c2dca8820f146a3ae4eecd10bf2f3698ecf7da07d8beec05aa4f70ac https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/losetup-2.42.3-r1.apk /locked/qualification/losetup-2.42.3-r1.apk
+ADD --checksum=sha256:27a14bbe262dccf7f430c2a785732cc9f2bce82603acb9e93be8131f1ca2e630 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/lsblk-2.42.3-r1.apk /locked/qualification/lsblk-2.42.3-r1.apk
+ADD --checksum=sha256:cde259f2011700c4f4a32b0fea3610813510682d348dcece5c020bfd53d1c514 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/lscpu-2.42.3-r1.apk /locked/qualification/lscpu-2.42.3-r1.apk
+ADD --checksum=sha256:64f86340991e2f283ce95b1bae21157da6849118cd9f1a2931de5c73d0f9fc3d https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/mcookie-2.42.3-r1.apk /locked/qualification/mcookie-2.42.3-r1.apk
+ADD --checksum=sha256:8882564a601e0fbf609f8510e9727dc872b0b90e0987587b6c5a1db96f305293 https://dl-cdn.alpinelinux.org/alpine/v3.24/community/x86_64/minisign-0.12-r2.apk /locked/qualification/minisign-0.12-r2.apk
+ADD --checksum=sha256:1e16b79830a029ea4784d53ae59fed22e46dc4e7254d0998c467f61b30235ab7 https://mirror.17166969.xyz/current/sha256-1e16b79830a029ea4784d53ae59fed22e46dc4e7254d0998c467f61b30235ab7.apk /locked/qualification/mount-2.42.3-r1.apk
+ADD --checksum=sha256:ce83be6d0bd10584a53c3a5868cc1595ce5f0f8e0b621f8f7f70b6144e521fc9 https://mirror.17166969.xyz/current/sha256-ce83be6d0bd10584a53c3a5868cc1595ce5f0f8e0b621f8f7f70b6144e521fc9.apk /locked/qualification/ncurses-terminfo-base-6.6_p20260516-r0.apk
+ADD --checksum=sha256:e01544908dd28b03bd33c9676e6fd35bf0e1c90e5247669c6509e959753f6f1b https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/partx-2.42.3-r1.apk /locked/qualification/partx-2.42.3-r1.apk
+ADD --checksum=sha256:20cc47b76b82e9424a35ecc4fdd7bd904ef49ada1684214910fae31bc0cab737 https://mirror.17166969.xyz/current/sha256-20cc47b76b82e9424a35ecc4fdd7bd904ef49ada1684214910fae31bc0cab737.apk /locked/qualification/pkgconf-2.5.1-r0.apk
+ADD --checksum=sha256:75b2c148fe1f954e3ed070ffd3201dfe91a37092679c07428bdb4a8981c7b62a https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/runuser-2.42.3-r1.apk /locked/qualification/runuser-2.42.3-r1.apk
+ADD --checksum=sha256:14098fdd87c4247acbee0513147eb2defd17fb850913e45a6dad6cb3e9a4d6b1 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/setarch-2.42.3-r1.apk /locked/qualification/setarch-2.42.3-r1.apk
+ADD --checksum=sha256:6a6290ca1f0fb61d0a47e15ed921dd44cb54cf15981c26923dcdf79095c7aff8 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/setpriv-2.42.3-r1.apk /locked/qualification/setpriv-2.42.3-r1.apk
+ADD --checksum=sha256:114578ca36b9bb9597eaee999dfc83e05367fe842d77d63793ee0264b51544ce https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/sfdisk-2.42.3-r1.apk /locked/qualification/sfdisk-2.42.3-r1.apk
+ADD --checksum=sha256:5dad2fe0c7d18394dd7ffb64682760ce63718a7a1552b661f6e63036ce8b4958 https://mirror.17166969.xyz/current/sha256-5dad2fe0c7d18394dd7ffb64682760ce63718a7a1552b661f6e63036ce8b4958.apk /locked/qualification/tar-1.35-r5.apk
+ADD --checksum=sha256:f41a4a5913372a3694f157825f5133fe32743e679ed8476f258c984e13113602 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/tzdata-2026f-r0.apk /locked/qualification/tzdata-2026f-r0.apk
+ADD --checksum=sha256:575d7377edf4ec8256319af38a45a2dac816d511843a3ce64cd1d9f7178aaf58 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/umount-2.42.3-r1.apk /locked/qualification/umount-2.42.3-r1.apk
+ADD --checksum=sha256:eb9246e5216823d5a506e22aaa03f9aead08415f9bdd12b080209e9aba4d8908 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/util-linux-2.42.3-r1.apk /locked/qualification/util-linux-2.42.3-r1.apk
+ADD --checksum=sha256:8cba67c052d9932c61db6b32f3a6042b62cca642f16479ba066c59a5a97ffc55 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/util-linux-misc-2.42.3-r1.apk /locked/qualification/util-linux-misc-2.42.3-r1.apk
+ADD --checksum=sha256:ef678e883e1a975db58e684619951b85434d10664aac31e832eb0925f15e56bb https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/uuidgen-2.42.3-r1.apk /locked/qualification/uuidgen-2.42.3-r1.apk
+ADD --checksum=sha256:ea16da0e34dfedba70b4f3f9392bf28fb678439aac8f9503850ce79a05fc8628 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/wipefs-2.42.3-r1.apk /locked/qualification/wipefs-2.42.3-r1.apk
+ADD --checksum=sha256:c0d2a4bd889115a998f89c220340da1858a461e1664a60f750862cda3a5b3e83 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/xz-5.8.5-r0.apk /locked/qualification/xz-5.8.5-r0.apk
+ADD --checksum=sha256:5cd1ac132a17db86562fa5858331739d54e07186981595dd7e878e25f9f7af2c https://mirror.17166969.xyz/current/sha256-5cd1ac132a17db86562fa5858331739d54e07186981595dd7e878e25f9f7af2c.apk /locked/qualification/xz-libs-5.8.5-r0.apk
+ADD --checksum=sha256:889ed6014fc9acb815a7755732d4099bd84b1176b4845853bb050361d8b876b2 https://mirror.17166969.xyz/current/sha256-889ed6014fc9acb815a7755732d4099bd84b1176b4845853bb050361d8b876b2.apk /locked/build/zlib-dev-1.4-r0.apk
+ADD --checksum=sha256:3e02130f63e764b969f14ae62fe1f50b58436f709895c9d9fa2b7496c98a03b5 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/zlib-static-1.4-r0.apk /locked/build/zlib-static-1.4-r0.apk
+
+FROM scratch AS apks-arm64
+ADD --checksum=sha256:69f3d1e3bfd7dda893df4b4e9319679960f1d64543abffc58426bed142d576fb https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/agetty-2.42.3-r1.apk /locked/qualification/agetty-2.42.3-r1.apk
+ADD --checksum=sha256:680c17cd5c482c15a699abda8a28498dcde9a0b7f2b1ec3e1c51de3f99a03ab7 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/blkid-2.42.3-r1.apk /locked/qualification/blkid-2.42.3-r1.apk
+ADD --checksum=sha256:bc1788386784b9ccfca70c21a8998bcc6813d3020bc57460fc80239aacb925db https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/cfdisk-2.42.3-r1.apk /locked/qualification/cfdisk-2.42.3-r1.apk
+ADD --checksum=sha256:44a86a6b284914e7451ad092b20c80e489854cb327ec2f743dc7acb826311e14 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/dmesg-2.42.3-r1.apk /locked/qualification/dmesg-2.42.3-r1.apk
+ADD --checksum=sha256:2cf9d9a125ac0e187751a0ea959e4920ee89cead1ca9b9639c14f2fd8f404696 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/findmnt-2.42.3-r1.apk /locked/qualification/findmnt-2.42.3-r1.apk
+ADD --checksum=sha256:cb520c722ab4599ce5a9f5478cce09e150c45d9b96626ee860f05a63d175eed9 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/flock-2.42.3-r1.apk /locked/qualification/flock-2.42.3-r1.apk
+ADD --checksum=sha256:2a8f896aec5059e80c3e57bbb678d38470cdaaa6a0926ce631baf3bc70d7e92d https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/fstrim-2.42.3-r1.apk /locked/qualification/fstrim-2.42.3-r1.apk
+ADD --checksum=sha256:aaee5ac11bbd32b48216b62a9289f1340247d73704e262caa44564da2edb4bee https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/hexdump-2.42.3-r1.apk /locked/qualification/hexdump-2.42.3-r1.apk
+ADD --checksum=sha256:9d0f24976c575c53c12526b6e078edf34c980c153bc8e5f1c1053cbece5b8cfa https://mirror.17166969.xyz/current/sha256-9d0f24976c575c53c12526b6e078edf34c980c153bc8e5f1c1053cbece5b8cfa.apk /locked/qualification/libblkid-2.42.3-r1.apk
+ADD --checksum=sha256:64b7159d772cec5bdb3e3d091d4b4c8e33e7b8dee0b5873ac89e25e3899de3ca https://mirror.17166969.xyz/current/sha256-64b7159d772cec5bdb3e3d091d4b4c8e33e7b8dee0b5873ac89e25e3899de3ca.apk /locked/qualification/libcap-ng-0.8.5-r2.apk
+ADD --checksum=sha256:cf0899d49ded0a6891e3cdf1b37887f2ecd77293afe1d8f3cb8937763c83f183 https://mirror.17166969.xyz/current/sha256-cf0899d49ded0a6891e3cdf1b37887f2ecd77293afe1d8f3cb8937763c83f183.apk /locked/qualification/libeconf-0.8.3-r0.apk
+ADD --checksum=sha256:061e5c9c82eff00f806bd51bdd414d3ff6aaec99de02ed4c1b60f3e13578e2b7 https://mirror.17166969.xyz/current/sha256-061e5c9c82eff00f806bd51bdd414d3ff6aaec99de02ed4c1b60f3e13578e2b7.apk /locked/qualification/libfdisk-2.42.3-r1.apk
+ADD --checksum=sha256:a2a6fc6aab7a59c70ec060f5fb8c950be42d1a017934bf32e5dd6984eaab15cc https://mirror.17166969.xyz/current/sha256-a2a6fc6aab7a59c70ec060f5fb8c950be42d1a017934bf32e5dd6984eaab15cc.apk /locked/qualification/libmount-2.42.3-r1.apk
+ADD --checksum=sha256:51a7aa4b3ec40b144d0801c0544e0a9f62e2a41d04b6067bb5e95786040741c6 https://mirror.17166969.xyz/current/sha256-51a7aa4b3ec40b144d0801c0544e0a9f62e2a41d04b6067bb5e95786040741c6.apk /locked/qualification/libncursesw-6.6_p20260516-r0.apk
+ADD --checksum=sha256:e2a4b6c2e2f493100305b0e62b9b10454611a49625534b1b06a3bc8aa0087818 https://mirror.17166969.xyz/current/sha256-e2a4b6c2e2f493100305b0e62b9b10454611a49625534b1b06a3bc8aa0087818.apk /locked/qualification/libsmartcols-2.42.3-r1.apk
+ADD --checksum=sha256:22caea234463bf7cc58b2612c62da686e9b4f6ca863540a18747847d7add70e8 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/libsodium-1.0.22-r0.apk /locked/qualification/libsodium-1.0.22-r0.apk
+ADD --checksum=sha256:9ce20c7ffe2ccaa7c321893c10564abbca13c3f2edb82f60a35f1f68e004f86c https://mirror.17166969.xyz/current/sha256-9ce20c7ffe2ccaa7c321893c10564abbca13c3f2edb82f60a35f1f68e004f86c.apk /locked/qualification/libuuid-2.42.3-r1.apk
+ADD --checksum=sha256:bc60d95c8a0fd16fbd72d41bc1e40510b9bd085f088a63ca1ad28778b0712efc https://mirror.17166969.xyz/current/sha256-bc60d95c8a0fd16fbd72d41bc1e40510b9bd085f088a63ca1ad28778b0712efc.apk /locked/qualification/linux-pam-1.7.1-r2.apk
+ADD --checksum=sha256:d4e85e8efa2418ed359ccd49b4449239cba7da45b59b9b8ae8534c391038fcc1 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/logger-2.42.3-r1.apk /locked/qualification/logger-2.42.3-r1.apk
+ADD --checksum=sha256:5057c131f0d33feca26e562aaa794b91a9d4a17eae244018560f61cfae15bf16 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/losetup-2.42.3-r1.apk /locked/qualification/losetup-2.42.3-r1.apk
+ADD --checksum=sha256:93519a18645204f204f3f9a7361b6a12ea786aed09c01f35e94e6aa0cd6c59a0 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/lsblk-2.42.3-r1.apk /locked/qualification/lsblk-2.42.3-r1.apk
+ADD --checksum=sha256:f7adfb3707adb808b76854d16da18db8c9bf8530ae6861ff902cad326657de3b https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/lscpu-2.42.3-r1.apk /locked/qualification/lscpu-2.42.3-r1.apk
+ADD --checksum=sha256:cae1e1827be1be3ec84664d685c8dc20a1447377a32f626a76ee7cb196557db6 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/mcookie-2.42.3-r1.apk /locked/qualification/mcookie-2.42.3-r1.apk
+ADD --checksum=sha256:fbce50c723627f3672dceb74bec267903bcaf22860015f2e914b3047656a5909 https://dl-cdn.alpinelinux.org/alpine/v3.24/community/aarch64/minisign-0.12-r2.apk /locked/qualification/minisign-0.12-r2.apk
+ADD --checksum=sha256:8aa306ebe5946ed96e4a0696774bb6c358ee8bdfd205722bf25480c2718581f4 https://mirror.17166969.xyz/current/sha256-8aa306ebe5946ed96e4a0696774bb6c358ee8bdfd205722bf25480c2718581f4.apk /locked/qualification/mount-2.42.3-r1.apk
+ADD --checksum=sha256:e0c546b9461bdce206a90bc720cb69aa4628b5a5b8d908c3e5084e00f28f6a9d https://mirror.17166969.xyz/current/sha256-e0c546b9461bdce206a90bc720cb69aa4628b5a5b8d908c3e5084e00f28f6a9d.apk /locked/qualification/ncurses-terminfo-base-6.6_p20260516-r0.apk
+ADD --checksum=sha256:ac6db4a2b9969f1c45d0b9d3244275d124c4bb6b04175cf53438d901e8a8a6b7 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/partx-2.42.3-r1.apk /locked/qualification/partx-2.42.3-r1.apk
+ADD --checksum=sha256:6b716719ac9457bd35c8ea5373da1dc33ae86863bbb0f411aed0cb5e71b9cf2d https://mirror.17166969.xyz/current/sha256-6b716719ac9457bd35c8ea5373da1dc33ae86863bbb0f411aed0cb5e71b9cf2d.apk /locked/qualification/pkgconf-2.5.1-r0.apk
+ADD --checksum=sha256:7414a076a1ba773d07bdf75f266082c71656bf719d0584f6a8fbc573397b7910 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/runuser-2.42.3-r1.apk /locked/qualification/runuser-2.42.3-r1.apk
+ADD --checksum=sha256:10c2df054ee731b9cd9da771ef64d1275ff37385a53eaf71db798e756d9501e3 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/setarch-2.42.3-r1.apk /locked/qualification/setarch-2.42.3-r1.apk
+ADD --checksum=sha256:88eade8ba518d55fb6c841b15f5432081ca43115ec67edc49da27518b853569d https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/setpriv-2.42.3-r1.apk /locked/qualification/setpriv-2.42.3-r1.apk
+ADD --checksum=sha256:ca922fbfb1be4c3736b011608086db92a4396c300fa13079eda430438e3fb865 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/sfdisk-2.42.3-r1.apk /locked/qualification/sfdisk-2.42.3-r1.apk
+ADD --checksum=sha256:4172426271a516475f63be96208f77af7bd77966e7bffc2d0acb344ccf0a745d https://mirror.17166969.xyz/current/sha256-4172426271a516475f63be96208f77af7bd77966e7bffc2d0acb344ccf0a745d.apk /locked/qualification/tar-1.35-r5.apk
+ADD --checksum=sha256:e439d40c8fc0bcbe5ccefc7f031e775979596c1a092200faa23136c1cb4c7116 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/tzdata-2026f-r0.apk /locked/qualification/tzdata-2026f-r0.apk
+ADD --checksum=sha256:46140e318c6056dd6db07db832c2063fe13a7e626ff83807c035436a5ed323c4 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/umount-2.42.3-r1.apk /locked/qualification/umount-2.42.3-r1.apk
+ADD --checksum=sha256:fd7c5dc16963c27d0f3f281235f06688ee11eb13cafd586068e87911b54c991d https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/util-linux-2.42.3-r1.apk /locked/qualification/util-linux-2.42.3-r1.apk
+ADD --checksum=sha256:b04d1b39317348f03872bcafb5f5662d0e3f957b44469bef70a688c8a54a7e71 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/util-linux-misc-2.42.3-r1.apk /locked/qualification/util-linux-misc-2.42.3-r1.apk
+ADD --checksum=sha256:123cc3dc5a08d554388ceca0b6eea4aa285937a401991d9808247591acdd9c65 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/uuidgen-2.42.3-r1.apk /locked/qualification/uuidgen-2.42.3-r1.apk
+ADD --checksum=sha256:b665227577395cfd0b0d94f168bd8e7a557ae7513ee1b2e0ec874898eed40968 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/wipefs-2.42.3-r1.apk /locked/qualification/wipefs-2.42.3-r1.apk
+ADD --checksum=sha256:44909d61f10af3eaae8ca70cce2ffe88e97d5abdfe7288bd6767fb46b51c781d https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/xz-5.8.5-r0.apk /locked/qualification/xz-5.8.5-r0.apk
+ADD --checksum=sha256:1aeb4822fb375c07d32d35170993a31a1c533b270ee6f408eb0c117b65782476 https://mirror.17166969.xyz/current/sha256-1aeb4822fb375c07d32d35170993a31a1c533b270ee6f408eb0c117b65782476.apk /locked/qualification/xz-libs-5.8.5-r0.apk
+ADD --checksum=sha256:a74c9e3ca4e52700066c6cfee6a965dc1bc2e5e7896f987625afd9fdb121ada3 https://mirror.17166969.xyz/current/sha256-a74c9e3ca4e52700066c6cfee6a965dc1bc2e5e7896f987625afd9fdb121ada3.apk /locked/build/zlib-dev-1.4-r0.apk
+ADD --checksum=sha256:09c420737aa31d37b0b6d2b1dd510078aa4e4794772a0ed9cf86732573b74a15 https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/zlib-static-1.4-r0.apk /locked/build/zlib-static-1.4-r0.apk
+
+FROM apks-${TARGETARCH} AS apks
+
+FROM scratch AS locked-apk-installer
+COPY <<'APKS' /install-apks
+#!/bin/sh
+set -eu
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' 0
+apk --no-network --no-cache --repositories-file /dev/null info -v > "$scratch/want"
+for package do
+    [ -f "$package" ] || { echo "missing locked APK: $package" >&2; exit 1; }
+    name=${package##*/}
+    printf '%s\n' "${name%.apk}" >> "$scratch/want"
+done
+LC_ALL=C sort -u "$scratch/want" > "$scratch/expected"
+# No repository or cache may supply a dependency, and no untrusted signature
+# override: every package must be supplied by the checksum-verified lock.
+apk --no-network --no-cache --repositories-file /dev/null add "$@"
+apk --no-network --no-cache --repositories-file /dev/null info -v > "$scratch/got"
+LC_ALL=C sort "$scratch/got" > "$scratch/actual"
+# No missing additions, substitutions, unexpected additions, or base removals.
+cmp "$scratch/expected" "$scratch/actual"
+APKS
+
 FROM ghcr.io/joshuarli/musl-toolchain@sha256:80d45e1dafb577675f41466c9f29fc10f022b016994e0845639950ec58fdf326 AS build
-RUN apk add --no-cache zlib-dev zlib-static
+RUN --network=none --mount=from=apks,source=/locked,target=/locked,ro \
+    --mount=from=locked-apk-installer,source=/install-apks,target=/install-apks,ro \
+    sh /install-apks /locked/build/*.apk /locked/qualification/pkgconf-*.apk
 ADD --checksum=sha256:4063e659bc79573146d0faab01ad28762f5141acdc39df29247fc255aadf187c https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/libressl-4.2.3.tar.gz /src/libressl.tar.gz
 ADD --checksum=sha256:ccc42c0419937959263fa1dbd16dafc18c56b984c03562d2937ce56a60f798b2 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.2p1.tar.gz /src/openssh.tar.gz
 RUN cd /src && tar xf libressl.tar.gz && cd libressl-4.2.3 && \
@@ -28,7 +149,9 @@ FROM oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58
 FROM oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4 AS qualification
 COPY --from=tools /opt/laputa/git /opt/laputa/git
 ENV PATH=/opt/laputa/git/bin:$PATH
-RUN apk add --no-cache pkgconf xz tar minisign tzdata util-linux
+RUN --network=none --mount=from=apks,source=/locked,target=/locked,ro \
+    --mount=from=locked-apk-installer,source=/install-apks,target=/install-apks,ro \
+    sh /install-apks /locked/qualification/*.apk
 RUN --mount=from=tools,source=/opt/laputa,target=/opt/laputa,ro \
     install -m755 /opt/laputa/bin/rg /usr/bin/rg && install -m755 /opt/laputa/bin/jaq /usr/bin/jaq
 COPY --from=build /out/ /
@@ -41,8 +164,8 @@ FROM oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f7
 COPY --from=build /out/ /
 COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
 COPY entry-openssh.sh /usr/local/bin/entry.sh
-RUN chmod 0755 /usr/local/bin/entry.sh && mkdir -p /etc/ssh && \
-    apk del laputa-apk-tools laputa-wget laputa-libcurl
+RUN --network=none chmod 0755 /usr/local/bin/entry.sh && mkdir -p /etc/ssh && \
+    apk --no-network --no-cache --repositories-file /dev/null del laputa-apk-tools laputa-wget laputa-libcurl
 
 FROM scratch
 COPY --from=runtime / /

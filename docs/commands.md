@@ -124,6 +124,51 @@ its existing local cache if the staged slot is busy. Both routes reuse the
 apps, SQLite and C translations on return visits. A queued build can spend
 longer waiting for a slot than it spends compiling and running the test.
 
+For ordinary standalone library and tool builds, the same helper has an
+opt-in package mode. Assign a dedicated absolute slot once, then keep it
+across worktree switches. For example, the measured docgen fast build:
+
+```sh
+cache="$PWD/.work/tmp/docgen-dev"
+ZIG_GLOBAL_CACHE_DIR="$cache/global" python3 -I scripts/zxsh-build-cache.py \
+    "$cache" --package tools/docgen --step install --optimize ReleaseFast
+```
+
+This runs the invoking checkout's pinned launcher with
+`--build-file tools/docgen/build.zig -Doptimize=ReleaseFast install -j1`,
+using the slot's stable source and local cache paths, and installs into
+`tools/docgen/zig-out` of the invoking checkout. The package build files
+and the existing C inputs are copied into the staged tree; unchanged copies
+keep their inodes. Other source links follow the current checkout, so keep
+it fixed for the duration of the locked build. The explicit `$cache/global`
+is private to this one locked slot; when unset, the wrapper uses the
+checkout's `.work/zig-global` as for focused app tests.
+
+Package mode accepts an actual direct `libs/<package>` or `tools/<package>`
+with regular build files and local staged dependencies. The only supported
+steps are ordinary `install` (default), `check`, and `test`; use a step the
+package declares. The optimization option is optional (`Debug`, `ReleaseSafe`,
+or `ReleaseFast`). It cannot be combined with the focused app filter or
+arbitrary build flags. It rejects obvious dependencies on checkout Git state
+or root inputs not staged by the helper; use the ordinary build for such a
+package, for absolute source paths, and for all qualification gates. A
+package's slot belongs to that package only, not to ZXSH builds or another
+package. Cache, source and install paths must not alias.
+
+The stable-path experiment demonstrated cache reuse for identical docgen
+inputs, not for all packages. This helper remains an opt-in development
+optimization. Do not use a staged build as a qualification receipt.
+
+The pinned Zig 0.17.1 already uses the self-hosted ELF backend for native
+x86-64 Debug. A separate native incremental Watch probe passed filesystem
+capability and ordinary edit controls: the compiler emitted the updated
+binary, but Maker reused its installed artifact because size/mtime/mode
+were unchanged. The installed executable therefore ran stale code. Do not
+use Watch install output for development or qualification on this pin;
+retain the private package cache helper. Incremental C/header changes are
+also unsupported after prelink. Reproducer and exact output/hash evidence
+are retained on the Watch probe evidence branch at 05e6d2d9.
+
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
 corpus lane selected by `fuzz -Dmodule=http`. They exist so one build
