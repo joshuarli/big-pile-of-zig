@@ -1726,21 +1726,55 @@ fn expectSymbols(expected: []const ExpectedSymbol, document: *const Document) !v
 // the caller's arena, not its backing allocator, so every logical grow
 // and allocation can fail while the testing allocator still observes the
 // arena's complete cleanup on every iteration.
-fn exerciseAllocationPaths(allocator: Allocator) !void {
-    const document = try extractFixture(allocator);
-    try expectSymbols(&expected_fixture_symbols, &document);
-    const html = try renderHtml(allocator, &document);
-    try testing.expect(mem.startsWith(u8, html, "<!doctype html>"));
-    const json = try writeJson(allocator, &document);
-    try testing.expect(mem.find(u8, json, "\"schema_version\": 1") != null);
+const ExpectedOutputs = struct {
+    html: []const u8,
+    json: []const u8,
+};
+
+fn exerciseAllocationPaths(allocator: Allocator, out_dir: []const u8, expected: ExpectedOutputs) !void {
+    for ([_]Format{ .html, .json }) |format| {
+        const result = try generate(allocator, testing.io, .{
+            .root_path = fixture_root,
+            .out_dir = out_dir,
+            .title = "tiny",
+            .repo_url = "https://example.com/tiny",
+            .rev = "v1",
+            .format = format,
+        });
+        try testing.expectEqual(format, result.format);
+        try testing.expectEqual(expected_fixture_symbols.len, result.symbols);
+        const written = try Io.Dir.cwd().readFileAlloc(testing.io, result.out_path, testing.allocator, .limited(1024 * 1024));
+        defer testing.allocator.free(written);
+        try testing.expectEqualStrings(switch (format) {
+            .html => expected.html,
+            .json => expected.json,
+        }, written);
+    }
 }
 
-test "extract and render report every allocation failure" {
+test "generate and render report every allocation failure" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const out_dir = try Io.Dir.path.join(testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer testing.allocator.free(out_dir);
+
+    // Compare generated artifacts with the exact in-memory model and
+    // renderers, outside the failing allocator's sampled call sequence.
+    var reference_arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer reference_arena.deinit();
+    const reference = reference_arena.allocator();
+    const document = try extractFixture(reference);
+    try expectSymbols(&expected_fixture_symbols, &document);
+    const expected: ExpectedOutputs = .{
+        .html = try renderHtml(reference, &document),
+        .json = try writeJson(reference, &document),
+    };
+
     const needed = count: {
         var arena = std.heap.ArenaAllocator.init(testing.allocator);
         defer arena.deinit();
         var probe: testing.FailingAllocator = .init(arena.allocator(), .{ .resize_fail_index = 0 });
-        try exerciseAllocationPaths(probe.allocator());
+        try exerciseAllocationPaths(probe.allocator(), out_dir, expected);
         break :count probe.alloc_index;
     };
     try testing.expect(needed > 0);
@@ -1752,7 +1786,7 @@ test "extract and render report every allocation failure" {
             .fail_index = index,
             .resize_fail_index = 0,
         });
-        testing.expectError(error.OutOfMemory, exerciseAllocationPaths(injector.allocator())) catch |err| {
+        testing.expectError(error.OutOfMemory, exerciseAllocationPaths(injector.allocator(), out_dir, expected)) catch |err| {
             std.debug.print("docgen allocation failure {d}/{d}\n", .{ index, needed });
             return err;
         };
