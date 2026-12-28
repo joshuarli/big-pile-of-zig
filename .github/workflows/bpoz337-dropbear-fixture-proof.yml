@@ -1,0 +1,235 @@
+name: bpoz337-dropbear-fixture-proof
+
+# Inert on the staging branch. The coordinator creates this separate ref
+# only after the runner-capacity check. No PR/default-wide trigger.
+on:
+  push:
+    branches: [dot/bpoz337-dropbear-proof-activate]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz337-dropbear-fixture-proof
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  SOURCE_REVISION: a8c144c8ebaf491b77e223d6deeb8a88eeaf2646
+  IMAGE_INPUT_REVISION: 7ec953cf5a9b95266318bf4b1534c1fd266b77a6
+  QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
+
+jobs:
+  dropbear-linux-amd64:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.IMAGE_INPUT_REVISION }}
+          path: image-inputs
+          persist-credentials: false
+
+      - name: Require exact native source and image inputs
+        run: |
+          RESULT_DIR="$RUNNER_TEMP/bpoz337-receipts"
+          mkdir -p "$RESULT_DIR"
+          echo "RESULT_DIR=$RESULT_DIR" >> "$GITHUB_ENV"
+          test "$(uname -m)" = x86_64
+          test "$(id -u)" != 0
+          test "$(git -C candidate rev-parse HEAD)" = "$SOURCE_REVISION"
+          test "$(git -C image-inputs rev-parse HEAD)" = "$IMAGE_INPUT_REVISION"
+          test -z "$(git -C candidate status --porcelain)"
+          test -z "$(git -C image-inputs status --porcelain)"
+          test "$(git -C image-inputs hash-object tests/peers/ssh/Dockerfile.openssh)" = 5b1d125c106688faec861091af4b16d1de122b05
+          docker info >/dev/null
+          {
+            git -C candidate rev-parse HEAD 'HEAD^{tree}'
+            git -C image-inputs rev-parse HEAD 'HEAD^{tree}'
+            sha256sum image-inputs/tests/peers/ssh/Dockerfile.openssh
+            uname -sm
+          } > "$RESULT_DIR/revisions.txt"
+
+      - name: Restore current locked qualification image
+        id: qualification-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-amd64.tar
+          key: linux-qualification-image-amd64-${{ hashFiles('image-inputs/tests/peers/ssh/Dockerfile.openssh', 'image-inputs/tests/peers/ssh/entry-openssh.sh', 'image-inputs/tests/peers/ssh/licenses/**') }}
+
+      - name: Load or build the current locked native image
+        id: image
+        env:
+          CACHE_HIT: ${{ steps.qualification-cache.outputs.cache-hit }}
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-amd64.tar
+        run: |
+          if [ "$CACHE_HIT" = true ]; then
+            python3 image-inputs/tests/gates/linux/qualification_image.py load
+          else
+            docker build --quiet --platform linux/amd64 --target qualification \
+              -t "$QUALIFICATION_IMAGE" \
+              -f image-inputs/tests/peers/ssh/Dockerfile.openssh image-inputs/tests/peers/ssh
+          fi
+          image_id=$(docker image inspect "$QUALIFICATION_IMAGE" --format '{{.Id}}')
+          test "$(docker image inspect "$image_id" --format '{{.Architecture}}')" = amd64
+          printf '%s\n' "$image_id" > "$RESULT_DIR/image-id.txt"
+          echo "id=$image_id" >> "$GITHUB_OUTPUT"
+          docker run --rm --platform linux/amd64 "$image_id" sh -ec \
+            'test "$(uname -m)" = x86_64; test -x /usr/sbin/sshd; test -x /usr/bin/ssh-keygen'
+
+      - name: Existing peer gate and same-image key admission controls
+        timeout-minutes: 25
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        working-directory: candidate
+        run: |
+          mkdir -p "$RUNNER_TEMP/peer-tools" "$RESULT_DIR/peer"
+          tools_container=$(docker create "$IMAGE_ID")
+          trap 'docker rm -f "$tools_container" >/dev/null 2>&1 || true' EXIT
+          docker cp "$tools_container:/usr/bin/jaq" "$RUNNER_TEMP/peer-tools/jaq"
+          docker rm "$tools_container" >/dev/null
+          trap - EXIT
+          export PATH="$RUNNER_TEMP/peer-tools:$PATH"
+          command -v ssh >/dev/null
+          ssh -V > "$RESULT_DIR/ssh-client-version.txt" 2>&1
+          sanitize() { sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g'; }
+
+          # Preserve actual existing gate verdict and collect subsequent
+          # independent controls even when the original gate refuses.
+          peer_status=0
+          ./scripts/verify-ssh-peers.sh 2>&1 | sanitize | tee "$RESULT_DIR/peer/console.log" || peer_status=$?
+          printf '%s\n' "$peer_status" > "$RESULT_DIR/peer/exit-code.txt"
+          cp .work/tmp/ssh-peers/results.json "$RESULT_DIR/peer/results.json"
+          grep '^dropbear-keygen: .*verified$' .work/tmp/ssh-peers/logs/dropbear-keygen.log > "$RESULT_DIR/peer/keygen-metadata.txt"
+          dropbear_image=bpoz71-dropbear:2025.88-r1-minimal
+          openssh_image=bpoz71-openssh:10.2p1-libressl4.2.3-minimal
+          db_image_id=$(docker image inspect "$dropbear_image" --format '{{.Id}}')
+          os_image_id=$(docker image inspect "$openssh_image" --format '{{.Id}}')
+          printf '%s\n' "$db_image_id" > "$RESULT_DIR/peer/dropbear-image-id.txt"
+          printf '%s\n' "$os_image_id" > "$RESULT_DIR/peer/openssh-image-id.txt"
+          # No rebuild of these two ordinary peer images in the rekey
+          # harness; its distinct short-threshold donor is unchanged.
+          docker tag "$db_image_id" bpoz71-dropbear:2025.88-r1
+          docker tag "$os_image_id" bpoz71-openssh:10.2_p1-r1
+          echo "DROPBEAR_ID=$db_image_id" >> "$GITHUB_ENV"
+          echo "OPENSSH_ID=$os_image_id" >> "$GITHUB_ENV"
+
+          # Reproduce the actual old host-read failure, then the repaired
+          # owner/mode with the same exact image ID. Keys remain private
+          # scratch outside the upload directory.
+          dir=$(mktemp -d "$RUNNER_TEMP/bpoz337-controls.XXXXXX")
+          chmod 700 "$dir"
+          name=bpoz337-key-only-$$
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
+          mkdir "$dir/old" "$dir/new"
+          docker run --rm --entrypoint dropbearkey -v "$dir/old:/keys" "$db_image_id" -t ed25519 -f /keys/old > "$dir/old.log" 2>&1
+          test "$(stat -c '%u:%a' "$dir/old/old.pub")" = 0:600
+          test ! -r "$dir/old/old.pub"
+          printf 'old_public_owner_mode=0:600\nold_public_readable=false\n' > "$RESULT_DIR/peer/key-admission.txt"
+          sh tests/peers/ssh/keygen-dropbear.sh "$db_image_id" "$dir/new" dropbear_host_ed25519 > "$dir/new.log" 2>&1
+          test "$(stat -c '%u:%a' "$dir/new/dropbear_host_ed25519.pub")" = "$(id -u):600"
+          test -r "$dir/new/dropbear_host_ed25519.pub"
+          grep '^dropbear-keygen: .*verified$' "$dir/new.log" >> "$RESULT_DIR/peer/key-admission.txt"
+          printf 'new_public_readable=true\nimage_id=%s\n' "$db_image_id" >> "$RESULT_DIR/peer/key-admission.txt"
+
+          ssh-keygen -q -t ed25519 -N '' -f "$dir/new/user"
+          ssh-keygen -q -t ed25519 -N '' -f "$dir/new/wrong"
+          cp "$dir/new/user.pub" "$dir/new/authorized_keys"
+          docker run -d --rm --name "$name" -p 127.0.0.1::22 \
+            -v "$dir/new:/keys:ro" "$db_image_id" > /dev/null
+          test "$(docker inspect --format '{{.Image}}' "$name")" = "$db_image_id"
+          port=$(docker port "$name" 22/tcp | awk -F: 'NF>0 { print $NF; exit }')
+          test -n "$port"
+          awk -v p="$port" '{print "[127.0.0.1]:" p, $1, $2}' "$dir/new/dropbear_host_ed25519.pub" > "$dir/known_hosts"
+          ssh_opts=(-F /dev/null -o IdentityAgent=none -o IdentitiesOnly=yes -o BatchMode=yes
+            -o ConnectTimeout=1 -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null
+            -o "UserKnownHostsFile=$dir/known_hosts" -p "$port")
+          good=1
+          for ((attempt=0; attempt<20; attempt++)); do
+            good=0
+            ssh "${ssh_opts[@]}" -o PreferredAuthentications=publickey -i "$dir/new/user" root@127.0.0.1 'printf key-only-ok' > "$dir/good.out" 2> "$dir/good.err" || good=$?
+            if [ "$good" = 0 ]; then break; fi
+            if ! grep -Fqi 'Connection refused' "$dir/good.err"; then break; fi
+            sleep 1
+          done
+          test "$good" = 0
+          test "$(cat "$dir/good.out")" = key-only-ok
+          printf 'authorized_key=pass\n' >> "$RESULT_DIR/peer/key-admission.txt"
+          bad=0
+          ssh "${ssh_opts[@]}" -o PreferredAuthentications=publickey -i "$dir/new/wrong" root@127.0.0.1 'printf unexpected' > "$dir/bad.out" 2> "$dir/bad.err" || bad=$?
+          test "$bad" = 255
+          test ! -s "$dir/bad.out"
+          grep -F 'Permission denied (publickey)' "$dir/bad.err" | sanitize >> "$RESULT_DIR/peer/key-admission.txt"
+          printf 'wrong_key=refused\n' >> "$RESULT_DIR/peer/key-admission.txt"
+          password=0
+          ssh -vv "${ssh_opts[@]}" -o PubkeyAuthentication=no -o PasswordAuthentication=yes -o PreferredAuthentications=password root@127.0.0.1 'printf unexpected' > "$dir/password.out" 2> "$dir/password.err" || password=$?
+          test "$password" = 255
+          test ! -s "$dir/password.out"
+          grep -F 'Authentications that can continue: publickey' "$dir/password.err" > "$RESULT_DIR/peer/password-methods.txt"
+          if grep -E 'Authentications that can continue: .*password' "$dir/password.err"; then exit 1; fi
+          printf 'password_method=not_offered\n' >> "$RESULT_DIR/peer/key-admission.txt"
+
+      - name: Existing four native-host rekey cases
+        timeout-minutes: 15
+        if: always()
+        working-directory: candidate
+        run: |
+          mkdir -p "$RESULT_DIR/rekey"
+          test -n "${DROPBEAR_ID:-}" && test -n "${OPENSSH_ID:-}"
+          test "$(docker image inspect bpoz71-dropbear:2025.88-r1 --format '{{.Id}}')" = "$DROPBEAR_ID"
+          test "$(docker image inspect bpoz71-openssh:10.2_p1-r1 --format '{{.Id}}')" = "$OPENSSH_ID"
+          status=0
+          ./zig build --build-file libs/ssh/build.zig test-rekey-peers --summary all 2>&1 |
+            sed -E 's/SHA256:[A-Za-z0-9+\/=]+/[fingerprint]/g; s/ssh-ed25519 [A-Za-z0-9+\/=]+/[public key]/g' |
+            tee "$RESULT_DIR/rekey/console.log" || status=$?
+          printf '%s\n' "$status" > "$RESULT_DIR/rekey/exit-code.txt"
+          for path in .work/tmp/ssh-rekey-peers/logs/dropbear*_host_ed25519-keygen.log; do
+            if [ -f "$path" ]; then
+              grep '^dropbear-keygen: .*verified$' "$path" >> "$RESULT_DIR/rekey/keygen-metadata.txt"
+            fi
+          done
+          test "$(wc -l < "$RESULT_DIR/rekey/keygen-metadata.txt")" = 4
+          test "$status" = 0
+          grep -Fqx 'ssh-rekey: PASS 4 FAIL 0' "$RESULT_DIR/rekey/console.log"
+          for result in "openssh client" "openssh peer" "dropbear client" "dropbear-rekey peer"; do
+            grep -Fqx "ssh-rekey: $result: PASS" "$RESULT_DIR/rekey/console.log"
+          done
+          docker image inspect bpoz80-dropbear-rekey:2025.88-r1 --format '{{.Id}}' > "$RESULT_DIR/rekey/short-rekey-image-id.txt"
+
+      - name: Require all nine peer cases and four rekey cases
+        if: always()
+        run: |
+          test "$(cat "$RESULT_DIR/peer/exit-code.txt")" = 0
+          test "$(cat "$RESULT_DIR/rekey/exit-code.txt")" = 0
+          test -s "$RESULT_DIR/peer/key-admission.txt"
+          grep -Fqx 'authorized_key=pass' "$RESULT_DIR/peer/key-admission.txt"
+          grep -Fqx 'wrong_key=refused' "$RESULT_DIR/peer/key-admission.txt"
+          grep -Fqx 'password_method=not_offered' "$RESULT_DIR/peer/key-admission.txt"
+          python3 - "$RESULT_DIR/peer/results.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          expected={(p,s) for p in ("openssh","dropbear") for s in ("handshake","host-key-reject","exec","cancel")}
+          expected.add(("malformed","kexinit-reject"))
+          assert len(d["cases"])==len(expected)
+          assert {(r["peer"],r["scenario"]) for r in d["cases"]}==expected
+          assert all(r["status"]=="passed" and r["exit_code"]==0 for r in d["cases"])
+          assert (d["pass"],d["skip"],d["fail"])==(9,0,0)
+          PY
+          grep -Fqx 'ssh-rekey: PASS 4 FAIL 0' "$RESULT_DIR/rekey/console.log"
+
+      - name: Upload fixture proof evidence, no generated keys
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz337-dropbear-fixture-a8c144c8
+          path: ${{ env.RESULT_DIR }}/
+          if-no-files-found: error
+          compression-level: 6
