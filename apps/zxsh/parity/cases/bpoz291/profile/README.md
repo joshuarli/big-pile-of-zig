@@ -59,3 +59,24 @@ The pinned formatter reported formatting only; its exact output is
 `f86c084e23d6cc13996d38ace8e443bf46621f09`. No semantic edit was made.
 The CLI integration and complete seven-case native pairing still require
 their product build and runtime gate.
+
+## Unimplemented observation contracts
+
+Pinned `src/runtime_stats.rs` measures allocation traffic by construction,
+controller, execution and worker-attribution scopes, plus wall and CPU phase
+durations. ZXSH's existing `prep_profile.zig` reports real preparation CPU
+buckets, RSS, cache state and native IR table sizes but does not measure those
+allocation or exclusive wall-time scopes. Reuse it where definitions align;
+do not convert RSS into allocation traffic or invent zero-duration phases.
+
+Pinned `src/frontend_stats.rs` reports Rust token and CST storage, AST arena
+tables, checker/inference events, retained and peak bytes and quantitative
+reconciliation. ZXSH has a different parser and indexed IR representation.
+Actual native counters or an owner-approved backend-specific schema are
+required. Pinned `parse_ir_tags` in `crates/xsht/src/app.rs` reports
+`xsh::ir::full_instruction_tag_names()`, while ZXSH has its own `ir.Op`
+enumeration. Returning a frozen Rust tag list would misrepresent the actual
+native implementation. These are independent unresolved command contracts.
+
+The CLI wrapper includes a focused file-I/O/qualification test, which can run
+with just the two profile modules rather than the full native app.

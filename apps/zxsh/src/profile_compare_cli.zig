@@ -129,3 +129,49 @@ pub fn run(arena: Allocator, io: std.Io, out: *std.Io.Writer, err: *std.Io.Write
     try result.writeText(out);
     return result.outcome.status();
 }
+
+test "profile CLI reads reports, writes JSON, and returns a real comparison result" {
+    const t = std.testing;
+    var state: std.heap.ArenaAllocator = .init(t.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const before =
+        "{\"format\":\"xsht-profile/1\",\"execution_status\":0,\"complete\":true," ++
+        "\"completeness\":{\"mode\":\"attribution\",\"dropped\":0,\"overhead_ns_per_hook\":1}," ++
+        "\"sites\":[{\"kind\":\"pure\",\"name\":\"measured\",\"file\":\"fixture.xsh\"," ++
+        "\"definition_span\":{\"start\":1},\"calls\":1,\"inclusive_ns\":100,\"exclusive_ns\":100}]}";
+    const after =
+        "{\"format\":\"xsht-profile/1\",\"execution_status\":0,\"complete\":true," ++
+        "\"completeness\":{\"mode\":\"attribution\",\"dropped\":0,\"overhead_ns_per_hook\":1}," ++
+        "\"sites\":[{\"kind\":\"pure\",\"name\":\"measured\",\"file\":\"fixture.xsh\"," ++
+        "\"definition_span\":{\"start\":1},\"calls\":1,\"inclusive_ns\":200,\"exclusive_ns\":200}]}";
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "base.json", .data = before });
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "new.json", .data = after });
+    const directory = try tmp.dir.realPathFileAlloc(t.io, ".", arena);
+    const base_path = try std.fs.path.join(arena, &.{ directory, "base.json" });
+    const new_path = try std.fs.path.join(arena, &.{ directory, "new.json" });
+    const output_path = try std.fs.path.join(arena, &.{ directory, "report.json" });
+    const arguments = [_][]const u8{ "--compare", base_path, new_path, "--json", output_path };
+    try t.expect(selected(&arguments));
+    try t.expect(!selected(&.{ "script.xsh", "--compare" }));
+    var output: std.Io.Writer.Allocating = .init(t.allocator);
+    defer output.deinit();
+    var diagnostic: std.Io.Writer.Allocating = .init(t.allocator);
+    defer diagnostic.deinit();
+    try t.expectEqual(@as(u8, 1), try run(arena, t.io, &output.writer, &diagnostic.writer, &arguments, ""));
+    try t.expectEqualStrings(
+        "profile comparison: exclusive ns  inclusive ns  calls  site\n" ++
+            "+100 +100 +0 measured fixture.xsh matched REGRESSED\n" ++
+            "profile comparison: regressed\n",
+        output.written(),
+    );
+    try t.expectEqualStrings("", diagnostic.written());
+    const generated = try tmp.dir.readFileAlloc(t.io, "report.json", arena, .limited(16 * 1024));
+    try t.expect(std.mem.indexOf(u8, generated, "\"outcome\":\"regressed\"") != null);
+    try t.expectEqual(@as(u8, 2), try run(arena, t.io, &output.writer, &diagnostic.writer, &.{
+        "--compare", base_path, new_path, "--threshold=-1",
+    }, ""));
+    try t.expectEqualStrings("xsht: `--threshold` must be a nonnegative percentage\n", diagnostic.written());
+}
