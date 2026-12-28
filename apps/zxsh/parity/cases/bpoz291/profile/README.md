@@ -45,3 +45,17 @@ SHA-256 is
 Three invalid-input controls all return 2 with empty stdout and no report:
 unsupported format, nonexistent input file and negative threshold. Their
 actual Rust stderr is preserved in `oracles/`, not inferred from Zig errors.
+
+## Focused implementation receipt
+
+The exact comparator blob `f586525d47f4145d07e7318321873e47a3b2a9c6`
+passed all three standalone tests using the pinned 0.17.1 ReleaseSafe
+Linux x86-64 musl Zig payload (SHA-256
+`aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`).
+The actual Rust regressed fixture's stdout and JSON were byte-identical;
+the controls cover threshold and calibration, stable ordering, saturated
+duplicate locations, unique movement, ambiguity and inconclusive precedence.
+The pinned formatter reported formatting only; its exact output is
+`f86c084e23d6cc13996d38ace8e443bf46621f09`. No semantic edit was made.
+The CLI integration and complete seven-case native pairing still require
+their product build and runtime gate.

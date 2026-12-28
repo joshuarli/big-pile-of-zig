@@ -263,10 +263,15 @@ pub fn compare(arena: std.mem.Allocator, base: Input, new: Input, threshold: f64
                 any_regression = any_regression or regressed;
                 matched += 1;
                 try rows.append(arena, .{
-                    .kind = identity.kind, .name = identity.name, .file = identity.file,
-                    .definition_start = a.location.definitionStart(), .new_definition_start = b.location.definitionStart(),
+                    .kind = identity.kind,
+                    .name = identity.name,
+                    .file = identity.file,
+                    .definition_start = a.location.definitionStart(),
+                    .new_definition_start = b.location.definitionStart(),
                     .match_method = if (a.location.same(b.location)) "location" else "unique-name",
-                    .side = null, .status = "matched", .exclusive_delta_ns = exclusive_delta,
+                    .side = null,
+                    .status = "matched",
+                    .exclusive_delta_ns = exclusive_delta,
                     .inclusive_delta_ns = @as(i128, b.totals.inclusive_ns) - a.totals.inclusive_ns,
                     .calls_delta = @as(i128, b.totals.calls) - a.totals.calls,
                     .regressed = regressed,
@@ -279,10 +284,13 @@ pub fn compare(arena: std.mem.Allocator, base: Input, new: Input, threshold: f64
                 unmatched[side] +|= item.totals.exclusive_ns;
                 const sign: i128 = if (side == 0) -1 else 1;
                 try rows.append(arena, .{
-                    .kind = identity.kind, .name = identity.name, .file = identity.file,
+                    .kind = identity.kind,
+                    .name = identity.name,
+                    .file = identity.file,
                     .definition_start = item.location.definitionStart(),
                     .new_definition_start = if (side == 1) item.location.definitionStart() else null,
-                    .match_method = "none", .side = labels[side],
+                    .match_method = "none",
+                    .side = labels[side],
                     .status = if (ambiguous) "ambiguous" else if (side == 0) "removed" else "added",
                     .exclusive_delta_ns = sign * @as(i128, item.totals.exclusive_ns),
                     .inclusive_delta_ns = sign * @as(i128, item.totals.inclusive_ns),
@@ -309,7 +317,9 @@ pub fn compare(arena: std.mem.Allocator, base: Input, new: Input, threshold: f64
 
 fn admitted(sites: []const Site) Input {
     return .{ .format = format, .execution_status = 0, .complete = true, .completeness = .{
-        .mode = "attribution", .dropped = 0, .overhead_ns_per_hook = 1,
+        .mode = "attribution",
+        .dropped = 0,
+        .overhead_ns_per_hook = 1,
     }, .sites = sites };
 }
 
