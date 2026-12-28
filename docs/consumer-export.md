@@ -53,10 +53,40 @@ names test files outside its package. `yaml` registers test files without a
 development guard. No exported package's production module imports a development
 package.
 
-48 packages are generated, including `vendor/zio` and `vendor/sqlite3`, about 54 MiB on disk on this
-host. A consumer selects
-only the packages it needs for production modules. Lazy markers remain in the
-manifest because development checkouts use the same real build scripts.
+The export inventory at 2026-12-28 is 52 packages: the 49 catalog libraries,
+`apps/zxsh`, `vendor/zio`, and `vendor/sqlite3`. A consumer selects only the
+packages it needs for production modules. Lazy markers remain in the manifest
+because development checkouts use the same real build scripts.
+
+## Generated package references
+
+`./zig build docs` installs one primary Zig API reference at
+`zig-out/docs/<package>/api.json` for every exported library, the ZXSH
+interpreter source, and zio. The library roots follow the existing build
+catalog, so adding a catalog library with its ordinary `src/root.zig`
+automatically includes its reference. The tui root is `src/main.zig`;
+ZXSH and zio use their own entry points. This produces 51 primary JSON
+references for the current 52-package inventory.
+
+Seven secondary protocol-integration module references are also installed
+below their package directories: `quic/quic-io`, `quic/quic-tls`,
+`http/http_tls`, `grpc/grpc_tls`, `tls/tls_nonblocking`, `tls/tls_std`,
+and `tls/tls_ktls`. SQLite3 is a static C-library export, not a Zig
+API module: its actual public `sqlite3.h` and packaging `README.md` are
+installed under `zig-out/docs/sqlite3/`. No synthetic Zig API is invented
+for it.
+
+The references describe BPOZ's checked-out source, including local
+divergence from donor repositories. Source links use the BPOZ repository,
+with branch `main` by default. Pass
+`-Ddocs-source-revision=<commit>` when publishing a revision-bound
+reference. Donor origins remain recorded in `provenance.json`.
+Docgen's extraction is structural AST documentation, not a target-specific
+semantic declaration check. It follows relative imports itself, so the docs
+step regenerates the references rather than trusting a stale run-cache
+entry. `-Dmodule=<exported-package>` generates the selected package's
+references. Generated documentation is a separate
+developer artifact and is not copied into the production export archives.
 
 ## Measured acquisition
 

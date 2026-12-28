@@ -398,31 +398,95 @@ pub fn build(b: *std.Build) void {
     const zigdoc_exe = b.dependency("zigdoc", tool_args).artifact("zigdoc");
     docs.dependOn(&zigdoc_exe.step);
 
-    const DocSource = struct { name: []const u8, rev: []const u8 };
-    for ([_]DocSource{
-        .{ .name = "stdx", .rev = "1e0886d26e542bfa6f5ceb0493abe42851b8291c" },
-        .{ .name = "aho-corasick", .rev = "6ce6555115db9144eada2997ffec672b3228819a" },
-        .{ .name = "bencode", .rev = "25e2510b8ab00ba63905a3eee6eaee7c2f62ca39" },
-        .{ .name = "http", .rev = "1ad7acbaf9d37f335b72b961b509a314344e2f5e" },
+    // The generated references document the checked-out BPOZ source, not
+    // the upstream imports. Callers publishing a revision-bound reference
+    // pass its commit; the default links to the current repository branch.
+    const docs_revision = b.option(
+        []const u8,
+        "docs-source-revision",
+        "Source revision or branch used by generated API documentation",
+    ) orelse "main";
+
+    const ApiDocs = struct {
+        fn add(
+            builder: *std.Build,
+            step: *std.Build.Step,
+            docgen: *std.Build.Step.Compile,
+            title: []const u8,
+            root: []const u8,
+            dest: []const u8,
+            revision: []const u8,
+        ) void {
+            const run = builder.addRunArtifact(docgen);
+            // Docgen discovers relative imports during extraction; the build
+            // graph does not have their full input list. Regenerate only when
+            // docs is requested rather than serving stale cached references.
+            run.has_side_effects = true;
+            run.setCwd(builder.path("."));
+            run.addArgs(&.{
+                "--root", root,
+                "--title", title,
+                "--repo-url", "https://github.com/joshuarli/big-pile-of-zig",
+                "--rev", revision,
+                "--format", "json",
+                "--out",
+            });
+            const api_dir = run.addOutputDirectoryArg2("api", .{});
+            step.dependOn(&builder.addInstallDirectory(.{
+                .source_dir = api_dir,
+                .install_dir = .prefix,
+                .install_subdir = dest,
+            }).step);
+        }
+
+        fn selected(filter: ?[]const u8, name: []const u8) bool {
+            return if (filter) |only| std.mem.eql(u8, only, name) else true;
+        }
+    };
+
+    // One primary source reference for every exported library. Use the
+    // catalog rather than another hand-maintained list of package names.
+    for (catalog.packages) |pkg| {
+        if (pkg.tier != .library or !ApiDocs.selected(module_filter, pkg.name)) continue;
+        const entry = if (std.mem.eql(u8, pkg.name, "tui")) "main.zig" else "root.zig";
+        ApiDocs.add(
+            b, docs, docgen_exe, pkg.name,
+            b.fmt("libs/{s}/src/{s}", .{ pkg.name, entry }),
+            b.fmt("docs/{s}", .{pkg.name}), docs_revision,
+        );
+    }
+
+    // Secondary, public protocol integration modules that are independent
+    // module roots, not relative re-exports in the primary page.
+    const ExtraDoc = struct { package: []const u8, title: []const u8, root: []const u8 };
+    for ([_]ExtraDoc{
+        .{ .package = "quic", .title = "quic-io", .root = "libs/quic/src/io.zig" },
+        .{ .package = "quic", .title = "quic-tls", .root = "libs/quic/src/tls.zig" },
+        .{ .package = "http", .title = "http_tls", .root = "libs/http/src/http_tls.zig" },
+        .{ .package = "grpc", .title = "grpc_tls", .root = "libs/grpc/src/tls.zig" },
+        .{ .package = "tls", .title = "tls_nonblocking", .root = "libs/tls/integrations/tls-nonblocking/src/root.zig" },
+        .{ .package = "tls", .title = "tls_std", .root = "libs/tls/integrations/tls-std/src/root.zig" },
+        .{ .package = "tls", .title = "tls_ktls", .root = "libs/tls/integrations/tls-ktls/src/root.zig" },
     }) |source| {
-        const name = source.name;
-        const doc_run = b.addRunArtifact(docgen_exe);
-        doc_run.setCwd(b.path("."));
-        doc_run.addArgs(&.{
-            "--root",     b.fmt("libs/{s}/src/root.zig", .{name}),
-            "--title",    name,
-            "--repo-url", b.fmt("https://github.com/baskingspot/{s}", .{name}),
-            "--rev",      source.rev,
-            "--format",   "json",
-            "--out",
-        });
-        const doc_dir = doc_run.addOutputDirectoryArg("api");
-        const install_docs = b.addInstallDirectory(.{
-            .source_dir = doc_dir,
-            .install_dir = .prefix,
-            .install_subdir = b.fmt("docs/{s}", .{name}),
-        });
-        docs.dependOn(&install_docs.step);
+        if (!ApiDocs.selected(module_filter, source.package)) continue;
+        ApiDocs.add(
+            b, docs, docgen_exe, source.title, source.root,
+            b.fmt("docs/{s}/{s}", .{ source.package, source.title }), docs_revision,
+        );
+    }
+
+    // The exporter also ships the ZXSH application and two vendor packages.
+    if (ApiDocs.selected(module_filter, "zxsh")) {
+        ApiDocs.add(b, docs, docgen_exe, "zxsh", "apps/zxsh/src/zxsh.zig", "docs/zxsh", docs_revision);
+    }
+    if (ApiDocs.selected(module_filter, "zio")) {
+        ApiDocs.add(b, docs, docgen_exe, "zio", "vendor/zio/src/zio.zig", "docs/zio", docs_revision);
+    }
+    if (ApiDocs.selected(module_filter, "sqlite3")) {
+        // This is a C static library, not a Zig API module. Its documented
+        // public header and packaging notes are the reference.
+        docs.dependOn(&b.addInstallFile(b.path("vendor/sqlite3/README.md"), "docs/sqlite3/README.md").step);
+        docs.dependOn(&b.addInstallFile(b.path("vendor/sqlite3/src/sqlite3.h"), "docs/sqlite3/sqlite3.h").step);
     }
 
     const graph_exe = b.addExecutable(.{
