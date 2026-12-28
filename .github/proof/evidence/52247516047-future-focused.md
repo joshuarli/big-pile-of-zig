@@ -1,0 +1,9 @@
+# Focused future ZXSH graph qualification (diagnostic only)
+
+Exact source `73ef7640f888135f95204c0c1908d6db9c448d5b`, tree `13fc313e152b3b7abf716adfa1d008e192cdd374`, [run 52247516047](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52247516047) graph build and actual static product success after correcting the stale loader embedded field. Product artifact18030058803, ZIP SHA-256 `b13c9462b3c62b62e12d855859104ec1b32453153d14d6e1a70c3a325759022d`, all exact binary bytes and x86 ELF ABI independently checked. Focused artifact18031556190 ZIP SHA `1f7f3862d6038a8b0cadb3c4388338847e8f916baaeb0bf71a06a0ec8dee1020`, tar SHA `12e9eed29cda9e57c1799c59fdc40def84c58a1f4dcc73be4c9bcea2cdbd9e32`; CRC, member identity, safe paths and tar digest independently verified. Adjacent JSON contains exact raw evidence text, original file hashes, full selection receipt and targeted-native receipt. Unembedded before/after selection files are tracked and hashed.
+
+- Original unchanged pinned b293 verifier-corpus check0 both; all 28 exact case IDs/outcomes pass each; both complete 58-event ledgers verified, no missing or extra. This closes that exact diagnostic failure family, not a new canonical ratchet yet.
+- All 367 added paired IDs executed: 365 match, 2 differ (coverage edges and scalar compare visibility), zero invalid/unmeasured; raw nonzero preserved.
+- Targeted four native files: 84 identities, 75 pass, 8 unsupported, 1 differ, zero missing/extra/spurious. Stored callable and verifier corpus all passed; test-selection file only directory-cleanup unsupported; ground-producer seven proc-field unsupported and one map-comprehension difference. No full native qualification or promotion claim.
+
+The overall focused workflow correctly remains failed because the two known residuals and one targeted native difference are real. Repair only identified scopes in the next source batch; independent canonical reference qualification remains separate.
