@@ -40,3 +40,16 @@ and diagnostics, and ingest only authenticated stable source identities
 before temporary cleanup. Current parent coverage admission still refuses
 child execution. This source-stage producer is not yet a native
 qualification or end-to-end child coverage claim.
+
+## Persistent direct child reference
+
+Pinned Rust `6aa5a740` actually ran the supplied
+`fixtures/tests/child-coverage.xsh` plus `fixtures/child.xsh` with
+`xsht test --cov --cov-json report.json --jobs 1 tests/child-coverage.xsh`.
+Status 0, one complete test trace, two observed files, 4/4 source lines,
+and 2/2 procedure entries. Exact report SHA-256
+`0192f91f0f7143df6c20fd316fdfe27ffb9cedc221affc024286e30b65f98598`.
+The direct child is part of the same test's line associations and the
+report still says `unobserved_children_possible: true`. Preserve the
+actual report's line denominator and source ownership when implementing
+parent receipt ingestion. The child runtime stage remains unqualified.
