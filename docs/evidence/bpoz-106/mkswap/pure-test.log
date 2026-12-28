@@ -1,0 +1,11 @@
+1/10 swap_layout.test.swap layout preserves all unowned bytes for each page size and partial tail...OK
+2/10 swap_layout.test.oracle regular-file lengths match exact independent layout and no partial failure...OK
+3/10 swap_layout.test.swap bounds and invalid geometry refuse before writes...OK
+4/10 swap_layout.test.swap fixture is recognized by the independent block-signature scanner...OK
+5/10 swap_layout.test.swap layout writer validates entropy and stops each ordered failure before later IO...OK
+6/10 device_signatures.test.regular-file signatures exactly match all pinned XSH fixture records...OK
+7/10 device_signatures.test.4 KiB logical-sector geometry model controls are independent of device access...OK
+8/10 device_signatures.test.read budget failure during primary GPT array cannot yield partial success...OK
+9/10 device_signatures.test.bounded bytes reader handles every short prefix and exact magic...OK
+10/10 device_signatures.test.invalid sector geometry and reader failure are explicit...OK
+All 10 tests passed.
