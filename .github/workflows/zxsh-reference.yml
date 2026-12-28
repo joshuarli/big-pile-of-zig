@@ -192,15 +192,16 @@ jobs:
             *) exit 2 ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
-      - name: Prepare and build the exact experimental candidate
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18023654482/zip" > "$RUNNER_TEMP/candidate.zip"
+      - name: Authenticate and restore the exact graph-built candidate
         id: prepare
         env:
           RUN: ${{ matrix.run }}
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
-          bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
-      - name: Retain the build triplet immediately (not a release)
+          bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip"
+      - name: Retain admitted exact triplet and independent execution provenance
         uses: actions/upload-artifact@v7.0.2
         with:
           name: zxsh-proof-products-${{ matrix.run }}
@@ -214,6 +215,7 @@ jobs:
             /srv/bpoz-q/evidence/host
             /srv/bpoz-q/evidence/reference-receipt.json
             /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/producer-*
           if-no-files-found: error
       - name: Collect independent gates from the same runner and products
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}

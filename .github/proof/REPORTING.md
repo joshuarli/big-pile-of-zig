@@ -134,3 +134,28 @@ checkout is still clean before succeeding. This prevents generated
 No source candidate, reference, product flags or gate semantics changed.
 The already-started proof run retains its original workflow/behavior;
 a dirty-source refusal must be recorded as such, never bypassed.
+
+### Frozen candidate execution, not reproducible-build qualification
+
+Run 52231748720's two exact source builds produced different zxsht full bytes
+(only nonallocated compiler-generated anonymous symbol strings differed; all
+loadable segments/debug bytes and the other two products agreed). The first
+build's original artifact 18023654482 is frozen, outer SHA-256
+18d759c712768ddff818d679f9ef0a9ef91f7e6b6b54ee53f8013d1d3b8b784d.
+Both new runners independently verify and restore its exact native-feature
+ReleaseSafe triplet at the same build graph install location in the exact
+a0989 source and tree. The graph actually produced those bytes from the
+identical checkout, so the existing candidate-from-build origin remains
+accurate; there is no substituted release, source change, or rebuilt artifact.
+The original producer metadata, ABI receipt and checksums are preserved
+verbatim and separate from the new distinct execution runner identities,
+and every gate binds the actual exact triplet. The prepare phase reports
+artifact-admission, never a fictitious local build. Source-level archive
+and endings tests retain their independent build/test targets. Both source
+Rust archives and all individual protected and gap gates are unchanged.
+
+Full-byte reproducibility is a separate open compiler defect, not an
+assertion of this proof. No strip/postprocessing or hash waiver is made.
+The aggregate still requires two fresh independent agreeing executions
+of the one exact product, all documented non-native gates and zero
+protected losses. Native gap exit status remains visible.

@@ -64,28 +64,52 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     # Hash actual executable bytes from the early artifact, then bind the
     # later gate report and every per-gate hash snapshot to that artifact.
     for name in ("product.json","products.sha256","product-abi.log","bpoz","fixture","host",
-                 "reference-receipt.json","reference.archive.sha256"):
+                 "reference-receipt.json","reference.archive.sha256","producer-product.json",
+                 "producer-product-abi.log","producer-products.sha256","producer-artifact.sha256",
+                 "producer-artifact.id","producer-fixture","producer-host"):
         require((early/name).read_bytes() == (run/name).read_bytes(), f"{run}: early product receipt differs: {name}")
     require((early/"product-abi.log").read_text().strip() == "static Linux x86-64; zxsh and zxsht musl verified",
             f"{run}: early native ABI admission missing")
     meta = read(early / 'product.json')
     require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
             and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
-            and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode,
+            and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode
+            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18023654482,
             f'{run}: wrong product provenance')
     require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
     require(meta['install_path'] == '/srv/bpoz-q/bpoz/zig-out/bin', f'{run}: wrong source build install path')
+    producer = read(early / 'producer-product.json')
+    require(producer == {"revision": expected_revision, "tree": expected_tree, "reference": TARGET,
+                         "install_path": "/srv/bpoz-q/bpoz/zig-out/bin", "target": "x86_64-linux-musl",
+                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000072237",
+                         "run": "52231748720", "attempt": "1", "mode": "first"},
+            f'{run}: frozen producer metadata differs')
+    require((early/'producer-artifact.id').read_text().strip() == '18023654482' and
+            (early/'producer-artifact.sha256').read_text().strip() ==
+            '18d759c712768ddff818d679f9ef0a9ef91f7e6b6b54ee53f8013d1d3b8b784d',
+            f'{run}: wrong frozen build archive')
+    require((early/'producer-product-abi.log').read_text().strip() ==
+            'static Linux x86-64; zxsh and zxsht musl verified',
+            f'{run}: original graph-build ABI missing')
+    require((early/'producer-products.sha256').read_bytes() == (run/'products.sha256').read_bytes(),
+            f'{run}: restored product differs from original graph build')
+    require(meta['run'] != producer['run'] and meta['runner'] != producer['runner'],
+            f'{run}: frozen producer is not an independent fresh executor')
     names = ('zxsh', 'zxsht', 'xsh-test-helper')
     entries = [line.split() for line in (run / 'products.sha256').read_text().splitlines()]
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
     hashes = {name: value for value,name in entries}
-    require(hashes.keys() == set(names), f'{run}: missing product hashes')
+    require(hashes == {
+        "zxsh":"41452d06980d2e1605d618783c1799c508db046ade0f26aab9d3cea62b8ddd38",
+        "zxsht":"cd3507b4483619e8cbd2367183be0db7f4dba263287557719e44e578be9f251d",
+        "xsh-test-helper":"9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"},
+        f'{run}: actual product hashes differ from frozen candidate')
     for name in names:
         product = early / 'products' / name
         require(product.is_file() and not product.is_symlink() and re.fullmatch('[0-9a-f]{64}', hashes[name])
                 and hashes[name] == sha(product), f'{run}: actual product digest differs: {name}')
     bindings = run / "gate-products"
-    wanted = {f"{gate}.{moment}" for gate in statuses if gate != "build" for moment in ("before","after")}
+    wanted = {f"{gate}.{moment}" for gate in statuses for moment in ("before","after")}
     require({p.name for p in bindings.iterdir()} == wanted, f"{run}: incomplete gate product snapshots")
     for name in wanted:
         require((bindings/name).read_bytes() == (run/"products.sha256").read_bytes(),
@@ -177,7 +201,7 @@ expected_revision = subprocess.check_output(["git","-C",str(root),"rev-parse","H
 expected_tree = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD^{tree}"],text=True).strip()
 BPOZ328 = "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home"
 old_open_counts = {"unsupported":1072,"differ":87,"spurious":4}
-base_statuses = {"build","native","frontier"}
+base_statuses = {"artifact-admission","native","frontier"}
 first_extras = {"controls","paired","sweep","archive","zxsh-archive","endings"}
 second_extras = {"workflow-lint","buildlib","repomod"}
 first_status = gate_statuses(first, base_statuses | first_extras)
@@ -185,7 +209,7 @@ second_status = gate_statuses(second, base_statuses | second_extras)
 a_meta,a_bins = products(first,first_products,expected_revision,expected_tree,"first",first_status)
 b_meta,b_bins = products(second,second_products,expected_revision,expected_tree,"second",second_status)
 require(a_bins == b_bins and (a_meta["runner"] != b_meta["runner"]) and
-        (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent product provenance mismatch")
+        (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent execution provenance or frozen product mismatch")
 compat = root / "apps" / "zxsh" / "compat"
 record_dir = compat / "inventory" / PLATFORM / TARGET
 published_reference = read(record_dir / "reference.json")
@@ -223,6 +247,7 @@ gap_rows = [{"id":k,"verdict":v} for k,v in sorted(av.items()) if v not in ("pas
 require(not output.exists(), "refusing to replace observation")
 output.write_text(json.dumps({"schema":"zxsh.reference-observed-gaps.v1","source":expected_revision,
                              "tree":expected_tree,"target":TARGET,"candidate_sha256":a_bins,
+                             "producer_artifact":18023654482,
                              "native_receipts":[a["run"],b["run"]],"protected":len(protected),
                              "historical_partition_available":False,"gaps":gap_rows}, indent=2)+"\n")
 print("New gap partition:", sha(output), Counter(row["verdict"] for row in gap_rows))

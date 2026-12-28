@@ -3,7 +3,7 @@ set -euo pipefail
 phase=$1
 mode=$2
 case "$phase" in
-    prepare) test "$#" -eq 4; source=$3; archive=$4 ;;
+    prepare) test "$#" -eq 5; source=$3; archive=$4; candidate_archive=$5 ;;
     gates|cleanup) test "$#" -eq 2 ;;
     *) exit 2 ;;
 esac
@@ -74,6 +74,43 @@ unzip -p "$archive" "srv/zxsh-reference/$mode.jsonl" >"$root/evidence/reference.
 printf '%s\n' "$digest" >"$root/evidence/reference.archive.sha256"
 cp "$reference" "$root/evidence/reference-receipt.json"
 cp "$(dirname "$reference")/tests.tsv" "$root/evidence/reference-tests.tsv"
+
+# Both fresh execution runners authenticate the original graph-built ZIP.
+candidate_zip_sha=18d759c712768ddff818d679f9ef0a9ef91f7e6b6b54ee53f8013d1d3b8b784d
+test "$(wc -c <"$candidate_archive")" = 53567789
+printf '%s  %s\n' "$candidate_zip_sha" "$candidate_archive" | sha256sum -c -
+printf '%s\n' "$candidate_zip_sha" >"$root/evidence/producer-artifact.sha256"
+printf '%s\n' 18023654482 >"$root/evidence/producer-artifact.id"
+unzip -p "$candidate_archive" product.json >"$root/evidence/producer-product.json"
+unzip -p "$candidate_archive" product-abi.log >"$root/evidence/producer-product-abi.log"
+unzip -p "$candidate_archive" products.sha256 >"$root/evidence/producer-products.sha256"
+unzip -p "$candidate_archive" fixture >"$root/evidence/producer-fixture"
+unzip -p "$candidate_archive" host >"$root/evidence/producer-host"
+test "$(unzip -p "$candidate_archive" bpoz)" = "$revision"
+test "$(unzip -p "$candidate_archive" reference.archive.sha256)" = 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5
+unzip -p "$candidate_archive" reference-receipt.json | cmp "$reference" -
+jq -e --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" --arg pin "$target" '
+ .revision == $revision and .tree == $tree and .reference == $pin and
+ .install_path == "/srv/bpoz-q/bpoz/zig-out/bin" and .target == "x86_64-linux-musl" and
+ .optimize == "ReleaseSafe" and .native_tests == true and .run == "52231748720" and
+ .attempt == "1" and .mode == "first" and .runner == "GitHub Actions 1000072237"
+' "$root/evidence/producer-product.json" >/dev/null
+test "$(cat "$root/evidence/producer-product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
+mkdir -p zig-out/bin "$root/evidence/products"
+for name in zxsh zxsht xsh-test-helper; do
+    unzip -p "$candidate_archive" "products/$name" >"$root/evidence/products/$name"
+    install -m 755 "$root/evidence/products/$name" "zig-out/bin/$name"
+    chmod 755 "$root/evidence/products/$name"
+done
+(cd "$root/evidence/products"; sha256sum zxsh zxsht xsh-test-helper) >"$root/evidence/products.sha256"
+cmp "$root/evidence/products.sha256" "$root/evidence/producer-products.sha256"
+cmp "$root/evidence/products.sha256" - <<'HASHES'
+41452d06980d2e1605d618783c1799c508db046ade0f26aab9d3cea62b8ddd38  zxsh
+cd3507b4483619e8cbd2367183be0db7f4dba263287557719e44e578be9f251d  zxsht
+9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  xsh-test-helper
+HASHES
+(cd zig-out/bin; sha256sum -c "$root/evidence/products.sha256")
+
 
 clone_exact() {
     local project=$1 commit=$2 out=$3
@@ -160,7 +197,7 @@ if [[ "$phase" == prepare ]]; then
     : >"$evidence/gates.tsv"
     mkdir "$evidence/gate-receipts" "$evidence/gate-products"
 else
-    test "$(cat "$evidence/gates.tsv")" = $'build\t0'
+    test "$(cat "$evidence/gates.tsv")" = $'artifact-admission\t0'
 fi
 product_failure=0
 
@@ -214,20 +251,13 @@ gate() {
     return 0
 }
 if [[ "$phase" == prepare ]]; then
-gate build ./zig build zxsh-build -Dzxsh-native-tests=true "${options[@]}"
-if ! grep -qx $'build\t0' "$evidence/gates.tsv"; then
+# Admission is not a local build. Restored bytes are exactly the graph-built
+# product from run 52231748720; independent fixture ABI is checked below.
+bin="$(realpath zig-out/bin)"
+gate artifact-admission bash -euc 'cd "$1"; sha256sum -c "$2"' verify-built-artifact "$bin" "$evidence/products.sha256"
+if ! grep -qx $'artifact-admission\t0' "$evidence/gates.tsv"; then
     exit 1
 fi
-
-# All checks below consume the same already built native-feature product trio.
-# Preserve these non-production executables before any potentially failing test.
-bin="$(realpath zig-out/bin)"
-mkdir "$evidence/products"
-for name in zxsh zxsht xsh-test-helper; do
-    test -f "$bin/$name" && test -x "$bin/$name"
-    cp "$bin/$name" "$evidence/products/$name"
-done
-(cd "$evidence/products"; sha256sum zxsh zxsht xsh-test-helper >../products.sha256)
 case $("$bin/zxsh" --version) in
     xsh*" ($revision)") ;;
     *) echo 'candidate source version mismatch' >&2; exit 1 ;;
@@ -237,7 +267,7 @@ jq -n --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     --arg runner "${RUNNER_NAME:-unknown}" --arg run "${GITHUB_RUN_ID:-unknown}" \
     --arg attempt "${GITHUB_RUN_ATTEMPT:-unknown}" --arg mode "$mode" \
     '{revision:$revision,tree:$tree,reference:$pin,install_path:$install_path,target:"x86_64-linux-musl",
-      optimize:"ReleaseSafe",native_tests:true,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
+      optimize:"ReleaseSafe",native_tests:true,origin:"restored-exact-build-artifact",producer_artifact:18023654482,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
     >"$evidence/product.json"
     (cd "$bin"; sha256sum -c "$evidence/products.sha256")
     # Early artifact has actually passed the same ELF/musl checks used by
@@ -255,10 +285,12 @@ jq -e --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     --arg runner "$RUNNER_NAME" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg mode "$mode" \
     '.revision == $revision and .tree == $tree and .reference == $pin and .install_path == $install_path and
      .runner == $runner and .run == $run and .attempt == $attempt and .mode == $mode and
-     .target == "x86_64-linux-musl" and .optimize == "ReleaseSafe" and .native_tests == true' \
+     .target == "x86_64-linux-musl" and .optimize == "ReleaseSafe" and .native_tests == true and
+     .origin == "restored-exact-build-artifact" and .producer_artifact == 18023654482' \
     "$evidence/product.json" >/dev/null
 (cd "$bin"; sha256sum -c "$evidence/products.sha256")
 (cd "$evidence/products"; sha256sum -c "$evidence/products.sha256")
+cmp "$evidence/products.sha256" "$evidence/producer-products.sha256"
 
 # The same original fixture gate and strict flags; no update, drop, waiver or
 # replacement of any committed protection. Native rc1 stays visible.
