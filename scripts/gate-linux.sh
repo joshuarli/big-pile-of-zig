@@ -346,7 +346,10 @@ run_test_lanes() {
             printf 'gate-linux: actual execution receipt missing; linux is unqualified\n' >&2
             status=1
         else
-            cp "$receipt" "$receipt_dir/$shard.json" || status=1
+            # The scratch receipt is private (0600); the exported evidence is
+            # consumed by the non-container CI artifact uploader.
+            cp "$receipt" "$receipt_dir/$shard.json" &&
+                chmod 0644 "$receipt_dir/$shard.json" || status=1
         fi
     fi
     if rg -Fxq 'sys' "$module_list" &&

@@ -56,7 +56,7 @@ pub fn add(b: *std.Build) void {
     const invocation = b.option([]const u8, "qualification-invocation", "Unique qualification invocation identifier");
     if (destination == null and selection == null and revision == null and target == null and profile == null and invocation == null) return;
     const path = destination orelse @panic("missing qualification-receipt");
-    if (!std.fs.path.isAbsolute(path)) @panic("qualification-receipt must be absolute");
+    if (!std.Io.Dir.path.isAbsolute(path)) @panic("qualification-receipt must be absolute");
     const selected = selection orelse @panic("missing qualification-lanes");
     const rev = revision orelse @panic("missing qualification-revision");
     const host_target = target orelse @panic("missing qualification-target");
