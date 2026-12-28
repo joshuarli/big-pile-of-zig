@@ -1,0 +1,88 @@
+name: BPOZ-331 review-only native ARM64 isolation alternative
+on:
+  push:
+    branches: [proof/bpoz331-isolation-arm64]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz331-isolation-arm64
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  witness:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+          ref: 8dbf435a7395f410bd80535aa3b8144b60ff22da
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: probe
+          ref: e67a4fce1bae6b1270fdfa7c69e404e6d43cabf4
+          sparse-checkout: tests/gates/linux
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          persist-credentials: false
+          path: reference
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+      - name: Restore only exact existing qualified ARM64 image
+        id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-arm64.tar
+          key: linux-qualification-image-arm64-45e0108b86cb868fb4246bb7d4254ca48715b3a4978bc972c2aec7b2c4a905cf
+      - name: Require native host and exact prior isolated fixture image
+        env:
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-arm64.tar
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          out="$RUNNER_TEMP/bpoz331-isolation-arm64"
+          mkdir -p "$out/receipts"
+          test "$(uname -s):$(uname -m)" = Linux:aarch64
+          if [ "$CACHE_HIT" != true ]; then
+            echo 'needs_environment: exact ARM64 qualification cache missing; no rebuild or substitute' | tee "$out/receipts/cache-status"
+            exit 77
+          fi
+          sha256sum "$QUALIFICATION_IMAGE_TAR" | tee "$out/receipts/cache-tar.sha256"
+          python3 -I -B source/tests/gates/linux/qualification_image.py load
+          actual=$(docker image inspect --format '{{.Id}} {{.Os}}:{{.Architecture}}' bpoz-linux-qualification:arm64)
+          printf '%s\n' "$actual" >"$out/receipts/cache-image"
+          test "$actual" = 'sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255 linux:arm64'
+      - name: Build and independently identify exact native Rust and Zig source products
+        id: build
+        run: |
+          bash driver/.github/proof/bpoz331-isolation-arm64.sh build "$PWD/driver" "$PWD/source" "$PWD/probe" "$PWD/reference" "$RUNNER_TEMP/bpoz331-isolation-arm64"
+      - name: Retain exact native ARM64 source products and build provenance
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz331-native-arm64-source-products
+          path: |
+            ${{ runner.temp }}/bpoz331-isolation-arm64/products/
+            ${{ runner.temp }}/bpoz331-isolation-arm64/receipts/
+          if-no-files-found: error
+      - name: Preserve original native isolation and independently prove named stream contract
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          bash driver/.github/proof/bpoz331-isolation-arm64.sh witness "$PWD/driver" "$PWD/source" "$PWD/probe" "$PWD/reference" "$RUNNER_TEMP/bpoz331-isolation-arm64"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-isolation-native-arm64-alternative
+          path: |
+            ${{ runner.temp }}/bpoz331-isolation-arm64/
+            !${{ runner.temp }}/bpoz331-isolation-arm64/products/**
+          if-no-files-found: error
