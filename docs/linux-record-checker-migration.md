@@ -127,3 +127,28 @@ chained-file-link CLI controls. Direct bounded probes on both actual
 products agreed for a regular-file symlink, directory, pipe, missing path,
 directory symlink and missing component; full real-file replay is required
 again before migration. No production caller change.
+
+### Independent real-file acceptance, December 28
+
+The coordinator independently materialized the three exact source blobs from
+commit 516bad419a33ed8d74e9b393f13b03d6cb2e27d0:
+legacy `723930429f5318201558a6e2787c9145744fbbac`,
+XSH `acc2655639b8ce5e2f23da0c35ca4777b1ac15fd`, harness
+`ba2acec865b6ea328f3f77dd58160b3e2b97bd94`. All Git blob hashes were
+verified before execution. The actual writable real-file harness reported:
+
+```
+93/93 CLI contract controls; 29 exact legacy, 64 strict malformed, 0 divergences, 2 runtime(s)
+```
+
+Both runtime binary hashes were checked by the harness: pinned published
+Rust b2930301 `4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f`
+and experimental rebuilt ZXSH source 5ede5607
+`85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8`.
+The controls include actual files, directory refusal, regular/dangling/
+directory/chained symlinks, lexical paths, malformed records,
+producer-shaped inputs and exact valid/CLI legacy parity. This closes the
+migration harness evidence on those exact sources/products. The diagnostic
+ZXSH product is not a native promotion, and no production caller was
+switched or legacy checker removed; combined source-candidate integration
+and the production lifecycle remain coordinator-owned.
