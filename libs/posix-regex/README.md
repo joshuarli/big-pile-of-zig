@@ -1,7 +1,7 @@
 # posix-regex
 
 Byte-oriented POSIX BRE and ERE matching with leftmost-longest semantics. The
-engine is the musl-derived C source XSH compiles at `88c37ad`, vendored
+engine is the musl-derived C source XSH compiles at `7ba9a97`, vendored
 unmodified under `vendor/musl-regex` and compiled by this package's Zig build
 without a libc link. Zig supplies the few C entry points the engine uses
 (`malloc`, `realloc`, `calloc`, `free`, `strcmp`, `snprintf`, `qsort`, ctype
@@ -39,11 +39,8 @@ escapes (`\b`, `\B`, `\<`, `\>`) are all rejected unless `host_dialect` is set.
 
 - XSH returns a `Result` and reports regex errors with two error kinds; this
   package uses typed Zig error sets.
-- XSH's host dialect (`captures_host_bytes`) is `host_dialect`: the same musl
-  engine without the word-boundary refusal, which is what XSH runs at the
-  compatibility target on every platform it links its bundled engine on. XSH
-  built against musl libc calls the libc `regcomp` instead, which is the same
-  source.
+- XSH's host dialect (`captures_host_bytes`) is `host_dialect`: the same
+  engine without the word-boundary refusal.
 - The text `rx"..."`, `Regex.find`, `Regex.replace` engine is regex-lite and is
   out of scope here. The divergence case under
   `tests/xsh-contract/posix-regex/leftmost-longest-divergence` records XSH's
