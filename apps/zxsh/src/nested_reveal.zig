@@ -252,3 +252,31 @@ test "binding extent uses written terminator without eating the following statem
         try std.testing.expectEqual(call, observed.blocker.?.secondary[0].span);
     }
 }
+
+test "dependency observation order does not displace entry blocker priority" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const root = "let r = reveal_type(true)\n";
+    const helper = "let h = reveal_type(1)\n";
+    const source = try Source.initFiles(arena, &.{
+        .{ .path = "main.xsh", .text = root },
+        .{ .path = "helper.xsh", .text = helper },
+    });
+    const root_call = spanOf(source.text, "reveal_type(true)");
+    const helper_call = spanOf(source.text, "reveal_type(1)");
+    var rexpr: ast.Expr = .{ .id = 1, .span = root_call, .kind = .{ .call = .{ .callee = "reveal_type", .callee_span = .{ .start = root_call.start, .end = root_call.start + 11 }, .args = &.{} } } };
+    var hexpr: ast.Expr = .{ .id = 2, .span = helper_call, .kind = .{ .call = .{ .callee = "reveal_type", .callee_span = .{ .start = helper_call.start, .end = helper_call.start + 11 }, .args = &.{} } } };
+    var rstmt: ast.Stmt = .{ .span = .{ .start = 0, .end = root_call.end }, .kind = .{ .let = .{ .mutable = false, .constant = false, .name = "r", .name_span = .{ .start = 4, .end = 5 }, .ty = null, .value = &rexpr } } };
+    var hstmt: ast.Stmt = .{ .span = .{ .start = @intCast(root.len), .end = helper_call.end }, .kind = .{ .let = .{ .mutable = false, .constant = false, .name = "h", .name_span = .{ .start = @intCast(root.len + 4), .end = @intCast(root.len + 5) }, .ty = null, .value = &hexpr } } };
+    const input = [_]Reveal{
+        .{ .id = 1, .call = root_call, .argument = .{ .start = root_call.end - 5, .end = root_call.end - 1 }, .type_name = "Bool" },
+        .{ .id = 2, .call = helper_call, .argument = .{ .start = helper_call.end - 2, .end = helper_call.end - 1 }, .type_name = "Int" },
+        .{ .id = 3, .call = .{ .start = 0, .end = 10000 }, .argument = .{ .start = 10001, .end = 10002 }, .type_name = "invalid" },
+    };
+    const result = try observe(arena, source, &.{ .{ .statements = &.{&rstmt} }, .{ .statements = &.{&hstmt} } }, &.{ 1, 0 }, &input);
+    try std.testing.expectEqual(@as(usize, 2), result.notes.len);
+    try std.testing.expectEqualStrings("revealed type: Int", result.notes[0].message);
+    try std.testing.expectEqualStrings("revealed type: Bool", result.notes[1].message);
+    try std.testing.expectEqual(root_call, result.blocker.?.secondary[0].span);
+}
