@@ -36,12 +36,15 @@ const Site = struct {
     line: u32,
     kind: zxsh.coverage_sites.Kind,
     empty_test: ?Id = null,
+    branch: ?*Branch = null,
+    counter: usize = 0,
 };
 
 const Definition = struct {
     required: []const u32,
     /// Only the proven single-line, parameterless, empty test form.
     empty_test: ?Id = null,
+    branch: ?u32 = null,
 };
 
 const Plan = struct {
@@ -50,6 +53,22 @@ const Plan = struct {
     bytes: usize,
     fingerprint: [64]u8,
     mask: []const u8,
+    branch_pcs: []const u32,
+};
+
+const BranchArms = struct { @"arm:0": u64 = 0, @"else": u64 = 0 };
+const Branch = struct {
+    span: Span,
+    condition: Span,
+    arms: BranchArms = .{},
+};
+
+const BranchReport = struct {
+    arms: BranchArms,
+    end_offset: u32,
+    kind: Id = "if",
+    line: u32,
+    start_offset: u32,
 };
 
 const File = struct {
@@ -64,6 +83,7 @@ const File = struct {
     direct_runs: std.AutoHashMapUnmanaged(u32, Id) = .empty,
     direct_tests: std.StringHashMapUnmanaged(Id) = .empty,
     child_facts: ?child_run.Facts = null,
+    branches: std.AutoHashMapUnmanaged(u32, *Branch) = .empty,
 
     fn counts(file: *const File) coverage_report.Counts {
         var result: coverage_report.Counts = .{
@@ -205,9 +225,14 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
         const name = try self.arena.dupe(u8, func.name);
         try file.procedures.put(self.arena, name, line);
         var required: std.ArrayList(u32) = .empty;
+        var branch_start: ?u32 = null;
         var reachable = true;
         for (func.body.stmts) |stmt| {
-            const span = if (stmt.kind == .assert) stmt.kind.assert.cond.span else stmt.span;
+            const span = switch (stmt.kind) {
+                .assert => stmt.kind.assert.cond.span,
+                .@"if" => stmt.kind.@"if".cond.span,
+                else => stmt.span,
+            };
             if (reachable) try required.append(self.arena, (try localSpan(file, origin, span)).start);
             if (stmt.kind == .@"return" or stmt.kind == .@"fail") reachable = false;
             switch (stmt.kind) {
@@ -245,6 +270,37 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
                     continue;
                 },
                 .@"return" => |value| if (value != null and !simple(value.?)) return error.UnsupportedCoverage,
+                .@"if" => |condition| {
+                    // The first quantified branch surface is a nonfoldable
+                    // pure parameter decision, with two explicit written
+                    // returns. No empty/shared targets or uncertain partial
+                    // routes can stand in for branch observations.
+                    if (func.kind != .pure or func.body.stmts.len != 1 or stmt.spelling != .plain or condition.comprehension_filter != null or
+                        condition.cond.kind != .name or condition.otherwise == null or condition.otherwise.? != .block)
+                        return error.UnsupportedCoverage;
+                    for (func.params) |param| {
+                        if (std.mem.eql(u8, param.name, condition.cond.kind.name)) break;
+                    } else return error.UnsupportedCoverage;
+                    const whole = try localSpan(file, origin, stmt.span);
+                    const checked = try localSpan(file, origin, condition.cond.span);
+                    if (file.source.position(whole.start).line != file.source.position(checked.start).line)
+                        return error.UnsupportedCoverage;
+                    const branch = try self.arena.create(Branch);
+                    branch.* = .{ .span = whole, .condition = checked };
+                    if (file.branches.contains(whole.start)) return error.UnsupportedCoverage;
+                    try file.branches.put(self.arena, whole.start, branch);
+                    branch_start = whole.start;
+                    try addSpan(self.arena, file, origin, condition.cond.span, false);
+                    for ([_]*const zxsh.ast.Block{ condition.then, condition.otherwise.?.block }) |block| {
+                        if (block.stmts.len != 1) return error.UnsupportedCoverage;
+                        const arm = block.stmts[0];
+                        if (arm.kind != .@"return" or arm.kind.@"return" == null or !simple(arm.kind.@"return".?))
+                            return error.UnsupportedCoverage;
+                        try required.append(self.arena, (try localSpan(file, origin, arm.span)).start);
+                        try addSpan(self.arena, file, origin, arm.span, true);
+                    }
+                    continue;
+                },
                 else => return error.UnsupportedCoverage,
             }
             try addSpan(self.arena, file, origin, stmt.span, true);
@@ -252,6 +308,7 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
         try file.definitions.put(self.arena, local.start, .{
             .required = required.items,
             .empty_test = if (empty) name else null,
+            .branch = branch_start,
         });
     }
     try self.files.put(self.arena, stored_path, file);
@@ -363,8 +420,11 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
     }
     const raw = prep.recorder.finish(program.code.len) catch return false;
     const bytes = raw.traceSize();
-    if (bytes > self.remaining_bytes / selected.len or raw.sites.len > self.remaining_sites) return false;
-    self.remaining_bytes -= bytes * selected.len;
+    const branch_pcs = try raw.branchPcs(self.arena);
+    if (branch_pcs.len != 0 and raw.code_len > zxsh.coverage_sites.max_sites) return false;
+    const result_bytes = bytes + branch_pcs.len * @sizeOf(u64);
+    if (result_bytes > self.remaining_bytes / selected.len or raw.sites.len > self.remaining_sites) return false;
+    self.remaining_bytes -= result_bytes * selected.len;
     self.remaining_sites -= raw.sites.len;
     const files = try self.arena.alloc(*File, loaded.files.len);
     for (loaded.files, files) |source, *target| {
@@ -375,8 +435,28 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
     const sites = try self.arena.alloc(Site, raw.sites.len);
     var statement_offsets: std.AutoHashMapUnmanaged(u32, void) = .empty;
     defer statement_offsets.deinit(std.heap.page_allocator);
-    for (raw.sites) |site| if (site.kind == .statement)
-        try statement_offsets.put(std.heap.page_allocator, site.span.start, {});
+    const Target = struct { yes: ?u32 = null, no: ?u32 = null };
+    var branch_targets: std.AutoHashMapUnmanaged(u32, Target) = .empty;
+    defer branch_targets.deinit(std.heap.page_allocator);
+    var decisions: std.AutoHashMapUnmanaged(u32, ?u32) = .empty;
+    defer decisions.deinit(std.heap.page_allocator);
+    for (raw.sites) |site| {
+        if (site.kind == .statement) {
+            try statement_offsets.put(std.heap.page_allocator, site.span.start, {});
+            if (program.code[site.pc].op == .branch) {
+                const item = try decisions.getOrPut(std.heap.page_allocator, site.span.start);
+                if (!item.found_existing) item.value_ptr.* = site.pc else if (item.value_ptr.* != site.pc) item.value_ptr.* = null;
+            }
+        }
+        if (site.kind == .if_true or site.kind == .if_false) {
+            const item = try branch_targets.getOrPut(std.heap.page_allocator, site.span.start);
+            if (!item.found_existing) item.value_ptr.* = .{};
+            const target = if (site.kind == .if_true) &item.value_ptr.yes else &item.value_ptr.no;
+            // The narrow monomorphic branch must have one target per arm.
+            if (target.* != null) return false;
+            target.* = site.pc;
+        }
+    }
     for (raw.sites, sites) |site, *target| {
         const index = fileOf(loaded.source.files, site.span.start);
         const range = loaded.source.files[index];
@@ -385,15 +465,47 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
         const local = localSpan(file, range.start, site.span) catch return false;
         const line = file.source.position(local.start).line;
         var empty_test: ?Id = null;
+        var branch: ?*Branch = null;
+        var counter: usize = 0;
         switch (site.kind) {
             .statement => if (!file.executable.contains(line)) return false,
             .procedure => {
                 const definition = file.definitions.get(local.start) orelse return false;
                 for (definition.required) |start| if (!statement_offsets.contains(range.start + start)) return false;
                 empty_test = definition.empty_test;
+                if (definition.branch) |start| {
+                    const arms = branch_targets.get(range.start + start) orelse return false;
+                    if (arms.yes == null or arms.no == null or arms.yes.? == arms.no.?) return false;
+                }
+            },
+            .if_true, .if_false => {
+                branch = file.branches.get(local.start) orelse return false;
+                if (branch.?.span.end != local.end) return false;
+                const arms = branch_targets.get(site.span.start) orelse return false;
+                const yes = arms.yes orelse return false;
+                const no = arms.no orelse return false;
+                if (yes == no) return false;
+                // Independently verify that an actual .branch instruction
+                // at the source condition points to these two exact PCs.
+                const condition_start = range.start + branch.?.condition.start;
+                const actual = (decisions.get(condition_start) orelse return false) orelse return false;
+                const owner = for (program.functions) |func| {
+                    if (actual >= func.code.start and actual - func.code.start < func.code.len) break func.code;
+                } else return false;
+                const decision = program.code[actual];
+                if (decision.b >= owner.len or decision.c >= owner.len or owner.start + decision.b != yes or owner.start + decision.c != no)
+                    return false;
+                var lo: usize = 0;
+                var hi = branch_pcs.len;
+                while (lo < hi) {
+                    const mid = lo + (hi - lo) / 2;
+                    if (branch_pcs[mid] < site.pc) lo = mid + 1 else hi = mid;
+                }
+                if (lo == branch_pcs.len or branch_pcs[lo] != site.pc) return false;
+                counter = lo;
             },
         }
-        target.* = .{ .pc = site.pc, .file = file, .line = line, .kind = site.kind, .empty_test = empty_test };
+        target.* = .{ .pc = site.pc, .file = file, .line = line, .kind = site.kind, .empty_test = empty_test, .branch = branch, .counter = counter };
     }
     for (selected) |selection| {
         try self.collection.map.put(self.arena, selection.id, .missing);
@@ -410,6 +522,7 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
         .bytes = bytes,
         .fingerprint = try identity(self.arena, raw, loaded),
         .mask = try raw.pcMask(self.arena),
+        .branch_pcs = branch_pcs,
     });
     return true;
 }
@@ -421,6 +534,10 @@ pub fn sourceHash(self: *Coverage, path: Id) Id {
 pub fn childPath(self: *Coverage, id: Id) ?Id {
     const child = self.children.get(id) orelse return null;
     return child.source.path;
+}
+
+pub fn branchCount(self: *Coverage, path: Id) usize {
+    return self.plans.getPtr(relative(path)).?.branch_pcs.len;
 }
 
 pub fn traceSize(self: *Coverage, path: Id) usize {
@@ -499,10 +616,10 @@ fn observeChild(self: *Coverage, file: *File, id: Id, payload: Id) !void {
     };
 }
 
-pub fn observe(self: *Coverage, id: Id, bits: []const u8, child_payload: Id) !void {
+pub fn observe(self: *Coverage, id: Id, bits: []const u8, child_payload: Id, branch_counts: []const u64, branch_success: bool) !void {
     const selected = test_select.split(id).?;
     const plan = self.plans.get(relative(selected.file)).?;
-    if (bits.len != plan.bytes) {
+    if (bits.len != plan.bytes or branch_counts.len != plan.branch_pcs.len or (branch_counts.len != 0 and !branch_success)) {
         self.incomplete = true;
         return;
     }
@@ -510,6 +627,13 @@ pub fn observe(self: *Coverage, id: Id, bits: []const u8, child_payload: Id) !vo
         self.incomplete = true;
         return;
     };
+    for (plan.branch_pcs, branch_counts) |pc, count| {
+        const marked = bits[pc / 8] & (@as(u8, 1) << @as(u3, @truncate(pc))) != 0;
+        if (marked != (count != 0)) {
+            self.incomplete = true;
+            return;
+        }
+    }
     if (self.children.get(id)) |child| {
         self.observeChild(child, id, child_payload) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -531,6 +655,14 @@ pub fn observe(self: *Coverage, id: Id, bits: []const u8, child_payload: Id) !vo
         if (bits[site.pc / 8] & (@as(u8, 1) << @as(u3, @truncate(site.pc))) == 0) continue;
         switch (site.kind) {
             .statement => try self.hit(site.file, site.line, id),
+            .if_true, .if_false => {
+                const branch = site.branch.?;
+                const count = if (site.kind == .if_true) &branch.arms.@"arm:0" else &branch.arms.@"else";
+                count.* = std.math.add(u64, count.*, branch_counts[site.counter]) catch {
+                    self.incomplete = true;
+                    return;
+                };
+            },
             .procedure => {
                 try site.file.procedure_hits.put(self.arena, site.line, {});
                 // The Rust collector uses the entered definition's line when
@@ -558,7 +690,7 @@ const Totals = struct {
 };
 
 const FileReport = struct {
-    branches: [0]std.json.Value = .{},
+    branches: []const BranchReport = &.{},
     category: []const u8 = "root",
     covered_branch_arms: usize = 0,
     covered_lines: usize = 0,
@@ -603,6 +735,26 @@ fn render(self: *Coverage) ![]const u8 {
             .total_procs = counts.total_procs,
             .covered_procs = counts.covered_procs,
         };
+        const branches = try self.arena.alloc(BranchReport, file.branches.count());
+        var branch_it = file.branches.valueIterator();
+        var branch_index: usize = 0;
+        while (branch_it.next()) |branch| : (branch_index += 1) {
+            const value = branch.*;
+            branches[branch_index] = .{
+                .arms = value.arms,
+                .start_offset = value.span.start,
+                .end_offset = value.span.end,
+                .line = file.source.position(value.span.start).line,
+            };
+            report.covered_branch_arms += @as(usize, @intFromBool(value.arms.@"arm:0" != 0)) + @as(usize, @intFromBool(value.arms.@"else" != 0));
+            report.total_branch_arms += 2;
+        }
+        std.mem.sort(BranchReport, branches, {}, struct {
+            fn less(_: void, a: BranchReport, b: BranchReport) bool {
+                return a.start_offset < b.start_offset;
+            }
+        }.less);
+        report.branches = branches;
         for (file.lines.keys(), file.lines.values()) |line, tests| {
             std.mem.sort(Id, tests.items, {}, idLessThan);
             try report.line_tests.map.put(self.arena, try std.fmt.allocPrint(self.arena, "{d}", .{line}), tests.items);
@@ -727,4 +879,42 @@ test "direct child receipt rejects mismatched revision, span and duplicate befor
     try coverage.observeChild(&file, "tests/sample.xsh::test_child", accepted);
     try std.testing.expect(file.observed);
     try std.testing.expectEqual(@as(usize, 1), file.lines.count());
+}
+
+test "branch target counts preserve multiplicity and refuse bitmap disagreement" {
+    // Synthetic protocol controls: no actual execution is claimed here.
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const path = "tests/branch.xsh";
+    var coverage: Coverage = .{ .arena = arena };
+    var file: File = .{ .source = try zxsh.Source.init(arena, path, "if flag { return 1 } else { return 2 }\n") };
+    var branch: Branch = .{ .span = .{ .start = 0, .end = 38 }, .condition = .{ .start = 3, .end = 7 } };
+    try file.branches.put(arena, 0, &branch);
+    try coverage.files.put(arena, path, &file);
+    const measured = [_]Site{
+        .{ .pc = 1, .file = &file, .line = 1, .kind = .if_true, .branch = &branch, .counter = 0 },
+        .{ .pc = 4, .file = &file, .line = 1, .kind = .if_false, .branch = &branch, .counter = 1 },
+    };
+    try coverage.plans.put(arena, path, .{
+        .files = &.{&file},
+        .sites = &measured,
+        .bytes = 1,
+        .fingerprint = undefined,
+        .mask = &.{0b00010010},
+        .branch_pcs = &.{ 1, 4 },
+    });
+    const first = "tests/branch.xsh::test_repeat";
+    const next = "tests/branch.xsh::test_bad";
+    try coverage.collection.map.put(arena, first, .missing);
+    try coverage.collection.map.put(arena, next, .missing);
+    try coverage.observe(first, &.{0b00010010}, "", &.{ 2, 1 }, true);
+    try std.testing.expectEqual(@as(u64, 2), branch.arms.@"arm:0");
+    try std.testing.expectEqual(@as(u64, 1), branch.arms.@"else");
+    try std.testing.expect(coverage.collection.map.get(first).? == .complete);
+    try coverage.observe(next, &.{0b00010010}, "", &.{ 3, 0 }, true);
+    try std.testing.expect(coverage.incomplete);
+    try std.testing.expect(coverage.collection.map.get(next).? == .missing);
+    try std.testing.expectEqual(@as(u64, 2), branch.arms.@"arm:0");
+    try std.testing.expectEqual(@as(u64, 1), branch.arms.@"else");
 }

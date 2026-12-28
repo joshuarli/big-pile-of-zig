@@ -1,0 +1,81 @@
+{
+  "source_coverage": [
+    {
+      "branches": [
+        {
+          "arms": {
+            "arm:0": 1,
+            "else": 1
+          },
+          "end_offset": 85,
+          "kind": "if",
+          "line": 2,
+          "start_offset": 35
+        }
+      ],
+      "category": "root",
+      "covered_branch_arms": 2,
+      "covered_lines": 5,
+      "covered_procs": 3,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        9,
+        10
+      ],
+      "executable_lines": 7,
+      "file": "tests/branch-coverage.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {
+        "10": [
+          "tests/branch-coverage.xsh::test_false"
+        ],
+        "2": [
+          "tests/branch-coverage.xsh::test_false",
+          "tests/branch-coverage.xsh::test_true"
+        ],
+        "3": [
+          "tests/branch-coverage.xsh::test_true"
+        ],
+        "5": [
+          "tests/branch-coverage.xsh::test_false"
+        ],
+        "9": [
+          "tests/branch-coverage.xsh::test_true"
+        ]
+      },
+      "total_branch_arms": 2,
+      "total_procs": 3
+    }
+  ],
+  "source_scope": {
+    "files": 1,
+    "observed_files": 1
+  },
+  "source_totals_by_basis": {
+    "ast": {
+      "covered_lines": 5,
+      "covered_procs": 3,
+      "executable_lines": 7,
+      "fused_branch_points": 0,
+      "total_procs": 3
+    },
+    "lines": {
+      "covered_lines": 0,
+      "covered_procs": 0,
+      "executable_lines": 0,
+      "fused_branch_points": 0,
+      "total_procs": 0
+    }
+  },
+  "test_collection": {
+    "tests/branch-coverage.xsh::test_false": "complete",
+    "tests/branch-coverage.xsh::test_true": "complete"
+  },
+  "unavailable_sources": [],
+  "unobserved_children_possible": true
+}

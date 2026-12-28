@@ -118,6 +118,7 @@ pub const Capture = struct {
                     try expected.put(arena, site.span.start, {});
                 },
                 .procedure => if (!facts.procedures.contains(site.span.start)) return error.UnsupportedCoverage,
+                .if_true, .if_false => return error.UnsupportedCoverage,
             }
         }
         // Require a real site for every admitted statement. This deliberately
@@ -158,6 +159,7 @@ pub const Capture = struct {
                     item.value_ptr.* = std.math.add(u64, item.value_ptr.*, self.counts[site.pc]) catch return error.CoverageCountOverflow;
                 },
                 .procedure => try entered.put(arena, site.span.start, {}),
+                .if_true, .if_false => return error.UnsupportedCoverage,
             }
         }
         if (counted.count() == 0) return error.UnsupportedCoverage;
@@ -171,6 +173,7 @@ pub const Capture = struct {
                     try wire.writeRow(out, .{ .kind = proc.kind, .name = proc.name, .definition_span = self.wireSpan(proc.span) });
                 },
                 .statement => {},
+                .if_true, .if_false => return error.UnsupportedCoverage,
             }
         }
         // Emit statements in written-source order, with real dispatch counts.

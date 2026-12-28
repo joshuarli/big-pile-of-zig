@@ -2,7 +2,7 @@
 const std = @import("std");
 const Span = @import("source.zig").Span;
 
-pub const Kind = enum(u8) { statement, procedure };
+pub const Kind = enum(u8) { statement, procedure, if_true, if_false };
 pub const Site = struct {
     pc: u32,
     span: Span,
@@ -72,6 +72,18 @@ pub const Plan = struct {
         @memset(mask, 0);
         for (self.sites) |site| mask[site.pc / 8] |= @as(u8, 1) << @as(u3, @truncate(site.pc));
         return mask;
+    }
+
+    /// Sorted unique real branch target PCs. A non-branch run never
+    /// allocates a count vector.
+    pub fn branchPcs(self: Plan, arena: std.mem.Allocator) ![]const u32 {
+        var pcs: std.ArrayList(u32) = .empty;
+        for (self.sites) |site| {
+            if (site.kind != .if_true and site.kind != .if_false) continue;
+            if (pcs.getLastOrNull()) |last| if (last == site.pc) continue;
+            try pcs.append(arena, site.pc);
+        }
+        return pcs.items;
     }
 
     /// Parent and worker independently prepare a test image. Bind the bit
@@ -160,4 +172,24 @@ test "out-of-range PCs and inverted source spans do not produce a plan" {
         try recorder.add(arena, bad);
         try t.expectError(error.UnsupportedCoverage, recorder.finish(7));
     }
+}
+
+test "count actual distinct branch target PCs and retain shared source sites" {
+    var storage: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer storage.deinit();
+    const arena = storage.allocator();
+    const origin: Span = .{ .start = 1, .end = 20 };
+    var recorder: Recorder = .{};
+    try recorder.add(arena, .{ .pc = 2, .span = origin, .kind = .if_true });
+    try recorder.add(arena, .{ .pc = 7, .span = origin, .kind = .if_false });
+    try recorder.add(arena, .{ .pc = 2, .span = origin, .kind = .if_true });
+    try recorder.add(arena, .{ .pc = 2, .span = .{ .start = 5, .end = 10 }, .kind = .statement });
+    const plan = try recorder.finish(8);
+    try std.testing.expectEqual(@as(usize, 3), plan.sites.len);
+    try std.testing.expectEqualSlices(u8, &.{0b10000100}, try plan.pcMask(arena));
+    try std.testing.expectEqualSlices(u32, &.{ 2, 7 }, try plan.branchPcs(arena));
+    const other: Plan = .{ .code_len = 8, .sites = &.{
+        .{ .pc = 2, .span = origin, .kind = .statement },
+    } };
+    try std.testing.expectEqualSlices(u32, &.{}, try other.branchPcs(arena));
 }

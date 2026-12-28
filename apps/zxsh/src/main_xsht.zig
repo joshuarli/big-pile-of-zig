@@ -2202,6 +2202,7 @@ const TestResult = struct {
     cleanup_failure: []const u8 = "",
     hits: []const u8 = "",
     child_trace: []const u8 = "",
+    branch_counts: []const u64 = &.{},
 };
 
 const Selected = struct { function: u32, name: []const u8, id: []const u8 };
@@ -2347,7 +2348,8 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
             queues[slot.file].active -= 1;
             const trace_size = if (run.coverage) |coverage| coverage.traceSize(files[slot.file].path) else 0;
             const child_limit = if (run.coverage) |coverage| if (coverage.childPath(cases[index].selection.id) != null) coverage.remaining_child_bytes else 0 else 0;
-            if (readResult(run.arena, slot.channel, trace_size, child_limit)) |result| {
+            const branch_count = if (run.coverage) |coverage| coverage.branchCount(files[slot.file].path) else 0;
+            if (readResult(run.arena, slot.channel, trace_size, child_limit, branch_count)) |result| {
                 if (run.coverage) |coverage| coverage.remaining_child_bytes -= result.child_trace.len;
                 slot.running = null;
                 cases[index].result = result;
@@ -2378,7 +2380,7 @@ fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
         // This first direct-child contract qualifies successful joined runs.
         // A failed/canceled child must not become a complete child receipt.
         const payload = if (coverage.childPath(id) != null and result.verdict != .passed) "" else result.child_trace;
-        try coverage.observe(id, result.hits, payload);
+        try coverage.observe(id, result.hits, payload, result.branch_counts, result.verdict == .passed);
     }
     switch (result.verdict) {
         .passed => {
@@ -2591,10 +2593,18 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
         std.mem.writeInt(u32, &size, std.math.cast(u32, result.child_trace.len) orelse return error.ResultTooLarge, .little);
         try sendAll(channel, &size);
         try sendAll(channel, result.child_trace);
+        std.mem.writeInt(u32, &size, std.math.cast(u32, result.branch_counts.len) orelse return error.ResultTooLarge, .little);
+        try sendAll(channel, &size);
+        if (result.branch_counts.len != 0) {
+            var counter_frame: std.Io.Writer.Allocating = .init(gpa);
+            defer counter_frame.deinit();
+            for (result.branch_counts) |count| try counter_frame.writer.writeInt(u64, count, .little);
+            try sendAll(channel, counter_frame.written());
+        }
     }
 }
 
-fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, child_limit: usize) !TestResult {
+fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, child_limit: usize, branch_count: usize) !TestResult {
     var head: [18]u8 = undefined;
     try receiveAll(channel, &head);
     var parts: [5][]const u8 = undefined;
@@ -2623,6 +2633,17 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, 
         try receiveAll(channel, bytes);
         break :blk bytes;
     } else "";
+    const branch_counts: []const u64 = if (trace_size != 0 and verdict != .forced) blk: {
+        var size: [4]u8 = undefined;
+        try receiveAll(channel, &size);
+        if (std.mem.readInt(u32, &size, .little) != branch_count) return error.ChannelClosed;
+        const counters = try arena.alloc(u64, branch_count);
+        const encoded = std.mem.sliceAsBytes(counters);
+        try receiveAll(channel, encoded);
+        for (counters, 0..) |*count, index|
+            count.* = std.mem.readInt(u64, encoded[index * 8 ..][0..8], .little);
+        break :blk counters;
+    } else &.{};
     return .{
         .verdict = verdict,
         .failure_kind = std.enums.fromInt(zxsh.eval.TestFailureKind, head[17]) orelse return error.ChannelClosed,
@@ -2635,6 +2656,7 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, 
         .cleanup_failure = parts[4],
         .hits = hits,
         .child_trace = child_trace,
+        .branch_counts = branch_counts,
     };
 }
 
@@ -2690,10 +2712,13 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         },
         .project_error => return 2,
     };
+    var branch_pcs: []const u32 = &.{};
     const mask = if (collect) blk: {
         const plan = coverage.recorder.finish(program.ir.code.len) catch return 2;
         const identity = try Coverage.identity(arena, plan, coverage.loaded orelse return 2);
         if (!std.mem.eql(u8, args[6], &identity)) return 2;
+        branch_pcs = try plan.branchPcs(arena);
+        if (branch_pcs.len != 0 and plan.code_len > zxsh.coverage_sites.max_sites) return 2;
         break :blk try plan.pcMask(arena);
     } else null;
     while (true) {
@@ -2711,17 +2736,20 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
             receiveAll(channel, bytes) catch return 2;
             break :blk bytes;
         } else null;
-        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask, child_path);
+        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask, child_path, branch_pcs);
     }
 }
 
 /// Runs one test in a supervised thread, as `zxsht test` once did in its own process.
-fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8, child_path: ?[]const u8) !void {
+fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8, child_path: ?[]const u8, branch_pcs: []const u32) !void {
     const child_directory = if (child_path != null) try std.fs.path.join(run.arena, &.{ temp_root, "coverage-child" }) else null;
     const name = program.ir.functions[function].name;
     const hits: []u8 = if (source_mask) |mask| try run.gpa.alloc(u8, mask.len) else &.{};
     defer if (source_mask != null) run.gpa.free(hits);
     if (source_mask != null) @memset(hits, 0);
+    const counted: ?[]u64 = if (branch_pcs.len != 0) try run.gpa.alloc(u64, program.ir.code.len) else null;
+    defer if (counted) |counts| run.gpa.free(counts);
+    if (counted) |counts| @memset(counts, 0);
     var captured_out: std.Io.Writer.Allocating = .init(run.gpa);
     defer captured_out.deinit();
     var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
@@ -2744,7 +2772,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         .stderr_file = if (run.nocapture) .stderr() else null,
         .test_failure = &failure.writer,
         .test_failure_kind = &failure_kind,
-        .test_coverage = if (source_mask) |mask| .{ .code = program.ir.code, .bits = hits, .source_pc_mask = mask } else null,
+        .test_coverage = if (source_mask) |mask| .{ .code = program.ir.code, .bits = hits, .source_pc_mask = mask, .source_counts = counted } else null,
         .executable = run.executable,
         .args = &.{},
         .env = run.env,
@@ -2793,6 +2821,9 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
     const outcome: zxsh.eval.TestOutcome = if (clock.expired.load(.acquire)) .{ .timed_out = clock.limit().? } else evaluated;
     const elapsed = elapsedNanos(run.io, started);
     if (run.keep_temp) try zxsh.eval.writeInvocationRecords(run.arena, run.io, temp_root, records.items);
+    const branch_counts: []u64 = if (branch_pcs.len != 0) try run.gpa.alloc(u64, branch_pcs.len) else &.{};
+    defer if (branch_pcs.len != 0) run.gpa.free(branch_counts);
+    for (branch_pcs, branch_counts) |pc, *count| count.* = counted.?[pc];
     var result: TestResult = .{
         .verdict = .passed,
         .elapsed_ns = elapsed,
@@ -2802,6 +2833,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         .failure_kind = failure_kind,
         .hits = hits,
         .child_trace = if (child_directory) |dir| try readChildTrace(run, dir) else "",
+        .branch_counts = branch_counts,
     };
     switch (outcome) {
         .passed => {},

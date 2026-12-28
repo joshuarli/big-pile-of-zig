@@ -4430,6 +4430,7 @@ const Lowerer = struct {
     fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else, statement_span: Span) Error!void {
         const selected = self.foldedNullGuard(cond_expr) orelse ast.literalBool(cond_expr);
         if (selected) |value| {
+            if (self.coverage) |recorder| recorder.unsupported = true;
             if (value) return self.block(then);
             if (otherwise) |o| switch (o) {
                 .block => |b| return self.block(b),
@@ -4440,18 +4441,30 @@ const Lowerer = struct {
         const cond = try self.controlCondition(cond_expr, statement_span);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
-        self.body.items[branch].b = self.here();
+        const then_start = self.here();
+        self.body.items[branch].b = then_start;
         try self.block(then);
+        const then_end = self.here();
         const skip = if (blockReturns(then)) null else blk: {
             const at = self.here();
             try self.emit(.{ .op = .jump });
             break :blk at;
         };
-        self.body.items[branch].c = self.here();
+        const else_start = self.here();
+        self.body.items[branch].c = else_start;
         if (otherwise) |o| switch (o) {
             .block => |b| try self.block(b),
             .@"if" => |nested| try self.nestedStmt(nested),
         };
+        if (self.coverage) |recorder| {
+            // Count actual distinct target dispatches; the parent validates
+            // each against the branch instruction and its written source.
+            if (otherwise != null and otherwise.? == .block and then_start < then_end and else_start < self.here()) {
+                try self.sourceSite(branch, cond_expr.span, .statement);
+                try self.sourceSite(then_start, statement_span, .if_true);
+                try self.sourceSite(else_start, statement_span, .if_false);
+            } else recorder.unsupported = true;
+        }
         if (skip) |at| self.patchTarget(at, self.here());
     }
 

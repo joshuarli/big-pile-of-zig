@@ -6068,3 +6068,6 @@ local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
 local/bpoz291-direct-child-coverage	local:cases/bpoz291/child-run/driver	["test","--cov","--cov-json","report.json","--jobs","1","tests/child-coverage.xsh"]	{}	xsht-cli
 local/bpoz291-direct-child-uninstrumented	local:cases/bpoz291/child-run/driver	["test","--jobs","1","tests/child-coverage.xsh"]	{}	xsht-cli
+local/bpoz291-branch-coverage-both	local:cases/bpoz291/branch-coverage.xsh	["--cov","--cov-json","full.json","--jobs","1","tests/branch-coverage.xsh"]	{}	xsht-test
+local/bpoz291-branch-coverage-one	local:cases/bpoz291/branch-coverage.xsh	["--cov","--cov-json","one.json","--jobs","1","--exact-id","tests/branch-coverage.xsh::test_true"]	{}	xsht-test
+local/bpoz291-branch-coverage-repeat	local:cases/bpoz291/branch-repeat-coverage.xsh	["--cov","--cov-json","repeat.json","--jobs","1","tests/branch-repeat-coverage.xsh"]	{}	xsht-test
