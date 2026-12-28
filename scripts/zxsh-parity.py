@@ -2005,6 +2005,58 @@ def failure_detail(event: dict) -> str:
     return ' '.join(TEST_ROOT.sub('<test-dir>', str(detail)).split())
 
 
+def unsupported_diagnostic_labels(detail: str) -> set[str]:
+    """Extract named refusals for evidence, never for verdict decisions."""
+    pattern = r'err\[zxsh\.unsupported\]: ([^\r\n]*?)' + re.escape(UNSUPPORTED_SUFFIX)
+    labels = set()
+    for match in re.finditer(pattern, detail):
+        label = TEST_ROOT.sub('<test-dir>', match.group(1))
+        label = re.sub(r'^(in loaded module )/\S*/', r'\1', label)
+        label = ' '.join(label.split())
+        if label and len(label) <= 256:
+            labels.add(label)
+    return labels
+
+
+def native_unsupported_labels(base: Path, observation: Observation, events: dict[str, dict],
+                              verdicts: dict[str, str]) -> dict[str, list[str]]:
+    """Retain bounded diagnostic labels before native scratch is discarded.
+
+    Only already-scored unsupported IDs are annotated. Captured nested
+    preparation refusals have authority to supply their own stderr labels;
+    ordinary child stderr does not. Unavailable/malformed evidence stays
+    visibly unclassified, and never changes outcomes or ratchets.
+    """
+    unsupported = {case_id for case_id, verdict in verdicts.items() if verdict == 'unsupported'}
+    if not unsupported:
+        return {}
+    labels = {case_id: set() for case_id in unsupported}
+    for case_id in unsupported:
+        if event := events.get(case_id):
+            labels[case_id].update(unsupported_diagnostic_labels(failure_detail(event)))
+    if not events:
+        file_labels = unsupported_diagnostic_labels(observation.stderr.decode('utf-8', 'replace'))
+        for case_id in unsupported:
+            labels[case_id].update(file_labels)
+    if observation.runner_pid is not None and events:
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+            captures = completed_captures(base / 'work' / 'tmp', list(events.values()),
+                                          observation.runner_pid) or []
+            for root, event in captures:
+                case_id = event['case_id']
+                if case_id not in unsupported:
+                    continue
+                records = json.loads((root / 'zxsh-invocations.json').read_text(encoding='utf-8'))
+                for record in records:
+                    if record.get('preparation_refused') is not True:
+                        continue
+                    with contextlib.suppress(ValueError, TypeError):
+                        detail = bytes.fromhex(record.get('stderr_hex', '')).decode('utf-8', 'replace')
+                        labels[case_id].update(unsupported_diagnostic_labels(detail))
+    return {case_id: sorted(values) if values else ['unclassified unsupported']
+            for case_id, values in sorted(labels.items())}
+
+
 LINUX_ENVIRONMENT_FAILURES = {
     'core/tests/test-gnu-rm.xsh::test_gnu_rm_deep_2_log':
         ('expected success, status 36, stderr Filename too long at -e line 1.',
@@ -2597,6 +2649,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             print_outcome(path, outcome)
         entry = receipt.record(f'native/{path}', outcome)
         entry['tests'] = verdicts
+        if labels := native_unsupported_labels(base, observation, candidate_events, verdicts):
+            entry['unsupported_labels'] = labels
         if replayed:
             entry['nested_diagnostic_replays'] = replayed
         needs_environment = {case_id: linux_environment_reason(case_id) for case_id, verdict in verdicts.items()
@@ -4212,7 +4266,10 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
                                case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsh': tool.with_name('zxsh')})
     expected = {f'{path}::refused': 'passed', f'{path}::invalid': 'passed'}
     verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
+    labels = native_unsupported_labels(base, observation, finished_cases(events), verdicts)
+    expected_labels = sorted((f'`{REFUSED_NAME}`', f'`{REFUSED_NAMED_CALL.partition("(")[0]}` with named arguments'))
     ok = (verdicts == {f'{path}::refused': 'unsupported', f'{path}::invalid': 'passed'}
+          and labels == {f'{path}::refused': expected_labels}
           and b'err[zxsh.unsupported]' not in observation.stderr
           and f'err[zxsh.unsupported]: `{REFUSED_NAME}`{UNSUPPORTED_SUFFIX}\n'.encode() in observation.stdout
           and f'err[zxsh.unsupported]: `{REFUSED_NAMED_CALL.partition("(")[0]}` with named arguments{UNSUPPORTED_SUFFIX}\n'.encode()
