@@ -197,7 +197,8 @@ const MockWriter = struct {
         const index = self.calls;
         self.calls += 1;
         const expected = self.layout.patches()[index];
-        std.debug.assert(offset == expected.offset and std.mem.eql(u8, bytes, expected.bytes));
+        std.debug.assert(offset == expected.offset);
+        std.debug.assert(std.mem.eql(u8, bytes, expected.bytes));
         if (index == self.fail_at) return error.WriteError;
     }
 
