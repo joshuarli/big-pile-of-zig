@@ -20,7 +20,7 @@ pub fn open(alloc: std.mem.Allocator, root: [:0]const u8) error{OutOfMemory}!Ope
     while (true) {
         std.c._errno().* = 0;
         const entry = std.c.readdir(handle) orelse {
-            const code: std.posix.E = @enumFromInt(std.c._errno().*);
+            const code: std.posix.E = @fromBackingInt(@intCast(std.c._errno().*));
             if (code != .SUCCESS) return .{ .errno = code };
             break;
         };
@@ -33,7 +33,7 @@ pub fn open(alloc: std.mem.Allocator, root: [:0]const u8) error{OutOfMemory}!Ope
     return .{ .snapshot = snapshot };
 }
 
-pub fn next(snapshot: *Snapshot, alloc: std.mem.Allocator, io: std.Io) discovery.Error!?Device {
+pub fn next(snapshot: *Snapshot, alloc: std.mem.Allocator, io: std.Io) discovery.PullError!?Device {
     return snapshot.next(alloc, io, source.lossyUtf8);
 }
 
@@ -114,7 +114,7 @@ test "block device stream snapshots only sorted membership; attributes and parti
     try testing.expect(!zeta.removable and !zeta.rotational and !zeta.partitioned);
     try testing.expect((try next(&opened.snapshot, testing.allocator, testing.io)) == null);
     try testing.expect((try next(&opened.snapshot, testing.allocator, testing.io)) == null);
-    opened.snapshot.deinit(testing.allocator);
+    opened.snapshot.close(testing.allocator);
     try testing.expect((try next(&opened.snapshot, testing.allocator, testing.io)) == null);
     // Returned values remain valid after snapshot closes.
     try testing.expectEqualStrings("/dev/alpha", alpha.path);
@@ -158,4 +158,27 @@ test "block device acquisition and live pulls release every partial allocation" 
     try writeFixture(tmp.dir, "a/queue/logical_block_size", "512");
     try writeFixture(tmp.dir, "a/p\xff/partition", "1");
     try testing.checkAllAllocationFailures(testing.allocator, exerciseAllocations, .{root});
+}
+
+test "closing a partially consumed device stream discards unread membership" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try fixtureRoot(tmp);
+    defer testing.allocator.free(root);
+    try tmp.dir.createDirPath(testing.io, "a");
+    try tmp.dir.createDirPath(testing.io, "b");
+    try writeFixture(tmp.dir, "a/size", "4");
+    var result = try open(testing.allocator, root);
+    try testing.expect(result == .snapshot);
+    defer result.snapshot.deinit(testing.allocator);
+    var failing = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 0 });
+    try testing.expectError(error.OutOfMemory, next(&result.snapshot, failing.allocator(), testing.io));
+    const first = (try next(&result.snapshot, testing.allocator, testing.io)).?;
+    defer first.deinit(testing.allocator);
+    result.snapshot.close(testing.allocator);
+    try tmp.dir.deleteTree(testing.io, "b");
+    try testing.expect((try next(&result.snapshot, testing.allocator, testing.io)) == null);
+    try testing.expectEqualStrings("a", first.name);
+    try testing.expectEqual(@as(i64, 2048), first.size);
 }
