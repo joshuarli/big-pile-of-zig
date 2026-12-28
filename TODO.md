@@ -39,16 +39,6 @@ Next: 337
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-336 · P2 · Subtract redundant stdx implementations and exported surface
-
-- **Area:** BPOZ modernization
-- **Where:** libs/stdx, build/package catalog, docs/zig-modernization.md, docs/consumer-export.md
-- **Problem:** The modernization census records about 42,600 lines, 44 public modules and 26 with no in-repository consumer. No internal use is not proof of no exported or external obligation. Duplicate standard-library or overlapping BPOZ implementations increase maintenance.
-- **Recommendation:** Inventory actual BPOZ/ZXSH and fleet consumers, exported packages, exact symbols and pinned Zig 0.17.1 equivalents. Remove unjustified implementations, replace with upstream functions, consolidate overlap, or retain with concrete semantic/platform/performance evidence. Coordinate external migration or narrow compatibility where needed; do not delete based on a grep count alone.
-- **Acceptance:** Publish independently verified first coherent subtraction and then continue the inventory: before/after maintained LOC, public declarations and dependency edges, targeted tests for changed behavior, exported consumer gates and relevant binary/compile/runtime comparisons. Retained custom code has explicit evidence; no silent contract or qualification changes.
-- **Fix with:** simplify
-- **Effort:** L
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
