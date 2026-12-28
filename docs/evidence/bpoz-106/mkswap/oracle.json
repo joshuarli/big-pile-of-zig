@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "pin": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+  "rows": [
+    {
+      "size": 0,
+      "page_size": 4096,
+      "status": "ERR swap area needs to be at least 10 pages",
+      "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "normalized_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "uuid_normalized": false,
+      "untouched_bytes_exact": true
+    },
+    {
+      "size": 4096,
+      "page_size": 4096,
+      "status": "ERR swap area needs to be at least 10 pages",
+      "input_sha256": "bb50289f8b754449c732d87f74370bea84c1a4e496f39389f428065b20057c9d",
+      "normalized_output_sha256": "bb50289f8b754449c732d87f74370bea84c1a4e496f39389f428065b20057c9d",
+      "expected_sha256": "bb50289f8b754449c732d87f74370bea84c1a4e496f39389f428065b20057c9d",
+      "uuid_normalized": false,
+      "untouched_bytes_exact": true
+    },
+    {
+      "size": 40959,
+      "page_size": 4096,
+      "status": "ERR swap area needs to be at least 10 pages",
+      "input_sha256": "37609e4eb796df2eefb40de83be28a23aa047172e445736462fb58f46a9a63ab",
+      "normalized_output_sha256": "37609e4eb796df2eefb40de83be28a23aa047172e445736462fb58f46a9a63ab",
+      "expected_sha256": "37609e4eb796df2eefb40de83be28a23aa047172e445736462fb58f46a9a63ab",
+      "uuid_normalized": false,
+      "untouched_bytes_exact": true
+    },
+    {
+      "size": 40960,
+      "page_size": 4096,
+      "status": "ok",
+      "input_sha256": "b4f8268432648ef3b4fd714fe7e3c9d368c19a3695ad1eea476a7bc2652513b2",
+      "normalized_output_sha256": "fd2000cef3bbae1c63ea3a0870dcc36c76052606502da07fa088102c6e1ff282",
+      "expected_sha256": "fd2000cef3bbae1c63ea3a0870dcc36c76052606502da07fa088102c6e1ff282",
+      "uuid_normalized": true,
+      "untouched_bytes_exact": true
+    },
+    {
+      "size": 40961,
+      "page_size": 4096,
+      "status": "ok",
+      "input_sha256": "ff2479e654c14d1e631b9aedf98421bc1867c73c3a93e46e73b073a322cfc1a5",
+      "normalized_output_sha256": "93e24aae5869020e1d69588154ca166ef681356c8e94f357186bcf57263aa197",
+      "expected_sha256": "93e24aae5869020e1d69588154ca166ef681356c8e94f357186bcf57263aa197",
+      "uuid_normalized": true,
+      "untouched_bytes_exact": true
+    },
+    {
+      "size": 45055,
+      "page_size": 4096,
+      "status": "ok",
+      "input_sha256": "fe60e107372d1caaccaa9715cbfd3439f35a7acb133a206123f653d7685f4e1e",
+      "normalized_output_sha256": "7e829be12f11e8ea5031f8273d45c627d856a78bc1c648e83c2146d4322137dd",
+      "expected_sha256": "7e829be12f11e8ea5031f8273d45c627d856a78bc1c648e83c2146d4322137dd",
+      "uuid_normalized": true,
+      "untouched_bytes_exact": true
+    },
+    {
+      "size": 45056,
+      "page_size": 4096,
+      "status": "ok",
+      "input_sha256": "364c200e74aaaf171d1e098e1eaf669c1172fde833d1cd53d1097366230b3ee3",
+      "normalized_output_sha256": "49ac4d6174d65a5ed2b190d477a55856bfd0a19edd3951117e9bfcf79ce548fd",
+      "expected_sha256": "49ac4d6174d65a5ed2b190d477a55856bfd0a19edd3951117e9bfcf79ce548fd",
+      "uuid_normalized": true,
+      "untouched_bytes_exact": true
+    },
+    {
+      "size": 1048576,
+      "page_size": 4096,
+      "status": "ok",
+      "input_sha256": "4331f6fd59299bea143d32f6cd62fad04cda8571f354179a88e380835fcf94e2",
+      "normalized_output_sha256": "7488c02ded64a719b80467bcab282042cd4378a1b0c7f647b8f0abf1a592d3bf",
+      "expected_sha256": "7488c02ded64a719b80467bcab282042cd4378a1b0c7f647b8f0abf1a592d3bf",
+      "uuid_normalized": true,
+      "untouched_bytes_exact": true
+    }
+  ]
+}
