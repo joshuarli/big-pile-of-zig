@@ -141,4 +141,3 @@ test test_worker_temp_filesystem_failure { |ctx|
   assert blocker.read_bytes()? == b"original"
   assert test.temp_path(ctx).name() == "tmp-6"
 }
-
