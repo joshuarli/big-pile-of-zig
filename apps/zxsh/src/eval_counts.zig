@@ -74,16 +74,18 @@ const State = if (enabled) struct {
     threadlocal var counts: CountSet = .{};
 } else struct {};
 
-pub inline fn begin(env: *const std.process.Environ.Map) void {
-    if (comptime enabled) {
-        State.path = null;
+/// Returns the owner of the current thread's outermost observed API entry.
+/// Nested evaluator entries retain the original snapshot and don't close it.
+pub inline fn begin(env: *const std.process.Environ.Map) bool {
+    if (comptime enabled and builtin.os.tag == .linux) {
+        if (State.path != null) return false;
+        const path = env.get("ZXSH_EVAL_COUNTS_FILE") orelse return false;
+        if (path.len == 0) return false;
         State.counts = .{};
-        if (comptime builtin.os.tag == .linux) {
-            if (env.get("ZXSH_EVAL_COUNTS_FILE")) |path| {
-                if (path.len != 0) State.path = path;
-            }
-        }
+        State.path = path;
+        return true;
     }
+    return false;
 }
 
 pub inline fn bump(comptime e: Event) void {
@@ -136,8 +138,9 @@ fn writeSnapshot(writer: *std.Io.Writer, counts: *const CountSet) !void {
     try writer.writeAll("}}\n");
 }
 
-pub inline fn finish() void {
+pub inline fn finish(owner: bool) void {
     if (comptime enabled) {
+        if (!owner) return;
         const path = State.path orelse return;
         State.path = null;
         if (comptime builtin.os.tag == .linux) finishLinux(path);
@@ -203,7 +206,7 @@ test "counter arithmetic saturates and off-build hooks are no-ops" {
         add(.new_list_requested_slots, 1);
         dispatch(.bytes_get);
         slot(.share, .nonref_slot);
-        finish();
+        finish(false);
     }
 }
 
@@ -217,23 +220,30 @@ test "observer writes a fresh enabled record and never overwrites one" {
     defer env.deinit();
     try env.put("ZXSH_EVAL_COUNTS_FILE", path);
 
-    begin(&env);
+    const owner = begin(&env);
+    const nested = begin(&env);
+    try std.testing.expect(!nested);
     dispatch(.list_new);
     bump(.singleton_list_reuse);
+    finish(nested);
     slot(.share, .borrowed_text);
-    finish();
+    finish(owner);
     if (comptime enabled and builtin.os.tag == .linux) {
+        try std.testing.expect(owner);
         const first = try tmp.dir.readFileAlloc(std.testing.io, "counts.json", allocator, .limited(65536));
         defer allocator.free(first);
         try std.testing.expect(std.mem.find(u8, first, "\"dispatch\":1") != null);
         try std.testing.expect(std.mem.find(u8, first, "\"singleton_list_reuse\":1") != null);
-        begin(&env);
+        try std.testing.expect(std.mem.find(u8, first, "\"share\":{\"nonref_slot\":0,\"borrowed_text\":1") != null);
+        const next = begin(&env);
+        try std.testing.expect(next);
         dispatch(.bytes_get);
-        finish();
+        finish(next);
         const second = try tmp.dir.readFileAlloc(std.testing.io, "counts.json", allocator, .limited(65536));
         defer allocator.free(second);
         try std.testing.expectEqualStrings(first, second);
     } else {
+        try std.testing.expect(!owner);
         try std.testing.expectError(error.FileNotFound, tmp.dir.readFileAlloc(std.testing.io, "counts.json", allocator, .limited(65536)));
     }
 }

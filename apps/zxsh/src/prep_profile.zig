@@ -4,7 +4,6 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const eval_counts = @import("eval_counts.zig");
 
 pub const Profile = struct {
     active: bool = false,
@@ -41,7 +40,6 @@ pub const Profile = struct {
 pub threadlocal var current: Profile = .{};
 
 pub fn begin(env: *const std.process.Environ.Map) void {
-    eval_counts.begin(env);
     current = .{};
     const path = env.get("ZXSH_PREP_PROFILE_FILE") orelse return;
     if (path.len == 0) return;
@@ -95,7 +93,6 @@ pub fn currentRssKib() u64 {
 }
 
 pub fn finish(start_cpu: u64, start_wall: u64) void {
-    defer eval_counts.finish();
     if (!current.active) return;
     const path = current.path orelse return;
     current.total_cpu_ns = cpuNs() -| start_cpu;

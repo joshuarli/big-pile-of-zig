@@ -2785,6 +2785,8 @@ pub const Error = error{ OutOfMemory, WriteFailed, Canceled };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
+    const counted_entry = eval_counts.begin(host.env);
+    defer eval_counts.finish(counted_entry);
     var cli_values: []const cli.Value = &.{};
     var selected: u32 = 0;
     if (p.cli) |params| switch (try cli.route(arena, params, p.cli_entries, p.cli_description, host.cliPath(), host.args, host.out, host.err)) {
@@ -2927,6 +2929,8 @@ pub const TestOutcome = union(enum) {
 /// Runs one test of a verified program in a fresh machine: the module's
 /// top level, then the test. Output goes to the host's writers.
 pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32, name: []const u8) Error!TestOutcome {
+    const counted_entry = eval_counts.begin(host.env);
+    defer eval_counts.finish(counted_entry);
     var counting: Counting = .{ .child = host.gpa };
     const module_path = if (host.scripts) |scripts| scripts.module_path else null;
     var configured = if (module_path != null) try host.env.clone(counting.allocator()) else null;
