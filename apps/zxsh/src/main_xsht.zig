@@ -454,7 +454,7 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
     if (progress) try reportTestPaths(run.err, paths.len);
     if (try prepareProjectTests(run, paths, &files, totals, progress)) |status| return status;
     if (run.coverage) |collector| {
-        collector.discover(run.io, run.err) catch |failure| switch (failure) {
+        collector.discover(run.io, run.env, run.err) catch |failure| switch (failure) {
             error.UnsupportedCoverage => return refuse(run.io, run.env, run.err, Coverage.unsupported),
             error.DiscoveryFailed => return 2,
             else => return failure,
@@ -462,7 +462,7 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         for (files.items) |file| {
             if (file.selected.len == 0) continue;
             const program = file.prepared.prepared.program;
-            if (!try collector.bind(file.path, program.source, program.ir, file.selected)) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+            if (!try collector.bind(file.path, file.coverage.?, program.ir, file.selected)) return refuse(run.io, run.env, run.err, Coverage.unsupported);
         }
     }
     var ledger: Ledger = undefined;
@@ -2499,7 +2499,7 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         try std.fmt.allocPrint(run.arena, "{d}", .{pair[1]}), path,
         limit,                                                if (run.keep_temp) "1" else "0",
         if (run.stop_on_refusal) "1" else "0",                if (run.nocapture) "1" else "0",
-        if (run.coverage) |coverage| try coverage.sourceHash(path) else "none",
+        if (run.coverage) |coverage| coverage.sourceHash(path) else "none",
     });
     try argv.appendSlice(run.arena, run.exact_ids);
     slot.child = try process.Child.spawn(run.gpa, run.io, .{
@@ -2641,35 +2641,38 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
     };
     const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch return 2;
     const collect = !std.mem.eql(u8, args[6], "none");
-    if (collect) {
-        const expected = std.fmt.parseInt(u64, args[6], 10) catch return 2;
-        if (std.hash.Wyhash.hash(0, text) != expected) return 2;
-    }
+    var coverage: zxsh.CoveragePreparation = .{};
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(arena, "./{s}", .{path}) else path;
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
     const module_path = try zxsh.loader.childModulePath(arena, io, cwd, path, env.get("XSH_MODULE_PATH"));
-    const program = switch (try prepareTests(run, path, display, text)) {
+    const program = switch (try prepareTests(run, path, display, text, if (collect) &coverage else null)) {
         .prepared => |script| switch (script) {
             .program => |p| p,
             .rejected => return 2,
         },
         .project_error => return 2,
     };
+    const mask = if (collect) blk: {
+        const plan = coverage.recorder.finish(program.ir.code.len) catch return 2;
+        const identity = try Coverage.identity(arena, plan, coverage.loaded orelse return 2);
+        if (!std.mem.eql(u8, args[6], &identity)) return 2;
+        break :blk try plan.pcMask(arena);
+    } else null;
     while (true) {
         var header: [8]u8 = undefined;
         receiveAll(channel, &header) catch return 0;
         const root = try arena.alloc(u8, std.mem.readInt(u32, header[4..8], .little));
         receiveAll(channel, root) catch return 2;
-        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, collect);
+        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask);
     }
 }
 
 /// Runs one test in a supervised thread, as `zxsht test` once did in its own process.
-fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, collect: bool) !void {
+fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8) !void {
     const name = program.ir.functions[function].name;
-    const hits: []u8 = if (collect) try run.gpa.alloc(u8, zxsh.eval.TestCoverage.size(program.ir.code)) else &.{};
-    defer if (collect) run.gpa.free(hits);
-    if (collect) @memset(hits, 0);
+    const hits: []u8 = if (source_mask) |mask| try run.gpa.alloc(u8, mask.len) else &.{};
+    defer if (source_mask != null) run.gpa.free(hits);
+    if (source_mask != null) @memset(hits, 0);
     var captured_out: std.Io.Writer.Allocating = .init(run.gpa);
     defer captured_out.deinit();
     var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
@@ -2692,7 +2695,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         .stderr_file = if (run.nocapture) .stderr() else null,
         .test_failure = &failure.writer,
         .test_failure_kind = &failure_kind,
-        .test_coverage = if (collect) .{ .code = program.ir.code, .bits = hits } else null,
+        .test_coverage = if (source_mask) |mask| .{ .code = program.ir.code, .bits = hits, .source_pc_mask = mask } else null,
         .executable = run.executable,
         .args = &.{},
         .env = run.env,
@@ -2811,6 +2814,7 @@ fn abandonTest(run: Run, channel: std.c.fd_t, root: []const u8, clock: *zxsh.eva
 const NativeFile = struct {
     path: []const u8,
     prepared: zxsh.ScriptPreparation,
+    coverage: ?*zxsh.CoveragePreparation = null,
     selected: []const Selected = &.{},
 
     fn invalid(self: NativeFile) bool {
@@ -2892,7 +2896,12 @@ fn readTestFile(run: Run, path: []const u8, totals: *Totals) !?NativeFile {
         } else return null;
     }
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(run.arena, "./{s}", .{path}) else path;
-    const prepared = prepareTests(run, path, display, text) catch |e| switch (e) {
+    const coverage = if (run.coverage != null) blk: {
+        const preparation = try run.arena.create(zxsh.CoveragePreparation);
+        preparation.* = .{};
+        break :blk preparation;
+    } else null;
+    const prepared = prepareTests(run, path, display, text, coverage) catch |e| switch (e) {
         error.VerificationFailed => {
             try run.err.print("zxsht: internal error: {s} failed verification\n", .{path});
             totals.rejected_files += 1;
@@ -2901,7 +2910,7 @@ fn readTestFile(run: Run, path: []const u8, totals: *Totals) !?NativeFile {
         },
         else => |other| return other,
     };
-    return .{ .path = path, .prepared = prepared };
+    return .{ .path = path, .prepared = prepared, .coverage = coverage };
 }
 
 fn reportRejectedFile(run: Run, file: NativeFile, totals: *Totals) !void {
@@ -2944,7 +2953,8 @@ fn reportRejectedFile(run: Run, file: NativeFile, totals: *Totals) !void {
 
 /// Prepares the whole file, as XSH checks it, unless zxsh refuses part of it
 /// and `--exact-id` names tests in it: then only the named tests are prepared.
-fn prepareTests(run: Run, path: []const u8, display: []const u8, text: []const u8) !zxsh.ScriptPreparation {
+fn prepareTests(run: Run, path: []const u8, display: []const u8, text: []const u8, coverage: ?*zxsh.CoveragePreparation) !zxsh.ScriptPreparation {
+    if (coverage) |preparation| return zxsh.prepareTestCoverage(run.arena, run.io, run.env, display, text, preparation);
     const whole = try zxsh.prepareScript(run.arena, run.io, run.env, display, text, .tests);
     if (run.exact_ids.len == 0) return whole;
     switch (whole) {

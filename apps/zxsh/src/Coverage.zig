@@ -1,6 +1,5 @@
-//! Native source coverage for files with a verified one-to-one mapping
-//! between AST statements and interpreter checkpoints. Refuse other programs
-//! before running, so missing instrumentation cannot appear as uncovered code.
+//! Native source coverage for static test source closures with verified
+//! source-site plans. Refuse unsupported graphs before running a test.
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
@@ -10,37 +9,44 @@ const Coverage = @This();
 const Allocator = std.mem.Allocator;
 const Id = []const u8;
 
-pub const unsupported = "coverage requires source statements with unambiguous checkpoints and no unmeasured branches or modules";
+pub const unsupported = "coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts";
 
 arena: Allocator,
 path: ?Id = null,
 show_text: bool = false,
-files: std.StringArrayHashMapUnmanaged(File) = .empty,
+root: Id = "",
+files: std.StringArrayHashMapUnmanaged(*File) = .empty,
+plans: std.StringHashMapUnmanaged(Plan) = .empty,
+remaining_source: usize = zxsh.max_source_bytes,
+remaining_sites: usize = zxsh.coverage_sites.max_sites,
 collection: std.json.ArrayHashMap(enum { missing, complete }) = .{},
 remaining_bytes: usize = 16 * 1024 * 1024,
 remaining_id_bytes: usize = 16 * 1024 * 1024,
 remaining_hits: usize = 256 * 1024,
 incomplete: bool = false,
 
-const Procedure = struct {
-    lines: []const u32,
-    tail_expr: bool,
-    span: [2]u32,
-    hit: bool = false,
-};
-
 const Site = struct {
     pc: u32,
-    target: union(enum) { entry: *Procedure, statement: u32 },
+    file: *File,
+    line: u32,
+    kind: zxsh.coverage_sites.Kind,
+};
+
+const Plan = struct {
+    files: []const *File,
+    sites: []const Site,
+    bytes: usize,
+    fingerprint: [64]u8,
 };
 
 const File = struct {
-    text: []const u8,
-    procedures: std.StringHashMapUnmanaged(Procedure) = .empty,
+    source: zxsh.Source,
+    procedures: std.StringHashMapUnmanaged(u32) = .empty,
+    definitions: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    procedure_hits: std.AutoHashMapUnmanaged(u32, void) = .empty,
     executable: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
-    sites: std.ArrayList(Site) = .empty,
     lines: std.AutoArrayHashMapUnmanaged(u32, std.ArrayList(Id)) = .empty,
-    bytes: usize = 0,
+    observed: bool = false,
 
     fn counts(file: *const File) coverage_report.Counts {
         var result: coverage_report.Counts = .{
@@ -48,7 +54,8 @@ const File = struct {
             .total_procs = file.procedures.count(),
         };
         var procedures = file.procedures.valueIterator();
-        while (procedures.next()) |proc| result.covered_procs += @intFromBool(proc.hit);
+        while (procedures.next()) |line|
+            result.covered_procs += @intFromBool(file.procedure_hits.contains(line.*));
         for (file.lines.keys()) |line| result.covered_lines += @intFromBool(file.executable.contains(line));
         return result;
     }
@@ -56,6 +63,14 @@ const File = struct {
 
 fn relative(path: Id) Id {
     return if (std.mem.startsWith(u8, path, "./")) path[2..] else path;
+}
+
+fn display(self: Coverage, absolute: Id) Id {
+    if (std.mem.startsWith(u8, absolute, self.root)) {
+        if (self.root.len == 1 and self.root[0] == '/') return absolute[1..];
+        if (absolute.len > self.root.len and absolute[self.root.len] == '/') return absolute[self.root.len + 1 ..];
+    }
+    return absolute;
 }
 
 fn simple(expr: *const zxsh.ast.Expr) bool {
@@ -67,6 +82,7 @@ fn simpleAt(expr: *const zxsh.ast.Expr, remaining: usize) bool {
     const child_depth = remaining - 1;
     switch (expr.kind) {
         .name, .int, .uint, .float, .duration, .string, .boolean, .path, .bytes, .null, .variant => return true,
+        .paren => |inner| return simpleAt(inner, child_depth),
         .binary => |b| return !b.op.isLogical() and simpleAt(b.lhs, child_depth) and simpleAt(b.rhs, child_depth),
         .unary => |u| return simpleAt(u.operand, child_depth),
         inline .call, .method => |call| {
@@ -79,102 +95,172 @@ fn simpleAt(expr: *const zxsh.ast.Expr, remaining: usize) bool {
     }
 }
 
-fn register(arena: Allocator, path: Id, text: Id) !File {
-    var file: File = .{ .text = text };
-    const source = try zxsh.Source.init(arena, path, text);
-    var diagnostics: zxsh.diag.List = .{ .arena = arena };
-    const ast = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
-    if (diagnostics.has()) return error.UnsupportedCoverage;
-    for (ast.stmts) |decl| {
+const Span = @import("source.zig").Span;
+
+fn localSpan(file: *const File, origin: u32, span: Span) !Span {
+    if (span.start < origin or span.end < span.start or span.end - origin > file.source.text.len)
+        return error.UnsupportedCoverage;
+    return .{ .start = span.start - origin, .end = span.end - origin };
+}
+
+/// Build the denominator from source, not from the PCs the lowerer happened
+/// to emit. Only independent source forms whose spans are understood are
+/// admissible; observed lines are always taken from the real site plan.
+fn addSpan(arena: Allocator, file: *File, origin: u32, span: Span, has_terminator: bool) !void {
+    const local = try localSpan(file, origin, span);
+    const line = file.source.position(local.start).line;
+    if (file.source.position(local.end).line != line) return error.UnsupportedCoverage;
+    try file.executable.put(arena, line, {});
+    const rest = std.mem.trimStart(u8, file.source.text[local.end..], " \t\r");
+    if (has_terminator and rest.len != 0 and rest[0] == '\n')
+        try file.executable.put(arena, line + 1, {});
+}
+
+fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Program) !*File {
+    if (self.files.get(path)) |file| {
+        if (!std.mem.eql(u8, file.source.text, text)) return error.UnsupportedCoverage;
+        return file;
+    }
+    if (std.fs.path.isAbsolute(path) or !std.unicode.utf8ValidateSlice(path) or text.len > self.remaining_source)
+        return error.UnsupportedCoverage;
+    self.remaining_source -= text.len;
+    const stored_path = try self.arena.dupe(u8, path);
+    const file = try self.arena.create(File);
+    file.* = .{ .source = try zxsh.Source.init(self.arena, stored_path, text) };
+    for (nodes.stmts) |decl| {
+        if (decl.kind == .use or decl.kind == .type_decl) continue;
         if (decl.kind != .func) return error.UnsupportedCoverage;
         const func = decl.kind.func;
         if (func.signal != null or func.kind == .stream or func.cli) return error.UnsupportedCoverage;
+        if (func.kind == .@"test" and func.body.stmts.len == 0) return error.UnsupportedCoverage;
         for (func.params) |param| if (param.default != null) return error.UnsupportedCoverage;
-        const lines = try arena.alloc(u32, func.body.stmts.len);
-        for (func.body.stmts, lines) |stmt, *line| {
-            const supported = switch (stmt.kind) {
-                .assert => |a| simple(a.cond) and (a.message == null or simple(a.message.?)),
-                .let => |binding| simple(binding.value),
-                .assign => |a| a.target == null and simple(a.value),
-                .expr, .@"fail" => |value| simple(value),
-                .@"return" => |value| value == null or simple(value.?),
-                else => false,
-            };
-            line.* = source.position(stmt.span.start).line;
-            if (!supported or source.position(stmt.span.end).line != line.*) return error.UnsupportedCoverage;
-            try file.executable.put(arena, line.*, {});
-            // XSH statement spans include a terminating newline. Assertions
-            // instead contribute the condition and message expression spans.
-            const rest = std.mem.trimStart(u8, text[stmt.span.end..], " \t\r");
-            if (stmt.kind != .assert and rest.len != 0 and rest[0] == '\n')
-                try file.executable.put(arena, line.* + 1, {});
-        }
+        const local = try localSpan(file, origin, func.span);
+        const line = file.source.position(local.start).line;
         if (file.procedures.contains(func.name)) return error.UnsupportedCoverage;
-        try file.procedures.put(arena, func.name, .{
-            .lines = lines,
-            .tail_expr = lines.len == 1 and func.body.stmts[0].kind == .expr,
-            .span = .{ source.position(decl.span.start).line, source.position(decl.span.end).line },
-        });
+        try file.procedures.put(self.arena, try self.arena.dupe(u8, func.name), line);
+        try file.definitions.put(self.arena, line, {});
+        for (func.body.stmts) |stmt| {
+            switch (stmt.kind) {
+                .assert => |a| {
+                    if (!simple(a.cond) or a.message != null) return error.UnsupportedCoverage;
+                    try addSpan(self.arena, file, origin, a.cond.span, false);
+                    continue;
+                },
+                .let => |binding| if (!simple(binding.value)) return error.UnsupportedCoverage,
+                .assign => |a| if (a.target != null or !simple(a.value)) return error.UnsupportedCoverage,
+                .expr, .@"fail" => |value| if (!simple(value)) return error.UnsupportedCoverage,
+                .@"return" => |value| if (value != null and !simple(value.?)) return error.UnsupportedCoverage,
+                else => return error.UnsupportedCoverage,
+            }
+            try addSpan(self.arena, file, origin, stmt.span, true);
+        }
     }
+    try self.files.put(self.arena, stored_path, file);
     return file;
 }
 
-pub fn discover(self: *Coverage, io: std.Io, err: *std.Io.Writer) !void {
+pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer) !void {
+    self.root = std.process.currentPathAlloc(io, self.arena) catch return error.UnsupportedCoverage;
     var discovery = try Discovery.init(self.arena, io, err);
     const paths = try discovery.scripts(&.{}, .scripts);
     var configs = discovery.configs.valueIterator();
     while (configs.next()) |doc| if (doc.*) |config| {
         if (config.section("coverage") != null) return error.UnsupportedCoverage;
     };
-    var source_budget: usize = zxsh.max_source_bytes;
+    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer scratch.deinit();
     for (paths) |path| {
-        const text = std.Io.Dir.cwd().readFileAlloc(io, path, self.arena, .limited(source_budget)) catch |failure| switch (failure) {
+        _ = scratch.reset(.retain_capacity);
+        const work = scratch.allocator();
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, work, .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return error.UnsupportedCoverage,
         };
-        if (!std.unicode.utf8ValidateSlice(text)) return error.UnsupportedCoverage;
-        source_budget -= text.len;
-        const key = relative(path);
-        if (!std.unicode.utf8ValidateSlice(key)) return error.UnsupportedCoverage;
-        try self.files.put(self.arena, key, try register(self.arena, key, text));
+        const loading = zxsh.loader.load(work, io, self.root, path, text, env.get("XSH_MODULE_PATH")) catch |failure| switch (failure) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return error.UnsupportedCoverage,
+        };
+        const loaded = switch (loading) {
+            .loaded => |graph| graph,
+            .project_error => return error.UnsupportedCoverage,
+        };
+        for (loaded.files, loaded.source.files, loaded.parsed) |file, source, parsed| {
+            if (file.invalid_utf8_offset != null or file.embedded_template or parsed.diagnostics.len != 0)
+                return error.UnsupportedCoverage;
+            _ = try self.register(self.display(file.absolute), file.text, source.start, parsed.program orelse return error.UnsupportedCoverage);
+        }
     }
 }
 
-pub fn bind(self: *Coverage, path: Id, source: zxsh.Source, program: zxsh.ir.Program, selected: anytype) !bool {
-    const file = self.files.getPtr(relative(path)) orelse return false;
-    if (file.bytes != 0 or source.files.len != 1 or !std.mem.eql(u8, file.text, source.text[0..source.files[0].end])) return false;
-    file.bytes = zxsh.eval.TestCoverage.size(program.code);
-    if (file.bytes > self.remaining_bytes / selected.len) return false;
-    self.remaining_bytes -= file.bytes * selected.len;
-    for (selected) |selection| try self.collection.map.put(self.arena, selection.id, .missing);
-    for (program.functions) |function| {
-        if (function.kind == .entry) continue;
-        const proc = file.procedures.getPtr(function.name) orelse return false;
-        try file.sites.append(self.arena, .{ .pc = function.code.start, .target = .{ .entry = proc } });
-        var index: usize = 0;
-        for (program.code[function.code.start..function.code.end()], function.code.start..) |inst, pc| {
-            if (!inst.checkpoint) continue;
-            if (index >= proc.lines.len) return false;
-            try file.sites.append(self.arena, .{ .pc = @intCast(pc), .target = .{ .statement = proc.lines[index] } });
-            index += 1;
-        }
-        // A single tail expression is lowered directly at procedure entry.
-        if (index == 0 and proc.tail_expr) {
-            try file.sites.append(self.arena, .{ .pc = function.code.start, .target = .{ .statement = proc.lines[0] } });
-        } else if (index != proc.lines.len) return false;
+fn fileOf(files: []const @import("source.zig").File, offset: u32) usize {
+    var lo: usize = 0;
+    var hi = files.len;
+    while (hi - lo > 1) {
+        const mid = lo + (hi - lo) / 2;
+        if (files[mid].start <= offset) lo = mid else hi = mid;
     }
+    return lo;
+}
+
+pub fn identity(arena: Allocator, plan: zxsh.coverage_sites.Plan, loaded: zxsh.loader.Loaded) ![64]u8 {
+    const inputs = try arena.alloc(zxsh.coverage_sites.File, loaded.files.len);
+    defer arena.free(inputs);
+    for (loaded.files, inputs) |source, *input|
+        input.* = .{ .path = source.absolute, .text = source.text };
+    return std.fmt.bytesToHex(plan.fingerprint(inputs), .lower);
+}
+
+pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program: zxsh.ir.Program, selected: anytype) !bool {
+    if (selected.len == 0 or self.plans.contains(relative(path))) return false;
+    // A dynamic module or child uses another code image; its activity must
+    // not be presented as uncovered source or as a complete coverage trace.
+    for (program.code) |instruction| switch (instruction.op) {
+        .test_script_io, .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => return false,
+        else => {},
+    };
+    const loaded = prep.loaded orelse return false;
+    const raw = prep.recorder.finish(program.code.len) catch return false;
+    const bytes = raw.traceSize();
+    if (bytes > self.remaining_bytes / selected.len or raw.sites.len > self.remaining_sites) return false;
+    self.remaining_bytes -= bytes * selected.len;
+    self.remaining_sites -= raw.sites.len;
+    const files = try self.arena.alloc(*File, loaded.files.len);
+    for (loaded.files, files) |source, *target| {
+        const file = self.files.get(self.display(source.absolute)) orelse return false;
+        if (!std.mem.eql(u8, file.source.text, source.text)) return false;
+        target.* = file;
+    }
+    const sites = try self.arena.alloc(Site, raw.sites.len);
+    for (raw.sites, sites) |site, *target| {
+        const index = fileOf(loaded.source.files, site.span.start);
+        const range = loaded.source.files[index];
+        const file = files[index];
+        if (site.span.start >= range.end) return false;
+        const local = localSpan(file, range.start, site.span) catch return false;
+        const line = file.source.position(local.start).line;
+        const known = switch (site.kind) {
+            .statement => file.executable.contains(line),
+            .procedure => file.definitions.contains(line),
+        };
+        if (!known) return false;
+        target.* = .{ .pc = site.pc, .file = file, .line = line, .kind = site.kind };
+    }
+    for (selected) |selection| try self.collection.map.put(self.arena, selection.id, .missing);
+    try self.plans.put(self.arena, relative(path), .{
+        .files = files,
+        .sites = sites,
+        .bytes = bytes,
+        .fingerprint = try identity(self.arena, raw, loaded),
+    });
     return true;
 }
 
-/// The decimal digest lives in the supervisor arena. A worker checks it
-/// before running any test against a separately loaded copy.
-pub fn sourceHash(self: *Coverage, path: Id) !Id {
-    const text = self.files.getPtr(relative(path)).?.text;
-    return std.fmt.allocPrint(self.arena, "{d}", .{std.hash.Wyhash.hash(0, text)});
+pub fn sourceHash(self: *Coverage, path: Id) Id {
+    return &self.plans.getPtr(relative(path)).?.fingerprint;
 }
 
 pub fn traceSize(self: *Coverage, path: Id) usize {
-    return self.files.getPtr(relative(path)).?.bytes;
+    return self.plans.getPtr(relative(path)).?.bytes;
 }
 
 fn hit(self: *Coverage, file: *File, line: u32, id: Id) !void {
@@ -193,21 +279,17 @@ fn hit(self: *Coverage, file: *File, line: u32, id: Id) !void {
 }
 
 pub fn observe(self: *Coverage, id: Id, bits: []const u8) !void {
-    const file = self.files.getPtr(relative(test_select.split(id).?.file)).?;
-    if (bits.len != file.bytes) {
+    const plan = self.plans.get(relative(test_select.split(id).?.file)).?;
+    if (bits.len != plan.bytes) {
         self.incomplete = true;
         return;
     }
-    for (file.sites.items) |site| {
+    for (plan.files) |file| file.observed = true;
+    for (plan.sites) |site| {
         if (bits[site.pc / 8] & (@as(u8, 1) << @as(u3, @truncate(site.pc))) == 0) continue;
-        switch (site.target) {
-            .statement => |line| try self.hit(file, line, id),
-            .entry => |proc| {
-                proc.hit = true;
-                if (proc.lines.len == 0) {
-                    for (proc.span[0]..proc.span[1] + 1) |line| try self.hit(file, @intCast(line), id);
-                }
-            },
+        switch (site.kind) {
+            .statement => try self.hit(site.file, site.line, id),
+            .procedure => try site.file.procedure_hits.put(self.arena, site.line, {}),
         }
     }
     self.collection.map.getPtr(id).?.* = .complete;
@@ -251,7 +333,7 @@ fn render(self: *Coverage) ![]const u8 {
     var observed: usize = 0;
     var totals: Totals = .{};
     const reports = try self.arena.alloc(FileReport, self.files.count());
-    for (self.files.keys(), self.files.values(), reports) |path, *file, *report| {
+    for (self.files.keys(), self.files.values(), reports) |path, file, *report| {
         const counts = file.counts();
         report.* = .{
             .file = path,
@@ -265,7 +347,7 @@ fn render(self: *Coverage) ![]const u8 {
             try report.line_tests.map.put(self.arena, try std.fmt.allocPrint(self.arena, "{d}", .{line}), tests.items);
         }
         report.line_tests.map.sort(Order{ .keys = report.line_tests.map.keys() });
-        observed += @intFromBool(file.lines.count() != 0);
+        observed += @intFromBool(file.observed);
         totals.covered_lines += report.covered_lines;
         totals.covered_procs += report.covered_procs;
         totals.total_procs += report.total_procs;
@@ -285,10 +367,10 @@ fn render(self: *Coverage) ![]const u8 {
 pub fn writeText(self: *Coverage, out: *std.Io.Writer) !?Id {
     if (self.incomplete) return "coverage trace missing or too large";
     var report: coverage_report.Report = .{};
-    for (self.files.keys(), self.files.values()) |path, *file| report.add(.{
+    for (self.files.keys(), self.files.values()) |path, file| report.add(.{
         .file = path,
         .counts = file.counts(),
-        .observed = file.lines.count() != 0,
+        .observed = file.observed,
     });
     var complete: usize = 0;
     for (self.collection.map.values()) |status| complete += @intFromBool(status == .complete);
