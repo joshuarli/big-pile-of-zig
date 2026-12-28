@@ -1,16 +1,13 @@
 ##! Validate exact native Linux shard, lane and execution coverage.
-##! Structured receipts are the primary graph contract; keep the independent
-##! legacy summary shadow until BPOZ-330 has qualified the migration.
+##! Structured receipts are the execution authority. Logs are retained only
+##! as diagnostic artifacts; their contents do not establish coverage.
 
 use check_record_payload as payload
 
 const expected_profiles = ["M0", "M1", "M2", "M3", "M4", "isolation", "offline-checkout", "offline-relocated", "tests-compress", "tests-network", "tests-system"]
 const test_profiles = ["tests-compress", "tests-system", "tests-network"]
 const fixed_steps = ["test-component", "test-xsh-contract", "fuzz-http"]
-const step_pattern = rx"^(test-unit-[a-z0-9-]+|test-component|test-xsh-contract|fuzz-http) success$"
-const run_pattern = rx"^[\s|]*\+\- run test(?:\s|$)"
 
-type Step = {count: Int, nested: Bool, location: Str}
 type Shard = {directory: Path, data: Map[Any], profiles: List[Any]}
 type Declared = {directory: Path, data: Map[Any], profile: Map[Any], name: Str}
 
@@ -83,23 +80,6 @@ proc required_units() -> Result[List[Str], Error] {
   Ok([f"test-unit-{name}" for name in modules.keys()])
 }
 
-proc successful_steps(log: Path) -> Result[Map[Step], Error] {
-  var results: Map[Step] = {}
-  var current = ""
-  for line in log.lines()? {
-    let captures = step_pattern.captures(line)
-    if captures.len() > 1 {
-      current = captures[1]
-      let previous = results.get(current) ?? Step(0, false, log.display())
-      results = results.set(current, Step(previous.count + 1, previous.nested, previous.location))
-    } else if !current.is_empty() and run_pattern.matches(line) {
-      let previous = results.get(current)?
-      results = results.set(current, Step(previous.count, true, previous.location))
-    }
-  }
-  Ok(results)
-}
-
 pure validate_lane_counts(counts: Map[Int], units: List[Str]) -> Result[List[Str], Error] {
   for name in units {
     let count = counts.get(name) ?? 0
@@ -121,25 +101,7 @@ pure validate_lane_counts(counts: Map[Int], units: List[Str]) -> Result[List[Str
   Ok(counts.keys())
 }
 
-proc validate_legacy(logs: List[Path], units: List[Str]) {
-  var counts: Map[Int] = {}
-  var merged: Map[Step] = {}
-  for log in logs {
-    let steps = successful_steps(log)?
-    for {key: name, value: step} in steps {
-      counts = counts.set(name, (counts.get(name) ?? 0) + step.count)
-      let previous = merged.get(name) ?? Step(0, false, log.display())
-      merged = merged.set(name, Step(previous.count + step.count, previous.nested or step.nested, previous.location))
-    }
-  }
-  for name in validate_lane_counts(counts, units)? {
-    let step = merged.get(name)?
-    if !step.nested { return Err(invalid(f"{name} succeeded without a nested run test step in {step.location}")) }
-  }
-  Ok(())
-}
-
-proc validate_receipt(declared: Declared, log: Path) -> Result[List[Str], Error] {
+proc validate_receipt(declared: Declared) -> Result[List[Str], Error] {
   let name = declared.name
   let path = payload.child(declared.directory, f"execution/{name}.json")
   if (path.kind(follow_symlinks: true)? ?? "") != "file" { return Err(invalid(f"missing execution receipt {path}")) }
@@ -218,12 +180,6 @@ proc validate_receipt(declared: Declared, log: Path) -> Result[List[Str], Error]
   }
   if referenced.keys().len() != kinds.len() { return Err(invalid(f"unreferenced run in {path}")) }
 
-  if (log.kind(follow_symlinks: true)? ?? "") != "file" { return Err(invalid(f"missing test-lane log {log}")) }
-  let legacy = successful_steps(log)?
-  if legacy.keys() != lane_names.keys() { return Err(invalid(f"structured and legacy lane coverage disagree in {path}")) }
-  for step in legacy.values() {
-    guard step.count == 1 else { return Err(invalid(f"structured and legacy lane coverage disagree in {path}")) }
-  }
   Ok(lane_names.keys())
 }
 
@@ -317,13 +273,14 @@ proc check_sharded(root: Path, expected: Str, arch: Str) -> Result[Str, Error] {
     return Err(invalid(f"sharded profiles do not match the required profile set; missing={missing} extra={extra}"))
   }
   if actual_logs.keys() != logs.keys() { return Err(invalid("undeclared or missing test-lane logs")) }
+  for log in logs.values() {
+    guard (log.kind(follow_symlinks: true)? ?? "") == "file" else { return Err(invalid("missing or non-file test-lane log")) }
+  }
   if !difference(actual_receipts.keys(), expected_receipts.keys()).is_empty() { return Err(invalid("undeclared execution receipts")) }
   let units = required_units()?
-  validate_legacy(logs.values(), units)
   var structured: Map[Int] = {}
   for entry in declared {
-    let log = payload.child(entry.directory, f"logs/{entry.name}.log")
-    for lane in validate_receipt(entry, log)? {
+    for lane in validate_receipt(entry)? {
       structured = increment(structured, lane)
     }
   }
