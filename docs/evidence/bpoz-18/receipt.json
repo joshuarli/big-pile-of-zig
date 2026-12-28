@@ -1,0 +1,472 @@
+{
+  "revision": "7abd9d1b394a548e29559d563f3f44bd406c757c",
+  "packages": 52,
+  "primary": 51,
+  "secondary": 15,
+  "symbols": 33158,
+  "json_bytes": 12131186,
+  "records": [
+    {
+      "package": "aho-corasick",
+      "root": "libs/aho-corasick/src/root.zig",
+      "symbols": 147,
+      "bytes": 50015,
+      "sha256": "90ece3b429cf50f5c57559c85fc67aa528fa3a932832e37e34dcf0ef74930560"
+    },
+    {
+      "package": "archive",
+      "root": "libs/archive/src/root.zig",
+      "symbols": 277,
+      "bytes": 90209,
+      "sha256": "199058e22eacef740d36b52611a62308bf3e10f83731e80bcab6d72720a74785"
+    },
+    {
+      "package": "bencode",
+      "root": "libs/bencode/src/root.zig",
+      "symbols": 77,
+      "bytes": 26625,
+      "sha256": "da6877c2db6f92566981be8b79c4cc65f6ed467f0b0abaa2a58bc5c61827aba1"
+    },
+    {
+      "package": "cli",
+      "root": "libs/cli/src/root.zig",
+      "symbols": 60,
+      "bytes": 23409,
+      "sha256": "09f6e9d0aad256bd3fcaca54644535c67a9da1aba3da61cc1a8848986192d26d"
+    },
+    {
+      "package": "compress",
+      "root": "libs/compress/src/root.zig",
+      "symbols": 1705,
+      "bytes": 760858,
+      "sha256": "254f328d833088af7389988143c6d43e835bb75655a2ebd626b25118c6f53eb1"
+    },
+    {
+      "package": "cpio",
+      "root": "libs/cpio/src/root.zig",
+      "symbols": 65,
+      "bytes": 18428,
+      "sha256": "b920dc9f78b438346955414e1414628385d68d2ff424985a3e20e64eca4d244f"
+    },
+    {
+      "package": "crypto",
+      "root": "libs/crypto/src/root.zig",
+      "symbols": 124,
+      "bytes": 41811,
+      "sha256": "1462ebc6e5607ae2940392dbefeb8320d9d2a799aceb009df48cd842a5ff727b"
+    },
+    {
+      "package": "csv",
+      "root": "libs/csv/src/root.zig",
+      "symbols": 271,
+      "bytes": 98447,
+      "sha256": "29ff2b96fc26c3588520de6540e655e16764c768aea4fec0c1a7641adc48300d"
+    },
+    {
+      "package": "datetime",
+      "root": "libs/datetime/src/root.zig",
+      "symbols": 681,
+      "bytes": 209438,
+      "sha256": "a92418c77ef71753c7fd17d353714ef37c87d8f9668bd5bf4286b584c784b616"
+    },
+    {
+      "package": "digest",
+      "root": "libs/digest/src/root.zig",
+      "symbols": 94,
+      "bytes": 30522,
+      "sha256": "8be22a2ce589a5ed000a589f336e45626217e2cf846f3146b742efca790b7c92"
+    },
+    {
+      "package": "dirs",
+      "root": "libs/dirs/src/root.zig",
+      "symbols": 48,
+      "bytes": 14987,
+      "sha256": "2422413615307d90ae84c598d81939b6f3cf52ad5350594e7daf6234c2f642c7"
+    },
+    {
+      "package": "encoding",
+      "root": "libs/encoding/src/root.zig",
+      "symbols": 194,
+      "bytes": 67040,
+      "sha256": "d66fa0b45dea1f7adcc5698ad4285c836e1cea9fd5cb593bdd29c87f8a6bf84f"
+    },
+    {
+      "package": "extract",
+      "root": "libs/extract/src/root.zig",
+      "symbols": 80,
+      "bytes": 25823,
+      "sha256": "4f40f2d3957cce62b7f73d0e9efa32e31b8f56fd2979ee31b016aba37be70db0"
+    },
+    {
+      "package": "fastmem",
+      "root": "libs/fastmem/src/root.zig",
+      "symbols": 34,
+      "bytes": 13049,
+      "sha256": "c4457e794080e81cb4a19c7cfd8396bac4d52cd22a9fb4481bbaf25cbb52f751"
+    },
+    {
+      "package": "grpc",
+      "root": "libs/grpc/src/root.zig",
+      "symbols": 420,
+      "bytes": 161066,
+      "sha256": "61ca003794ed9525071e4d7d01db6a7bfced3397ddc95fe59854d1fc8ac439fd"
+    },
+    {
+      "package": "html",
+      "root": "libs/html/src/root.zig",
+      "symbols": 458,
+      "bytes": 136360,
+      "sha256": "ba0ee07e90aee57608f37856a092dd8c580b7e1809dda9f0f1ff9b0d212cf8c7"
+    },
+    {
+      "package": "http",
+      "root": "libs/http/src/root.zig",
+      "symbols": 3478,
+      "bytes": 1326581,
+      "sha256": "2fb486eb0cf2eaa2cd83ca4a7256b1ce1d44315025dc45a861aaeff4060a0506"
+    },
+    {
+      "package": "image",
+      "root": "libs/image/src/root.zig",
+      "symbols": 1025,
+      "bytes": 386277,
+      "sha256": "94515bc477d504de9eb421c8c4eedaf35d98985454bcf891eea81e6b92680386"
+    },
+    {
+      "package": "ini",
+      "root": "libs/ini/src/root.zig",
+      "symbols": 52,
+      "bytes": 17303,
+      "sha256": "271870e1f0d46366233b94bc43c93c02025d1067bb2a1628cc9bed8687d442b8"
+    },
+    {
+      "package": "json",
+      "root": "libs/json/src/root.zig",
+      "symbols": 84,
+      "bytes": 26415,
+      "sha256": "048c40fd7e0bdb379618b0534ee10cdf94807b6551f13bdf6247975ae340688e"
+    },
+    {
+      "package": "json5",
+      "root": "libs/json5/src/root.zig",
+      "symbols": 61,
+      "bytes": 28600,
+      "sha256": "51fc9dd103f4fb548dc352358e9afd0fb54b270167bde836caed2c88993f372c"
+    },
+    {
+      "package": "metrics",
+      "root": "libs/metrics/src/root.zig",
+      "symbols": 88,
+      "bytes": 37530,
+      "sha256": "2b626caafe6b4a35a9d63735f73902b28e2df2119e0a254507d72d0fea6e9882"
+    },
+    {
+      "package": "net",
+      "root": "libs/net/src/root.zig",
+      "symbols": 278,
+      "bytes": 89624,
+      "sha256": "5f7a33b78f8198e1e2b1230aac763dcf4300852cef47b14db5317a477247313f"
+    },
+    {
+      "package": "patch",
+      "root": "libs/patch/src/root.zig",
+      "symbols": 50,
+      "bytes": 17932,
+      "sha256": "ee3c4bcfbbd6cdad992c79d3b5967b58f4eae0b696dd3aad52ddab4b900bd9f1"
+    },
+    {
+      "package": "pg",
+      "root": "libs/pg/src/root.zig",
+      "symbols": 935,
+      "bytes": 318514,
+      "sha256": "52fae869e54a9cdd9db2ac179bda912a5a2e4433728b4783826eaf61df754016"
+    },
+    {
+      "package": "posix-regex",
+      "root": "libs/posix-regex/src/root.zig",
+      "symbols": 22,
+      "bytes": 8464,
+      "sha256": "1ffb01aa8d415f337077dc4f6260e956388c838fbbc62aabb70755c24aec713e"
+    },
+    {
+      "package": "process",
+      "root": "libs/process/src/root.zig",
+      "symbols": 226,
+      "bytes": 69198,
+      "sha256": "a5db0c651be2a5dbc3921a4f92b1c50ad22e61396786fc98ee76c7e17395c3b8"
+    },
+    {
+      "package": "protobuf",
+      "root": "libs/protobuf/src/root.zig",
+      "symbols": 376,
+      "bytes": 132271,
+      "sha256": "05699c205aa88f0ae790f2a8907bd201aee227259f6c7d99f9dfddfe724a586e"
+    },
+    {
+      "package": "quic",
+      "root": "libs/quic/src/root.zig",
+      "symbols": 1115,
+      "bytes": 473657,
+      "sha256": "229d99d2cbd5b32b3e26533ca2c18ac2b3679f123fa6bd1486c8705991bc97e7"
+    },
+    {
+      "package": "regex",
+      "root": "libs/regex/src/root.zig",
+      "symbols": 62,
+      "bytes": 20799,
+      "sha256": "72c3b6527633868c99c24af8aa4b27afc8aa5edcc4ef26f8b2d2880673f5f9d4"
+    },
+    {
+      "package": "rootfs",
+      "root": "libs/rootfs/src/root.zig",
+      "symbols": 393,
+      "bytes": 128340,
+      "sha256": "d37b245afda84bff2a746216f5bbd876e9dea28877e52f24edac79ba5cc1cb07"
+    },
+    {
+      "package": "shakedown",
+      "root": "libs/shakedown/src/root.zig",
+      "symbols": 270,
+      "bytes": 99614,
+      "sha256": "e7128d0cd6d2d7d995bfad9a8fd70099aae743b64d0c2fadae34f19b964dd26d"
+    },
+    {
+      "package": "sigv4",
+      "root": "libs/sigv4/src/root.zig",
+      "symbols": 65,
+      "bytes": 30166,
+      "sha256": "b92219ae4c5d32d812537236faaad25fa3974d055700ce2af6cd96ac1c936cbd"
+    },
+    {
+      "package": "sqlite",
+      "root": "libs/sqlite/src/root.zig",
+      "symbols": 201,
+      "bytes": 62783,
+      "sha256": "695bd9f1e9d4996171d1ded23cc36546c024780592aa6d09c037fea1066e683a"
+    },
+    {
+      "package": "ssh",
+      "root": "libs/ssh/src/root.zig",
+      "symbols": 920,
+      "bytes": 326788,
+      "sha256": "3bada4e91e6b3716959db3d22c125cf675802726f144db30b42b5c38029665af"
+    },
+    {
+      "package": "stdx",
+      "root": "libs/stdx/src/root.zig",
+      "symbols": 1817,
+      "bytes": 761687,
+      "sha256": "1fc14773c918ad9ad165e0acf351f99f1cc7d94eb1123d4a2782e79d7c64899a"
+    },
+    {
+      "package": "sys",
+      "root": "libs/sys/src/root.zig",
+      "symbols": 545,
+      "bytes": 209636,
+      "sha256": "181bf9b14c1eb6b41672e63af85e1f721db7ff1891a49b266082e785d5ebf9e4"
+    },
+    {
+      "package": "testingx",
+      "root": "libs/testingx/src/root.zig",
+      "symbols": 388,
+      "bytes": 128177,
+      "sha256": "96c8729f32c78eecd1edb7f327cbd4a69064ef1a97bcd143dec8af92be8fc845"
+    },
+    {
+      "package": "text",
+      "root": "libs/text/src/root.zig",
+      "symbols": 785,
+      "bytes": 228035,
+      "sha256": "3f78cc892aec6ab9386af83eed3e5a223ced5b563a9a6449098b5e08af58952b"
+    },
+    {
+      "package": "tls",
+      "root": "libs/tls/src/root.zig",
+      "symbols": 2055,
+      "bytes": 797017,
+      "sha256": "fddcd625431a7f5da618cbc99af303a6906052631b8eb942ee7ad29c1e6443b9"
+    },
+    {
+      "package": "toml",
+      "root": "libs/toml/src/root.zig",
+      "symbols": 162,
+      "bytes": 53081,
+      "sha256": "0f90ad26a814146dca587100746c09d2aa89a1be98de4b85d21ce7df0cf7440c"
+    },
+    {
+      "package": "tracy",
+      "root": "libs/tracy/src/root.zig",
+      "symbols": 39,
+      "bytes": 14650,
+      "sha256": "28d19c7e7e41b50c83a75096dba256702aaf1fb8e3abeb690743cecf060259ec"
+    },
+    {
+      "package": "trust",
+      "root": "libs/trust/src/root.zig",
+      "symbols": 240,
+      "bytes": 81606,
+      "sha256": "4f5353366eb6da156cc314e3defabaaf33482a0ded14cd5e83acc1dd8952e898"
+    },
+    {
+      "package": "tui",
+      "root": "libs/tui/src/main.zig",
+      "symbols": 1104,
+      "bytes": 364130,
+      "sha256": "ba96b6a16ee06f31122f308bdc2de6fed7059284372c1ad9a6f9644175906992"
+    },
+    {
+      "package": "uring",
+      "root": "libs/uring/src/root.zig",
+      "symbols": 177,
+      "bytes": 78360,
+      "sha256": "a7927e1835075806622d2024877fc8b64af2ee5d2c5308c628eb2fd0dc072a52"
+    },
+    {
+      "package": "utf",
+      "root": "libs/utf/src/root.zig",
+      "symbols": 202,
+      "bytes": 79231,
+      "sha256": "3e0ac4be1bc941f889b925818dc4a7dd62009cec254e3db31e64d566369c967b"
+    },
+    {
+      "package": "walk",
+      "root": "libs/walk/src/root.zig",
+      "symbols": 81,
+      "bytes": 24919,
+      "sha256": "e4c77604795718e2a170df887afc680e8e86715546f9e4536c0223327de2e1ce"
+    },
+    {
+      "package": "websocket",
+      "root": "libs/websocket/src/root.zig",
+      "symbols": 226,
+      "bytes": 77580,
+      "sha256": "89031fa5e0a41debb160a3d3a0c6932d9a9bf1712090d091712298c1858d8b38"
+    },
+    {
+      "package": "yaml",
+      "root": "libs/yaml/src/root.zig",
+      "symbols": 721,
+      "bytes": 241290,
+      "sha256": "34673662514a225a0d861a52268d37d223436766bbe71a6c96a0ecacd4dc7a75"
+    },
+    {
+      "package": "zxsh",
+      "root": "apps/zxsh/src/zxsh.zig",
+      "symbols": 2306,
+      "bytes": 683258,
+      "sha256": "08b8777c5ff12b148328d163146cd7a3340bcfc58b89723c2a5d3bd26f3e9aa6"
+    },
+    {
+      "package": "zio",
+      "root": "vendor/zio/src/zio.zig",
+      "symbols": 5368,
+      "bytes": 1986954,
+      "sha256": "7e4da64776930ab35d4e488a37272dd77b62479c7ca3be0bc37560728ec8cc25"
+    },
+    {
+      "package": "known-folders",
+      "root": "libs/dirs/known-folders.zig",
+      "symbols": 24,
+      "bytes": 10055,
+      "sha256": "11bfbadbea1e8dd0467e3b96d96852455a02429a8d1fdde56e3eddb816b1355b"
+    },
+    {
+      "package": "aegis",
+      "root": "libs/patch/aegis.zig",
+      "symbols": 50,
+      "bytes": 14732,
+      "sha256": "2a4717c3fde373ab7a1df1c7c0f1932c2a738fdb9ed86d6be485e221a37d7583"
+    },
+    {
+      "package": "parallax",
+      "root": "libs/patch/src/parallax.zig",
+      "symbols": 700,
+      "bytes": 231162,
+      "sha256": "c241b20ebc97f2c7b74d295833c1ac97f3657fbd0979c797fd8861b2eea42e8e"
+    },
+    {
+      "package": "dirent",
+      "root": "libs/walk/src/walker/dirent.zig",
+      "symbols": 13,
+      "bytes": 5285,
+      "sha256": "52ed3a16327f566a450715f7564b44f3d52f5379574f39c8b3708435c2f94d55"
+    },
+    {
+      "package": "walker",
+      "root": "libs/walk/src/walker.zig",
+      "symbols": 99,
+      "bytes": 37740,
+      "sha256": "ff0cd34a35c103ab3fc1b5b7cab97711fa77b7276f0cd0851fcbbf4727b67416"
+    },
+    {
+      "package": "zlob_flags",
+      "root": "libs/walk/src/flags.zig",
+      "symbols": 62,
+      "bytes": 18147,
+      "sha256": "5501225de419869f6cca0fab0658416c608aa91816d95378760b7ceda394b2f4"
+    },
+    {
+      "package": "zlob_core",
+      "root": "libs/walk/src/zlob.zig",
+      "symbols": 606,
+      "bytes": 233935,
+      "sha256": "537e0591e078a4acbc8b26f99a3ddc36ff0c9b5b7f722cf58af194029df6608a"
+    },
+    {
+      "package": "zlob",
+      "root": "libs/walk/src/lib.zig",
+      "symbols": 29,
+      "bytes": 14652,
+      "sha256": "7a6a1ed7e077e55f3ad81a3673bf45f55b877cad7b16bcc097c192979fb7baf1"
+    },
+    {
+      "package": "quic-io",
+      "root": "libs/quic/src/io.zig",
+      "symbols": 134,
+      "bytes": 56943,
+      "sha256": "22958787af2cfddec2282819ccd20e7b35580db6526fc3cd9c105f70d650cc25"
+    },
+    {
+      "package": "quic-tls",
+      "root": "libs/quic/src/tls.zig",
+      "symbols": 112,
+      "bytes": 44441,
+      "sha256": "ee0d276960b5a7df82f21af6e9e1c3d8bfae9804257128cff1156ef292b1d625"
+    },
+    {
+      "package": "http_tls",
+      "root": "libs/http/src/http_tls.zig",
+      "symbols": 208,
+      "bytes": 84881,
+      "sha256": "eeb9f786bd647808642f0e85537861f3c41e83206044a8f1c24019e086b3670e"
+    },
+    {
+      "package": "grpc_tls",
+      "root": "libs/grpc/src/tls.zig",
+      "symbols": 31,
+      "bytes": 13149,
+      "sha256": "486f9024d88d0cb0b30db037256e8110bad38570e7f19ff6072d86b26d4cbbe5"
+    },
+    {
+      "package": "tls_nonblocking",
+      "root": "libs/tls/integrations/tls-nonblocking/src/root.zig",
+      "symbols": 215,
+      "bytes": 85464,
+      "sha256": "398c2365ec60e2547a1ec39c8e5dfdd4004cfbc03633ea8fc9758626547c9312"
+    },
+    {
+      "package": "tls_std",
+      "root": "libs/tls/integrations/tls-std/src/root.zig",
+      "symbols": 198,
+      "bytes": 91558,
+      "sha256": "6ab02310ee41710a3e35feada1a53bdb568d7e94c3d2f4df6f5fe91c0aa2b9a6"
+    },
+    {
+      "package": "tls_ktls",
+      "root": "libs/tls/integrations/tls-ktls/src/root.zig",
+      "symbols": 25,
+      "bytes": 10488,
+      "sha256": "e2b5c1c38e80e33fdb3cd3776dd39b4e1f50362baf3eecc6feb275d638b13755"
+    }
+  ]
+}
