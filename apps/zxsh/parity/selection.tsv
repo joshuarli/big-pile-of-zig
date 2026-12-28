@@ -5211,7 +5211,7 @@ local/bpoz291-source-coverage-text	local:cases/bpoz291/source-coverage.xsh	["--c
 local/bpoz291-source-coverage-text-json	local:cases/bpoz291/source-coverage.xsh	["--cov","--cov-json","report.json","--jobs","1","tests/source-coverage.xsh"]	{}	xsht-test
 local/bpoz291-source-coverage-text-one	local:cases/bpoz291/source-coverage.xsh	["--cov","--jobs","1","--exact-id","tests/source-coverage.xsh::test_measured"]	{}	xsht-test
 local/bpoz291-implicit-tail-coverage	local:cases/bpoz291/source-coverage-implicit-tail.xsh	["--cov","--jobs","1","tests/source-coverage-implicit-tail.xsh"]	{}	xsht-test
-local/bpoz291-static-module-coverage	local:cases/bpoz291/module/driver	["test","--cov","--cov-json","report.json","--jobs","1","tests/module-coverage.xsh"]	{}	xsht-cli
+local/bpoz291-static-module-coverage	local:cases/bpoz291/module/driver	["test","--cov","--jobs","1","tests/module-coverage.xsh"]	{}	xsht-cli
 local/bpoz291-source-coverage-text-api-without-cov	local:cases/bpoz291/source-coverage.xsh	["--api","--jobs","1","tests/source-coverage.xsh"]	{}	xsht-test
 local/bpoz291-grep-loop	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for NAME in args","{file}"]	{}	xsht-cli
 local/bpoz291-grep-loop-missing	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for absent in ITEMS","{file}"]	{}	xsht-cli

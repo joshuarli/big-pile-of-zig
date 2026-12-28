@@ -462,7 +462,11 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         for (files.items) |file| {
             if (file.selected.len == 0) continue;
             const program = file.prepared.prepared.program;
-            if (!try collector.bind(file.path, file.coverage.?, program.ir, file.selected)) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+            const bound = collector.bind(file.path, file.coverage.?, program.ir, file.selected) catch |failure| switch (failure) {
+                error.UnsupportedJsonSites => return refuse(run.io, run.env, run.err, Coverage.unsupported_json_sites),
+                else => return failure,
+            };
+            if (!bound) return refuse(run.io, run.env, run.err, Coverage.unsupported);
         }
     }
     var ledger: Ledger = undefined;

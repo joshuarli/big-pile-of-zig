@@ -3,8 +3,10 @@
 The paired source under `module/fixtures/tests/` requires one executed test,
 `probe` defined in both called modules, and a loaded but uncalled fourth
 source. The report must attribute each procedure to its own file and must
-not invent a hit for the unused module. The same paired run compares JSON
-side effects byte for byte.
+not invent a hit for the unused module. This is a text-only paired case.
+Requesting `--cov-json report.json` with those imports must refuse before
+running the case or producing a report, not silently omit import observations.
+The separate no-import fixture still pairs text and JSON bytes.
 
 `unmeasured-child-coverage.xsh` is a refusal control, not a matched selection.
 Stage it by itself under `tests/`, then run ordinary zxsht test and separately
@@ -29,3 +31,23 @@ retained in that commit (module source blobs
 `b01dc311ed460b058a845a9c894a4204a6e2216a`, respectively).
 The next revision adds only the required module and public callable docs; it
 does not modify the candidate or relax the reference.
+
+## Exact documented-source oracle
+
+The pinned Rust `6aa5a740ab1fb218bad6ec161c96edbfda9d99c8` product
+(xsht SHA-256 `0ff6b21691ebf308fc036db54ca31915f60fc1f3eb64af1935e09b4791c7d5ab`)
+returned 0 for
+`xsht test --cov --cov-json report.json --jobs 1 tests/module-coverage.xsh`
+after staging the documented module inputs from `9d563d0f`. One test passed
+with one complete trace; all four source files were observed. AST lines were
+5/9 (55.5%), with 3/4 procedure entries (75.0%). Helper and outer each
+reported 2/3 lines (66.6%) and 1/1 procedures, unused 0/2 lines and 0/1
+procedures, and the test source 1/1 line and 1/1 procedure.
+
+`module-coverage-rust-oracle.json` is the unmodified report, SHA-256
+`750c062e8a5f51eb1896051bcb9dde644989b0c4bb505e85c167ab6ce8477718`.
+Rust links the test to the outer module's import lines 3 and 4 and the root
+test's import line 1 in JSON even though none is an executable denominator
+line. The verified source-site plan intentionally makes no such JSON claim
+until it measures those source actions. This is Rust evidence, not a native
+ZXSH pass or promotion.

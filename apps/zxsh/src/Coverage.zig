@@ -10,6 +10,7 @@ const Allocator = std.mem.Allocator;
 const Id = []const u8;
 
 pub const unsupported = "coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts";
+pub const unsupported_json_sites = "coverage JSON for imports or type declarations requires source observations not yet measured by zxsht";
 
 arena: Allocator,
 path: ?Id = null,
@@ -241,6 +242,16 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
     // not be presented as uncovered source or as a complete coverage trace.
     for (program.code) |instruction| if (usesOtherImage(instruction.op)) return false;
     const loaded = prep.loaded orelse return false;
+    if (self.path != null) {
+        // Rust includes observed import lines in JSON even when they are
+        // deliberately not executable denominator lines. No test-site PC can
+        // stand in for those observations, so admit text only for now.
+        for (loaded.parsed) |parsed| {
+            const ast = parsed.program orelse return false;
+            for (ast.stmts) |statement| if (statement.kind != .func)
+                return error.UnsupportedJsonSites;
+        }
+    }
     const raw = prep.recorder.finish(program.code.len) catch return false;
     const bytes = raw.traceSize();
     if (bytes > self.remaining_bytes / selected.len or raw.sites.len > self.remaining_sites) return false;
