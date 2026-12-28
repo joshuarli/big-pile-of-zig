@@ -8,7 +8,7 @@ const BufferWriter = @import("buffer.zig").BufferWriter;
 ///
 /// `Off` sorts below `Info` so the existing `trace_level >= level` test
 /// suppresses everything: no call site passes `Off`, so nothing can clear it.
-const TraceLevel = enum {
+pub const TraceLevel = enum {
     Off,
     Info,
     Debug,
@@ -104,7 +104,7 @@ pub fn trace(level: TraceLevel, comptime fmt: []const u8, args: anytype) void {
         if (@backingInt(trace_level) >= @backingInt(level)) {
             var raw_buf: [1024]u8 = undefined;
             var safe_buf: [1024]u8 = undefined;
-            const formatted = std.fmt.bufPrint(&raw_buf, fmt, args) catch raw_buf[0..];
+            const formatted = std.mem.print(&raw_buf, fmt, args) catch raw_buf[0..];
             const trimmed = std.mem.trimEnd(u8, formatted, "\r\n");
             const sanitized = sanitizeControlChars(trimmed, &safe_buf, false);
             std.debug.print("{s}\n", .{sanitized});
@@ -236,16 +236,16 @@ pub const NamedBlob = struct {
 };
 
 test "chomp" {
-    try std.testing.expect(std.mem.eql(u8, chomp(""), ""));
-    try std.testing.expect(std.mem.eql(u8, chomp("\r\n"), ""));
-    try std.testing.expect(std.mem.eql(u8, chomp("\r\n\r\n"), ""));
-    try std.testing.expect(std.mem.eql(u8, chomp("a"), "a"));
-    try std.testing.expect(std.mem.eql(u8, chomp("a\r"), "a\r"));
-    try std.testing.expect(std.mem.eql(u8, chomp("a\r\n"), "a"));
-    try std.testing.expect(std.mem.eql(u8, chomp("abc"), "abc"));
-    try std.testing.expect(std.mem.eql(u8, chomp("abc\n"), "abc\n"));
-    try std.testing.expect(std.mem.eql(u8, chomp("abc\r\n"), "abc"));
-    try std.testing.expect(std.mem.eql(u8, chomp("\r\nabc\r\n"), "\r\nabc"));
+    try std.testing.expectEqualStrings("", chomp(""));
+    try std.testing.expectEqualStrings("", chomp("\r\n"));
+    try std.testing.expectEqualStrings("", chomp("\r\n\r\n"));
+    try std.testing.expectEqualStrings("a", chomp("a"));
+    try std.testing.expectEqualStrings("a\r", chomp("a\r"));
+    try std.testing.expectEqualStrings("a", chomp("a\r\n"));
+    try std.testing.expectEqualStrings("abc", chomp("abc"));
+    try std.testing.expectEqualStrings("abc\n", chomp("abc\n"));
+    try std.testing.expectEqualStrings("abc", chomp("abc\r\n"));
+    try std.testing.expectEqualStrings("\r\nabc", chomp("\r\nabc\r\n"));
 }
 
 test "namedblob" {
@@ -256,8 +256,8 @@ test "namedblob" {
     try buffer.writeU32LenString("blah");
 
     var nb = NamedBlob.init(buffer.active());
-    try std.testing.expect(std.mem.eql(u8, try nb.getName(), "MOOF"));
-    try std.testing.expect(std.mem.eql(u8, try nb.getBlob(), "blah"));
+    try std.testing.expectEqualStrings("MOOF", try nb.getName());
+    try std.testing.expectEqualStrings("blah", try nb.getBlob());
 }
 
 test "zeroizeBytes clears secret buffer" {

@@ -131,7 +131,7 @@ pub fn AesCtr(enc_algo: anytype) type {
         bytecount: u64,
 
         pub fn init(iv: [iv_size]u8, key: [key_size]u8) Self {
-            return Self{
+            return .{
                 .ctx = enc_algo.initEnc(key),
                 .iv = iv,
                 .bytecount = 0,
@@ -158,7 +158,7 @@ pub fn AesCtr(enc_algo: anytype) type {
                 const zero_block: [iv_size]u8 = @splat(0);
                 var keystream_block: [iv_size]u8 = undefined;
                 defer crypto.secureZero(u8, &keystream_block);
-                ctr_mode(CtxType, self.ctx, &keystream_block, &zero_block, counter_bytes, std.builtin.Endian.big);
+                ctr_mode(CtxType, self.ctx, &keystream_block, &zero_block, counter_bytes, std.lang.Endian.big);
                 for (0..take) |i| {
                     out_rest[i] = in_rest[i] ^ keystream_block[block_offset + i];
                 }
@@ -169,7 +169,7 @@ pub fn AesCtr(enc_algo: anytype) type {
 
             if (in_rest.len > 0) {
                 std.mem.writeInt(u128, &self.iv, @as(u128, self.bytecount / iv_size) +% orig, .big);
-                ctr_mode(CtxType, self.ctx, out_rest, in_rest, self.iv, std.builtin.Endian.big);
+                ctr_mode(CtxType, self.ctx, out_rest, in_rest, self.iv, std.lang.Endian.big);
                 self.bytecount += in_rest.len;
             }
             std.mem.writeInt(u128, &self.iv, @as(u128, self.bytecount / iv_size) +% orig, .big);
@@ -180,10 +180,6 @@ pub fn AesCtr(enc_algo: anytype) type {
         }
     };
 }
-
-const util = @import("util.zig");
-const TRACE = util.trace;
-const UNSAFE_TRACEDUMP = util.unsafeTracedump;
 
 const testalgos = .{ aes.Aes128, Aes192, aes.Aes256 };
 
@@ -261,33 +257,21 @@ test "aesctr-bigblock-twostage" {
         var block0_ciphertext: [AesCtrT.block_size * 10]u8 = undefined;
         try aesctx_enc.encrypt(&block0_plaintext, &block0_ciphertext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "plaintext0", .{}, &block0_plaintext);
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext0", .{}, &block0_ciphertext);
-
         const block1_plaintext: [AesCtrT.block_size * 10]u8 = @splat('1');
         var block1_ciphertext: [AesCtrT.block_size * 10]u8 = undefined;
         try aesctx_enc.encrypt(&block1_plaintext, &block1_ciphertext);
-
-        //        UNSAFE_TRACEDUMP(.Debug, "plaintext1", .{}, &block1_plaintext);
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext1", .{}, &block1_ciphertext);
 
         var aesctx_dec = AesCtrT.init(iv, key);
         defer aesctx_dec.clear();
         var block0_recovered_plaintext: [AesCtrT.block_size * 10]u8 = undefined;
         try aesctx_dec.encrypt(&block0_ciphertext, &block0_recovered_plaintext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext0", .{}, &block0_ciphertext);
-        //        UNSAFE_TRACEDUMP(.Debug, "recovered plaintext0", .{}, &block0_recovered_plaintext);
-
-        try std.testing.expect(std.mem.eql(u8, &block0_plaintext, &block0_recovered_plaintext));
+        try std.testing.expectEqualSlices(u8, &block0_plaintext, &block0_recovered_plaintext);
 
         var block1_recovered_plaintext: [AesCtrT.block_size * 10]u8 = undefined;
         try aesctx_dec.encrypt(&block1_ciphertext, &block1_recovered_plaintext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext1", .{}, &block1_ciphertext);
-        //        UNSAFE_TRACEDUMP(.Debug, "recovered plaintext1", .{}, &block1_recovered_plaintext);
-
-        try std.testing.expect(std.mem.eql(u8, &block1_plaintext, &block1_recovered_plaintext));
+        try std.testing.expectEqualSlices(u8, &block1_plaintext, &block1_recovered_plaintext);
     }
 }
 
@@ -303,33 +287,21 @@ test "aesctr-doubleblock-twostage" {
         var block0_ciphertext: [AesCtrT.block_size]u8 = undefined;
         try aesctx_enc.encrypt(&block0_plaintext, &block0_ciphertext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "plaintext0", .{}, &block0_plaintext);
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext0", .{}, &block0_ciphertext);
-
         const block1_plaintext: [AesCtrT.block_size]u8 = @splat('1');
         var block1_ciphertext: [AesCtrT.block_size]u8 = undefined;
         try aesctx_enc.encrypt(&block1_plaintext, &block1_ciphertext);
-
-        //        UNSAFE_TRACEDUMP(.Debug, "plaintext1", .{}, &block1_plaintext);
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext1", .{}, &block1_ciphertext);
 
         var aesctx_dec = AesCtrT.init(iv, key);
         defer aesctx_dec.clear();
         var block0_recovered_plaintext: [AesCtrT.block_size]u8 = undefined;
         try aesctx_dec.encrypt(&block0_ciphertext, &block0_recovered_plaintext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext0", .{}, &block0_ciphertext);
-        //        UNSAFE_TRACEDUMP(.Debug, "recovered plaintext0", .{}, &block0_recovered_plaintext);
-
-        try std.testing.expect(std.mem.eql(u8, &block0_plaintext, &block0_recovered_plaintext));
+        try std.testing.expectEqualSlices(u8, &block0_plaintext, &block0_recovered_plaintext);
 
         var block1_recovered_plaintext: [AesCtrT.block_size]u8 = undefined;
         try aesctx_dec.encrypt(&block1_ciphertext, &block1_recovered_plaintext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext1", .{}, &block1_ciphertext);
-        //        UNSAFE_TRACEDUMP(.Debug, "recovered plaintext1", .{}, &block1_recovered_plaintext);
-
-        try std.testing.expect(std.mem.eql(u8, &block1_plaintext, &block1_recovered_plaintext));
+        try std.testing.expectEqualSlices(u8, &block1_plaintext, &block1_recovered_plaintext);
     }
 }
 
@@ -345,18 +317,12 @@ test "aesctr-singleblock-normal" {
         var block_ciphertext: [AesCtrT.block_size]u8 = undefined;
         try aesctx_enc.encrypt(&block_plaintext, &block_ciphertext);
 
-        //    UNSAFE_TRACEDUMP(.Debug, "plaintext", .{}, &block_plaintext);
-        //    UNSAFE_TRACEDUMP(.Debug, "ciphertext", .{}, &block_ciphertext);
-
         var aesctx_dec = AesCtrT.init(iv, key);
         defer aesctx_dec.clear();
         var block_recovered_plaintext: [AesCtrT.block_size]u8 = undefined;
         try aesctx_dec.encrypt(&block_ciphertext, &block_recovered_plaintext);
 
-        //    UNSAFE_TRACEDUMP(.Debug, "ciphertext", .{}, &block_ciphertext);
-        //    UNSAFE_TRACEDUMP(.Debug, "recovered plaintext", .{}, &block_recovered_plaintext);
-
-        try std.testing.expect(std.mem.eql(u8, &block_plaintext, &block_recovered_plaintext));
+        try std.testing.expectEqualSlices(u8, &block_plaintext, &block_recovered_plaintext);
     }
 }
 
@@ -372,18 +338,12 @@ test "aesctr-doubleblock-normal" {
         var ciphertext: [AesCtrT.block_size * 2]u8 = undefined;
         try aesctx_enc.encrypt(&plaintext, &ciphertext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "plaintext", .{}, &plaintext);
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext", .{}, &ciphertext);
-
         var aesctx_dec = AesCtrT.init(iv, key);
         defer aesctx_dec.clear();
         var recovered_plaintext: [AesCtrT.block_size * 2]u8 = undefined;
         try aesctx_dec.encrypt(&ciphertext, &recovered_plaintext);
 
-        //        UNSAFE_TRACEDUMP(.Debug, "ciphertext", .{}, &ciphertext);
-        //        UNSAFE_TRACEDUMP(.Debug, "recovered plaintext", .{}, &recovered_plaintext);
-
-        try std.testing.expect(std.mem.eql(u8, &plaintext, &recovered_plaintext));
+        try std.testing.expectEqualSlices(u8, &plaintext, &recovered_plaintext);
     }
 }
 

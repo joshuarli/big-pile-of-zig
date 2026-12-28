@@ -1399,7 +1399,7 @@ pub const Session = struct {
     // special case as we write direct to stream before entering binary pkt mode
     pub fn writeProtocolVersion(self: *Self, buf: []u8) []const u8 {
         const server_version = self.server_version.?;
-        const vers = std.fmt.bufPrint(buf, "{s}\r\n", .{server_version}) catch unreachable;
+        const vers = std.mem.print(buf, "{s}\r\n", .{server_version}) catch unreachable;
         TRACE(.Debug, "TX: version '{s}'", .{server_version});
         self.kex_hash_order = self.kex_hash_order.check(.V_S);
         self.kex_hasher.writeU32LenString(server_version);
@@ -3918,8 +3918,8 @@ test "server pending inbound open refuses peer messages regardless of outbound m
             try std.testing.expectEqual(@as(usize, 0), chan.write_buf_nbytes);
             try std.testing.expectEqual(@as(usize, 0), chan.tx_in_flight_len);
             try std.testing.expect(m.session.active_channel_id == null);
-            try std.testing.expect(std.meta.eql(write_state, m.iostate_wr));
-            try std.testing.expect(std.meta.eql(read_state, m.iostate_rd));
+            try std.testing.expectEqual(write_state, m.iostate_wr);
+            try std.testing.expectEqual(read_state, m.iostate_rd);
             const expected_io_state = switch (message) {
                 .shell, .unknown_request => Protocol.IoSessionState.ReadPktHdr,
                 else => io_state,
@@ -3948,7 +3948,7 @@ test "server pending inbound decision idles and defers acceptance or rejection d
             try m.session.advanceChannel(&m, &m.session.keydata.s2c);
             try std.testing.expectEqual(ChannelState.OpenPending, chan.state);
             try std.testing.expectEqual(Protocol.IoSessionState.ReadPktHdr, m.session.ioSessionState);
-            try std.testing.expect(std.meta.eql(write_state, m.iostate_wr));
+            try std.testing.expectEqual(write_state, m.iostate_wr);
 
             m.session.session_id_established = true;
             m.session.is_rekeying = true;
@@ -4017,8 +4017,8 @@ test "server accept and reject cannot decide an outbound agent Open channel" {
         try std.testing.expectEqual(active_channel_id, m.session.active_channel_id);
         try std.testing.expectEqual(session_state, m.session.sessionState);
         try std.testing.expectEqual(io_state, m.session.ioSessionState);
-        try std.testing.expect(std.meta.eql(write_state, m.iostate_wr));
-        try std.testing.expect(std.meta.eql(read_state, m.iostate_rd));
+        try std.testing.expectEqual(write_state, m.iostate_wr);
+        try std.testing.expectEqual(read_state, m.iostate_rd);
 
         try m.advance();
         try std.testing.expectEqual(ChannelState.OpenSent, chan.state);
@@ -4045,7 +4045,7 @@ test "server rejected inbound open during rekey rejects confirmation" {
         deliverServerChannelOpenConfirmationForTest(&m, channel_id, 89),
     );
     try std.testing.expectEqual(ChannelState.OpenFailureWrite, chan.state);
-    try std.testing.expect(std.meta.eql(m.iostate_wr, .Idle));
+    try std.testing.expectEqual(@as(@TypeOf(m.iostate_wr), .Idle), m.iostate_wr);
 
     m.session.is_rekeying = false;
     m.session.rekey_resume_state = null;
@@ -4078,7 +4078,7 @@ test "server rejected inbound open during rekey rejects close and data" {
         IoError.UnexpectedResponse,
         deliverServerChannelDataForTest(&m, channel_id, "revive"),
     );
-    try std.testing.expect(std.meta.eql(m.iostate_wr, .Idle));
+    try std.testing.expectEqual(@as(@TypeOf(m.iostate_wr), .Idle), m.iostate_wr);
 }
 
 test "server accepts channel data after local close is sent" {

@@ -209,7 +209,7 @@ pub fn endpointName(out: []u8, host: []const u8, port: u16) error{ InvalidEndpoi
         if (host.len > out.len) return error.EndpointTooLong;
         @memcpy(out[0..host.len], host);
         break :blk out[0..host.len];
-    } else std.fmt.bufPrint(out, "[{s}]:{d}", .{ host, port }) catch return error.EndpointTooLong;
+    } else std.mem.print(out, "[{s}]:{d}", .{ host, port }) catch return error.EndpointTooLong;
     for (written) |*byte| byte.* = std.ascii.toLower(byte.*);
     return written;
 }
@@ -354,7 +354,7 @@ fn labelBlob(out: *[max_key_bytes]u8, label: u8) []const u8 {
 fn lineFor(buffer: []u8, hosts: []const u8, blob: []const u8) ![]const u8 {
     var encoded: [max_key_bytes * 2]u8 = undefined;
     const text = std.base64.standard.Encoder.encode(&encoded, blob);
-    return std.fmt.bufPrint(buffer, "{s} ssh-ed25519 {s}\n", .{ hosts, text });
+    return std.mem.print(buffer, "{s} ssh-ed25519 {s}\n", .{ hosts, text });
 }
 
 test "xsh known_hosts.rs::a_listed_key_is_trusted_for_its_host_only" {
@@ -432,7 +432,7 @@ test "xsh known_hosts.rs::comments_and_blank_lines_are_ignored" {
     const blob = sampleBlob(&blob_storage);
     var buffer: [max_line_bytes]u8 = undefined;
     const entry = std.mem.trimEnd(u8, try lineFor(&buffer, "web.example", blob), "\n");
-    const text = try std.fmt.allocPrint(std.testing.allocator, "# trusted\n\n{s}   \n", .{entry});
+    const text = try std.testing.allocator.print("# trusted\n\n{s}   \n", .{entry});
     defer std.testing.allocator.free(text);
     const hosts = try KnownHosts.parse(text);
     try std.testing.expectEqual(Decision.trusted, try hosts.judge("web.example", 22, blob));
@@ -454,8 +454,7 @@ test "xsh known_hosts.rs::malformed_trust_material_fails_closed" {
     const blob = sampleBlob(&blob_storage);
     var encoded_buffer: [max_key_bytes * 2]u8 = undefined;
     const encoded = std.base64.standard.Encoder.encode(&encoded_buffer, blob);
-    const mismatch = try std.fmt.allocPrint(
-        std.testing.allocator,
+    const mismatch = try std.testing.allocator.print(
         "web.example ssh-rsa {s}\n",
         .{encoded},
     );
@@ -482,7 +481,7 @@ test "over-bound patterns and key blobs get named refusals" {
     var hosts_buf: [max_line_bytes]u8 = undefined;
     var at: usize = 0;
     for (0..max_patterns + 1) |index| {
-        const piece = try std.fmt.bufPrint(hosts_buf[at..], "{s}h{d}", .{ if (index == 0) "" else ",", index });
+        const piece = try std.mem.print(hosts_buf[at..], "{s}h{d}", .{ if (index == 0) "" else ",", index });
         at += piece.len;
     }
     const many_patterns = try lineFor(&buffer, hosts_buf[0..at], blob);
@@ -497,8 +496,7 @@ test "over-bound patterns and key blobs get named refusals" {
     var encoded: [max_key_bytes * 2]u8 = undefined;
     var big_blob: [max_key_bytes + 1]u8 = undefined;
     @memset(&big_blob, 0);
-    const oversized = try std.fmt.allocPrint(
-        std.testing.allocator,
+    const oversized = try std.testing.allocator.print(
         "example.com ssh-ed25519 {s}\n",
         .{std.base64.standard.Encoder.encode(&encoded, &big_blob)},
     );
@@ -563,13 +561,13 @@ test "file admission reads an explicit known_hosts path and rejects a directory"
     var buffer: [max_line_bytes]u8 = undefined;
     const text = try lineFor(&buffer, "web.example", blob);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "known_hosts", .data = text });
-    const path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "known_hosts" });
+    const path = try std.Io.Dir.path.join(std.testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "known_hosts" });
     defer std.testing.allocator.free(path);
     var hosts = try KnownHosts.load(std.testing.allocator, std.testing.io, path);
     defer hosts.deinit(std.testing.allocator);
     try std.testing.expectEqual(Decision.trusted, try hosts.judge("web.example", 22, blob));
 
-    const dir_path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path });
+    const dir_path = try std.Io.Dir.path.join(std.testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path });
     defer std.testing.allocator.free(dir_path);
     try std.testing.expectError(error.NotRegularFile, KnownHosts.load(std.testing.allocator, std.testing.io, dir_path));
 }
@@ -578,7 +576,7 @@ test "file admission releases its allocation when the allocator fails" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "known_hosts", .data = "" });
-    const path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "known_hosts" });
+    const path = try std.Io.Dir.path.join(std.testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "known_hosts" });
     defer std.testing.allocator.free(path);
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
     try std.testing.expectError(
