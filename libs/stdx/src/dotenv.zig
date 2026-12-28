@@ -287,10 +287,8 @@ const Parser = struct {
     source: []const u8,
     pos: usize,
     line: u32,
-    entries: []Entry,
-    count: usize,
-    scratch: []u8,
-    written: usize,
+    entries: std.ArrayList(Entry),
+    scratch: std.ArrayList(u8),
     /// The caller's struct, or null when the caller asked for no position.
     diagnostics: ?*Diagnostics,
 
@@ -304,17 +302,15 @@ const Parser = struct {
             .source = source,
             .pos = if (mem.startsWith(u8, source, bom)) bom.len else 0,
             .line = 1,
-            .entries = entries,
-            .count = 0,
-            .scratch = scratch,
-            .written = 0,
+            .entries = .initBuffer(entries),
+            .scratch = .initBuffer(scratch),
             .diagnostics = diagnostics,
         };
     }
 
     fn run(self: *Parser) Error!Doc {
         while (self.pos < self.source.len) try self.statement();
-        return .{ .entries = self.entries[0..self.count], .dialect = .strict };
+        return .{ .entries = self.entries.items, .dialect = .strict };
     }
 
     /// One line: blank, a comment, or an assignment.
@@ -338,12 +334,12 @@ const Parser = struct {
         self.pos = equals_pos + 1;
         self.skipBlanks();
         const value = try self.parseValue();
-        try self.append(.{
+        self.entries.appendBounded(.{
             .key = key,
             .value = value.bytes,
             .line = entry_line,
             .quote = value.quote,
-        }, key_start);
+        }) catch return self.fail(error.EntriesFull, key_start);
         self.endLine();
     }
 
@@ -402,7 +398,7 @@ const Parser = struct {
             const byte = self.source[i];
             if (byte == '"') {
                 const value = if (value_start) |start|
-                    self.scratch[start..self.written]
+                    self.scratch.items[start..]
                 else
                     self.source[open + 1 .. i];
                 self.line += @intCast(mem.count(u8, self.source[open + 1 .. i], "\n"));
@@ -422,7 +418,7 @@ const Parser = struct {
                     else => return self.fail(error.InvalidEscape, i),
                 };
                 if (value_start == null) {
-                    value_start = self.written;
+                    value_start = self.scratch.items.len;
                     try self.pushSlice(self.source[open + 1 .. i], i);
                 }
                 try self.push(decoded, i);
@@ -449,23 +445,11 @@ const Parser = struct {
     }
 
     fn push(self: *Parser, byte: u8, origin: usize) Error!void {
-        if (self.written == self.scratch.len) return self.fail(error.ScratchFull, origin);
-        self.scratch[self.written] = byte;
-        self.written += 1;
+        self.scratch.appendBounded(byte) catch return self.fail(error.ScratchFull, origin);
     }
 
     fn pushSlice(self: *Parser, bytes: []const u8, origin: usize) Error!void {
-        if (bytes.len > self.scratch.len - self.written) {
-            return self.fail(error.ScratchFull, origin);
-        }
-        @memcpy(self.scratch[self.written..][0..bytes.len], bytes);
-        self.written += bytes.len;
-    }
-
-    fn append(self: *Parser, entry: Entry, origin: usize) Error!void {
-        if (self.count == self.entries.len) return self.fail(error.EntriesFull, origin);
-        self.entries[self.count] = entry;
-        self.count += 1;
+        self.scratch.appendSliceBounded(bytes) catch return self.fail(error.ScratchFull, origin);
     }
 
     /// `export` followed by a blank is a prefix; anything else is the start
@@ -589,18 +573,17 @@ pub const ParseExpandedError = Error || ExpandError;
 /// `parseExpanded` composes the two.
 pub fn expand(doc: *Doc, scratch: []u8, environment: anytype) ExpandError!void {
     if (doc.dialect != .ruby) return error.WrongDialect;
-    var writer: Expansion = .{ .scratch = scratch, .written = 0 };
+    var writer: Expansion = .{ .bytes = .initBuffer(scratch) };
     for (doc.entries, 0..) |*entry, i| {
         if (entry.quote == .single or entry.value.len <= 1) continue;
         if (mem.findScalar(u8, entry.value, '$') == null) continue;
-        const start = writer.written;
+        const start = writer.bytes.items.len;
         expandValue(entry.value, doc.entries[0..i], &writer, environment) catch |problem| {
-            writer.written = start;
             return switch (problem) {
                 error.NoSpaceLeft => error.ScratchFull,
             };
         };
-        entry.value = scratch[start..writer.written];
+        entry.value = writer.bytes.items[start..];
     }
 }
 
@@ -628,19 +611,14 @@ pub fn parseExpanded(
 /// reports a full buffer as the `expand` module does, and `expand` maps that
 /// to `error.ScratchFull`, which is this module's own name for it.
 const Expansion = struct {
-    scratch: []u8,
-    written: usize,
+    bytes: std.ArrayList(u8),
 
     pub fn push(self: *Expansion, byte: u8) shell.expand.Error!void {
-        if (self.written == self.scratch.len) return error.NoSpaceLeft;
-        self.scratch[self.written] = byte;
-        self.written += 1;
+        self.bytes.appendBounded(byte) catch return error.NoSpaceLeft;
     }
 
     pub fn pushSlice(self: *Expansion, bytes: []const u8) shell.expand.Error!void {
-        if (bytes.len > self.scratch.len - self.written) return error.NoSpaceLeft;
-        @memcpy(self.scratch[self.written..][0..bytes.len], bytes);
-        self.written += bytes.len;
+        self.bytes.appendSliceBounded(bytes) catch return error.NoSpaceLeft;
     }
 };
 
@@ -704,10 +682,8 @@ const RubyParser = struct {
     source: []const u8,
     pos: usize,
     line: u32,
-    entries: []Entry,
-    count: usize,
-    scratch: []u8,
-    written: usize,
+    entries: std.ArrayList(Entry),
+    scratch: std.ArrayList(u8),
     diagnostics: ?*Diagnostics,
 
     fn init(
@@ -720,10 +696,8 @@ const RubyParser = struct {
             .source = source,
             .pos = 0,
             .line = 1,
-            .entries = entries,
-            .count = 0,
-            .scratch = scratch,
-            .written = 0,
+            .entries = .initBuffer(entries),
+            .scratch = .initBuffer(scratch),
             .diagnostics = diagnostics,
         };
     }
@@ -745,7 +719,7 @@ const RubyParser = struct {
                     .quote = opening.quote,
                     .line = current.number,
                     .start = current.start,
-                    .scratch = self.written,
+                    .scratch = self.scratch.items.len,
                     .opening_column = opening.column,
                 };
                 try multi.append(self, current);
@@ -772,7 +746,7 @@ const RubyParser = struct {
                 multi.opening_column,
             );
         }
-        return .{ .entries = self.entries[0..self.count], .dialect = .ruby };
+        return .{ .entries = self.entries.items, .dialect = .ruby };
     }
 
     /// Split at each run of `\r` and `\n`, like direnv's `[\r\n]+`.
@@ -828,18 +802,16 @@ const RubyParser = struct {
             value = try self.decodeDouble(raw[1 .. raw.len - 1], line, origin, column);
             quote = .double;
         }
-        if (self.count == self.entries.len) {
-            const origin = if (exact) base + assignment.key_offset else base;
-            const column: u32 = if (exact) @intCast(assignment.key_offset + 1) else 1;
-            return self.failAt(error.EntriesFull, origin, line, column);
-        }
-        self.entries[self.count] = .{
+        self.entries.appendBounded(.{
             .key = assignment.key,
             .value = value,
             .line = line,
             .quote = quote,
+        }) catch {
+            const origin = if (exact) base + assignment.key_offset else base;
+            const column: u32 = if (exact) @intCast(assignment.key_offset + 1) else 1;
+            return self.failAt(error.EntriesFull, origin, line, column);
         };
-        self.count += 1;
     }
 
     /// Direnv's double-quote decode: `\n` and `\r` first, then drop a backslash
@@ -853,8 +825,8 @@ const RubyParser = struct {
         column: u32,
     ) Error![]const u8 {
         if (mem.findScalar(u8, inner, '\\') == null) return inner;
-        const start = self.written;
-        if (inner.len > self.scratch.len - start) {
+        const dest = self.scratch.unusedCapacitySlice();
+        if (inner.len > dest.len) {
             return self.failAt(error.ScratchFull, origin, line, column);
         }
         var out: usize = 0;
@@ -863,13 +835,13 @@ const RubyParser = struct {
             if (inner[i] == '\\' and i + 1 < inner.len) {
                 switch (inner[i + 1]) {
                     'n' => {
-                        self.scratch[start + out] = '\n';
+                        dest[out] = '\n';
                         out += 1;
                         i += 2;
                         continue;
                     },
                     'r' => {
-                        self.scratch[start + out] = '\r';
+                        dest[out] = '\r';
                         out += 1;
                         i += 2;
                         continue;
@@ -877,50 +849,22 @@ const RubyParser = struct {
                     else => {},
                 }
             }
-            self.scratch[start + out] = inner[i];
+            dest[out] = inner[i];
             out += 1;
             i += 1;
         }
         var read: usize = 0;
         var write: usize = 0;
         while (read < out) {
-            const drop = self.scratch[start + read] == '\\' and
-                read + 1 < out and self.scratch[start + read + 1] != '$';
+            const drop = dest[read] == '\\' and
+                read + 1 < out and dest[read + 1] != '$';
             if (drop) read += 1;
-            self.scratch[start + write] = self.scratch[start + read];
+            dest[write] = dest[read];
             write += 1;
             read += 1;
         }
-        self.written = start + write;
-        return self.scratch[start..self.written];
-    }
-
-    fn pushScratch(
-        self: *RubyParser,
-        byte: u8,
-        origin: usize,
-        line: u32,
-        column: u32,
-    ) Error!void {
-        if (self.written == self.scratch.len) {
-            return self.failAt(error.ScratchFull, origin, line, column);
-        }
-        self.scratch[self.written] = byte;
-        self.written += 1;
-    }
-
-    fn pushScratchSlice(
-        self: *RubyParser,
-        bytes: []const u8,
-        origin: usize,
-        line: u32,
-        column: u32,
-    ) Error!void {
-        if (bytes.len > self.scratch.len - self.written) {
-            return self.failAt(error.ScratchFull, origin, line, column);
-        }
-        @memcpy(self.scratch[self.written..][0..bytes.len], bytes);
-        self.written += bytes.len;
+        self.scratch.items.len += write;
+        return dest[0..write];
     }
 
     fn failAt(
@@ -961,10 +905,12 @@ const Multiline = struct {
     opening_column: u32,
 
     fn append(self: *Multiline, parser: *RubyParser, current: Line) Error!void {
-        if (parser.written != self.scratch) {
-            try parser.pushScratch('\n', current.start, current.number, 1);
+        if (parser.scratch.items.len != self.scratch) {
+            parser.scratch.appendBounded('\n') catch
+                return parser.failAt(error.ScratchFull, current.start, current.number, 1);
         }
-        try parser.pushScratchSlice(current.text, current.start, current.number, 1);
+        parser.scratch.appendSliceBounded(current.text) catch
+            return parser.failAt(error.ScratchFull, current.start, current.number, 1);
     }
 
     fn closes(self: *const Multiline, text: []const u8) bool {
@@ -973,13 +919,13 @@ const Multiline = struct {
     }
 
     fn finish(self: *Multiline, parser: *RubyParser) Error!void {
-        const combined = parser.scratch[self.scratch..parser.written];
+        const combined = parser.scratch.items[self.scratch..];
         const match = matchRubyLine(combined) orelse {
-            parser.written = self.scratch;
+            parser.scratch.items.len = self.scratch;
             return;
         };
         switch (match) {
-            .ignored => parser.written = self.scratch,
+            .ignored => parser.scratch.items.len = self.scratch,
             .assignment => |assignment| try parser.appendRuby(
                 assignment,
                 self.line,
@@ -1557,6 +1503,10 @@ test "caller capacity" {
 
     var none: [0]u8 = undefined;
     _ = try expectFailure("A=\"\\n\\t\"", &entries, &none, error.ScratchFull);
+    var too_small = [_]u8{ 0xa5, 0x5a };
+    const overflow = try expectFailure("A=\"abc\\n\"", &entries, &too_small, error.ScratchFull);
+    try testing.expectEqual(@as(usize, 6), overflow.offset);
+    try testing.expectEqualSlices(u8, &.{ 0xa5, 0x5a }, &too_small);
     // A source with no escape needs no scratch at all.
     const plain = try expectDoc("A=\"plain\"", &entries, &none);
     try testing.expectEqualStrings("plain", plain.get("A").?);
@@ -2217,6 +2167,13 @@ test "ruby dialect: caller capacity" {
         .diagnostics = &diagnostics,
     }));
     try testing.expectEqual(@as(u32, 1), diagnostics.line);
+
+    var too_small = [_]u8{ 0xa5, 0x5a };
+    try testing.expectError(error.ScratchFull, parse("A=\"x\\n\"\n", &many, &too_small, .{
+        .dialect = .ruby,
+        .diagnostics = &diagnostics,
+    }));
+    try testing.expectEqualSlices(u8, &.{ 0xa5, 0x5a }, &too_small);
 
     // A double-quoted value with no escape stays a slice of the source.
     const plain = try parse("A=\"plain\"\n", &many, &none, .{ .dialect = .ruby });

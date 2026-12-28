@@ -71,12 +71,7 @@ pub fn v7() Uuid {
     var u: Uuid = undefined;
     random.fill(&u.bytes);
     const ms: u64 = @intCast(time.now(.real).toMilliseconds());
-    u.bytes[0] = @truncate(ms >> 40);
-    u.bytes[1] = @truncate(ms >> 32);
-    u.bytes[2] = @truncate(ms >> 24);
-    u.bytes[3] = @truncate(ms >> 16);
-    u.bytes[4] = @truncate(ms >> 8);
-    u.bytes[5] = @truncate(ms);
+    mem.writeInt(u48, u.bytes[0..6], @truncate(ms), .big);
     u.bytes[6] = (u.bytes[6] & 0x0f) | 0x70;
     u.bytes[8] = (u.bytes[8] & 0x3f) | 0x80;
     return u;
@@ -91,13 +86,11 @@ pub fn parse(s: []const u8) ParseError!Uuid {
     var u: Uuid = undefined;
     var out: usize = 0;
     for ([_][]const u8{ s[0..8], s[9..13], s[14..18], s[19..23], s[24..36] }) |group| {
-        var i: usize = 0;
-        while (i < group.len) : (i += 2) {
-            const hi = fmt.charToDigit(group[i], 16) catch return error.InvalidCharacter;
-            const lo = fmt.charToDigit(group[i + 1], 16) catch return error.InvalidCharacter;
-            u.bytes[out] = (@as(u8, hi) << 4) | lo;
-            out += 1;
-        }
+        const bytes = fmt.hexToBytes(u.bytes[out..], group) catch |err| switch (err) {
+            error.InvalidCharacter => return error.InvalidCharacter,
+            error.InvalidLength, error.NoSpaceLeft => unreachable, // group widths are fixed
+        };
+        out += bytes.len;
     }
     return u;
 }

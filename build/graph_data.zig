@@ -63,7 +63,7 @@ pub const edges = [_]Edge{
     .{ .name = "zigdoc", .deps = &.{"ziglint"} },
     .{ .name = "zzdoc", .deps = &.{"datetime"} },
     .{ .name = "zxsh", .deps = &.{ "archive", "compress", "cpio", "csv", "datetime", "http", "ini", "json", "net", "patch", "posix-regex", "process", "regex", "rootfs", "sqlite", "ssh", "stdx", "sys", "text", "tls", "toml", "trust", "walk", "yaml", "zio" } },
-    .{ .name = "docgen", .deps = &.{"cli", "stdx", "testingx"} },
+    .{ .name = "docgen", .deps = &.{"cli", "testingx"} },
 };
 
 pub const third_party = [_][]const u8{ "zio", "ucd", "sqlite3" };
