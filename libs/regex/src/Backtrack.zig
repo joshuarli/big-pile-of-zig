@@ -270,8 +270,36 @@ fn scalarAt(haystack: []const u8, at: usize) Scalar {
     const lossy: Scalar = .{ .value = 0xfffd, .len = 1 };
     const len = std.unicode.utf8ByteSequenceLength(first) catch return lossy;
     if (at + len > haystack.len) return lossy;
-    const value = std.unicode.utf8Decode(haystack[at..][0..len]) catch return lossy;
+    // The first byte has already selected (and the bounds check admitted)
+    // exactly one of the length-specific decoders.
+    const bytes = haystack[at..];
+    const value = switch (len) {
+        2 => std.unicode.utf8Decode2(bytes[0..2].*) catch return lossy,
+        3 => std.unicode.utf8Decode3(bytes[0..3].*) catch return lossy,
+        4 => std.unicode.utf8Decode4(bytes[0..4].*) catch return lossy,
+        else => unreachable,
+    };
     return .{ .value = value, .len = len };
+}
+
+test "scalar decoding preserves valid widths and one-byte lossy progress" {
+    try std.testing.expectEqual(Scalar{ .value = 'x', .len = 1 }, scalarAt("x", 0));
+    try std.testing.expectEqual(Scalar{ .value = 0xa2, .len = 2 }, scalarAt("\xc2\xa2", 0));
+    try std.testing.expectEqual(Scalar{ .value = 0x20ac, .len = 3 }, scalarAt("\xe2\x82\xac", 0));
+    try std.testing.expectEqual(Scalar{ .value = 0x1f600, .len = 4 }, scalarAt("\xf0\x9f\x98\x80", 0));
+    try std.testing.expectEqual(Scalar{ .value = 0xa2, .len = 2 }, scalarAt("x\xc2\xa2", 1));
+    try std.testing.expectEqual(Scalar{ .value = 0xfffd, .len = 0 }, scalarAt("x", 1));
+
+    const lossy: Scalar = .{ .value = 0xfffd, .len = 1 };
+    for ([_][]const u8{
+        "\x80", // invalid start
+        "\xc2A", // non-continuation
+        "\xc0\x80", // overlong
+        "\xed\xa0\x80", // surrogate
+        "\xf4\x90\x80\x80", // too large
+        "\xe2\x82", // truncated
+    }) |bytes| try std.testing.expectEqual(lossy, scalarAt(bytes, 0));
+    try std.testing.expectEqual(lossy, scalarAt("\xc2\xa2", 1));
 }
 
 const kept_frames = 1 << 12;
