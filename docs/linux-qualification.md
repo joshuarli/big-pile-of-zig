@@ -108,10 +108,42 @@ container.
 
 The qualification image is rebuilt when the Dockerfile or its copied inputs
 change; otherwise the Actions cache supplies the image. The key has no fallback
-key, so a changed owned input cannot silently reuse a stale image. Alpine
-package repository contents are an external input not represented by the key;
-changing the Dockerfile is the deliberate refresh path. Each shard log records
-the loaded image ID, so runs with different image content are not treated as
+key. The Dockerfile contains every external APK archive's exact SHA-256 and
+architecture, including the dependency closure, so the existing cache key
+includes the lock itself. Image bases and non-APK downloads remain digest- or
+checksum-pinned. An unavailable or changed archive fails the build rather than
+allowing a repository to choose another version.
+
+The initial package lock is derived from the two existing digest-pinned fleet
+Alpine 3.24.2 image databases (29 packages each) and the official Alpine v3.24
+main/community indexes read on December 28, 2026 UTC. The original apk-tools
+3.0.8 resolver, using the image's trusted keys and checksum-verified local
+indexes, selected the same 41 additions on AMD64 and ARM64. They include the
+util-linux split packages selected by `install_if`, not just the util-linux
+metapackage. The digest-pinned AMD64 musl-toolchain database selected
+pkgconf 2.5.1-r0 and zlib-dev/zlib-static 1.4-r0, with no upgrades or removals.
+The ARM64 toolchain manifest is present, but its package-database layer was
+unavailable to the metadata-only check (HTTP 404); the actual ARM64 build must
+confirm the same transaction.
+
+A second network-disabled resolver check using all 86 individually signature-
+verified APK archives reproduced the exact selected 41 additions on both
+qualification architectures and the three AMD64 build additions. Withholding
+libsodium failed to satisfy minisign instead of reaching a repository. Offline
+runtime removal selected the same 13 removals on each architecture. The 82
+existing archive checksums match Stuff's append-only mirror manifest
+at `1381fe95b824b2209c8f01868c1e52048cdee31c`; the two remaining packages,
+libsodium and minisign, each have an independently checked official archive for
+both architectures. Prefer the existing content-addressed mirror; where it
+does not yet serve an archive, the exact versioned official URL and checksum
+remain locked. The image installer runs without network, repositories, or
+package cache, requires trusted signatures, and compares the installed
+package set against the original base set plus every locked archive. The
+runtime peer package removal likewise runs offline. A clean rebuild must pass
+this check and all unchanged native qualification profiles on each architecture.
+The previous cold-image logs did not retain package inventories, so this
+metadata-only comparison is not a claim of bit-identical historical images.
+Each shard log records the loaded image ID; different image content is not
 interchangeable.
 
 `tests/gates/linux/check_record.py` requires each shard record's revision to
