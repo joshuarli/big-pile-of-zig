@@ -73,3 +73,31 @@ client cases and verdicts remain unchanged; image reuse does not alter
 accounts, server arguments or tests. If both arms fail identically on the
 same image, the supplemental fixture remains explicitly failed and separate
 from native package/M4 qualification. No Docker peer or rekey pass claim.
+
+## Same-image baseline reproduction: confirmed
+
+[Run 52239342096](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52239342096),
+job 161544983245, exact staged workflow
+`76fde8accc4c2f1db85cfa73bdb241c41e153f0f`. The
+[result ZIP](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52239342096/artifacts/18026813237)
+is 6528 bytes, SHA-256
+`772aeab0ae9f909449e82bf10e1ee411878090e1a84703a3772cc5db318b9b6e`;
+downloaded and verified independently. The candidate explicitly reused the
+baseline-built image. All four actual ID receipts (pre-run and daemon
+container image, both arms) equal
+`sha256:c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588`.
+
+Both baseline and candidate exit1, pass6/fail3/skip0; all nine parsed case
+records equal, including identical three AccessDenied Dropbear failures
+and passing host-key rejection. Both root account password-field
+classifications are locked, and both server logs record startup, one
+child connection, and exit before auth normally. Account state was not
+changed, and no causal assertion about account lock is established.
+The workflow correctly exits failed after reporting `same-verdicts True`,
+not after the image-identity check. Native SSH unit/parser/local-peer
+and native M4 pass receipts from the earlier exact candidate run remain
+valid. The supplemental Dropbear fixture's failure demonstrably predates
+the candidate, and rekey remains **not executed**. A separate fixture
+diagnostic/repair is needed before any supplemental Dropbear qualification
+claim. The source debt merge decision belongs to the coordinator; no
+existing SSH security, admission, peer or rekey test verdict is weakened.
