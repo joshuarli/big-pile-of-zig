@@ -147,3 +147,75 @@ fn visit(arena: std.mem.Allocator, value: anytype, nodes: []?*const ast.Expr, lo
     }
 }
 
+
+test "written structural grep reproduces pinned reference line and rewritten-byte oracles" {
+    // Source and expected results are extracted from the archived actual
+    // b293/6aa5 report. The two references agree on all 68 paired operations.
+    const testing = std.testing;
+    const Case = struct {
+        name: []const u8,
+        source: []const u8,
+        query: []const u8,
+        replacement: ?[]const u8 = null,
+        after: ?[]const u8 = null,
+        lines: []const usize,
+        invalid: bool = false,
+    };
+    const cases = [_]Case{
+        .{ .name = "guard-index", .source = "let a = value?[0]\nlet b = value[0]\n", .query = "EXPR?[0]", .lines = &.{ 1 }, .replacement = "EXPR?[1]", .after = "let a = EXPR?[1]\nlet b = value[0]\n" },
+        .{ .name = "plain-index", .source = "let a = value?[0]\nlet b = value[0]\n", .query = "EXPR[0]", .lines = &.{ 2 }, .replacement = "EXPR[1]", .after = "let a = value?[0]\nlet b = EXPR[1]\n" },
+        .{ .name = "guard-slice", .source = "let a = value?[1..]\nlet b = value[1..]\nlet c = value?[1..2]\n", .query = "EXPR?[1..]", .lines = &.{ 1 }, .replacement = "EXPR?[2..]", .after = "let a = EXPR?[2..]\nlet b = value[1..]\nlet c = value?[1..2]\n" },
+        .{ .name = "guard-method", .source = "let a = value?.trim()\nlet b = value.trim()\n", .query = "EXPR?.trim()", .lines = &.{ 1 }, .replacement = "EXPR?.upper()", .after = "let a = value?.upper()\nlet b = value.trim()\n" },
+        .{ .name = "list-splice", .source = "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n", .query = "[@EXPR]", .lines = &.{ 3 }, .replacement = "[@f(EXPR)]", .after = "let source = [1]\nlet nested = [source]\nlet spliced = [@f(EXPR)]\n" },
+        .{ .name = "list-plain", .source = "let source = [1]\nlet nested = [source]\nlet spliced = [@source]\n", .query = "[EXPR]", .lines = &.{ 1, 2 } },
+        .{ .name = "named-record", .source = "let row = {gnu: 1, null: 2, true: 3}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n", .query = "{gnu: FIRST, null: SECOND, true: THIRD}", .lines = &.{ 1 }, .replacement = "{true: THIRD, null: SECOND, gnu: FIRST}", .after = "let row = {true: 3, null: 2, gnu: 1}\nlet words = set.from([true, false])\nprint $row.null ${words.len()}\n" },
+        .{ .name = "map-computed", .source = "let key = \"one\"\nlet dynamic = {[key]: 1}\nlet fixed = {key: 1}\n", .query = "{[KEY]: VALUE}", .lines = &.{ 2 }, .replacement = "{[KEY]: VALUE, [\"two\"]: 2}", .after = "let key = \"one\"\nlet dynamic = {[key]: 1, [\"two\"]: 2}\nlet fixed = {key: 1}\n" },
+        .{ .name = "typed-map", .source = "var entries: Map[Int, Str] = {[20]: \"twenty\", [3]: \"three\"}\n", .query = "{[KEY]: VALUE, [OTHER]: REST}", .lines = &.{ 1 }, .replacement = "{[OTHER]: REST, [KEY]: VALUE}", .after = "var entries: Map[Int, Str] = {[3]: \"three\", [20]: \"twenty\"}\n" },
+        .{ .name = "map-mixed", .source = "let key = \"one\"\nlet dynamic = {[key]: 1, fixed: 2}\nlet fixed = {key: 1, fixed: 2}\n", .query = "{[KEY]: VALUE, fixed: OTHER}", .lines = &.{ 2 }, .replacement = "{fixed: OTHER, [KEY]: VALUE}", .after = "let key = \"one\"\nlet dynamic = {fixed: 2, [key]: 1}\nlet fixed = {key: 1, fixed: 2}\n" },
+        .{ .name = "record-update", .source = "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: 2}\nlet literal = {\"build.jobs\": 2}\n", .query = "{...BASE, build.jobs: VALUE}", .lines = &.{ 2 }, .replacement = "{...BASE, build.jobs: changed(VALUE)}", .after = "let base = {build: {jobs: 1}}\nlet next = {...base, build.jobs: changed(2)}\nlet literal = {\"build.jobs\": 2}\n" },
+        .{ .name = "record-pun", .source = "let key = 1\nlet a = {key}\nlet b = {key: key}\n", .query = "{key}", .lines = &.{ 2 } },
+        .{ .name = "record-colon-pun", .source = "let key = 1\nlet a = {key:}\nlet b = {key: key}\n", .query = "{key:}", .lines = &.{  }, .invalid = true },
+        .{ .name = "named-spread", .source = "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n", .query = "f(...EXPR)", .lines = &.{ 2 }, .replacement = "g(...EXPR)", .after = "let options = {first: 1}\ng(...options)\nf(@options)\nf(options)\nf(first: options)\n" },
+        .{ .name = "pos-spread", .source = "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n", .query = "f(@EXPR)", .lines = &.{ 3 }, .replacement = "g(@EXPR)", .after = "let options = {first: 1}\nf(...options)\ng(@options)\nf(options)\nf(first: options)\n" },
+        .{ .name = "plain-arg", .source = "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n", .query = "f(EXPR)", .lines = &.{ 4 }, .replacement = "g(EXPR)", .after = "let options = {first: 1}\nf(...options)\nf(@options)\ng(options)\nf(first: options)\n" },
+        .{ .name = "named-arg", .source = "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\nf(first: options)\n", .query = "f(first: EXPR)", .lines = &.{ 5 }, .replacement = "g(first: EXPR)", .after = "let options = {first: 1}\nf(...options)\nf(@options)\nf(options)\ng(first: options)\n" },
+        .{ .name = "named-order", .source = "f(1, a: 2, b: 3)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n", .query = "f(EXPR, a: A, b: B)", .lines = &.{ 1 }, .replacement = "g(EXPR, b: B, a: A)", .after = "g(1, b: 3, a: 2)\nf(1, b: 3, a: 2)\nf(a: 2, 1, b: 3)\n" },
+        .{ .name = "named-pun", .source = "let x = 1\nf(x:)\nf(x: x)\n", .query = "f(x: ARG)", .lines = &.{ 2, 3 } },
+        .{ .name = "named-spread-order", .source = "f(1, ...options)\nf(...options, 1)\nf(1, name: options)\n", .query = "f(EXPR, ...OPTIONS)", .lines = &.{ 1 } },
+        .{ .name = "typed-cause", .source = "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n", .query = "Err(OUTER, cause: CAUSE)", .lines = &.{ 3 }, .replacement = "Err(OUTER, cause: CAUSE)", .after = "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n" },
+        .{ .name = "nested-typed-cause", .source = "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n", .query = "Inner.Failed(message: VALUE)", .lines = &.{ 3 }, .replacement = "Inner.Failed(message: VALUE)", .after = "error Outer = Failed(message: Str)\nerror Inner = Failed(message: Str)\nlet value = Err(Outer.Failed(message: \"outer\"), cause: Inner.Failed(message: \"inner\"))\n" },
+        .{ .name = "named-spread-operand", .source = "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...options())}\n", .query = "options()", .lines = &.{ 4 }, .replacement = "Pair(first: 4, second: 5)", .after = "pure sum(first: Int, second: Int) -> Int { first + second }\npure options() -> Pair { Pair(first: 2, second: 3) }\ntype Pair = {first: Int, second: Int}\nprint ${sum(...Pair(first: 4, second: 5))}\n" },
+        .{ .name = "try-capture", .source = "let result = try { load(\"α\")? }\nlet other = { load(\"β\")? }\n", .query = "try { EXPR }", .lines = &.{ 1 }, .replacement = "try { new(EXPR) }", .after = "let result = try { new(EXPR) }\nlet other = { load(\"β\")? }\n" },
+        .{ .name = "ctx", .source = "let selected = ctx \"café\" { 7 }\nlet other = ctx \"other\" { 9 }\n", .query = "ctx \"café\" { BODY }", .lines = &.{ 1 }, .replacement = "ctx \"café updated\" { BODY }", .after = "let selected = ctx \"café updated\" { 7 }\nlet other = ctx \"other\" { 9 }\n" },
+        .{ .name = "record-repeat", .source = "let a = {x: 1, y: 1}\nlet b = {x: 1, y: 2}\n", .query = "{x: VALUE, y: VALUE}", .lines = &.{ 1 } },
+        .{ .name = "call-repeat", .source = "let a = f(name: 1, other: 1)\nlet b = f(name: 1, other: 2)\n", .query = "f(name: VALUE, other: VALUE)", .lines = &.{ 1 } },
+        .{ .name = "guard-nested", .source = "let a = value?[0]?.trim()\nlet b = value[0]?.trim()\n", .query = "EXPR?[0]?.trim()", .lines = &.{ 1 } },
+    };
+    for (cases) |case| {
+        var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer memory.deinit();
+        const arena = memory.allocator();
+        const source = try zxsh.Source.init(arena, case.name, case.source);
+        const pattern = try parse(arena, case.query);
+        if (case.invalid) {
+            try testing.expect(pattern == .invalid);
+            continue;
+        }
+        if (pattern != .expression) {
+            std.debug.print("unsupported written grep oracle: {s}\n", .{case.name});
+            return error.TestUnexpectedResult;
+        }
+        const offsets = try matches(arena, pattern, source);
+        if (offsets.len != case.lines.len) {
+            std.debug.print("wrong written grep count for {s}: {d} != {d}\n", .{ case.name, offsets.len, case.lines.len });
+            return error.TestExpectedEqual;
+        }
+        for (offsets, case.lines) |offset, line| try testing.expectEqual(line, @as(usize, @intCast(source.position(offset).line)));
+        if (case.replacement) |replacement| {
+            const edits = try replacements(arena, pattern, replacement, source);
+            try testing.expectEqual(case.lines.len, edits.len);
+            const rewritten = (try @import("handler_tools.zig").applyEdits(arena, case.source, edits)) orelse return error.TestUnexpectedResult;
+            try testing.expectEqualStrings(case.after.?, rewritten);
+        }
+    }
+}

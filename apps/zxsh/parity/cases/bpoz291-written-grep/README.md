@@ -43,3 +43,17 @@ not claim full refactor parity. Existing retry/pattern-test renderer is
 kept. Full native matcher+parser+search+refactor replay outstanding;
 unit controls in the AST-only leaf establish data-structure behavior,
 not CLI qualification. No unsupported rows are promoted yet.
+
+## Frozen integrated controls
+
+Actual b293 and 6aa5 agree for all 68 operations: status, exact stdout,
+stderr and resulting fixture bytes. Prior diagnostic agrees on only
+3/68 (guarded-method grep, named-spread-operand grep and invalid
+record-colon-pun). The committed integrated test inside xsht_grep.zig
+replays all 28 patterns (including the invalid case), exact line numbers,
+and the expected applied bytes from all 20 actual refactor cases.
+It deliberately does not equate the old source-edit display bytes with
+the pinned pretty-printer (notably @(...), guarded receiver parentheses).
+This is a frozen future native integration gate, not an executed result.
+The archived report remains the full exact CLI oracle for a real binary
+paired replay.
