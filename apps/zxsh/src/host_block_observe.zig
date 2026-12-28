@@ -10,7 +10,7 @@ pub const InfoResult = union(enum) { info: Info, failure: Failure };
 const Opened = union(enum) { fd: std.c.fd_t, failure: Failure };
 
 fn openReadOnly(path: [:0]const u8) Opened {
-    if (std.mem.indexOfScalar(u8, path, 0) != null) return .{ .failure = .{ .errno = .INVAL } };
+    if (std.mem.findScalar(u8, path, 0) != null) return .{ .failure = .{ .errno = .INVAL } };
     while (true) {
         const fd = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NONBLOCK = true });
         const code = std.posix.errno(fd);
@@ -66,10 +66,14 @@ const BlockQueries = struct {
 /// The opened descriptor is the sole authority for type and size.
 pub fn scan(path: [:0]const u8) Scan {
     if (comptime builtin.os.tag != .linux) return .{ .failure = .{ .errno = .NOSYS } };
-    const fd = switch (openReadOnly(path)) { .fd => |fd| fd, .failure => |failure| return .{ .failure = failure } };
+    const fd = switch (openReadOnly(path)) {
+        .fd => |fd| fd,
+        .failure => |failure| return .{ .failure = failure },
+    };
     defer _ = std.c.close(fd);
-    var stat: std.c.Stat = undefined;
-    const stat_code = std.posix.errno(std.c.fstat(fd, &stat));
+    var stat: std.os.linux.Statx = undefined;
+    const mask: std.os.linux.STATX = .{ .TYPE = true, .SIZE = true };
+    const stat_code = std.posix.errno(std.c.statx(fd, "", std.os.linux.AT.EMPTY_PATH, mask, &stat));
     if (stat_code != .SUCCESS) return .{ .failure = .{ .errno = stat_code } };
     const kind = stat.mode & std.c.S.IFMT;
     var size: u64 = 0;
@@ -81,7 +85,7 @@ pub fn scan(path: [:0]const u8) Scan {
         const sector_code = queries.logical(&sector);
         if (sector_code != .SUCCESS) return .{ .failure = .{ .errno = sector_code } };
     } else if (kind == std.c.S.IFREG) {
-        size = std.math.cast(u64, stat.size) orelse return .{ .failure = .{ .message = "invalid file size" } };
+        size = stat.size;
     } else return .{ .failure = .{ .message = "path must be a regular file or block device" } };
     if (sector < 512 or sector > 4096 or !std.math.isPowerOfTwo(@as(u32, @intCast(sector))))
         return .{ .failure = .{ .message = "invalid block-device sector size" } };
@@ -109,13 +113,18 @@ fn queryInfo(queries: anytype) InfoResult {
     if (ro_code != .SUCCESS) return .{ .failure = .{ .errno = ro_code } };
     if (logical <= 0 or physical == 0) return .{ .failure = .{ .message = "kernel returned an invalid sector size" } };
     return .{ .info = .{
-        .logical_sector_bytes = logical, .physical_sector_bytes = physical, .read_only = read_only != 0,
+        .logical_sector_bytes = logical,
+        .physical_sector_bytes = physical,
+        .read_only = read_only != 0,
         .size_bytes = std.math.cast(i64, size) orelse return .{ .failure = .{ .message = "kernel value exceeds the UInt range" } },
     } };
 }
 pub fn info(path: [:0]const u8) InfoResult {
     if (comptime builtin.os.tag != .linux) return .{ .failure = .{ .errno = .NOSYS } };
-    const fd = switch (openReadOnly(path)) { .fd => |fd| fd, .failure => |failure| return .{ .failure = failure } };
+    const fd = switch (openReadOnly(path)) {
+        .fd => |fd| fd,
+        .failure => |failure| return .{ .failure = failure },
+    };
     defer _ = std.c.close(fd);
     return queryInfo(BlockQueries{ .fd = fd });
 }
@@ -188,17 +197,34 @@ test "block observations preserve missing, directory, unread FIFO and link-loop 
 }
 
 const FakeQueries = struct {
-    count: usize = 0, stop: usize = 4, failed: std.posix.E = .IO,
-    bytes: u64 = 123456, logical_bytes: i32 = 512, physical_bytes: u32 = 4096, read_only: i32 = 1,
+    count: usize = 0,
+    stop: usize = 4,
+    failed: std.posix.E = .IO,
+    bytes: u64 = 123456,
+    logical_bytes: i32 = 512,
+    physical_bytes: u32 = 4096,
+    read_only: i32 = 1,
     fn step(self: *FakeQueries, expected: usize) std.posix.E {
         std.debug.assert(self.count == expected);
         self.count += 1;
         return if (expected == self.stop) self.failed else .SUCCESS;
     }
-    fn size(self: *FakeQueries, v: *u64) std.posix.E { v.* = self.bytes; return self.step(0); }
-    fn logical(self: *FakeQueries, v: *i32) std.posix.E { v.* = self.logical_bytes; return self.step(1); }
-    fn physical(self: *FakeQueries, v: *u32) std.posix.E { v.* = self.physical_bytes; return self.step(2); }
-    fn readOnly(self: *FakeQueries, v: *i32) std.posix.E { v.* = self.read_only; return self.step(3); }
+    fn size(self: *FakeQueries, v: *u64) std.posix.E {
+        v.* = self.bytes;
+        return self.step(0);
+    }
+    fn logical(self: *FakeQueries, v: *i32) std.posix.E {
+        v.* = self.logical_bytes;
+        return self.step(1);
+    }
+    fn physical(self: *FakeQueries, v: *u32) std.posix.E {
+        v.* = self.physical_bytes;
+        return self.step(2);
+    }
+    fn readOnly(self: *FakeQueries, v: *i32) std.posix.E {
+        v.* = self.read_only;
+        return self.step(3);
+    }
 };
 test "block geometry uses fixed read-only query order and first errno" {
     for (0..4) |stop| {
