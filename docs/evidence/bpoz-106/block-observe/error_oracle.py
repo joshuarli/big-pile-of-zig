@@ -21,8 +21,9 @@ with tempfile.TemporaryDirectory(prefix="bpoz106-block-observe-") as temp:
     (directory / "loop").symlink_to("loop")
     script = directory / "oracle.xsh"
     for typ in ("block_signatures", "blockdev_info"):
-        script.write_text('match linux.'+typ+'(fp"{args[0]}") {\n  Ok(_) => { print "ok" }\n  Err(failure) => { print codec.encode("json", {kind: failure.kind, errno: failure.errno, message: failure.message})? }\n}\n')
+        script.write_text('match linux.'+typ+'(fp"{args[0]}") {\n  Ok(_) => { print "ok" }\n  Err(failure) => { print codec.encode("json", {not_found: failure is NotFound, errno: failure.errno, message: failure.message})? }\n}\n')
         for name in ("owned.img", "alias", "missing", ".", "owned.fifo", "loop"):
             result = subprocess.run([reference, script, directory / name], capture_output=True, timeout=5, check=False)
+            assert result.returncode == 0 and not result.stderr, (typ, name, result)
             rows.append({"operation": typ, "path_case":name, "status":result.returncode, "stdout":result.stdout.decode(), "stderr":result.stderr.decode()})
 print(json.dumps(rows, indent=2))
