@@ -1,0 +1,104 @@
+name: BPOZ-11 native crypto proof (one-off)
+
+# This trigger branch is NOT the staging ref. Only the coordinator may
+# activate it by creating the named branch at the independently reviewed
+# workflow commit. No PR/main trigger and no permanent workflow.
+on:
+  push:
+    branches: [codex/bpoz-11-proof-run-main1911-1eff127]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz11-native-primitive-proof
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  native:
+    name: native-primitives-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+            uname: x86_64
+            zig: x86_64-linux-musl
+            rust: x86_64-unknown-linux-musl
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            uname: aarch64
+            zig: aarch64-linux-musl
+            rust: aarch64-unknown-linux-musl
+    env:
+      SOURCE_SHA: 1eff127617f1861dfbb416c9098407befc218a6e
+      ARCH: ${{ matrix.arch }}
+      EXPECTED_UNAME: ${{ matrix.uname }}
+      ZIG_TARGET: ${{ matrix.zig }}
+      RUST_TARGET: ${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: proof
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 1eff127617f1861dfbb416c9098407befc218a6e
+          path: source
+          persist-credentials: false
+
+      - name: Identify exact source and bundled native QA toolchain
+        id: setup
+        run: bash proof/.github/proof/bpoz11-host.sh setup
+
+      - name: Native primitive contracts, ACVP and CAVP
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh crypto
+
+      - name: Native ReleaseFast vector and differential rows
+        id: vectors
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh vectors
+
+      - name: Acquire exact independent native Rust oracle toolchain and locked crates
+        id: rust
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh rust-acquire
+
+      - name: Build and run the Rust oracle with network disabled
+        id: oracle
+        if: ${{ always() && steps.rust.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh oracle
+
+      - name: Compare every native and independent result byte
+        if: ${{ always() && steps.oracle.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh compare
+
+      - name: Build pinned independent static-musl OpenSSL test peer
+        id: peer
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh peer
+
+      - name: Native TLS tests and explicit Ed25519 and ML-DSA interoperability
+        if: ${{ always() && steps.peer.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh tls
+
+      - name: Retain source and timing disposition
+        if: always()
+        run: bash proof/.github/proof/bpoz11-host.sh finish
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz11-native-proof-${{ matrix.arch }}-1eff127
+          path: proof-out/${{ matrix.arch }}/
+          if-no-files-found: error
+          overwrite: false
