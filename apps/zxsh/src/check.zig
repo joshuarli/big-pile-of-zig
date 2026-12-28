@@ -4420,7 +4420,8 @@ const Checker = struct {
             return;
         }
         if (view.isList(expected) and view.isList(found) and view.isRecord(view.item(expected)) and
-            (view.item(found) == .any or (view.isRecord(view.item(found)) and containsAny(self.facts.table, view.item(found), 0)))) {
+            (view.item(found) == .any or (view.isRecord(view.item(found)) and containsAny(self.facts.table, view.item(found), 0) and
+                aggregateAnyFlowsToConcrete(view, view.item(found), view.item(expected), 0)))) {
             const actual = if (view.item(found) == .any) "Any" else "Record";
             const message = try self.diags.fmt("unchecked List[{s}] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern", .{actual});
             return self.err("check.dynamic-boundary", message, span, message);
@@ -4434,14 +4435,15 @@ const Checker = struct {
             try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
             return;
         };
-        if (view.isRecord(expected) and (found == .erased_record or (view.isRecord(found) and containsAny(self.facts.table, found, 0)))) {
+        const record_has_any = view.isRecord(expected) and view.isRecord(found) and containsAny(self.facts.table, found, 0);
+        if (view.isRecord(expected) and (found == .erased_record or (record_has_any and aggregateAnyFlowsToConcrete(view, found, expected, 0)))) {
             const message = "unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern";
             return self.err("check.dynamic-boundary", message, span, message);
         }
         if (uncheckedAnyTarget(view, found, expected, 0) != null) {
             return self.reportUncheckedBoundary(span, expected, found);
         }
-        if (view.isRecord(expected) and view.isRecord(found) and !sameFieldNames(view, expected, found)) {
+        if (view.isRecord(expected) and view.isRecord(found) and !sameFieldNames(view, expected, found) and !record_has_any) {
             // XSH reports these field by field as schema errors.
             return self.unsupported(span, "a record of a different shape here");
         }
@@ -30802,7 +30804,12 @@ const Checker = struct {
         const specialization = try self.instantiateCallable(e, index, info, info.ret);
         info.params = specialization.params;
         info.ret = specialization.ret;
-        if (self.ctx.kind == .entry and info.decl.kind == .proc and std.mem.eql(u8, info.name, "main") and args.len == 1 and named.len == 0 and args[0].kind == .spread) {
+        // The entry argument spread belongs to the direct source call to
+        // this module's main declaration, not to a stored callable merely
+        // resolving to the same definition. Aliases use the ordinary
+        // signature/rest checks, even at script scope.
+        const direct_main = e.kind == .call and std.mem.eql(u8, e.kind.call.callee, "main") and info.module == self.module;
+        if (self.ctx.kind == .entry and info.decl.kind == .proc and std.mem.eql(u8, info.name, "main") and direct_main and args.len == 1 and named.len == 0 and args[0].kind == .spread) {
             const item = try self.checkCallSpread(args[0]);
             const rest_only = info.params.len == 1 and info.decl.params[0].rest;
             if (rest_only and self.isList(info.params[0]) and item != self.itemOf(info.params[0]) and item != .poison) {
@@ -30985,12 +30992,11 @@ const Checker = struct {
         for (args) |arg| if (arg.kind == .spread) {
             const item = try self.checkCallSpread(arg);
             if (item == .poison) return .poison;
-            if (arg.kind.spread.kind == .list) {
-                try self.unsupported(arg.span, "argument spreads");
-            } else {
-                const message = "a positional splice of unknown length fills only the final rest parameter";
-                try self.err("check.splice-target", message, arg.span, message);
-            }
+            // Known-length literal splices were flattened above. Any
+            // remaining positional splice (including a literal with a
+            // nested splice) has no fixed-parameter argument contract.
+            const message = "a positional splice of unknown length fills only the final rest parameter";
+            try self.err("check.splice-target", message, arg.span, message);
             return .poison;
         };
         const has_named_spread = for (call.args) |arg| {
@@ -34497,6 +34503,39 @@ fn uncheckedAnyTarget(view: types.View, actual: Type, expected: Type, depth: usi
             }
         } else null,
         else => null,
+    };
+}
+
+/// A dynamic leaf is relevant to an aggregate mismatch only where its
+/// matching destination promises a concrete type. This is the record/list
+/// part of the reference's Type.any_flows_to_concrete, not "contains Any".
+/// Refusal selection only: this never widens assignment or admits a value.
+fn aggregateAnyFlowsToConcrete(view: types.View, actual: Type, expected: Type, depth: usize) bool {
+    if (actual == expected or actual == .poison or expected == .poison or expected == .any or depth >= types.max_type_depth) return false;
+    const target = view.desc(expected);
+    if (target == .variable) return false;
+    if (actual == .any or (actual == .erased_record and view.isRecord(expected))) return true;
+    if (target == .optional) return aggregateAnyFlowsToConcrete(view, view.present(actual), target.optional, depth + 1);
+    const source = view.desc(actual);
+    if (resultSuccess(view, actual)) |item| {
+        const wanted = resultSuccess(view, expected) orelse return false;
+        if (aggregateAnyFlowsToConcrete(view, item, wanted, depth + 1)) return true;
+        return source == .typed_result and target == .typed_result and
+            aggregateAnyFlowsToConcrete(view, source.typed_result.failure, target.typed_result.failure, depth + 1);
+    }
+    return switch (source) {
+        .list => |item| target == .list and aggregateAnyFlowsToConcrete(view, item, target.list, depth + 1),
+        .nonempty => |item| (target == .list or target == .nonempty) and aggregateAnyFlowsToConcrete(view, item, view.item(expected), depth + 1),
+        .set => |item| target == .set and aggregateAnyFlowsToConcrete(view, item, target.set, depth + 1),
+        .stream => |item| target == .stream and aggregateAnyFlowsToConcrete(view, item, target.stream, depth + 1),
+        .map => |map| target == .map and (aggregateAnyFlowsToConcrete(view, map.key, target.map.key, depth + 1) or
+            aggregateAnyFlowsToConcrete(view, map.value, target.map.value, depth + 1)),
+        .record => |fields| target == .record and for (target.record) |member| {
+            if (view.field(actual, member.name)) |index| {
+                if (aggregateAnyFlowsToConcrete(view, fields[index].ty, member.ty, depth + 1)) break true;
+            }
+        } else false,
+        else => false,
     };
 }
 
