@@ -31,7 +31,7 @@ pub fn freeDevices(alloc: std.mem.Allocator, devices: []Device) void {
 }
 
 fn devicePath(alloc: std.mem.Allocator, name: []const u8) Error![]u8 {
-    return std.fmt.allocPrint(alloc, "/dev/{s}", .{name});
+    return alloc.print("/dev/{s}", .{name});
 }
 
 // XSH's sysfs integer parser maps malformed contents to zero, but missing
@@ -69,7 +69,7 @@ fn readPartitions(alloc: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) Error![
             error.Canceled => return error.Canceled,
             else => break,
         }) orelse break;
-        const marker = try std.fs.path.join(alloc, &.{ entry.name, "partition" });
+        const marker = try std.Io.Dir.path.join(alloc, &.{ entry.name, "partition" });
         defer alloc.free(marker);
         dir.access(io, marker, .{}) catch |err| switch (err) {
             error.Canceled => return error.Canceled,

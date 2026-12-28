@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 337
+Next: 338
 
 `baskingspot/bs` stays out of scope.
 
@@ -130,14 +130,23 @@ Next: 337
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-17 · P3 · Seven packages owe lint rules
+### BPOZ-337 · P2 · Repair the pinned Dropbear peer fixture's authentication failure
+
+- **Area:** Native SSH peer qualification
+- **Where:** scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; peer entrypoint
+- **Problem:** Actual focused native musl package/parser/local OpenSSH and isolated M4 gates passed. Supplemental peer test failed three Dropbear handshake/exec/cancel scenarios with AccessDenied, both pristine main a07d7a84 and the curated lint candidate; identical all nine result rows (6 pass, 3 fail, 0 skip) on the exact same image ID c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588 in run 52239342096. Root credential field was locked in both disposable images, but daemon logs did not establish causation; no rekey result.
+- **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
 - **Area:** Lint gate
-- **Where:** build/catalog.zig (`lint_debt`); docs/lint.md
-- **Problem:** Lint applies every rule to every package except the ones a package lists as debt. extract, posix-regex, process, regex, ssh, stdx and zxsh list some, mostly deprecated std names (Z011) and unordered operators (Z039).
-- **Recommendation:** Fix one package at a time and delete its `lint_debt`. `ziglint --fix --only Z039` does the parentheses.
+- **Where:** build/catalog.zig (`lint_debt`); docs/lint.md; apps/zxsh/src
+- **Problem:** The six other curated package debt entries have been removed in this integration; ZXSH is the remaining package exemption. Exact old active experimental source a0989 had 2,462 findings across 120 files, mostly deprecated std names (Z011); source changes and convergence make that inventory historical.
+- **Recommendation:** Recompute full-rule lint after exact reference/semantic/tooling integration; remove mechanical obsolete names and lint findings only while preserving verified semantics. Restore the curated catalog entries only as a genuine failure, never suppress arbitrarily; close when every applicable rule runs green without package-wide debt.
 - **Fix with:** none
-- **Effort:** M
+- **Effort:** L
 
 ### BPOZ-106 · P3 · libs/sys lacks XSH's partition writers, block-device discovery and supervisor loop
 
