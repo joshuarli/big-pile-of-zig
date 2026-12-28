@@ -8538,7 +8538,8 @@ const Checker = struct {
                         (kind == .if_expr and (ret == .any or self.facts.table.desc(ret) == .enumeration or self.facts.table.desc(ret) == .error_family)) or
                         ((kind == .if_expr or kind == .if_let_expr) and self.facts.table.desc(ret) == .map) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
-                        (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
+                        (kind == .if_let_expr and self.isOptionalResultType(ret)) or
+                        (contextualResultConstructor(stmt.kind.expr) and (self.isResultType(ret) or self.isOptionalResultType(ret)));
                     if (inferredRequire(stmt.kind.expr)) break :blk try self.checkExprExpected(stmt.kind.expr, return_item orelse ret);
                     if (self.emptySetReturn(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
                     if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
@@ -8852,6 +8853,11 @@ const Checker = struct {
             .result, .typed_result => true,
             else => false,
         };
+    }
+
+    fn isOptionalResultType(self: *Checker, ty: Type) bool {
+        const view = self.facts.table.view();
+        return view.isOptional(ty) and !self.facts.table.isOpen(ty) and self.isResultType(view.present(ty));
     }
 
     fn discardEmptyMap(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!bool {
@@ -9455,7 +9461,8 @@ const Checker = struct {
                             ((node.kind == .if_expr or node.kind == .if_let_expr) and self.facts.table.desc(self.ctx.ret) == .map) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (node.kind == .@"try" and isErrorConstructor(unparen(node.kind.@"try"))) or
-                            (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
+                            (node.kind == .if_let_expr and self.isOptionalResultType(self.ctx.ret)) or
+                            (contextualResultConstructor(v) and (self.isResultType(self.ctx.ret) or self.isOptionalResultType(self.ctx.ret)));
                         if (inferredRequire(v)) break :blk try self.checkExprExpected(v, self.resultItem(self.ctx.ret) orelse self.ctx.ret);
                         if (self.emptySetReturn(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
                         if (stmt.spelling == .postfix_guard and v.kind == .paren and v.kind.paren.kind == .collect_stream) break :blk try self.checkOperand(v);
@@ -9777,11 +9784,17 @@ const Checker = struct {
         }
         // A list literal takes its type from the annotation, so an
         // empty one has a type.
-        const constructor = resultConstructor(l.value) and l.ty != null and
-            std.mem.eql(u8, l.ty.?.name, "Result") and (l.ty.?.args.len == 1 or l.ty.?.args.len == 2);
+        var resolved_annotation: ?Type = null;
+        const constructor = if (l.ty) |annotation| blk: {
+            if (!resultConstructor(l.value)) break :blk false;
+            // Resolve aliases as well as an explicitly written Result[...].
+            // The constructor still produces the contained Result, not null.
+            const wanted = try self.resolveType(annotation);
+            resolved_annotation = wanted;
+            break :blk (std.mem.eql(u8, annotation.name, "Result") and (annotation.args.len == 1 or annotation.args.len == 2)) or self.isOptionalResultType(wanted);
+        } else false;
         const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
             std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
-        var resolved_annotation: ?Type = null;
         const pure_context = if (l.ty) |annotation| blk: {
             const value = unparen(l.value);
             if ((value.kind != .name and value.kind != .field) or self.callableAliasTarget(value) == null) break :blk false;
@@ -10218,7 +10231,8 @@ const Checker = struct {
             if (a.op == .set or a.op == .add) self.expectSum(a.value, ty);
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
-            if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
+            if (a.op == .set and (self.isResultType(ty) or self.isOptionalResultType(ty)) and contextualResultConstructor(a.value)) expected = ty;
+            if (a.op == .set and self.isOptionalResultType(ty) and (kind == .if_expr or kind == .if_let_expr)) expected = ty;
             if (a.op == .set and kind == .if_let_expr and self.facts.table.desc(ty) == .map) expected = ty;
             if (a.op == .set and kind == .if_expr and (ty == .any or self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map or self.facts.table.view().isUnion(ty))) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and (self.facts.table.view().isRecord(ty) or self.facts.table.desc(ty) == .map)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
@@ -14803,7 +14817,9 @@ const Checker = struct {
             .variant, .variant_payload, .if_expr, .if_let_expr => true,
             else => false,
         };
-        const contextual = enum_value or value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty)) or held == .pure_handle or self.facts.table.desc(held) == .callable;
+        const contextual = enum_value or value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty)) or
+            (self.isOptionalResultType(target_ty) and (contextualResultConstructor(value) or value_kind == .if_expr or value_kind == .if_let_expr)) or
+            held == .pure_handle or self.facts.table.desc(held) == .callable;
         const value_ty = if (op == .set and value.kind == .record and (self.facts.table.view().isRecord(target_ty) or self.facts.table.desc(target_ty) == .map)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
@@ -16792,7 +16808,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 const want = if (result_expected) |ty|
                     if (ty == .any or ty == .erased_record or ty.isScalar() or view.isUnion(ty) or self.isList(ty) or view.desc(ty) == .map or
-                        (view.isOptional(ty) and (requiresTarget(i.then) or requiresTarget(i.otherwise))) or
+                        self.isOptionalResultType(ty) or (view.isOptional(ty) and (requiresTarget(i.then) or requiresTarget(i.otherwise))) or
                         (view.isRecord(view.present(ty)) and (recordBlockMatches(i.then, view, view.present(ty)) or recordBlockMatches(i.otherwise, view, view.present(ty)) or
                             (spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)))) or
                         view.nominal(view.present(ty)) != null or view.desc(ty) == .result or view.desc(ty) == .typed_result or view.desc(ty) == .callable or view.desc(ty) == .enumeration or view.desc(ty) == .error_family or view.desc(ty) == .failure)
@@ -25900,7 +25916,7 @@ const Checker = struct {
             return .unit;
         }
         const view = self.facts.table.view();
-        const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .map or view.desc(ty) == .enumeration or view.desc(ty) == .result or view.desc(ty) == .typed_result or
+        const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .map or view.desc(ty) == .enumeration or self.isResultType(ty) or self.isOptionalResultType(ty) or
             (view.isRecord(ty) and (recordBlockMatches(branch.then, view, ty) or
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false) or (if (branch.otherwise) |other| spreadBlockTail(branch.then) and spreadBlockTail(other) else false))) or
             requiresTarget(branch.then) or (if (branch.otherwise) |other| requiresTarget(other) else false) or
@@ -26107,7 +26123,7 @@ const Checker = struct {
         try self.condition(i.cond, "check.if-condition");
         const expected = if (contextual) |ty| blk: {
             const view = self.facts.table.view();
-            if (!view.isOptional(ty)) break :blk ty;
+            if (!view.isOptional(ty) or self.isOptionalResultType(ty)) break :blk ty;
             if (view.isRecord(view.present(ty)) and spreadBlockTail(i.then) and i.otherwise.? == .block and spreadBlockTail(i.otherwise.?.block)) break :blk view.present(ty);
             break :blk self.guardedOptionalExpectation(i.cond, ty);
         } else null;
@@ -28568,7 +28584,12 @@ const Checker = struct {
             try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
             return if (broad) self.facts.table.result(self.arena, item) else self.facts.table.typedResult(self.arena, item, failure);
         }
-        const wanted = result_expected orelse self.ctx.ret;
+        const original_wanted = result_expected orelse self.ctx.ret;
+        const optional_result_context = result_expected != null and resultConstructor(e) and self.isOptionalResultType(original_wanted);
+        // The expected optional describes where the constructor is stored.
+        // Check its payload using the present Result, then retain the inner
+        // Result type for lowering and the ordinary optional lift.
+        const wanted = if (optional_result_context) self.facts.table.view().present(original_wanted) else original_wanted;
         const wanted_desc = self.facts.table.desc(wanted);
         const fresh_text_failure = freshTextErr(e) or if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 0) text: {
             const argument = unparen(call.args[0]);
@@ -28666,6 +28687,26 @@ const Checker = struct {
                 return .poison;
             }
         }
+        if (optional_result_context and std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1) {
+            const item = switch (wanted_desc) {
+                .result => |payload| payload,
+                .typed_result => |result| result.item,
+                else => unreachable,
+            };
+            const checked = if (call.args.len == 1) try self.checkArgType(call.args[0], item, .result_constructor) else Type.unit;
+            const argument = try self.solver.substitute(checked, &.{}, &.{});
+            if (argument == .poison) return .poison;
+            if (!self.facts.table.isOpen(argument) and !self.facts.table.assignable(argument, item) and !self.facts.table.view().recordUintConvertible(argument, item)) {
+                const failure_name = if (wanted_desc == .typed_result) try self.typeName(wanted_desc.typed_result.failure) else "Error";
+                const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
+                    try self.typeName(original_wanted), try self.typeName(argument), failure_name,
+                });
+                try self.err("check.type-mismatch", "type mismatch", e.span, label);
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .result_ok;
+            return wanted;
+        }
         if (wanted_desc == .typed_result and
             (result_expected != null or !std.mem.eql(u8, call.callee, "Ok")) and
             (wanted_desc.typed_result.failure == .str or self.facts.table.desc(wanted_desc.typed_result.failure) == .error_family or self.facts.table.desc(wanted_desc.typed_result.failure) == .callable) and
@@ -28681,10 +28722,19 @@ const Checker = struct {
             if (!settles and !self.facts.table.isOpen(argument) and !self.facts.table.assignable(argument, expected) and
                 !self.facts.table.view().recordUintConvertible(argument, expected))
             {
+                const failure_ty = if (failure) argument else wanted_desc.typed_result.failure;
+                // Under an explicit optional result context the constructor's
+                // own variant can still identify the incompatible failure.
+                const failure_name = if (optional_result_context and failure and self.facts.table.desc(failure_ty) == .error_family) name: {
+                    const variant = self.facts.error_variants[unparen(call.args[0]).id];
+                    const family = self.facts.table.desc(failure_ty).error_family;
+                    if (variant < family.variants.len) break :name try self.diags.fmt("{s}.{s}", .{ try self.typeName(failure_ty), family.variants[variant].name });
+                    break :name try self.typeName(failure_ty);
+                } else try self.typeName(failure_ty);
                 const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
-                    try self.typeName(wanted),
+                    try self.typeName(if (optional_result_context) original_wanted else wanted),
                     try self.typeName(if (failure) item else argument),
-                    try self.typeName(if (failure) argument else wanted_desc.typed_result.failure),
+                    failure_name,
                 });
                 try self.err("check.type-mismatch", "type mismatch", e.span, label);
                 return .poison;
@@ -28768,7 +28818,7 @@ const Checker = struct {
                 }
                 if (argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .null) {
                     const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
-                        try self.typeName(wanted), try self.typeName(wanted_desc.result), try self.typeName(failure),
+                        try self.typeName(if (optional_result_context) original_wanted else wanted), try self.typeName(wanted_desc.result), try self.typeName(failure),
                     });
                     try self.err("check.type-mismatch", "type mismatch", e.span, label);
                     return .poison;

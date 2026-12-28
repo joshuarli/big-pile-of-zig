@@ -1,0 +1,409 @@
+{
+  "schema": 1,
+  "source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "candidate_run": 52228230093,
+  "artifact": 18023137733,
+  "candidate_sha256": "85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8",
+  "published_rust_revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+  "prepared_cache": "off",
+  "scope": "Baseline diagnostic candidate vs published Rust oracle. Not new candidate qualification. Source fixtures exact final inputs. Nonoptional wrong.xsh is a known original diagnostic divergence and is proof-only.",
+  "rows": [
+    {
+      "file": "alias.xsh",
+      "source_sha256": "32f80c7cda3314b37ac806f4ff64c765dcf1e6f125121338ce6d4b0bdf641414",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\n1\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  alias.xsh:2:31\n  proc produce() -> MaybeList { Ok([11]) }\n                                ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n\nerr[check.type-mismatch]: type mismatch\n  alias.xsh:5:25\n  let stored: MaybeList = Ok([7])\n                          ^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "branch-wrong.xsh",
+      "source_sha256": "37875fc17ccace1c29361ba64c1cf6079fd80b9231bb60e6ef5e0ec1318ead62",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  branch-wrong.xsh:2:13\n    if flag { Ok(\"wrong\") } else { null }\n              ^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Str, Error]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  branch-wrong.xsh:2:3\n    if flag { Ok(\"wrong\") } else { null }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Str, Error]?\n"
+        }
+      ]
+    },
+    {
+      "file": "broad-err.xsh",
+      "source_sha256": "65badd692da7aa0eab5f36ce04edf784b0f114826913458e1d834acc59e36e82",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  broad-err.xsh:2:13\n    if flag { Err(\"bad\") } else { null }\n              ^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Any], Str]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: inferred types disagree\n  broad-err.xsh:2:3\n    if flag { Err(\"bad\") } else { null }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Error, found Str\n    if flag { Err(\"bad\") } else { null }\n    ------------------------------------ type inference started here\n    if flag { Err(\"bad\") } else { null }\n    ------------------------------------ type established here\n"
+        }
+      ]
+    },
+    {
+      "file": "direct.xsh",
+      "source_sha256": "1d9e0dd3d4715a6648a6b56c99f13855f8a73b4ff571cda4289f3f7585a6bdeb",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  direct.xsh:1:39\n  proc direct() -> Result[List[Any]]? { Ok([11]) }\n                                        ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "if.xsh",
+      "source_sha256": "ff3bc5b74034f21ae1d8d10979837ffc892231a50334eab03e59961cefb1860f",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "seen\n1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  if.xsh:4:3\n    if flag { Ok([note(7)]) } else { null }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]?\n"
+        }
+      ]
+    },
+    {
+      "file": "iflet.xsh",
+      "source_sha256": "4e7d05a0d171f191f5cc33909a80ed6829b3e798410fd6a48e2956e84b3fdd90",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  iflet.xsh:1:56\n  proc choose(flag: Result[Int]) -> Result[List[Any]]? { if let Ok(n) = flag { Ok([n]) } else { null } }\n                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]?\n"
+        }
+      ]
+    },
+    {
+      "file": "literal-err-family.xsh",
+      "source_sha256": "c4c7ed4d25131ef91825b1ca436e5dd5041b3d3a0d46b7c419ceabc77518b7fa",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  literal-err-family.xsh:3:3\n    if flag { Err(Broken.Bad(message:\"bad\")) } else { null }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Unit, Broken]?\n"
+        }
+      ]
+    },
+    {
+      "file": "match.xsh",
+      "source_sha256": "b632bb74852f7b9e23d45744bac91a603e2e29ddf7d67d4199c720208c0f50df",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  match.xsh:3:24\n    match flag { true => Ok([11]), false => null }\n                         ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "optional-plain.xsh",
+      "source_sha256": "35b83bc0fcba5d694570f891e10df59ec9a6341ec46bb7383be8258f1882c7c7",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  optional-plain.xsh:1:58\n  proc wrong(flag: Bool) -> Result[List[Any]]? { if flag { [4] } else { null } }\n                                                           ^^^ expected Result[List[Any], Error]?, found List[Int]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  optional-plain.xsh:1:48\n  proc wrong(flag: Bool) -> Result[List[Any]]? { if flag { [4] } else { null } }\n                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Error]?, found List[Int]?\n"
+        }
+      ]
+    },
+    {
+      "file": "pretyped.xsh",
+      "source_sha256": "a26bd4d7f4436d212751eb7f2a46734dd97d92910bee29593f70cb6c423c26e1",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "required.xsh",
+      "source_sha256": "88543f3ab884e4422e06ea026c470543807cfd274e7ecf41e90a5c7af7077bb0",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "return.xsh",
+      "source_sha256": "c2473628fb0d520a577dd72c542d58ec3c3a7e9d1ea71a7c3434b9205454d3b1",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  return.xsh:3:20\n    if flag { return Ok([13]) }\n                     ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "scalar.xsh",
+      "source_sha256": "70d0bce929fd10ff2c91135867fd509d6de69eacca04fd55ad4bd37d825b8c25",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  scalar.xsh:3:3\n    if flag { Ok(11) } else { null }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Any, Error]?, found Result[Int, Error]?\n"
+        }
+      ]
+    },
+    {
+      "file": "storage.xsh",
+      "source_sha256": "205560297a8cd1ccf9b5845655d73e6ef56237f8d7cceedb089e899612b2643e",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "1\n1\n1\n1\n1\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  storage.xsh:6:29\n  let a: Result[List[Any]]? = Ok([11])\n                              ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n\nerr[check.type-mismatch]: type mismatch\n  storage.xsh:9:5\n  b = Ok([11])\n      ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n\nerr[check.type-mismatch]: type mismatch\n  storage.xsh:11:17\n  report(identity(Ok([11])))\n                  ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n\nerr[check.type-mismatch]: type mismatch\n  storage.xsh:13:25\n  let c: Holder = {value: Ok([11])}\n                          ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n\nerr[check.type-mismatch]: type mismatch\n  storage.xsh:13:17\n  let c: Holder = {value: Ok([11])}\n                  ^^^^^^^^^^^^^^^^^ expected {value: Result[List[Any], Error]?}, found {value: Result[List[Int], Error]}\n\nerr[check.type-mismatch]: type mismatch\n  storage.xsh:16:11\n  d.value = Ok([11])\n            ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "typed-wrong-payload.xsh",
+      "source_sha256": "2435c3606b721d16f99007bdee11b4999719705375611a6aac6ffcd9188b7be9",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  typed-wrong-payload.xsh:2:46\n  proc wrong() -> Result[List[Any], Broken]? { Ok(\"wrong\") }\n                                               ^^^^^^^^^^^ expected Result[List[Any], Broken]?, found Result[Str, Broken]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  typed-wrong-payload.xsh:2:46\n  proc wrong() -> Result[List[Any], Broken]? { Ok(\"wrong\") }\n                                               ^^^^^^^^^^^ expected Result[List[Any], Broken]?, found Result[Str, Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "typed.xsh",
+      "source_sha256": "7f5d0931477e46de22aab4a31ad11103a60e063c45d930d84665b9e650e1579d",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "true\ntrue\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  typed.xsh:3:32\n    match flag { 0 => null, 1 => Ok([19]), else => Err(Broken.Bad(message:\"bad\")) }\n                                 ^^^^^^^^ expected Result[List[Any], Broken]?, found Result[List[Int], Error]\n\nerr[zxsh.unsupported]: `Err` is not supported by zxsh yet\n  typed.xsh:3:50\n    match flag { 0 => null, 1 => Ok([19]), else => Err(Broken.Bad(message:\"bad\")) }\n                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "file": "unit.xsh",
+      "source_sha256": "c9f11870cb72c937236d28651ded07a5eeca33f75fca5e43bb14569a2d64412f",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 0,
+          "stdout": "true\ntrue\n",
+          "stderr": ""
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 0,
+          "stdout": "true\ntrue\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "file": "wrapped-list.xsh",
+      "source_sha256": "a23fa17682f9a359ec664f1914b961d5a84c2e090884128ee2f9f0081c31bc01",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrapped-list.xsh:3:3\n    Ok(ints)\n    ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrapped-list.xsh:3:3\n    Ok(ints)\n    ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "wrong-failure.xsh",
+      "source_sha256": "c10668edb1c2e8533f598d3b1453ff08b0c75ead6be3cf17070ee658143da478",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong-failure.xsh:3:46\n  proc wrong() -> Result[List[Any], Broken]? { Err(Foreign.Wrong(message:\"wrong\")) }\n                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Broken]?, found Result[List[Any], Foreign.Wrong]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong-failure.xsh:3:46\n  proc wrong() -> Result[List[Any], Broken]? { Err(Foreign.Wrong(message:\"wrong\")) }\n                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[List[Any], Broken]?, found Result[Unit, Foreign]\n"
+        }
+      ]
+    },
+    {
+      "file": "wrong-payload.xsh",
+      "source_sha256": "5a6d292cf7568d7b4d1b61146963b145924d61c87d6ebd36673004ea72610740",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong-payload.xsh:1:38\n  proc wrong() -> Result[List[Any]]? { Ok(\"wrong\") }\n                                       ^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Str, Error]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong-payload.xsh:1:38\n  proc wrong() -> Result[List[Any]]? { Ok(\"wrong\") }\n                                       ^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Str, Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "wrong-pretyped.xsh",
+      "source_sha256": "8a2213a286726af431c702ea7a2bda9b3d1dc6d4042647e8dde8e15adf4fb05a",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong-pretyped.xsh:3:3\n    concrete\n    ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong-pretyped.xsh:3:3\n    concrete\n    ^^^^^^^^ expected Result[List[Any], Error]?, found Result[List[Int], Error]\n"
+        }
+      ]
+    },
+    {
+      "file": "wrong.xsh",
+      "source_sha256": "9d8c04c30c68a6c7bde351df6c8ca3b878ad3003a265eb159c6ba8f0b78be5d0",
+      "rows": [
+        {
+          "product": "published-b293",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong.xsh:2:37\n  proc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\n                                      ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\n"
+        },
+        {
+          "product": "diagnostic-5ede",
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  wrong.xsh:2:40\n  proc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\n                                         ^^^^^^^ expected List[Any], found Str\n"
+        }
+      ]
+    }
+  ]
+}
