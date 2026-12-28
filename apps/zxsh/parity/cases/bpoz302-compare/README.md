@@ -36,3 +36,14 @@ not duplicated as empty files. Neither source tree is rewritten.
 These are canonical reference observations, not a native ZXSH build or
 qualification. Complex cases and the other BPOZ-302 tooling discrepancies
 remain open.
+
+## Focused native leaf receipt
+
+Pinned fleet launcher with verified Zig 0.17.1 x86-64 Linux musl payload
+SHA-256 `aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051`;
+`zig test scalar_contract.zig -O ReleaseSafe -target x86_64-linux-musl`
+on implementation blob `221bf9ffe506233e84fbf25ac16f7dcab89bf043` passed 2/2
+and the exact formatter output is blob
+`0cb6c8cc87c7a3803e2eaf310b8b413f4594e26d`. These are leaf controls only;
+the checked-project adapter and actual paired native executable are not
+qualified by them.
