@@ -80,7 +80,10 @@ proc check_record(arguments: List[Str]) -> Result[Int, Error] {
     return Ok(2)
   }
   let record = record_path(arguments[0])
-  let decision = if !(record.is_file() ?? false) {
+  # pathlib.is_file follows the leaf symlink; Path.is_file deliberately
+  # does not. Use the explicit following lookup and still refuse non-files.
+  let kind = record.kind(follow_symlinks: true) ?? null
+  let decision = if kind != "file" {
     reject(f"missing {record}")
   } else {
     match record.read_text() {

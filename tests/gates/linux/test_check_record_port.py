@@ -173,6 +173,20 @@ def main() -> int:
         target.write_text(fixtures()[0][1])
         results.symlink_to(target)
         compare("record is file symlink", [str(root), "abc"], root)
+        results.unlink()
+        results.symlink_to(root / "missing-target")
+        compare("record is dangling symlink", [str(root), "abc"], root)
+        results.unlink()
+        directory_target = root / "directory-target"
+        directory_target.mkdir()
+        results.symlink_to(directory_target, target_is_directory=True)
+        compare("record is symlink to directory", [str(root), "abc"], root)
+        results.unlink()
+        intermediate = root / "symlink-hop"
+        intermediate.symlink_to(target)
+        results.symlink_to(intermediate)
+        compare("record is chained file symlink", [str(root), "abc"], root)
+        results.unlink()
     print(f"{compared - diffs}/{compared} CLI contract controls; {compared - malformed_count} exact legacy, "
           f"{malformed_count} strict malformed, {diffs} divergences, {len(candidates)} runtime(s)")
     return int(bool(diffs))

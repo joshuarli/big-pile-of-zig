@@ -115,3 +115,15 @@ ZXSH source-build via `--zxsh`. It still compares the unchanged legacy
 checker for admitted records and CLI controls, and tests the explicit
 strict malformed contract instead of preserving Python's permissive
 duplicate/overflow behavior. Neither existing production caller changes.
+
+Full writable real-file harness on both exact Rust and diagnostic products
+initially yielded 89/90 controls. The sole divergence was a regular-file
+leaf symlink: Python pathlib.is_file follows it, while XSH Path.is_file
+explicitly tests the leaf entry itself. Use
+`record.kind(follow_symlinks: true) ?? null` and admit only kind "file";
+read the original path to preserve its error/report context. The pinned
+XSH API documents this behavior. Added dangling-link, directory-link and
+chained-file-link CLI controls. Direct bounded probes on both actual
+products agreed for a regular-file symlink, directory, pipe, missing path,
+directory symlink and missing component; full real-file replay is required
+again before migration. No production caller change.
