@@ -782,6 +782,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
                     if (!table.supportsModuleValue(ty) or index == 0 or index >= p.functions.len) return at("invalid module value getter");
                     const getter = p.functions[index];
                     if (getter.kind != .pure or getter.params != 0 or getter.ret != ty) return at("invalid module value getter signature");
+                    if (exported.valueGlobal(p) == null) return at("module value getter must read its declared global");
                 } else if (table.supportsModuleValue(ty)) return at("module value export has no getter");
             } else if (exported.value_type != null or exported.function != null) return at("unsupported module export has a value or function");
         }

@@ -16251,6 +16251,11 @@ const Checker = struct {
                     if (self.facts.table.isOpen(ty)) return self.unsupportedTypeExpr(e, "a value loop with an inferred break type");
                     return ty;
                 }
+                if (!loopMayExit(body, false)) {
+                    const message = "`loop` has no `break` — will run forever";
+                    try self.err("check.loop-no-break", message, e.span, message);
+                    return .poison;
+                }
                 return self.unsupportedTypeExpr(e, "a value loop without a break value");
             },
             .take_stream => |take| {
@@ -25767,6 +25772,13 @@ const Checker = struct {
             break :blk std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1;
         };
         const lhs = blk: {
+            // Two syntactically empty lists have no observable element
+            // contract. Give only this equality's private operands a closed
+            // carrier; don't constrain an unannotated binding that may later
+            // be used as a list of another type.
+            if (equality and emptyLiteralList(b.lhs) and emptyLiteralList(b.rhs)) {
+                self.list_expected = try self.facts.table.list(self.arena, .int);
+            }
             const saved = self.ctx.fallback_error_lhs;
             self.ctx.fallback_error_lhs = direct_err;
             defer self.ctx.fallback_error_lhs = saved;
@@ -25804,7 +25816,9 @@ const Checker = struct {
             const info = self.facts.funcs[self.ctx.func.?];
             break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
         } else null;
-        if (b.rhs.kind == .list and self.isList(lhs)) {
+        if (equality and emptyLiteralList(b.lhs) and emptyLiteralList(b.rhs) and self.isList(lhs)) {
+            self.list_expected = lhs;
+        } else if (b.rhs.kind == .list and self.isList(lhs)) {
             const shape = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
             self.list_expected = if (b.op.isMembership()) try self.facts.table.list(self.arena, shape) else shape;
             if (b.op == .add) self.added_list = unparen(b.rhs).id;
@@ -33833,43 +33847,169 @@ fn withExpressionDivergesWithTargets(expression: *const ast.Expr, targets: Contr
     };
 }
 
-fn loopMayExit(body: *const ast.Block, captured: bool) bool {
-    for (body.stmts) |stmt| {
-        if (stmt.kind == .@"continue") return false;
-        if (loopStatementMayExit(stmt, captured)) return true;
+/// A conservative flow summary for the `loop` exit check. A nested loop
+/// consumes its own break, and unreachable statements cannot supply an exit
+/// to an enclosing one. Unmodeled checked operations retain a possible
+/// escape rather than rejecting an otherwise valid loop.
+const LoopFlow = struct {
+    falls: bool = true,
+    breaks: bool = false,
+    escapes: bool = false,
+
+    const normal: LoopFlow = .{};
+    const unknown: LoopFlow = .{ .escapes = true };
+
+    fn then(a: LoopFlow, b: LoopFlow) LoopFlow {
+        return .{
+            .falls = a.falls and b.falls,
+            .breaks = a.breaks or (a.falls and b.breaks),
+            .escapes = a.escapes or (a.falls and b.escapes),
+        };
     }
-    return false;
+
+    fn either(a: LoopFlow, b: LoopFlow) LoopFlow {
+        return .{ .falls = a.falls or b.falls, .breaks = a.breaks or b.breaks, .escapes = a.escapes or b.escapes };
+    }
+
+    fn body(block: *const ast.Block, captured: bool) LoopFlow {
+        var flow = normal;
+        for (block.stmts) |stmt| {
+            if (!flow.falls) break;
+            flow = flow.then(statement(stmt, captured));
+        }
+        return flow;
+    }
+
+    fn statement(stmt: *const ast.Stmt, captured: bool) LoopFlow {
+        return switch (stmt.kind) {
+            .let => |binding| expression(binding.value, captured),
+            .assign => |assignment| if (assignment.target == null) expression(assignment.value, captured) else unknown,
+            .expr => |value| expression(value, captured),
+            .@"break", .break_value => .{ .falls = false, .breaks = true },
+            .@"return", .@"fail", .exit => .{ .falls = false, .escapes = true },
+            .@"continue" => .{ .falls = false },
+            .result_match => |m| expression(m.value, captured).then(statement(m.success, captured).either(statement(m.failure, captured))),
+            .@"if" => |branch| blk: {
+                const condition = expression(branch.cond, captured);
+                const otherwise = if (branch.otherwise) |other| switch (other) {
+                    .block => |block| body(block, captured),
+                    .@"if" => |nested| statement(nested, captured),
+                } else normal;
+                break :blk condition.then(if (ast.literalBool(branch.cond)) |known|
+                    if (known) body(branch.then, captured) else otherwise
+                else body(branch.then, captured).either(otherwise));
+            },
+            .@"while" => |loop| blk: {
+                const condition = expression(loop.cond, captured);
+                if (ast.literalBool(loop.cond) == false) break :blk condition;
+                const inner = body(loop.body, captured);
+                break :blk condition.then(.{
+                    .falls = ast.literalBool(loop.cond) != true or inner.breaks,
+                    .escapes = inner.escapes,
+                });
+            },
+            .@"for" => |loop| if (loop.pipeline or loop.comprehension != null) unknown else
+                expression(loop.iterable, captured).then(.{ .escapes = body(loop.body, captured).escapes }),
+            .deferred => |deferred| blk: {
+                // No executed cleanup transfer is needed to reject a loop
+                // whose cleanup is itself known not to escape.
+                const cleanup = body(deferred.body, captured);
+                break :blk if (cleanup.escapes or cleanup.breaks or !cleanup.falls) unknown else normal;
+            },
+            .command => |command| blk: {
+                if (command.kind == .run or command.try_operand != null or command.flush) break :blk unknown;
+                var flow = normal;
+                for (command.words) |word| for (word.parts) |part| {
+                    if (part == .value) flow = flow.then(expression(part.value, captured));
+                };
+                break :blk flow;
+            },
+            else => unknown,
+        };
+    }
+
+    fn expression(value: *const ast.Expr, captured: bool) LoopFlow {
+        return switch (unparen(value).kind) {
+            .recovery => |block| body(block, true),
+            .block => |block| body(block, captured),
+            .value_loop => |block| blk: {
+                const inner = body(block, captured);
+                break :blk .{ .falls = inner.breaks, .escapes = inner.escapes };
+            },
+            .@"try" => |operand| if (captured) expression(operand, true) else unknown,
+            .unary => |unary| expression(unary.operand, captured),
+            .binary => |binary| blk: {
+                const left = expression(binary.lhs, captured);
+                const known = ast.literalBool(binary.lhs);
+                if ((binary.op == .@"and" and known == false) or
+                    (binary.op == .@"or" and known == true)) break :blk left;
+                const right = expression(binary.rhs, captured);
+                const conditional = binary.op == .fallback or
+                    ((binary.op == .@"and" or binary.op == .@"or") and known == null);
+                break :blk left.then(if (conditional) normal.either(right) else right);
+            },
+            .list => |items| blk: {
+                var flow = normal;
+                for (items) |item| flow = flow.then(expression(item, captured));
+                break :blk flow;
+            },
+            .spread => |operand| expression(operand, captured),
+            .record => |fields| blk: {
+                var flow = normal;
+                for (fields) |field| flow = flow.then(expression(field.value, captured));
+                break :blk flow;
+            },
+            .fstring, .fpath => |parts| blk: {
+                var flow = normal;
+                for (parts) |part| if (part == .expr) {
+                    flow = flow.then(expression(part.expr, captured));
+                };
+                break :blk flow;
+            },
+            .name, .int, .uint, .boolean, .float, .null, .string, .bytes, .duration, .path => normal,
+            else => unknown,
+        };
+    }
+};
+
+fn emptyLiteralList(expression: *const ast.Expr) bool {
+    const list = unparen(expression);
+    if (list.kind != .list) return false;
+    return for (list.kind.list) |item| {
+        if (item.kind != .spread or item.kind.spread.kind != .list or !emptyLiteralList(item.kind.spread)) break false;
+    } else true;
 }
 
-fn loopStatementMayExit(stmt: *const ast.Stmt, captured: bool) bool {
-    return switch (stmt.kind) {
-        .let => |binding| loopExpressionMayExit(binding.value, captured),
-        .expr => |value| loopExpressionMayExit(value, captured),
-        .result_match => |m| loopExpressionMayExit(m.value, captured) or
-            loopStatementMayExit(m.success, captured) or loopStatementMayExit(m.failure, captured),
-        .@"if" => |branch| blk: {
-            if (loopExpressionMayExit(branch.cond, captured)) break :blk true;
-            const known = ast.literalBool(branch.cond);
-            if (known != false and loopMayExit(branch.then, captured)) break :blk true;
-            if (known == true) break :blk false;
-            break :blk if (branch.otherwise) |other| switch (other) {
-                .block => |block| loopMayExit(block, captured),
-                .@"if" => |nested| loopStatementMayExit(nested, captured),
-            } else false;
-        },
-        .@"continue" => false,
-        else => true,
-    };
+fn loopMayExit(body: *const ast.Block, captured: bool) bool {
+    const flow = LoopFlow.body(body, captured);
+    return flow.breaks or flow.escapes;
 }
 
-fn loopExpressionMayExit(value: *const ast.Expr, captured: bool) bool {
-    return switch (unparen(value).kind) {
-        .recovery => |body| loopMayExit(body, true),
-        .block => |body| loopMayExit(body, captured),
-        .@"try" => |operand| !captured or loopExpressionMayExit(operand, true),
-        .name, .int, .uint, .boolean, .float, .null, .string, .bytes, .duration => false,
-        else => true,
-    };
+test "closed-loop flow consumes nested breaks and tracks reachable escapes" {
+    const s = @import("source.zig").Span{ .start = 0, .end = 1 };
+    var one: ast.Expr = .{ .id = 0, .span = s, .kind = .{ .int = 1 } };
+    var yes: ast.Expr = .{ .id = 1, .span = s, .kind = .{ .boolean = true } };
+    var no: ast.Expr = .{ .id = 2, .span = s, .kind = .{ .boolean = false } };
+    var add: ast.Stmt = .{ .span = s, .kind = .{ .assign = .{ .name = "n", .name_span = s, .op = .add, .value = &one } } };
+    var brk: ast.Stmt = .{ .span = s, .kind = .@"break" };
+    var ret: ast.Stmt = .{ .span = s, .kind = .{ .@"return" = &one } };
+    var inner: ast.Block = .{ .span = s, .stmts = &.{ &brk } };
+    var nested: ast.Stmt = .{ .span = s, .kind = .{ .@"while" = .{ .cond = &yes, .body = &inner, .has_break = true, .unconditional = true } } };
+    var condition: ast.Stmt = .{ .span = s, .kind = .{ .@"if" = .{ .cond = &no, .then = &inner, .otherwise = null } } };
+    const no_exit: ast.Block = .{ .span = s, .stmts = &.{ &add, &nested, &condition } };
+    try std.testing.expect(!loopMayExit(&no_exit, false));
+    const escapes: ast.Block = .{ .span = s, .stmts = &.{ &add, &ret } };
+    try std.testing.expect(loopMayExit(&escapes, false));
+    var skip: ast.Stmt = .{ .span = s, .kind = .@"continue" };
+    const unreachable_break: ast.Block = .{ .span = s, .stmts = &.{ &skip, &brk } };
+    try std.testing.expect(!loopMayExit(&unreachable_break, false));
+    const empty: ast.Expr = .{ .id = 3, .span = s, .kind = .{ .list = &.{} } };
+    var empty_again = empty;
+    var splice: ast.Expr = .{ .id = 4, .span = s, .kind = .{ .spread = &empty_again } };
+    const aggregate: ast.Expr = .{ .id = 5, .span = s, .kind = .{ .list = &.{&splice} } };
+    const nonempty: ast.Expr = .{ .id = 6, .span = s, .kind = .{ .list = &.{&one} } };
+    try std.testing.expect(emptyLiteralList(&aggregate));
+    try std.testing.expect(!emptyLiteralList(&nonempty));
 }
 
 pub fn immediateReturn(body: *const ast.Block) bool {

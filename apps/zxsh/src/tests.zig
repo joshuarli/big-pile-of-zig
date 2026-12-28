@@ -5794,6 +5794,69 @@ test "grouped CLI help caps padding without truncating long commands" {
     ) != null);
 }
 
+/// What `cli.route` picks or prints for `args`: the entry, or the status and
+/// the first lines of each stream.
+fn routedCli(arena: std.mem.Allocator, source: []const u8, args: []const []const u8) ![]const u8 {
+    const p = try prepared(arena, source);
+    var stdout: std.Io.Writer.Allocating = .init(arena);
+    var stderr: std.Io.Writer.Allocating = .init(arena);
+    return switch (try cli.route(arena, p.cli.?, p.cli_entries, p.cli_description, "tool.xsh", args, &stdout.writer, &stderr.writer)) {
+        .selected => |selected| try std.fmt.allocPrint(arena, "entry {d} with {d} values", .{ selected.index, if (selected.values.len != 0 and selected.values[0] == .list) selected.values[0].list.len else 0 }),
+        .status => |status| try std.fmt.allocPrint(arena, "{d} {s}{s}", .{ status, stdout.written(), stderr.written() }),
+    };
+}
+
+test "cli usage names a value as its parameter is written" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "cli main(port_file: Path, max_items: Int = 3) { print x }\n";
+    try testing.expectEqualStrings(
+        \\0 usage: tool PORT_FILE [OPTIONS]
+        \\
+        \\arguments:
+        \\  PORT_FILE  Path
+        \\
+        \\options:
+        \\  --max-items MAX_ITEMS  Int, default: 3
+        \\  -h, --help  show this help
+        \\
+    , try routedCli(state.allocator(), source, &.{"--help"}));
+}
+
+test "cli options take an underscore for a dash" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "cli main(max_items: Int = 3, run_n: Int = 1) with {parameters: {run_n: {form: \"-n --run-n RUN\"}}} { print x }\n";
+    for ([_][]const u8{ "--max-items=4", "--max_items=4", "--run-n=4", "--run_n=4", "-n4" }) |arg|
+        try testing.expectEqualStrings("entry 0 with 0 values", try routedCli(arena, source, &.{arg}));
+    try testing.expect(std.mem.startsWith(u8, try routedCli(arena, source, &.{"--run=4"}), "2 unknown argument at argv[0]: --run\n"));
+}
+
+test "cli words that lead nowhere run the last entry they passed" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const open = "cli main(...words: List[Str]) with {name: \"fleet\", help: \"H\"} { print x }\ncli main todo sync() { print y }\n";
+    const closed = "cli main() with {name: \"fleet\"} { print x }\ncli main todo sync() { print y }\n";
+    const nested = "cli main todo(...words: List[Str]) { print x }\ncli main todo sync now() { print y }\n";
+    for ([_]struct { []const u8, []const []const u8, []const u8 }{
+        .{ open, &.{ "todo", "--nosuch" }, "entry 0 with 2 values" },
+        .{ open, &.{"todo"}, "entry 0 with 1 values" },
+        .{ open, &.{ "--", "x" }, "entry 0 with 1 values" },
+        .{ open, &.{}, "entry 0 with 0 values" },
+        .{ open, &.{ "todo", "sync" }, "entry 1 with 0 values" },
+        .{ closed, &.{}, "entry 0 with 0 values" },
+        .{ nested, &.{ "todo", "sync", "later" }, "entry 0 with 2 values" },
+    }) |case| try testing.expectEqualStrings(case[2], try routedCli(arena, case[0], case[1]));
+    for ([_]struct { []const u8, []const []const u8, []const u8 }{
+        .{ open, &.{ "todo", "--help" }, "0 usage: tool todo COMMAND" },
+        .{ closed, &.{"x"}, "2 unknown subcommand `x`\n\nusage: fleet COMMAND" },
+        .{ closed, &.{"todo"}, "2 missing subcommand\n\nusage: tool todo COMMAND" },
+        .{ closed, &.{ "todo", "x" }, "2 unknown subcommand `x`\n\nusage: tool todo COMMAND" },
+    }) |case| try testing.expectStringStartsWith(try routedCli(arena, case[0], case[1]), case[2]);
+}
+
 test "a later cli command takes over an earlier alias" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -14400,6 +14463,61 @@ test "module identity keeps initialized handles across reentry and reloads chang
     , .run);
     try testing.expect(p == .program);
     try runDynamicModuleUnderAllocator(testing.allocator, p, root, "1\n1\n2\n1\n");
+}
+
+test "module value getters cannot read a different captured global" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\##! Verified stored module values.
+        \\## Compile-time binding.
+        \\export const first: List[Str] = ["first"]
+        \\## Ordinary binding.
+        \\export let second: List[Str] = ["second"]
+    ;
+    const loaded = try zxsh.loader.alone(arena, "module.xsh", source);
+    var program = switch (try zxsh.prepareLoaded(arena, loaded, .{ .module = .text })) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 2), program.exports.len);
+    const first = program.exports[0];
+    const second = program.exports[1];
+    const first_global = first.valueGlobal(program) orelse return error.TestUnexpectedResult;
+    const second_global = second.valueGlobal(program) orelse return error.TestUnexpectedResult;
+    try testing.expect(first_global != second_global);
+    const mutated = try arena.dupe(ir.Inst, program.code);
+    mutated[program.functions[first.function.?].code.start].b = second_global;
+    program.code = mutated;
+    try expectRejected(arena, program, "module value getter must read its declared global");
+}
+
+test "closed module exports release detached aggregates on allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! A stored row.
+        \\## A nested, borrowed string and its field names.
+        \\export const row = {label: "old", nested: [{payload: "retained"}]}
+    });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const prepared_module = try zxsh.prepare(arena, "test.xsh",
+        \\type Nested = {payload: Str}
+        \\type Row = {label: Str, nested: List[Nested]}
+        \\type Api = module { export let row: Row }
+        \\let child = module.load(Path(args[0]))?.require(Api)?
+        \\let row = child.row
+        \\assert row.label == "old"
+        \\assert row.nested[0].payload == "retained"
+        \\let copied: Row = child.get("row")?
+        \\assert copied.nested[0].payload == "retained"
+    , .run);
+    try testing.expect(prepared_module == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ prepared_module, file, "" });
 }
 
 test "dynamic modules match nested data by shape and wire enums by declaration" {

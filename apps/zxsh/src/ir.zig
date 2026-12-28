@@ -820,6 +820,25 @@ pub const ModuleExport = struct {
     parameter_thunks: []const u32 = &.{},
     parameter_rest: []const bool = &.{},
     effects: ?u8 = null,
+
+    /// A value getter is a canonical, verified read of an initialized
+    /// module global, rather than an arbitrary pure function.
+    pub fn valueGlobal(self: ModuleExport, program: Program) ?u32 {
+        if (self.kind != .value) return null;
+        const index = self.function orelse return null;
+        if (index == 0 or index >= program.functions.len) return null;
+        const function = program.functions[index];
+        const start = function.code.start;
+        const captured = function.captures.start;
+        if (start > program.code.len or function.code.len != 2 or program.code.len - start < 2 or
+            function.captures.len != 1 or captured >= program.captures.len) return null;
+        const load = program.code[start];
+        const ret = program.code[start + 1];
+        const global = program.captures[captured];
+        if (load.op != .load_global or ret.op != .ret or load.a != ret.a or load.b != global or
+            global >= program.global_types.len or self.value_type == null or program.global_types[global] != self.value_type.?) return null;
+        return global;
+    }
 };
 
 /// A checked contract's types belong to the parent program. The child

@@ -148,6 +148,10 @@ local/record-spread-cleared-field	local:cases/record-spread-cleared-field.xsh	[]
 local/effects-violations	local:cases/effects-violations.xsh	[]
 local/propagate-statement-call	local:cases/propagate-statement-call.xsh	[]
 local/env-name	local:cases/env-name.xsh	[]
+local/command-question-words	local:cases/command-question-words.xsh	[]
+local/status-equality	local:cases/status-equality.xsh	[]
+local/status-event-equality	local:cases/status-event-equality.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/status-launch-format	local:cases/status-launch-format.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/command-value-call	local:cases/command-value-call.xsh	[]
 local/assert-value-call	local:cases/assert-value-call.xsh	[]
 local/propagate-top-level	local:cases/propagate-top-level.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
@@ -1569,6 +1573,7 @@ local/module-static-values	local:cases/module-values/static-values.xsh	[]
 local/module-static-value-missing	local:cases/module-values/static-missing.xsh	[]
 local/module-static-value-mismatch	local:cases/module-values/static-value-mismatch.xsh	[]
 local/module-dynamic-values	local:cases/module-values/dynamic-values.xsh	[]
+local/bpoz289/module-closed-data	local:cases/module-values/closed-data.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/module-dynamic-value-missing	local:cases/module-values/dynamic-missing.xsh	[]
 local/module-dynamic-data-type-mismatch	local:cases/module-values/dynamic-value-mismatch.xsh	[]
 local/module-dynamic-value-callable	local:cases/module-values/dynamic-value-callable.xsh	[]
@@ -6059,3 +6064,12 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+
+local/bpoz287/loop-assignment	local:cases/bpoz287-loop/assignment.xsh	[]	{}	xsht-check
+local/bpoz287/loop-arithmetic	local:cases/bpoz287-loop/arithmetic.xsh	[]	{}	xsht-check
+local/bpoz287/loop-print	local:cases/bpoz287-loop/print.xsh	[]	{}	xsht-check
+local/bpoz287/loop-nested	local:cases/bpoz287-loop/nested.xsh	[]	{}	xsht-check
+local/bpoz287/loop-for	local:cases/bpoz287-loop/for.xsh	[]	{}	xsht-check
+local/bpoz287/loop-value	local:cases/bpoz287-loop/value.xsh	[]	{}	xsht-check
+local/bpoz287/loop-positive	local:cases/bpoz287-loop/positive.xsh	[]	{}	xsht-check
+local/bpoz287/loop-empty-equality	local:cases/bpoz287-loop/empty-equality.xsh	[]

@@ -1826,14 +1826,33 @@ test "result call chains release shared suffixes after branches" {
 
 const ProcessStatus = union(enum) { exited: u32, signal: u32, exec };
 /// What a status knows about its processes beyond how it ended.
-const StatusRecord = struct { refs: u32, segments: ?*ListObj, usage: ?process.Usage };
+const StatusRecord = struct {
+    refs: u32,
+    /// Tells the child that ran from every other, as the PID and the times that XSH
+    /// compares do. 0 where none ran.
+    child: u64,
+    segments: ?*ListObj,
+    usage: ?process.Usage,
+
+    var children: std.atomic.Value(u64) = .init(0);
+
+    fn eql(a: ?*const StatusRecord, b: ?*const StatusRecord) bool {
+        const left = a orelse return b == null;
+        const right = b orelse return false;
+        if (left.child != right.child) return false;
+        const segments = left.segments orelse return right.segments == null;
+        return valuesEqual(.{ .list = segments }, .{ .list = right.segments orelse return false });
+    }
+};
 const SegmentHistory = union(enum) {
     available: *StatusRecord,
     /// A handle's status, whose segments are unsupported.
     handle: *StatusRecord,
     namespaced,
     daemon,
-    waited,
+    /// Waitpid child events retain only the PID, not wait4 usage. A null
+    /// PID is reserved for synthetic status summaries.
+    waited: ?i64,
     failure,
     launch,
 
@@ -1843,7 +1862,35 @@ const SegmentHistory = union(enum) {
             else => null,
         };
     }
+
+    fn waitedPid(self: SegmentHistory) ?i64 {
+        return if (self == .waited) self.waited else null;
+    }
+
+    fn eql(left: SegmentHistory, right: SegmentHistory) bool {
+        return left.waitedPid() == right.waitedPid() and StatusRecord.eql(left.record(), right.record());
+    }
 };
+
+test "exec format statuses own their segment across allocation failure and transfer" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var machine: Machine = .{ .arena = heap, .heap = heap, .host = undefined, .p = undefined };
+            const first = try machine.singleStatus("first", .exec, Machine.ExecFailure.invalid_executable, null);
+            defer machine.release(first);
+            const same = try machine.singleStatus("first", .exec, Machine.ExecFailure.invalid_executable, null);
+            defer machine.release(same);
+            const other = try machine.singleStatus("other", .exec, Machine.ExecFailure.invalid_executable, null);
+            defer machine.release(other);
+            const copied = try machine.transferSlot(first, 0);
+            defer machine.release(copied);
+            try std.testing.expect(valuesEqual(first, same));
+            try std.testing.expect(!valuesEqual(first, other));
+            try std.testing.expect(valuesEqual(first, copied));
+        }
+    };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check.run, .{});
+}
 
 test "error annotations release on allocation failure and transfer" {
     const check = struct {
@@ -1895,7 +1942,7 @@ test "command and status retain their runtime identities" {
     try testing.expect(machine.holds(transferred, .command));
     machine.release(copied);
     machine.release(transferred);
-    const status: Slot = .{ .process_status = .{ .segments = .waited, .term = .{ .exited = 0 } } };
+    const status: Slot = .{ .process_status = .{ .segments = .{ .waited = null }, .term = .{ .exited = 0 } } };
     try testing.expect(machine.holds(status, .process_status));
     try testing.expect(!machine.holds(status, .int));
     const moved = try machine.transferSlot(status, 0);
@@ -4902,6 +4949,7 @@ const Machine = struct {
                 const segments = if (record.segments) |list| (try self.transferSlot(.{ .list = list }, span)).list else null;
                 errdefer if (segments) |list| self.release(.{ .list = list });
                 const copy = try self.statusRecord(segments, record.usage);
+                copy.child = record.child;
                 break :blk .{ .process_status = .{ .term = status.term, .segments = if (status.segments == .available) .{ .available = copy } else .{ .handle = copy } } };
             } else value,
             .tag => |tag| if (tag.payload) |payload| blk: {
@@ -15724,7 +15772,9 @@ const Machine = struct {
 
     fn appendChildEvent(self: *Machine, events: *ListObj, event_type: ir.Type, pid: i64, term: process.Term) Error!void {
         const view: ir.types.View = .{ .descs = self.p.types };
-        const event: Slot = .{ .record = try self.newRecord(view.desc(event_type).record, &.{ .{ .int = pid }, statusSlot(term) }) };
+        var status = statusSlot(term);
+        status.process_status.segments = .{ .waited = pid };
+        const event: Slot = .{ .record = try self.newRecord(view.desc(event_type).record, &.{ .{ .int = pid }, status }) };
         errdefer self.release(event);
         try events.items.append(self.heap, event);
     }
@@ -19203,8 +19253,10 @@ const Machine = struct {
     }
 
     const ExecFailure = struct {
-        kind: enum { @"not-found", @"not-executable", @"permission-denied", spawn },
+        kind: enum { @"not-found", @"not-executable", @"permission-denied", @"exec-format", spawn },
         message: []const u8,
+
+        const invalid_executable: ExecFailure = .{ .kind = .@"exec-format", .message = "executable format error" };
     };
 
     fn execResolutionError(scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!ExecFailure {
@@ -20335,7 +20387,7 @@ const Machine = struct {
         const child_types: ir.types.View = .{ .descs = program.types };
         for (methods) |method| {
             while (value_index < values.len and std.mem.order(u8, values[value_index].name, method.name) == .lt) : (value_index += 1) {
-                try self.checkChildContractValue(program, values[value_index], arena, &reasons, span);
+                try self.checkChildContractValue(child.machine, values[value_index], arena, &reasons, span);
             }
             const expected = self.methodSignature(arena, method) catch return error.OutOfMemory;
             const found = for (program.exports) |exported| {
@@ -20403,7 +20455,7 @@ const Machine = struct {
             }
             if (difference) |detail| try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `{s}` ({s})", .{ method.name, expected, signature, detail });
         }
-        for (values[value_index..]) |value| try self.checkChildContractValue(program, value, arena, &reasons, span);
+        for (values[value_index..]) |value| try self.checkChildContractValue(child.machine, value, arena, &reasons, span);
         if (contract.exact) for (exports) |exported| {
             const found = for (contract.methods) |method| {
                 if (std.mem.eql(u8, method.name, exported.name)) break true;
@@ -20414,7 +20466,10 @@ const Machine = struct {
                 const signature = self.exportSignature(arena, program, exported) catch return error.OutOfMemory;
                 try reasons.add(arena, .unexpected_export, "unexpected export `{s}`: `{s}` is not in the exact contract", .{ exported.name, signature });
             } else if (!found and exported.kind == .value) {
-                const value_type = try (ir.types.View{ .descs = program.types }).name(arena, exported.value_type.?);
+                const value_type = if (child.machine.exportedModuleValue(exported)) |slot|
+                    slotTypeName(slot)
+                else
+                    try (ir.types.View{ .descs = program.types }).name(arena, exported.value_type.?);
                 try reasons.add(arena, .unexpected_export, "unexpected export `{s}`: `export let {s}: {s}` is not in the exact contract", .{ exported.name, exported.name, value_type });
             } else if (!found) {
                 return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
@@ -20425,7 +20480,45 @@ const Machine = struct {
         return .{ .kind = .schema, .detail = .fromText(message), .facets = reasons.facets };
     }
 
-    fn checkChildContractValue(self: *Machine, program: ir.Program, value: ir.ModuleValue, arena: std.mem.Allocator, reasons: *ContractViolations, span: u32) (Error || error{Failed})!void {
+    fn exportedModuleValue(self: *const Machine, exported: ir.ModuleExport) ?Slot {
+        const global = exported.valueGlobal(self.p) orelse return null;
+        return if (self.initialized[global]) self.globals[global] else null;
+    }
+
+    fn moduleValueMatches(self: *Machine, slot: Slot, wanted: ir.Type, depth: usize) bool {
+        if (depth > @import("types.zig").max_type_depth) return false;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return switch (view.desc(wanted)) {
+            .optional => |inner| slot == .none or self.moduleValueMatches(slot, inner, depth + 1),
+            .list => |item| slot == .list and for (slot.list.items.items) |part| {
+                if (!self.moduleValueMatches(part, item, depth + 1)) break false;
+            } else true,
+            .record => |members| slot == .record and for (members) |member| {
+                const index = for (slot.record.names, 0..) |field, i| {
+                    if (std.mem.eql(u8, field.name, member.name)) break i;
+                } else break false;
+                if (slot.record.unavailable(index) or !self.moduleValueMatches(slot.record.values[index], member.ty, depth + 1)) break false;
+            } else true,
+            else => self.holds(slot, wanted),
+        };
+    }
+
+    fn isClosedModuleValue(value: Slot, depth: usize) bool {
+        if (depth > @import("types.zig").max_type_depth) return false;
+        return switch (value) {
+            .none, .int, .str, .boolean, .path, .bytes, .float, .duration => true,
+            .list => |list| for (list.items.items) |item| {
+                if (!isClosedModuleValue(item, depth + 1)) break false;
+            } else true,
+            .record => |record| for (record.values) |item| {
+                if (!isClosedModuleValue(item, depth + 1)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
+    fn checkChildContractValue(self: *Machine, child: *const Machine, value: ir.ModuleValue, arena: std.mem.Allocator, reasons: *ContractViolations, span: u32) (Error || error{Failed})!void {
+        const program = child.p;
         const expected: ir.types.View = .{ .descs = self.p.types };
         const actual: ir.types.View = .{ .descs = program.types };
         const wanted = try expected.name(arena, value.ty);
@@ -20438,8 +20531,23 @@ const Machine = struct {
         };
         if (found.kind == .value) {
             const ty = found.value_type.?;
-            if ((expected.isOptional(value.ty) or !actual.isOptional(ty)) and expected.present(value.ty) == actual.present(ty)) return;
-            const type_name = try actual.name(arena, ty);
+            const type_name = if (child.exportedModuleValue(found)) |slot| name: {
+                if (self.moduleValueMatches(slot, value.ty, 0)) {
+                    if (!isClosedModuleValue(slot, 0)) return self.unsupportedModuleData(span);
+                    return;
+                }
+                break :name slotTypeName(slot);
+            } else name: {
+                // An unsupported aggregate can still hold data which the
+                // contract would accept. Until that data has a verified
+                // getter, don't diagnose a known-inexact type mismatch.
+                const shape = actual.desc(ty);
+                switch (shape) {
+                    .optional, .list, .nonempty, .record, .@"union" => return self.unsupportedModuleData(span),
+                    else => if (ty == .any) return self.unsupportedModuleData(span),
+                }
+                break :name try actual.name(arena, ty);
+            };
             try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the value type differs)", .{ value.name, declaration, found.name, type_name });
             return;
         }
@@ -20453,9 +20561,8 @@ const Machine = struct {
         child: *ChildModule,
         name: []const u8,
         mode: ModuleAccess,
-        inst: ir.Inst,
-    ) (Error || error{Failed})!?Slot {
-        const span = inst.span;
+        span: u32,
+    ) (Error || error{Failed})!Slot {
         try self.checkModuleDepth(span);
         const index = child.exportIndex(name) orelse {
             if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
@@ -20464,32 +20571,17 @@ const Machine = struct {
             return .{ .result_fail = failure };
         };
         const exported = child.machine.p.exports[index];
-        if (mode == .erased_result) {
-            if (exported.kind == .callable) {
-                const callable = try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
-                return callable;
-            }
-            const ty = exported.value_type orelse .poison;
-            const view: ir.types.View = .{ .descs = child.machine.p.types };
-            if (ty != .null and !view.supportsModuleValue(ty)) {
-                return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
-            }
+        if (mode == .erased_result and exported.kind == .callable) {
+            return self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
         }
-        const invocation = try self.instantiateModule(child.image, child.machine, span);
-        errdefer self.release(.{ .module_handle = invocation });
-        try invocation.machine.newFrame(exported.function.?, ir.none, ir.none);
-        self.delegate(invocation, inst, .{ .value = mode });
-        return null;
-    }
-
-    fn takeModuleValue(self: *Machine, owner: *Machine, direct: bool) (Error || error{Failed})!Slot {
-        const value_slot = try self.takeChildReturn(owner);
-        const detached = switch (value_slot) {
-            .str => |str| if (str.obj == null) try self.ownStr(try self.heap.dupe(u8, str.bytes)) else value_slot,
-            .path => |path| if (path.obj == null) try self.ownPath(try self.heap.dupe(u8, path.bytes)) else value_slot,
-            else => value_slot,
+        const value = child.machine.exportedModuleValue(exported) orelse {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
         };
-        return if (direct) detached else self.successValue(detached);
+        if (!isClosedModuleValue(value, 0)) return self.unsupportedModuleData(span);
+        // Borrowed data and descriptor-backed record keys may refer into
+        // the child image, which a later module.load can evict.
+        const detached = try self.copyModuleData(child.machine, self, value, span, 0);
+        return if (mode == .direct) detached else self.successValue(detached);
     }
 
     fn propagatePath(self: *Machine, kind: []const u8, message: []const u8, path: []const u8, span: u32) (Error || error{Failed})!noreturn {
@@ -23920,7 +24012,6 @@ const Machine = struct {
         raised: ?enum { failure, exiting } = null,
         action: union(enum) {
             initialize,
-            value: ModuleAccess,
             call: struct {
                 export_index: u32,
                 resolved: []Slot,
@@ -24095,7 +24186,6 @@ const Machine = struct {
                 try (self.module_root orelse self).rememberModule(task.child);
                 self.store(dest, try self.successValue(share(.{ .module_handle = task.child })));
             },
-            .value => |mode| self.store(dest, try self.takeModuleValue(owner, mode == .direct)),
             .call => |call| {
                 if (call.awaiting) |index| {
                     call.resolved[index] = try self.takeChildReturn(owner);
@@ -27493,11 +27583,11 @@ const Machine = struct {
                     const slots = self.p.slot_types[function.slots.start..function.slots.end()];
                     const contract = self.p.types[@intFromEnum(slots[inst.b])].module_handle;
                     const value = self.p.module_contracts[contract].values[inst.c];
-                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst) orelse return .next;
+                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .module_get => {
-                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst) orelse return .next;
+                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .module_callable => {
@@ -30125,7 +30215,7 @@ const Machine = struct {
     /// Takes ownership of `segments` on success.
     fn statusRecord(self: *Machine, segments: ?*ListObj, usage: ?process.Usage) error{OutOfMemory}!*StatusRecord {
         const record = try self.heap.create(StatusRecord);
-        record.* = .{ .refs = 1, .segments = segments, .usage = usage };
+        record.* = .{ .refs = 1, .child = if (usage == null) 0 else StatusRecord.children.fetchAdd(1, .monotonic) + 1, .segments = segments, .usage = usage };
         return record;
     }
 
@@ -30140,7 +30230,7 @@ const Machine = struct {
     }
 
     fn statusSlot(term: process.Term) Slot {
-        return .{ .process_status = .{ .segments = .waited, .term = switch (term) {
+        return .{ .process_status = .{ .segments = .{ .waited = null }, .term = switch (term) {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         } } };
@@ -30851,7 +30941,14 @@ const Machine = struct {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.CgroupJoinFailed => self.store(&s[inst.a], try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)),
-                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
+                error.InvalidExe => {
+                    const status = if (accept == null)
+                        try self.singleStatus(target, .exec, ExecFailure.invalid_executable, null)
+                    else
+                        Slot{ .process_status = .{ .segments = .launch, .term = .exec } };
+                    self.store(&s[inst.a], try self.successValue(status));
+                },
+                error.FileNotFound, error.AccessDenied, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
                 else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
             }
             return;
@@ -31580,6 +31677,24 @@ const Machine = struct {
             const child = launched catch |err| {
                 if (i == 0) if (clock) |active| active.finishWorkerLaunch(null);
                 if (err == error.CgroupJoinFailed) return self.fail(.{ .process = .{ .kind = "cgroup", .message = try cpu_scope.?.joinMessage(self.arena), .span = inst.span } });
+                if (err == error.InvalidExe and kind == .status and !exec_fails and !explicit_accept) {
+                    const failure = ExecFailure.invalid_executable;
+                    if (i == 0) {
+                        if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
+                        const status = try self.singleStatus(target, .exec, failure, null);
+                        defer self.release(status);
+                        try self.storeRunCapture(&s[inst.a], kind, result_type, status, null, inst.span);
+                        if (observation) |file| file.close(io);
+                        return;
+                    }
+                    // The failed stage has no child; the previous pipe end
+                    // closes when this iteration leaves, just like a missing
+                    // executable. Earlier child statuses remain observable.
+                    if (observation) |file| file.close(io);
+                    unresolved = .{ .argv = argv, .failure = failure };
+                    stages = stages[0..i];
+                    break;
+                }
                 return self.launchFailed(s, inst, kind, err, argv);
             };
             stage.* = .{ .child = child, .argv = argv, .accept = accept, .observation = observation };
@@ -31904,6 +32019,10 @@ const Machine = struct {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();
             if (err == error.CgroupJoinFailed) return self.fail(.{ .process = .{ .kind = "cgroup", .message = try cpu_scope.?.joinMessage(self.arena), .span = inst.span } });
+            if (err == error.InvalidExe and unchecked_status) {
+                self.store(&s[inst.a], try self.singleStatus(target, .exec, ExecFailure.invalid_executable, null));
+                return;
+            }
             return self.launchFailed(s, inst, launch_form, err, argv);
         };
         if (worker_clock) |supervisor| {
@@ -33962,7 +34081,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         else
             v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
-        .process_status => |v| std.meta.eql(v.term, b.process_status.term),
+        .process_status => |v| std.meta.eql(v.term, b.process_status.term) and v.segments.eql(b.process_status.segments),
         .command => |v| commandsEqual(v.items.items, b.command.items.items),
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal and if (v.payload) |payload| if (b.tag.payload) |other| valuesEqual(.{ .list = payload }, .{ .list = other }) else false else b.tag.payload == null,
         .float => |v| v == b.float,
