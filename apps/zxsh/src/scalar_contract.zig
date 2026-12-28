@@ -99,9 +99,11 @@ const inferred_identity_formals = [_]Formal{.{ .name = "value", .ty = .inferred 
 
 fn identity(name: []const u8, ty: Scalar) Decl {
     return .{
-        .name = name, .exported = false,
+        .name = name,
+        .exported = false,
         .params = if (ty == .int) &typed_identity_formals else &inferred_identity_formals,
-        .ret = ty, .body = .{ .parameter = 0 },
+        .ret = ty,
+        .body = .{ .parameter = 0 },
     };
 }
 
@@ -111,7 +113,7 @@ test "moved declarations and a concrete unary identity specialization qualify" {
     const arena = state.allocator();
     const keep = identity("keep", .int);
     const other = identity("other", .int);
-    const moved = (try compare(arena, &.{ keep, other }, &.{other, keep })).?;
+    const moved = (try compare(arena, &.{ keep, other }, &.{ other, keep })).?;
     try std.testing.expectEqual(@as(usize, 2), moved.callables);
     try std.testing.expectEqual(@as(usize, 0), moved.problems.len);
     const specialized = (try compare(arena, &.{keep}, &.{identity("keep", .inferred)})).?;
