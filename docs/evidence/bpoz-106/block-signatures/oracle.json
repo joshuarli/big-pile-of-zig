@@ -1,0 +1,5502 @@
+{
+  "schema": 1,
+  "pin": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+  "rows": [
+    {
+      "name": "empty",
+      "size": 0,
+      "allocated_bytes": 0,
+      "patches": [],
+      "expected": []
+    },
+    {
+      "name": "single-byte",
+      "size": 1,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "xfs",
+      "size": 4,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "58465342",
+          "offset": 0,
+          "type": "xfs"
+        }
+      ]
+    },
+    {
+      "name": "xfs-truncated",
+      "size": 3,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "584653"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "squashfs",
+      "size": 4,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "68737173"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "68737173",
+          "offset": 0,
+          "type": "squashfs"
+        }
+      ]
+    },
+    {
+      "name": "squashfs-truncated",
+      "size": 3,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "687371"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "ext2",
+      "size": 1082,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext2"
+        }
+      ]
+    },
+    {
+      "name": "ext2-truncated",
+      "size": 1081,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "iso9660",
+      "size": 32774,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 32769,
+          "hex": "4344303031"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "4344303031",
+          "offset": 32769,
+          "type": "iso9660"
+        }
+      ]
+    },
+    {
+      "name": "iso9660-truncated",
+      "size": 32773,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 32769,
+          "hex": "43443030"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "btrfs-first",
+      "size": 65608,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 65600,
+          "hex": "5f42485266535f4d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "5f42485266535f4d",
+          "offset": 65600,
+          "type": "btrfs"
+        }
+      ]
+    },
+    {
+      "name": "btrfs-first-truncated",
+      "size": 65607,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 65600,
+          "hex": "5f42485266535f"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "btrfs-second",
+      "size": 67108936,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 67108928,
+          "hex": "5f42485266535f4d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "5f42485266535f4d",
+          "offset": 67108928,
+          "type": "btrfs"
+        }
+      ]
+    },
+    {
+      "name": "btrfs-second-truncated",
+      "size": 67108935,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 67108928,
+          "hex": "5f42485266535f"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "btrfs-third",
+      "size": 274877907016,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 274877907008,
+          "hex": "5f42485266535f4d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "5f42485266535f4d",
+          "offset": 274877907008,
+          "type": "btrfs"
+        }
+      ]
+    },
+    {
+      "name": "btrfs-third-truncated",
+      "size": 274877907015,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 274877907008,
+          "hex": "5f42485266535f"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-4096-new",
+      "size": 4096,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "53574150535041434532"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53574150535041434532",
+          "offset": 4086,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-4096-new-truncated",
+      "size": 4095,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "535741505350414345"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-4096-old",
+      "size": 4096,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "535741502d5350414345"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "535741502d5350414345",
+          "offset": 4086,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-4096-old-truncated",
+      "size": 4095,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 4086,
+          "hex": "535741502d53504143"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-8192-new",
+      "size": 8192,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 8182,
+          "hex": "53574150535041434532"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53574150535041434532",
+          "offset": 8182,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-8192-new-truncated",
+      "size": 8191,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 8182,
+          "hex": "535741505350414345"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-8192-old",
+      "size": 8192,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 8182,
+          "hex": "535741502d5350414345"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "535741502d5350414345",
+          "offset": 8182,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-8192-old-truncated",
+      "size": 8191,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 8182,
+          "hex": "535741502d53504143"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-16384-new",
+      "size": 16384,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 16374,
+          "hex": "53574150535041434532"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53574150535041434532",
+          "offset": 16374,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-16384-new-truncated",
+      "size": 16383,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 16374,
+          "hex": "535741505350414345"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-16384-old",
+      "size": 16384,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 16374,
+          "hex": "535741502d5350414345"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "535741502d5350414345",
+          "offset": 16374,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-16384-old-truncated",
+      "size": 16383,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 16374,
+          "hex": "535741502d53504143"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-32768-new",
+      "size": 32768,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 32758,
+          "hex": "53574150535041434532"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53574150535041434532",
+          "offset": 32758,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-32768-new-truncated",
+      "size": 32767,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 32758,
+          "hex": "535741505350414345"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-32768-old",
+      "size": 32768,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 32758,
+          "hex": "535741502d5350414345"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "535741502d5350414345",
+          "offset": 32758,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-32768-old-truncated",
+      "size": 32767,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 32758,
+          "hex": "535741502d53504143"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-65536-new",
+      "size": 65536,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 65526,
+          "hex": "53574150535041434532"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53574150535041434532",
+          "offset": 65526,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-65536-new-truncated",
+      "size": 65535,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 65526,
+          "hex": "535741505350414345"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "swap-65536-old",
+      "size": 65536,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 65526,
+          "hex": "535741502d5350414345"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "535741502d5350414345",
+          "offset": 65526,
+          "type": "swap"
+        }
+      ]
+    },
+    {
+      "name": "swap-65536-old-truncated",
+      "size": 65535,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 65526,
+          "hex": "535741502d53504143"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "ext3",
+      "size": 1136,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "04"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext3"
+        }
+      ]
+    },
+    {
+      "name": "ext4-incompat",
+      "size": 1136,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1120,
+          "hex": "40"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext4"
+        }
+      ]
+    },
+    {
+      "name": "ext4-incompat-alt",
+      "size": 1136,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1120,
+          "hex": "80"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext4"
+        }
+      ]
+    },
+    {
+      "name": "ext4-ro",
+      "size": 1136,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1124,
+          "hex": "08"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext4"
+        }
+      ]
+    },
+    {
+      "name": "ext4-ro-alt",
+      "size": 1136,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1124,
+          "hex": "20"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext4"
+        }
+      ]
+    },
+    {
+      "name": "ext-unrelated",
+      "size": 1136,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "02"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext2"
+        }
+      ]
+    },
+    {
+      "name": "ext4-wins-over-ext3",
+      "size": 1136,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1116,
+          "hex": "04"
+        },
+        {
+          "offset": 1120,
+          "hex": "40"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext4"
+        }
+      ]
+    },
+    {
+      "name": "ext-feature-partial",
+      "size": 1125,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1120,
+          "hex": "40"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext2"
+        }
+      ]
+    },
+    {
+      "name": "bare-mbr-magic",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "bare-gpt-magic",
+      "size": 1024,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 512,
+          "hex": "4546492050415254"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "mbr-valid",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        }
+      ]
+    },
+    {
+      "name": "mbr-active",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 446,
+          "hex": "80"
+        },
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        }
+      ]
+    },
+    {
+      "name": "mbr-invalid-status",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 446,
+          "hex": "01"
+        },
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "mbr-zero-type",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "mbr-zero-start",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "mbr-zero-length",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "FAT12",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 54,
+          "hex": "4641543132202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "4641543132202020",
+          "offset": 54,
+          "type": "vfat"
+        }
+      ]
+    },
+    {
+      "name": "FAT16",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "4641543136202020",
+          "offset": 54,
+          "type": "vfat"
+        }
+      ]
+    },
+    {
+      "name": "FAT32",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "4641543332202020",
+          "offset": 82,
+          "type": "vfat"
+        }
+      ]
+    },
+    {
+      "name": "fat-invalid-bpb-sector",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 11,
+          "hex": "01010120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-invalid-bpb-sector-small",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "010120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-invalid-bpb-cluster",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020320"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-invalid-bpb-reserved",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "0201"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-invalid-bpb-fats",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-invalid-missing-magic",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-invalid-trailing-label",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202021"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-truncated",
+      "size": 511,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "fat-with-partition",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 54,
+          "hex": "4641543136202020"
+        },
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "4641543136202020",
+          "offset": 54,
+          "type": "vfat"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        }
+      ]
+    },
+    {
+      "name": "both-fat-labels",
+      "size": 512,
+      "allocated_bytes": 4096,
+      "patches": [
+        {
+          "offset": 12,
+          "hex": "020120"
+        },
+        {
+          "offset": 16,
+          "hex": "02"
+        },
+        {
+          "offset": 54,
+          "hex": "4641543132202020"
+        },
+        {
+          "offset": 82,
+          "hex": "4641543332202020"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "4641543132202020",
+          "offset": 54,
+          "type": "vfat"
+        },
+        {
+          "kind": "filesystem",
+          "magic": "4641543332202020",
+          "offset": 82,
+          "type": "vfat"
+        }
+      ]
+    },
+    {
+      "name": "many-sorted",
+      "size": 65608,
+      "allocated_bytes": 16384,
+      "patches": [
+        {
+          "offset": 0,
+          "hex": "58465342"
+        },
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 1080,
+          "hex": "53ef"
+        },
+        {
+          "offset": 1120,
+          "hex": "80"
+        },
+        {
+          "offset": 4086,
+          "hex": "53574150535041434532"
+        },
+        {
+          "offset": 8182,
+          "hex": "535741502d5350414345"
+        },
+        {
+          "offset": 32769,
+          "hex": "4344303031"
+        },
+        {
+          "offset": 65600,
+          "hex": "5f42485266535f4d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "filesystem",
+          "magic": "58465342",
+          "offset": 0,
+          "type": "xfs"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "filesystem",
+          "magic": "53ef",
+          "offset": 1080,
+          "type": "ext4"
+        },
+        {
+          "kind": "filesystem",
+          "magic": "53574150535041434532",
+          "offset": 4086,
+          "type": "swap"
+        },
+        {
+          "kind": "filesystem",
+          "magic": "535741502d5350414345",
+          "offset": 8182,
+          "type": "swap"
+        },
+        {
+          "kind": "filesystem",
+          "magic": "4344303031",
+          "offset": 32769,
+          "type": "iso9660"
+        },
+        {
+          "kind": "filesystem",
+          "magic": "5f42485266535f4d",
+          "offset": 65600,
+          "type": "btrfs"
+        }
+      ]
+    },
+    {
+      "name": "gpt-primary-and-backup",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 512,
+          "type": "gpt"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-primary-array-corrupt",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "21776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-backup-array-corrupt",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "21776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 512,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-primary-checksum-corrupt",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "2181a95e"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-backup-checksum-corrupt",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "210c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 512,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-tail-byte-not-sector",
+      "size": 131073,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 512,
+          "type": "gpt"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-truncated-backup-sector",
+      "size": 131071,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-version",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "02"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 529,
+          "hex": "a47ade"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-small-header",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5b"
+        },
+        {
+          "offset": 528,
+          "hex": "85b28d50"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-large-header",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "0102"
+        },
+        {
+          "offset": 528,
+          "hex": "67fa82e0"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-reserved",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "1ad2a2f001"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-claimed-lba",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "e829eff1"
+        },
+        {
+          "offset": 536,
+          "hex": "02"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-alternate-zero",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "a4f8dc3f"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-alternate-self",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "2b760ff5"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "01"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-alternate-outside",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "55fd9056"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 545,
+          "hex": "01"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-first-reserved",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "b33a09b0"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "01"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-reversed",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "1e8361ec"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "df"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-last-outside",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "d8e8fbe4"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 561,
+          "hex": "01"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-count-zero",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "765a9846"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-small-entry",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "efa479dd"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "60"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-entry-multiple",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "10810392"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "81"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-entry-power",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "3a8adef8"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "8001"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-entry-offset-overflow",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "da270977"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "11111111111111111111111111111111ffffffffffffffff20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-entry-range",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "379ccb4c"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "11111111111111111111111111111111ff"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-entry-end-overflow",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "9e4494c9"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "11111111111111111111111111111111ffffffffffff7f"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    },
+    {
+      "name": "gpt-invalid-array-crc",
+      "size": 131072,
+      "allocated_bytes": 12288,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa4546492050415254"
+        },
+        {
+          "offset": 522,
+          "hex": "01"
+        },
+        {
+          "offset": 524,
+          "hex": "5c"
+        },
+        {
+          "offset": 528,
+          "hex": "ebe615e6"
+        },
+        {
+          "offset": 536,
+          "hex": "01"
+        },
+        {
+          "offset": 544,
+          "hex": "ff"
+        },
+        {
+          "offset": 552,
+          "hex": "22"
+        },
+        {
+          "offset": 560,
+          "hex": "de"
+        },
+        {
+          "offset": 568,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 592,
+          "hex": "20"
+        },
+        {
+          "offset": 596,
+          "hex": "80"
+        },
+        {
+          "offset": 600,
+          "hex": "c0d4eb2d"
+        },
+        {
+          "offset": 1024,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 126464,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 130560,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 130570,
+          "hex": "01"
+        },
+        {
+          "offset": 130572,
+          "hex": "5c"
+        },
+        {
+          "offset": 130576,
+          "hex": "eb0c70f1"
+        },
+        {
+          "offset": 130584,
+          "hex": "ff"
+        },
+        {
+          "offset": 130592,
+          "hex": "01"
+        },
+        {
+          "offset": 130600,
+          "hex": "22"
+        },
+        {
+          "offset": 130608,
+          "hex": "de"
+        },
+        {
+          "offset": 130616,
+          "hex": "11111111111111111111111111111111f7"
+        },
+        {
+          "offset": 130640,
+          "hex": "20"
+        },
+        {
+          "offset": 130644,
+          "hex": "80"
+        },
+        {
+          "offset": 130648,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "partition-table",
+          "magic": "55aa",
+          "offset": 510,
+          "type": "dos"
+        },
+        {
+          "kind": "partition-table",
+          "magic": "4546492050415254",
+          "offset": 130560,
+          "type": "gpt"
+        }
+      ]
+    }
+  ],
+  "geometry_model_controls": [
+    {
+      "name": "4k-both",
+      "size": 1048576,
+      "sector": 4096,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 4096,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 4106,
+          "hex": "01"
+        },
+        {
+          "offset": 4108,
+          "hex": "5c"
+        },
+        {
+          "offset": 4112,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 4120,
+          "hex": "01"
+        },
+        {
+          "offset": 4128,
+          "hex": "ff"
+        },
+        {
+          "offset": 4136,
+          "hex": "22"
+        },
+        {
+          "offset": 4144,
+          "hex": "de"
+        },
+        {
+          "offset": 4152,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 4176,
+          "hex": "20"
+        },
+        {
+          "offset": 4180,
+          "hex": "80"
+        },
+        {
+          "offset": 4184,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 8192,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 1040384,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 1044480,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 1044490,
+          "hex": "01"
+        },
+        {
+          "offset": 1044492,
+          "hex": "5c"
+        },
+        {
+          "offset": 1044496,
+          "hex": "1fe1cc09"
+        },
+        {
+          "offset": 1044504,
+          "hex": "ff"
+        },
+        {
+          "offset": 1044512,
+          "hex": "01"
+        },
+        {
+          "offset": 1044520,
+          "hex": "22"
+        },
+        {
+          "offset": 1044528,
+          "hex": "de"
+        },
+        {
+          "offset": 1044536,
+          "hex": "11111111111111111111111111111111fe"
+        },
+        {
+          "offset": 1044560,
+          "hex": "20"
+        },
+        {
+          "offset": 1044564,
+          "hex": "80"
+        },
+        {
+          "offset": 1044568,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "offset": 510,
+          "type": "dos",
+          "kind": "partition-table",
+          "magic": "55aa"
+        },
+        {
+          "offset": 4096,
+          "type": "gpt",
+          "kind": "partition-table",
+          "magic": "4546492050415254"
+        },
+        {
+          "offset": 1044480,
+          "type": "gpt",
+          "kind": "partition-table",
+          "magic": "4546492050415254"
+        }
+      ]
+    },
+    {
+      "name": "4k-primary-array-corrupt",
+      "size": 1048576,
+      "sector": 4096,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 4096,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 4106,
+          "hex": "01"
+        },
+        {
+          "offset": 4108,
+          "hex": "5c"
+        },
+        {
+          "offset": 4112,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 4120,
+          "hex": "01"
+        },
+        {
+          "offset": 4128,
+          "hex": "ff"
+        },
+        {
+          "offset": 4136,
+          "hex": "22"
+        },
+        {
+          "offset": 4144,
+          "hex": "de"
+        },
+        {
+          "offset": 4152,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 4176,
+          "hex": "20"
+        },
+        {
+          "offset": 4180,
+          "hex": "80"
+        },
+        {
+          "offset": 4184,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 8192,
+          "hex": "21776e6564"
+        },
+        {
+          "offset": 1040384,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 1044480,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 1044490,
+          "hex": "01"
+        },
+        {
+          "offset": 1044492,
+          "hex": "5c"
+        },
+        {
+          "offset": 1044496,
+          "hex": "1fe1cc09"
+        },
+        {
+          "offset": 1044504,
+          "hex": "ff"
+        },
+        {
+          "offset": 1044512,
+          "hex": "01"
+        },
+        {
+          "offset": 1044520,
+          "hex": "22"
+        },
+        {
+          "offset": 1044528,
+          "hex": "de"
+        },
+        {
+          "offset": 1044536,
+          "hex": "11111111111111111111111111111111fe"
+        },
+        {
+          "offset": 1044560,
+          "hex": "20"
+        },
+        {
+          "offset": 1044564,
+          "hex": "80"
+        },
+        {
+          "offset": 1044568,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "offset": 510,
+          "type": "dos",
+          "kind": "partition-table",
+          "magic": "55aa"
+        },
+        {
+          "offset": 1044480,
+          "type": "gpt",
+          "kind": "partition-table",
+          "magic": "4546492050415254"
+        }
+      ]
+    },
+    {
+      "name": "4k-backup-array-corrupt",
+      "size": 1048576,
+      "sector": 4096,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 4096,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 4106,
+          "hex": "01"
+        },
+        {
+          "offset": 4108,
+          "hex": "5c"
+        },
+        {
+          "offset": 4112,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 4120,
+          "hex": "01"
+        },
+        {
+          "offset": 4128,
+          "hex": "ff"
+        },
+        {
+          "offset": 4136,
+          "hex": "22"
+        },
+        {
+          "offset": 4144,
+          "hex": "de"
+        },
+        {
+          "offset": 4152,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 4176,
+          "hex": "20"
+        },
+        {
+          "offset": 4180,
+          "hex": "80"
+        },
+        {
+          "offset": 4184,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 8192,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 1040384,
+          "hex": "21776e6564"
+        },
+        {
+          "offset": 1044480,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 1044490,
+          "hex": "01"
+        },
+        {
+          "offset": 1044492,
+          "hex": "5c"
+        },
+        {
+          "offset": 1044496,
+          "hex": "1fe1cc09"
+        },
+        {
+          "offset": 1044504,
+          "hex": "ff"
+        },
+        {
+          "offset": 1044512,
+          "hex": "01"
+        },
+        {
+          "offset": 1044520,
+          "hex": "22"
+        },
+        {
+          "offset": 1044528,
+          "hex": "de"
+        },
+        {
+          "offset": 1044536,
+          "hex": "11111111111111111111111111111111fe"
+        },
+        {
+          "offset": 1044560,
+          "hex": "20"
+        },
+        {
+          "offset": 1044564,
+          "hex": "80"
+        },
+        {
+          "offset": 1044568,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "offset": 510,
+          "type": "dos",
+          "kind": "partition-table",
+          "magic": "55aa"
+        },
+        {
+          "offset": 4096,
+          "type": "gpt",
+          "kind": "partition-table",
+          "magic": "4546492050415254"
+        }
+      ]
+    },
+    {
+      "name": "4k-truncated-last-sector",
+      "size": 1048575,
+      "sector": 4096,
+      "patches": [
+        {
+          "offset": 450,
+          "hex": "ee"
+        },
+        {
+          "offset": 454,
+          "hex": "01"
+        },
+        {
+          "offset": 458,
+          "hex": "ff"
+        },
+        {
+          "offset": 510,
+          "hex": "55aa"
+        },
+        {
+          "offset": 4096,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 4106,
+          "hex": "01"
+        },
+        {
+          "offset": 4108,
+          "hex": "5c"
+        },
+        {
+          "offset": 4112,
+          "hex": "8e81a95e"
+        },
+        {
+          "offset": 4120,
+          "hex": "01"
+        },
+        {
+          "offset": 4128,
+          "hex": "ff"
+        },
+        {
+          "offset": 4136,
+          "hex": "22"
+        },
+        {
+          "offset": 4144,
+          "hex": "de"
+        },
+        {
+          "offset": 4152,
+          "hex": "1111111111111111111111111111111102"
+        },
+        {
+          "offset": 4176,
+          "hex": "20"
+        },
+        {
+          "offset": 4180,
+          "hex": "80"
+        },
+        {
+          "offset": 4184,
+          "hex": "c1d4eb2d"
+        },
+        {
+          "offset": 8192,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 1040384,
+          "hex": "6f776e6564"
+        },
+        {
+          "offset": 1044480,
+          "hex": "4546492050415254"
+        },
+        {
+          "offset": 1044490,
+          "hex": "01"
+        },
+        {
+          "offset": 1044492,
+          "hex": "5c"
+        },
+        {
+          "offset": 1044496,
+          "hex": "1fe1cc09"
+        },
+        {
+          "offset": 1044504,
+          "hex": "ff"
+        },
+        {
+          "offset": 1044512,
+          "hex": "01"
+        },
+        {
+          "offset": 1044520,
+          "hex": "22"
+        },
+        {
+          "offset": 1044528,
+          "hex": "de"
+        },
+        {
+          "offset": 1044536,
+          "hex": "11111111111111111111111111111111fe"
+        },
+        {
+          "offset": 1044560,
+          "hex": "20"
+        },
+        {
+          "offset": 1044564,
+          "hex": "80"
+        },
+        {
+          "offset": 1044568,
+          "hex": "c1d4eb2d"
+        }
+      ],
+      "expected": [
+        {
+          "offset": 510,
+          "type": "dos",
+          "kind": "partition-table",
+          "magic": "55aa"
+        }
+      ]
+    }
+  ]
+}

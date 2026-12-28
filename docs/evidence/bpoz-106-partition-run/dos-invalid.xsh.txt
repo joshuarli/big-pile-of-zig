@@ -1,0 +1,5 @@
+let image = fp"@OWNED_REGULAR_FIXTURE@"
+let r = linux.write_partition_table(image, {label: "dos", id: "wrong", sector_size: 512, partitions: [
+    {index: 4, start: 64, end: 127, size: 64, type: "83", uuid: "", name: ""},
+]})
+if r is Err(_) { print "ERR" } else { print "OK" }

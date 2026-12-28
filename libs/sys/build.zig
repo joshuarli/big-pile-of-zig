@@ -3,6 +3,8 @@ const std = @import("std");
 const test_files = [_][]const u8{
     "tests/wire_test.zig",
     "tests/linux_test.zig",
+    "src/linux/storage_tests.zig",
+    "tests/device_storage_contract.zig",
     "tests/unix_test.zig",
     "tests/xsh_contract.zig",
     "tests/netlink_test.zig",
