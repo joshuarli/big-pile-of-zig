@@ -9,5 +9,6 @@ test {
     _ = @import("partition.zig");
     _ = @import("device.zig");
     _ = @import("device_signatures.zig");
+    _ = @import("blkid_tags.zig");
     _ = @import("swap_layout.zig");
 }
