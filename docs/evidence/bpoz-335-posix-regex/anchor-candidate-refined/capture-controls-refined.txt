@@ -1,0 +1,21 @@
+{"name": "bol-taken", "pattern": "(^)?a", "text": "a", "flags": 1, "eflags": 0, "expected": "r0 0:1 0:0 -1:-1 -1:-1", "actual": "r0 0:1 0:0 -1:-1 -1:-1", "pass_": true}
+{"name": "bol-skip", "pattern": "(^)?a", "text": "ba", "flags": 1, "eflags": 0, "expected": "r0 1:2 -1:-1 -1:-1 -1:-1", "actual": "r0 1:2 -1:-1 -1:-1 -1:-1", "pass_": true}
+{"name": "bol-masked", "pattern": "(^)?a", "text": "a", "flags": 1, "eflags": 1, "expected": "r0 0:1 -1:-1 -1:-1 -1:-1", "actual": "r0 0:1 -1:-1 -1:-1 -1:-1", "pass_": true}
+{"name": "line-bol-taken", "pattern": "(^)?a", "text": "b\na", "flags": 5, "eflags": 1, "expected": "r0 2:3 2:2 -1:-1 -1:-1", "actual": "r0 2:3 2:2 -1:-1 -1:-1", "pass_": true}
+{"name": "line-bol-skip", "pattern": "(^)?a", "text": "b\na", "flags": 1, "eflags": 0, "expected": "r0 2:3 -1:-1 -1:-1 -1:-1", "actual": "r0 2:3 -1:-1 -1:-1 -1:-1", "pass_": true}
+{"name": "eol-taken", "pattern": "a($)?", "text": "a", "flags": 1, "eflags": 0, "expected": "r0 0:1 1:1 -1:-1 -1:-1", "actual": "r0 0:1 1:1 -1:-1 -1:-1", "pass_": true}
+{"name": "eol-skip", "pattern": "a($)?", "text": "ab", "flags": 1, "eflags": 0, "expected": "r0 0:1 -1:-1 -1:-1 -1:-1", "actual": "r0 0:1 -1:-1 -1:-1 -1:-1", "pass_": true}
+{"name": "eol-masked", "pattern": "a($)?", "text": "a", "flags": 1, "eflags": 2, "expected": "r0 0:1 -1:-1 -1:-1 -1:-1", "actual": "r0 0:1 -1:-1 -1:-1 -1:-1", "pass_": true}
+{"name": "line-eol-taken", "pattern": "a($)?", "text": "a\nb", "flags": 5, "eflags": 2, "expected": "r0 0:1 1:1 -1:-1 -1:-1", "actual": "r0 0:1 1:1 -1:-1 -1:-1", "pass_": true}
+{"name": "line-eol-skip", "pattern": "a($)?", "text": "a\nb", "flags": 1, "eflags": 0, "expected": "r0 0:1 -1:-1 -1:-1 -1:-1", "actual": "r0 0:1 -1:-1 -1:-1 -1:-1", "pass_": true}
+{"name": "two-participate", "pattern": "(^)?a($)?", "text": "a", "flags": 1, "eflags": 0, "expected": "r0 0:1 0:0 1:1 -1:-1", "actual": "r0 0:1 0:0 1:1 -1:-1", "pass_": true}
+{"name": "head-absent", "pattern": "(^)?a($)?", "text": "ba", "flags": 1, "eflags": 0, "expected": "r0 1:2 -1:-1 2:2 -1:-1", "actual": "r0 1:2 -1:-1 2:2 -1:-1", "pass_": true}
+{"name": "tail-absent", "pattern": "(^)?a($)?", "text": "ab", "flags": 1, "eflags": 0, "expected": "r0 0:1 0:0 -1:-1 -1:-1", "actual": "r0 0:1 0:0 -1:-1 -1:-1", "pass_": true}
+{"name": "both-absent", "pattern": "(^)?a($)?", "text": "bab", "flags": 1, "eflags": 0, "expected": "r0 1:2 -1:-1 -1:-1 -1:-1", "actual": "r0 1:2 -1:-1 -1:-1 -1:-1", "pass_": true}
+{"name": "plus-last-only", "pattern": "((^)?a)+", "text": "aa", "flags": 1, "eflags": 0, "expected": "r0 0:2 1:2 -1:-1 -1:-1", "actual": "r0 0:2 1:2 -1:-1 -1:-1", "pass_": true}
+{"name": "counted-last-only", "pattern": "((^)?a){2}", "text": "aa", "flags": 1, "eflags": 0, "expected": "r0 0:2 1:2 -1:-1 -1:-1", "actual": "r0 0:2 1:2 -1:-1 -1:-1", "pass_": true}
+{"name": "required-bol", "pattern": "a(^)+", "text": "a", "flags": 1, "eflags": 0, "expected": "r1", "actual": "r1", "pass_": true}
+{"name": "backref-taken", "pattern": "\\(^\\)\\{0,1\\}\\(a\\)b\\2", "text": "aba", "flags": 0, "eflags": 0, "expected": "r0 0:3 0:0 0:1 -1:-1", "actual": "r0 0:3 0:0 0:1 -1:-1", "pass_": true}
+{"name": "backref-skips-anchor", "pattern": "\\(^\\)\\{0,1\\}\\(a\\)b\\2", "text": "xaba", "flags": 0, "eflags": 0, "expected": "r0 1:4 -1:-1 1:2 -1:-1", "actual": "r0 1:4 -1:-1 1:2 -1:-1", "pass_": true}
+{"name": "backref-right-branch", "pattern": "\\(^a\\|b\\)c\\1", "text": "xbcb", "flags": 0, "eflags": 0, "expected": "r0 1:4 1:2 -1:-1 -1:-1", "actual": "r0 1:4 1:2 -1:-1 -1:-1", "pass_": true}
+passed=20/20

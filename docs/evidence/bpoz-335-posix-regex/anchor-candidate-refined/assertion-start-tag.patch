@@ -1,0 +1,14 @@
+--- a/third_party/musl-regex/regcomp.c
++++ b/third_party/musl-regex/regcomp.c
+@@ -1330,7 +1330,10 @@
+ 	      {
+ 		tre_literal_t *lit = node->obj;
+ 
+-		if (!IS_SPECIAL(lit) || IS_BACKREF(lit))
++		/* A guarded empty capture must own its start tag inside
++		   the assertion path, not at a later literal reached
++		   by both the assertion and its skip path. */
++		if (!IS_SPECIAL(lit) || IS_BACKREF(lit) || IS_ASSERTION(lit))
+ 		  {
+ 		    int i;
+ 		    if (regset[0] >= 0)
