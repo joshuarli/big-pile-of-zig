@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "kind": "source-only-experimental-convergence",
+  "parent": "e1e194090bdf4dbbab25f7bbc2606852f66d062b",
+  "parent_tree": "c387d1fa0df8418c8bb8b38fe6005ba76c530ab4",
+  "prior_manifest": ".github/proof/evidence/combined-convergence-a0989.json",
+  "unchanged_pins": {
+    "foundation": "88c37ad65c5261e6b0ca11ace62347496119a425",
+    "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "blob": "dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f"
+  },
+  "stages": [
+    {
+      "commit": "0f72f3c847c3a663b6aa5f043f46cbe8a09f7e84",
+      "scope": "exact semantic capture shadow fix; original combined compiler error observed, fixed combined binary not built"
+    },
+    {
+      "commit": "7d7bcce6774bbeb93c5a0378ca1321add4dc7d7e",
+      "tree": "d04744c0c481b579802716a520e9e80c4631651e",
+      "parent": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+      "scope": "parser-only match-arm separators, original parser blob identical to combined parent; stage pin drift deliberately excluded"
+    },
+    {
+      "commit": "8d85185caf76800b9b08fbbc9dd40d40ceba8c06",
+      "tree": "1db439d3d4ece46828638d8bc914b8b983f19dc7",
+      "scope": "author-preserving formatter layout; standalone pinned Zig ReleaseSafe linux-musl 18 exact b293 expected bytes +18 second-pass comparisons passed, pre-semantic baseline types; combined type capture failure recorded independently, no application gate",
+      "standalone_log_sha256": "059629879c71afe0932149970385e32df3f555a343f9459a8ced59f1164c1f15",
+      "initial_combined_compile_failure_log_sha256": "d09ef314bf5218fafcbf3f4eb99b1715f6daaf6d1954c228eb06823773ab2c24"
+    }
+  ],
+  "selection": {
+    "parent_count": 6301,
+    "stage_added": 26,
+    "result_count": 6327,
+    "unique_ids": 6327,
+    "removed": 0,
+    "replaced": 0,
+    "added_ids": [
+      "local/bpoz301-match-arm-separators/block-inline-else",
+      "local/bpoz301-match-arm-separators/block-newline-else",
+      "local/bpoz301-match-arm-separators/statement-block-inline",
+      "local/bpoz301-match-arm-separators/block-inline-result",
+      "local/bpoz301-match-arm-separators/block-newline-result",
+      "local/bpoz301-match-arm-separators/block-inline-guard",
+      "local/bpoz301-match-arm-separators/block-statement-result-match",
+      "local/bpoz301-match-arm-separators/stmt-record-comma",
+      "local/bpoz301-match-arm-separators/stmt-if-inline",
+      "local/bpoz301-match-arm-separators/stmt-if-else-arm",
+      "local/bpoz301-match-arm-separators/stmt-for-inline",
+      "local/bpoz301-match-arm-separators/stmt-while-inline",
+      "local/bpoz301-match-arm-separators/stmt-match-inline",
+      "local/bpoz301-match-arm-separators/stmt-result-block-inline",
+      "local/bpoz301-match-arm-separators/stmt-empty-block-inline",
+      "local/bpoz301-match-arm-separators/loop-inline",
+      "local/bpoz301-match-arm-separators/guard-inline",
+      "local/bpoz301-match-arm-separators/if-live",
+      "local/bpoz301-match-arm-separators/for-live",
+      "local/bpoz301-match-arm-separators/while-live",
+      "local/bpoz301-match-arm-separators/nested-live",
+      "local/bpoz301-match-arm-separators/expr-block-allowed-separator",
+      "local/bpoz301-match-arm-separators/statement-block-inline/frames",
+      "local/bpoz301-match-arm-separators/block-inline-result/frames",
+      "local/bpoz301-match-arm-separators/guard-inline/frames",
+      "local/bpoz301-match-arm-separators/nested-live/frames"
+    ],
+    "blob": "f296c5ab707f19f19a5f0c63ffed1df3d448391a"
+  },
+  "changed_paths": [
+    {
+      "path": ".github/proof/evidence/bpoz301-module-collection-shadow.md",
+      "sha": "23d41f8256a86d8eb65ebc96b96a79729c9c05f6"
+    },
+    {
+      "path": "apps/zxsh/src/types.zig",
+      "sha": "fbbfeb53413f5ca604558eb77dea345f59e4e679"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291-fmt-comments/README.md",
+      "sha": "d02effe9f6e24397e21ee969181155641b7887a9"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291-fmt-comments/fmt-oracle.json",
+      "sha": "035b6188957989e600942277ebb22ac9929a940e"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291-fmt-comments/runtime-cli-oracle.json",
+      "sha": "26de5cd126f8939d3ee8b060219e55fa8a205be7"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz291-fmt-comments/runtime-oracle.json",
+      "sha": "ad64e35d2ebfc9eca396db31926d8b6c51c2ac2a"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_layout.zig",
+      "sha": "63e525bda39f06eba28652d4bf51869892ddf127"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_syntax.zig",
+      "sha": "f5b7c1cada44a14d4abafab82dcd5923623e9b78"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-match-arm-separators-baseline.json",
+      "sha": "0d8a5753d1047ed0472e13594930494d327a2a00"
+    },
+    {
+      "path": ".github/proof/evidence/bpoz301-match-arm-separators-candidate.md",
+      "sha": "6fd737ba91f6a005f8f7d4c089fb88efb6c7ff9d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/block-inline-else.xsh",
+      "sha": "133428db46194fa2c747f829ecc1e6e6429131da"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/block-inline-guard.xsh",
+      "sha": "1e48c0c8e762d24e43c40f80bc849c1569a8197d"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/block-inline-result.xsh",
+      "sha": "c42fa8f2ebb9844756142dcf95bb45468e462ffe"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/block-newline-else.xsh",
+      "sha": "d2f93c0c0b35433d5b04c7ab3b85cb3700a0b881"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/block-newline-result.xsh",
+      "sha": "3bca62c411d2f32085867febf30cf736c082e0d7"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/block-statement-result-match.xsh",
+      "sha": "b32d9e63e94459c83bb63ccb2255f3d99cd7899b"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/expr-block-allowed-separator.xsh",
+      "sha": "98c6895ddc9aed13bd424740466383e380711646"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/for-live.xsh",
+      "sha": "b63a56ce07c365abd7ca66f13cde85e5f1e7cb27"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/guard-inline.xsh",
+      "sha": "485afa4fa880c0b7133e7f95598f04e1cb4d5af8"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/if-live.xsh",
+      "sha": "7e4e47db60117bc9cc90d74b18e22220cdfc4c09"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/loop-inline.xsh",
+      "sha": "1118cce75ad6f9b4b5b604c96ef3fced8c2e438f"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/nested-live.xsh",
+      "sha": "c221d2e9a25017be13c65fb8c96a153642fee305"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/statement-block-inline.xsh",
+      "sha": "28191dfeff11488a08701a35ce057d8209e1bb3c"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-empty-block-inline.xsh",
+      "sha": "558d28fd167ef571fe5b7c51f1855a508e591482"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-for-inline.xsh",
+      "sha": "df8f69fb9b03171b4ab70eb8989b90f6c8b01716"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-if-else-arm.xsh",
+      "sha": "1b57fb1e1f6befb5a91363ff9e6420e5d4ffcaec"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-if-inline.xsh",
+      "sha": "cc558da97ad926890f9195ad3ed266061fd138f6"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-match-inline.xsh",
+      "sha": "63daaa34876858943573a244b2325c7f9fae7334"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-record-comma.xsh",
+      "sha": "363fe6b55cacfc4b4663096f784e8bf63736d5ec"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-result-block-inline.xsh",
+      "sha": "9325d14d4ca0ac682ca4208ec8045fa6b7bb1676"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/stmt-while-inline.xsh",
+      "sha": "d6f36cbe733d7f49b0ef2f1a6e2aad22ffb21ee0"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz301/match-arm-separators/while-live.xsh",
+      "sha": "1048720d2f20c27e7dc338d0829c5f74550d74c6"
+    },
+    {
+      "path": "apps/zxsh/src/parser.zig",
+      "sha": "7b6184664501f9bbec65ee46279b59be09a6ba4a"
+    },
+    {
+      "path": "apps/zxsh/parity/selection.tsv",
+      "sha": "f296c5ab707f19f19a5f0c63ffed1df3d448391a"
+    }
+  ],
+  "qualification": {
+    "native_integrated_app": false,
+    "reference_proof": false,
+    "canonical_promotion": false,
+    "note": "Preserve all earlier evidence and refusals. No new proof/ratchet or canonical pin change. Separate future exact native integration and reference qualification required."
+  }
+}

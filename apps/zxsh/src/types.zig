@@ -1242,9 +1242,9 @@ fn ViewFor(comptime Descriptor: type) type {
             .list => |inner| right == .list and self.sameModuleCollectionShape(inner, child, right.list),
             .map => |m| right == .map and m.key == right.map.key and self.sameModuleCollectionShape(m.value, child, right.map.value),
             .set => |inner| right == .set and inner == right.set,
-            .record => |fields| right == .record and fields.len == right.record.len and for (fields) |field| {
-                const index = child.field(got, field.name) orelse break false;
-                if (!self.sameModuleCollectionShape(field.ty, child, right.record[index].ty)) break false;
+            .record => |fields| right == .record and fields.len == right.record.len and for (fields) |member| {
+                const index = child.field(got, member.name) orelse break false;
+                if (!self.sameModuleCollectionShape(member.ty, child, right.record[index].ty)) break false;
             } else true,
             else => false,
         };

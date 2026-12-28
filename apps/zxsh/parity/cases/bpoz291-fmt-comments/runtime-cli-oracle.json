@@ -1,0 +1,693 @@
+{
+  "cases": [
+    [
+      "noargs",
+      [],
+      null
+    ],
+    [
+      "json-no-value",
+      [
+        "--json"
+      ],
+      null
+    ],
+    [
+      "json-no-script",
+      [
+        "--json",
+        "r.json"
+      ],
+      null
+    ],
+    [
+      "unknown-with-json",
+      [
+        "--json",
+        "r.json",
+        "--weird",
+        "script.xsh"
+      ],
+      "print \"never?\"\n"
+    ],
+    [
+      "json-equals",
+      [
+        "--json=r.json",
+        "script.xsh"
+      ],
+      "print \"hello\"\n"
+    ],
+    [
+      "json-repeat",
+      [
+        "--json",
+        "first.json",
+        "--json",
+        "r.json",
+        "script.xsh"
+      ],
+      "print \"hello\"\n"
+    ],
+    [
+      "script-before-json",
+      [
+        "script.xsh",
+        "--json",
+        "r.json"
+      ],
+      "print \"hello\"\n"
+    ],
+    [
+      "separator-before-script",
+      [
+        "--json",
+        "r.json",
+        "--",
+        "script.xsh"
+      ],
+      "print \"hello\"\n"
+    ],
+    [
+      "args-correct",
+      [
+        "--json",
+        "r.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ],
+      "print ${args[0]}\nprint process.script_path()?.display()\n"
+    ],
+    [
+      "args-no-separator",
+      [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "word"
+      ],
+      "print ${args[0]}\n"
+    ],
+    [
+      "help-extra",
+      [
+        "--json",
+        "r.json",
+        "--help",
+        "script.xsh"
+      ],
+      "print \"hello\"\n"
+    ],
+    [
+      "script-token-help",
+      [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "--help"
+      ],
+      "print \"hello\"\n"
+    ]
+  ],
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "6aa5": "0ff6b21691ebf308fc036db54ca31915f60fc1f3eb64af1935e09b4791c7d5ab",
+    "candidate": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e"
+  },
+  "results": [
+    {
+      "case": "noargs",
+      "product": "b293",
+      "argv": [],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT and SCRIPT are required; use --help for usage\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "279f5b36b7c91b60a0335e15eecc5a3d08c29b67e34444fe85181be4e575e8ce",
+      "reports": {}
+    },
+    {
+      "case": "noargs",
+      "product": "6aa5",
+      "argv": [],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT and SCRIPT are required; use --help for usage\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "279f5b36b7c91b60a0335e15eecc5a3d08c29b67e34444fe85181be4e575e8ce",
+      "reports": {}
+    },
+    {
+      "case": "noargs",
+      "product": "candidate",
+      "argv": [],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "json-no-value",
+      "product": "b293",
+      "argv": [
+        "--json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: REPORT is required after --json\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "05c7d64e3d230b94db75766b212d66cff314187df3f20eb346bfe7e7e8e7ff20",
+      "reports": {}
+    },
+    {
+      "case": "json-no-value",
+      "product": "6aa5",
+      "argv": [
+        "--json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: REPORT is required after --json\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "05c7d64e3d230b94db75766b212d66cff314187df3f20eb346bfe7e7e8e7ff20",
+      "reports": {}
+    },
+    {
+      "case": "json-no-value",
+      "product": "candidate",
+      "argv": [
+        "--json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "json-no-script",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "r.json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT is required after REPORT\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b37a371917c741e35f5c9b21aee234ca10e8b06c6ccd551817eec449ddd15881",
+      "reports": {}
+    },
+    {
+      "case": "json-no-script",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "r.json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT is required after REPORT\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b37a371917c741e35f5c9b21aee234ca10e8b06c6ccd551817eec449ddd15881",
+      "reports": {}
+    },
+    {
+      "case": "json-no-script",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "r.json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "unknown-with-json",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "r.json",
+        "--weird",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "unknown-with-json",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "r.json",
+        "--weird",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "unknown-with-json",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "r.json",
+        "--weird",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "json-equals",
+      "product": "b293",
+      "argv": [
+        "--json=r.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "reports": {}
+    },
+    {
+      "case": "json-equals",
+      "product": "6aa5",
+      "argv": [
+        "--json=r.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "reports": {}
+    },
+    {
+      "case": "json-equals",
+      "product": "candidate",
+      "argv": [
+        "--json=r.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "json-repeat",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "first.json",
+        "--json",
+        "r.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "json-repeat",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "first.json",
+        "--json",
+        "r.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "json-repeat",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "first.json",
+        "--json",
+        "r.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "script-before-json",
+      "product": "b293",
+      "argv": [
+        "script.xsh",
+        "--json",
+        "r.json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "reports": {}
+    },
+    {
+      "case": "script-before-json",
+      "product": "6aa5",
+      "argv": [
+        "script.xsh",
+        "--json",
+        "r.json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "reports": {}
+    },
+    {
+      "case": "script-before-json",
+      "product": "candidate",
+      "argv": [
+        "script.xsh",
+        "--json",
+        "r.json"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "separator-before-script",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "r.json",
+        "--",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "separator-before-script",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "r.json",
+        "--",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "separator-before-script",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "r.json",
+        "--",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "args-correct",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "r.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ],
+      "rc": 0,
+      "stdout": "word\n./script.xsh\n",
+      "stderr": "",
+      "out_sha": "ada9413b42b0a843f4f0567f6a7a80352a9e9a88555a155eed86c5351cde1a81",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reports": {
+        "r.json": {
+          "raw": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":18,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1587467,\"peak_bytes\":1612161,\"alloc_count\":16083,\"alloc_bytes\":2228647},\"controller\":{\"live_bytes\":1574675,\"peak_bytes\":1590123,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13222,\"alloc_count\":257,\"alloc_bytes\":14778},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":104841087,\"project_parse_load_exclusive\":49944738,\"check_solve_fact_build_exclusive\":24180158,\"declaration_publication_exclusive\":373769,\"lower_verify_install_exclusive\":25681531,\"preparation_other_exclusive\":4660891,\"execution_finish_exclusive\":12229086,\"execution_exclusive\":12151880,\"finish_exclusive\":77206,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":117188263,\"unattributed\":118090},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":104757856,\"project_parse_load_exclusive\":49949090,\"check_solve_fact_build_exclusive\":24099332,\"declaration_publication_exclusive\":349034,\"lower_verify_install_exclusive\":25685404,\"preparation_other_exclusive\":4674996,\"execution_finish_exclusive\":10798703,\"execution_exclusive\":10722735,\"finish_exclusive\":75968,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":115673854,\"unattributed\":117295}}\n",
+          "sha": "fb2d683686410dff93f8b9ca872606f4c2b5fdb51e991f854812364dfb081db3"
+        }
+      }
+    },
+    {
+      "case": "args-correct",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "r.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ],
+      "rc": 0,
+      "stdout": "word\n./script.xsh\n",
+      "stderr": "",
+      "out_sha": "ada9413b42b0a843f4f0567f6a7a80352a9e9a88555a155eed86c5351cde1a81",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reports": {
+        "r.json": {
+          "raw": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":18,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1465554,\"peak_bytes\":1491056,\"alloc_count\":14805,\"alloc_bytes\":2090175},\"controller\":{\"live_bytes\":1452887,\"peak_bytes\":1468266,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13222,\"alloc_count\":254,\"alloc_bytes\":14426},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":14032357,\"project_parse_load_exclusive\":7512790,\"check_solve_fact_build_exclusive\":3020512,\"declaration_publication_exclusive\":286997,\"lower_verify_install_exclusive\":2518637,\"preparation_other_exclusive\":693421,\"execution_finish_exclusive\":1080019,\"execution_exclusive\":1062802,\"finish_exclusive\":17217,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":15334641,\"unattributed\":222265},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":14032161,\"project_parse_load_exclusive\":7515022,\"check_solve_fact_build_exclusive\":3021837,\"declaration_publication_exclusive\":287345,\"lower_verify_install_exclusive\":2520409,\"preparation_other_exclusive\":687548,\"execution_finish_exclusive\":1022401,\"execution_exclusive\":1005707,\"finish_exclusive\":16694,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":15201486,\"unattributed\":146924}}\n",
+          "sha": "51e5783f781612ab0bcea0f4f25d9903b8906a694261350514db2176f83e5ed2"
+        }
+      }
+    },
+    {
+      "case": "args-correct",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "r.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "args-no-separator",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "word"
+      ],
+      "rc": 0,
+      "stdout": "word\n",
+      "stderr": "",
+      "out_sha": "5aacc8534b465aea630b759f2becac7ae3a8c1bfaf271ca0425b8dd44bf99c56",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reports": {
+        "r.json": {
+          "raw": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":5,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1148622,\"peak_bytes\":1162197,\"alloc_count\":14314,\"alloc_bytes\":1672205},\"controller\":{\"live_bytes\":1135895,\"peak_bytes\":1151278,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13211,\"alloc_count\":242,\"alloc_bytes\":13771},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":50089651,\"project_parse_load_exclusive\":34133534,\"check_solve_fact_build_exclusive\":13116565,\"declaration_publication_exclusive\":62062,\"lower_verify_install_exclusive\":1121575,\"preparation_other_exclusive\":1655915,\"execution_finish_exclusive\":1867953,\"execution_exclusive\":1845564,\"finish_exclusive\":22389,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":51997725,\"unattributed\":40121},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":50090570,\"project_parse_load_exclusive\":34137588,\"check_solve_fact_build_exclusive\":13119720,\"declaration_publication_exclusive\":59864,\"lower_verify_install_exclusive\":1122895,\"preparation_other_exclusive\":1650503,\"execution_finish_exclusive\":1779707,\"execution_exclusive\":1757837,\"finish_exclusive\":21870,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":51909657,\"unattributed\":39380}}\n",
+          "sha": "39b20f2b46a019d6037caa843d1b923851c9fc6557d806166162882af40be208"
+        }
+      }
+    },
+    {
+      "case": "args-no-separator",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "word"
+      ],
+      "rc": 0,
+      "stdout": "word\n",
+      "stderr": "",
+      "out_sha": "5aacc8534b465aea630b759f2becac7ae3a8c1bfaf271ca0425b8dd44bf99c56",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reports": {
+        "r.json": {
+          "raw": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":5,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1061748,\"peak_bytes\":1075935,\"alloc_count\":13247,\"alloc_bytes\":1571876},\"controller\":{\"live_bytes\":1049151,\"peak_bytes\":1064460,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13211,\"alloc_count\":241,\"alloc_bytes\":13691},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":4625067,\"project_parse_load_exclusive\":2735874,\"check_solve_fact_build_exclusive\":1002857,\"declaration_publication_exclusive\":49603,\"lower_verify_install_exclusive\":587531,\"preparation_other_exclusive\":249202,\"execution_finish_exclusive\":4725344,\"execution_exclusive\":4704266,\"finish_exclusive\":21078,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":9408335,\"unattributed\":57924},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":4625177,\"project_parse_load_exclusive\":2738029,\"check_solve_fact_build_exclusive\":1003826,\"declaration_publication_exclusive\":49527,\"lower_verify_install_exclusive\":588144,\"preparation_other_exclusive\":245651,\"execution_finish_exclusive\":4481602,\"execution_exclusive\":4461199,\"finish_exclusive\":20403,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":9142588,\"unattributed\":35809}}\n",
+          "sha": "3cb8c01650f2e9a154c7ee4f3d191f81ac1d85ce3dd40a112c3662ba1f47a3e0"
+        }
+      }
+    },
+    {
+      "case": "args-no-separator",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "word"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "help-extra",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "r.json",
+        "--help",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "help-extra",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "r.json",
+        "--help",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: SCRIPT must follow REPORT directly\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9994163bdf927d0e386b2b066dcc3759d3da7e85cc3e157fe10333fd2b904663",
+      "reports": {}
+    },
+    {
+      "case": "help-extra",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "r.json",
+        "--help",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    },
+    {
+      "case": "script-token-help",
+      "product": "b293",
+      "argv": [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "--help"
+      ],
+      "rc": 0,
+      "stdout": "hello\n",
+      "stderr": "",
+      "out_sha": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reports": {
+        "r.json": {
+          "raw": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":6,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":52897,\"peak_bytes\":65550,\"alloc_count\":1411,\"alloc_bytes\":199337},\"controller\":{\"live_bytes\":40173,\"peak_bytes\":55553,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13171,\"alloc_count\":238,\"alloc_bytes\":13603},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":2040261,\"project_parse_load_exclusive\":348905,\"check_solve_fact_build_exclusive\":730923,\"declaration_publication_exclusive\":39961,\"lower_verify_install_exclusive\":481383,\"preparation_other_exclusive\":439089,\"execution_finish_exclusive\":2015215,\"execution_exclusive\":1995727,\"finish_exclusive\":19488,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":4128725,\"unattributed\":73249},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":2039871,\"project_parse_load_exclusive\":348989,\"check_solve_fact_build_exclusive\":731365,\"declaration_publication_exclusive\":39608,\"lower_verify_install_exclusive\":481779,\"preparation_other_exclusive\":438130,\"execution_finish_exclusive\":3020184,\"execution_exclusive\":3001050,\"finish_exclusive\":19134,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":5132502,\"unattributed\":72447}}\n",
+          "sha": "092e9f451baa4a6371ddb021581d6413e8f0812d4987f0946170e9f97add8b85"
+        }
+      }
+    },
+    {
+      "case": "script-token-help",
+      "product": "6aa5",
+      "argv": [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "--help"
+      ],
+      "rc": 0,
+      "stdout": "hello\n",
+      "stderr": "",
+      "out_sha": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reports": {
+        "r.json": {
+          "raw": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":6,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":47867,\"peak_bytes\":65550,\"alloc_count\":1272,\"alloc_bytes\":183796},\"controller\":{\"live_bytes\":35273,\"peak_bytes\":50579,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13171,\"alloc_count\":238,\"alloc_bytes\":13603},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":10402517,\"project_parse_load_exclusive\":1341164,\"check_solve_fact_build_exclusive\":4805832,\"declaration_publication_exclusive\":68869,\"lower_verify_install_exclusive\":734212,\"preparation_other_exclusive\":3452440,\"execution_finish_exclusive\":864145,\"execution_exclusive\":843933,\"finish_exclusive\":20212,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":11751716,\"unattributed\":485054},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":10401811,\"project_parse_load_exclusive\":1341492,\"check_solve_fact_build_exclusive\":4806781,\"declaration_publication_exclusive\":67439,\"lower_verify_install_exclusive\":735129,\"preparation_other_exclusive\":3450970,\"execution_finish_exclusive\":907844,\"execution_exclusive\":888299,\"finish_exclusive\":19545,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":11632976,\"unattributed\":323321}}\n",
+          "sha": "545d32e437b2d856ea1c52393e38ff8efbd150fffafd3348c7f7a2ca28766853"
+        }
+      }
+    },
+    {
+      "case": "script-token-help",
+      "product": "candidate",
+      "argv": [
+        "--json",
+        "r.json",
+        "script.xsh",
+        "--help"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "reports": {}
+    }
+  ]
+}
