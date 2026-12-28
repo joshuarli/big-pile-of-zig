@@ -424,11 +424,11 @@ pub fn build(b: *std.Build) void {
             run.has_side_effects = true;
             run.setCwd(builder.path("."));
             run.addArgs(&.{
-                "--root", root,
-                "--title", title,
+                "--root",     root,
+                "--title",    title,
                 "--repo-url", "https://github.com/joshuarli/big-pile-of-zig",
-                "--rev", revision,
-                "--format", "json",
+                "--rev",      revision,
+                "--format",   "json",
                 "--out",
             });
             const api_dir = run.addOutputDirectoryArg2("api", .{});
@@ -450,16 +450,28 @@ pub fn build(b: *std.Build) void {
         if (pkg.tier != .library or !ApiDocs.selected(module_filter, pkg.name)) continue;
         const entry = if (std.mem.eql(u8, pkg.name, "tui")) "main.zig" else "root.zig";
         ApiDocs.add(
-            b, docs, docgen_exe, pkg.name,
+            b,
+            docs,
+            docgen_exe,
+            pkg.name,
             b.fmt("libs/{s}/src/{s}", .{ pkg.name, entry }),
-            b.fmt("docs/{s}", .{pkg.name}), docs_revision,
+            b.fmt("docs/{s}", .{pkg.name}),
+            docs_revision,
         );
     }
 
-    // Secondary, public protocol integration modules that are independent
-    // module roots, not relative re-exports in the primary page.
+    // Public integration and donor modules that are independent roots,
+    // not relative re-exports expandable from a primary reference.
     const ExtraDoc = struct { package: []const u8, title: []const u8, root: []const u8 };
     for ([_]ExtraDoc{
+        .{ .package = "dirs", .title = "known-folders", .root = "libs/dirs/known-folders.zig" },
+        .{ .package = "patch", .title = "aegis", .root = "libs/patch/aegis.zig" },
+        .{ .package = "patch", .title = "parallax", .root = "libs/patch/src/parallax.zig" },
+        .{ .package = "walk", .title = "dirent", .root = "libs/walk/src/walker/dirent.zig" },
+        .{ .package = "walk", .title = "walker", .root = "libs/walk/src/walker.zig" },
+        .{ .package = "walk", .title = "zlob_flags", .root = "libs/walk/src/flags.zig" },
+        .{ .package = "walk", .title = "zlob_core", .root = "libs/walk/src/zlob.zig" },
+        .{ .package = "walk", .title = "zlob", .root = "libs/walk/src/lib.zig" },
         .{ .package = "quic", .title = "quic-io", .root = "libs/quic/src/io.zig" },
         .{ .package = "quic", .title = "quic-tls", .root = "libs/quic/src/tls.zig" },
         .{ .package = "http", .title = "http_tls", .root = "libs/http/src/http_tls.zig" },
@@ -470,8 +482,13 @@ pub fn build(b: *std.Build) void {
     }) |source| {
         if (!ApiDocs.selected(module_filter, source.package)) continue;
         ApiDocs.add(
-            b, docs, docgen_exe, source.title, source.root,
-            b.fmt("docs/{s}/{s}", .{ source.package, source.title }), docs_revision,
+            b,
+            docs,
+            docgen_exe,
+            source.title,
+            source.root,
+            b.fmt("docs/{s}/{s}", .{ source.package, source.title }),
+            docs_revision,
         );
     }
 

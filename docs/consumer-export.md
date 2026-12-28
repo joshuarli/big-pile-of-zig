@@ -68,11 +68,16 @@ automatically includes its reference. The tui root is `src/main.zig`;
 ZXSH and zio use their own entry points. This produces 51 primary JSON
 references for the current 52-package inventory.
 
-Seven secondary protocol-integration module references are also installed
-below their package directories: `quic/quic-io`, `quic/quic-tls`,
-`http/http_tls`, `grpc/grpc_tls`, `tls/tls_nonblocking`, `tls/tls_std`,
-and `tls/tls_ktls`. SQLite3 is a static C-library export, not a Zig
-API module: its actual public `sqlite3.h` and packaging `README.md` are
+Fifteen secondary references cover public independent module roots that
+cannot be expanded by relative import from the primary reference: the
+seven protocol modules (`quic/quic-io`, `quic/quic-tls`, `http/http_tls`,
+`grpc/grpc_tls`, `tls/tls_nonblocking`, `tls/tls_std`, `tls/tls_ktls`)
+and eight donor modules (`dirs/known-folders`, `patch/aegis`,
+`patch/parallax`, `walk/dirent`, `walk/walker`, `walk/zlob_flags`,
+`walk/zlob_core`, `walk/zlob`). Relative re-exports such as `datetime.zeit`
+are already expanded in the primary reference. Development-only test modules
+are not part of the export documentation. SQLite3 is a static C-library
+export, not a Zig API module: its actual public `sqlite3.h` and packaging `README.md` are
 installed under `zig-out/docs/sqlite3/`. No synthetic Zig API is invented
 for it.
 
