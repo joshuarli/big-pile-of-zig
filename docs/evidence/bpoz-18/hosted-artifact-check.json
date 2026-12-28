@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "source_revision": "1d0242bb682fb687d68314ebbffd3d2e331018c6",
+  "artifact_sha256": "72d41dd8b57e92f8a8f372afc557d69a51fef05181faaa392038652e1e689323",
+  "artifact_bytes": 1821240,
+  "record_sha256": "dfe72fec5011fb688e4d6a2251eef26cfa172830e0e4eef4629815cf94fffd0f",
+  "build_log_sha256": "d24091b3304dc94fd95ba6cc7198762718a7f6c5f371a6e3217e0dff826d8d46",
+  "compiler": "0.17.1",
+  "qualification_image": "sha256:267df11f2e0e97b3d7827567c70d3694be1d1967190d4499c55cbaaf1a034939",
+  "zip_entries": 73,
+  "verified_docs_files": 68,
+  "verified_package_dirs": 52,
+  "verified_api_json": 66,
+  "verified_symbols": 33158,
+  "verified_json_bytes": 12131185,
+  "sqlite_sha256": {
+    "sqlite3/README.md": "ec912bf38432fedde6afe48bab3ca45d9ade3001e5e2f1630ce48839408467f8",
+    "sqlite3/sqlite3.h": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+  }
+}

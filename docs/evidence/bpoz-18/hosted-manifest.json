@@ -1,0 +1,488 @@
+{
+  "schema": 1,
+  "revision": "1d0242bb682fb687d68314ebbffd3d2e331018c6",
+  "package_dirs": 52,
+  "api_json_count": 66,
+  "primary": 51,
+  "secondary": 15,
+  "symbols": 33158,
+  "json_bytes": 12131185,
+  "records": [
+    {
+      "file": "aho-corasick/api.json",
+      "root": "libs/aho-corasick/src/root.zig",
+      "symbols": 147,
+      "bytes": 50015,
+      "sha256": "c3ada0036795139811e95af9985146980db09dc2b35716370e97869055ecf47d"
+    },
+    {
+      "file": "archive/api.json",
+      "root": "libs/archive/src/root.zig",
+      "symbols": 277,
+      "bytes": 90209,
+      "sha256": "e241b4d15a4206afc5f814efaac197a217d927f6d41fb94b8043feab4923a976"
+    },
+    {
+      "file": "bencode/api.json",
+      "root": "libs/bencode/src/root.zig",
+      "symbols": 77,
+      "bytes": 26625,
+      "sha256": "83737e54582700af81e0c8ef259f6c28730872f62adfb45d09c74d1e920e570d"
+    },
+    {
+      "file": "cli/api.json",
+      "root": "libs/cli/src/root.zig",
+      "symbols": 60,
+      "bytes": 23409,
+      "sha256": "e176ccb47ce31b4945e232518c30315540d38393316dbf93218858aea710611f"
+    },
+    {
+      "file": "compress/api.json",
+      "root": "libs/compress/src/root.zig",
+      "symbols": 1705,
+      "bytes": 760858,
+      "sha256": "f9d5e32a3d40933a8c4486d51f22014c756a621006ea630febc0e75c61a372ca"
+    },
+    {
+      "file": "cpio/api.json",
+      "root": "libs/cpio/src/root.zig",
+      "symbols": 65,
+      "bytes": 18428,
+      "sha256": "a5c63e9c48edfc98ff05613e828b50f68776c4e8ce57223294df96ebac04be13"
+    },
+    {
+      "file": "crypto/api.json",
+      "root": "libs/crypto/src/root.zig",
+      "symbols": 124,
+      "bytes": 41811,
+      "sha256": "a0921fe4b46cb2253965a291be6e697ac262d2b95e797b97b66d26871c1d296b"
+    },
+    {
+      "file": "csv/api.json",
+      "root": "libs/csv/src/root.zig",
+      "symbols": 271,
+      "bytes": 98447,
+      "sha256": "4c47faac18ece95cd9ce5283e451003bc5bc5b6980680450b8b6af1c3688fa91"
+    },
+    {
+      "file": "datetime/api.json",
+      "root": "libs/datetime/src/root.zig",
+      "symbols": 681,
+      "bytes": 209438,
+      "sha256": "15bf4ecaa7aed5d6ad95b013c64dee5149aa87d9871f6d11325e03cc2703e652"
+    },
+    {
+      "file": "digest/api.json",
+      "root": "libs/digest/src/root.zig",
+      "symbols": 94,
+      "bytes": 30522,
+      "sha256": "a86203813e44c4aa3db9f48eb13dee344596c37e51493b79d186507668a28450"
+    },
+    {
+      "file": "dirs/api.json",
+      "root": "libs/dirs/src/root.zig",
+      "symbols": 48,
+      "bytes": 14987,
+      "sha256": "03b915e4c2bf4d0c4f14d4e54dfbb32f8eee41857416a5f10c8e350364faa9aa"
+    },
+    {
+      "file": "dirs/known-folders/api.json",
+      "root": "libs/dirs/known-folders.zig",
+      "symbols": 24,
+      "bytes": 10055,
+      "sha256": "06cc3a91245cf9d594a773a18d1107238a738f1292eedf16eca5222191d20b5b"
+    },
+    {
+      "file": "encoding/api.json",
+      "root": "libs/encoding/src/root.zig",
+      "symbols": 194,
+      "bytes": 67040,
+      "sha256": "243b0e26cc0198132d0bce9056cd10d2284ef710502e9dd6a82ab3db8e3bb01f"
+    },
+    {
+      "file": "extract/api.json",
+      "root": "libs/extract/src/root.zig",
+      "symbols": 80,
+      "bytes": 25823,
+      "sha256": "73dd5c27b757e4707bc7a8d5a81faa8e5f768ee4ab413b43291f213de9624a6e"
+    },
+    {
+      "file": "fastmem/api.json",
+      "root": "libs/fastmem/src/root.zig",
+      "symbols": 34,
+      "bytes": 13049,
+      "sha256": "72c3b2d75c0fb71617a0f8f97f82fa5a052d3859f3a67fe19dbc7ee8417fac87"
+    },
+    {
+      "file": "grpc/api.json",
+      "root": "libs/grpc/src/root.zig",
+      "symbols": 420,
+      "bytes": 161066,
+      "sha256": "9495e43da76dbb236bfb89fd8ba39ef2f43c3978dc40548bfbaa27343d33b53a"
+    },
+    {
+      "file": "grpc/grpc_tls/api.json",
+      "root": "libs/grpc/src/tls.zig",
+      "symbols": 31,
+      "bytes": 13149,
+      "sha256": "6904765d53b845b440275ea1a638ba09d598d1aba89824f298c13d41f926132c"
+    },
+    {
+      "file": "html/api.json",
+      "root": "libs/html/src/root.zig",
+      "symbols": 458,
+      "bytes": 136360,
+      "sha256": "a5a92b0bf39e53f774a9466c54393abffde054fe6e0f3530b354195560d690e5"
+    },
+    {
+      "file": "http/api.json",
+      "root": "libs/http/src/root.zig",
+      "symbols": 3478,
+      "bytes": 1326581,
+      "sha256": "e333e5950a7f7beec38987cdee049c6dd43d477264b4588c03fbbf29b85a4543"
+    },
+    {
+      "file": "http/http_tls/api.json",
+      "root": "libs/http/src/http_tls.zig",
+      "symbols": 208,
+      "bytes": 84881,
+      "sha256": "1bd473c2f80e7957bd078c3658e3a01fea1fb9ad9a0bdcc14593c3836f5a321b"
+    },
+    {
+      "file": "image/api.json",
+      "root": "libs/image/src/root.zig",
+      "symbols": 1025,
+      "bytes": 386277,
+      "sha256": "b5bfbb5348aa97f7944427b5f108163864b330f8a5406c2b981961dabd155878"
+    },
+    {
+      "file": "ini/api.json",
+      "root": "libs/ini/src/root.zig",
+      "symbols": 52,
+      "bytes": 17303,
+      "sha256": "eef46b0d7b5cad4b232ad4780468341b5e5824bbb1b9581c7d00190bacbb32e0"
+    },
+    {
+      "file": "json/api.json",
+      "root": "libs/json/src/root.zig",
+      "symbols": 84,
+      "bytes": 26415,
+      "sha256": "2fa2ba53cc124317b86ce35eaafacaa23fb3cf98ca4239bfdd7c600f4628bcd6"
+    },
+    {
+      "file": "json5/api.json",
+      "root": "libs/json5/src/root.zig",
+      "symbols": 61,
+      "bytes": 28600,
+      "sha256": "eb766e2759ba3914227c2c8a5ab27dc60db592e0db05238799e0f4873dcef2b5"
+    },
+    {
+      "file": "metrics/api.json",
+      "root": "libs/metrics/src/root.zig",
+      "symbols": 88,
+      "bytes": 37530,
+      "sha256": "faf055582c5b32767841756d23f2040a9c82bd0c612ab199f8a65923a20c6424"
+    },
+    {
+      "file": "net/api.json",
+      "root": "libs/net/src/root.zig",
+      "symbols": 278,
+      "bytes": 89624,
+      "sha256": "2f85f9f40016a32a6397cf21f7df61f104c40752e7aedcfb8753ec5fd4d2f9a6"
+    },
+    {
+      "file": "patch/aegis/api.json",
+      "root": "libs/patch/aegis.zig",
+      "symbols": 50,
+      "bytes": 14732,
+      "sha256": "a2be432445ef250bdc7e1b6e916aed6ce495cf18b699b152331f709904f3809e"
+    },
+    {
+      "file": "patch/api.json",
+      "root": "libs/patch/src/root.zig",
+      "symbols": 50,
+      "bytes": 17932,
+      "sha256": "66814a6ded30ce3693b17d22e8d3c0ff08703aaf5e864bcdb8279ffe1aa0d4f9"
+    },
+    {
+      "file": "patch/parallax/api.json",
+      "root": "libs/patch/src/parallax.zig",
+      "symbols": 700,
+      "bytes": 231162,
+      "sha256": "1c81908273b5ed7d020152b165bbce3791de69b898dcfceb6cb792b723c6f845"
+    },
+    {
+      "file": "pg/api.json",
+      "root": "libs/pg/src/root.zig",
+      "symbols": 935,
+      "bytes": 318514,
+      "sha256": "755a7d9270f58ee1f2c8b58f9ac72d3bff9d669fa2d430ee00d9321ddc344d18"
+    },
+    {
+      "file": "posix-regex/api.json",
+      "root": "libs/posix-regex/src/root.zig",
+      "symbols": 22,
+      "bytes": 8464,
+      "sha256": "75834ec5336f5d54a19d34e7adb9335972888cc260b41381db81868039de0393"
+    },
+    {
+      "file": "process/api.json",
+      "root": "libs/process/src/root.zig",
+      "symbols": 226,
+      "bytes": 69198,
+      "sha256": "71363d9ceb7b009c9d4dbe3fc90366700c85d9f72d6ef9db326279417559bb1b"
+    },
+    {
+      "file": "protobuf/api.json",
+      "root": "libs/protobuf/src/root.zig",
+      "symbols": 376,
+      "bytes": 132271,
+      "sha256": "bd101e7d41201a04898d540fd283f4e06c95c427997bd7f1f7262b58c715e8e3"
+    },
+    {
+      "file": "quic/api.json",
+      "root": "libs/quic/src/root.zig",
+      "symbols": 1115,
+      "bytes": 473657,
+      "sha256": "d78b21e72fa21fd12cf0a5562122d89d65dd95f4ee79936b66d952610bfb5354"
+    },
+    {
+      "file": "quic/quic-io/api.json",
+      "root": "libs/quic/src/io.zig",
+      "symbols": 134,
+      "bytes": 56943,
+      "sha256": "34db22ba0f8de24ecc4966c159ae0dce3d3bc6020466f0a4f4bdd40a4b04c36a"
+    },
+    {
+      "file": "quic/quic-tls/api.json",
+      "root": "libs/quic/src/tls.zig",
+      "symbols": 112,
+      "bytes": 44441,
+      "sha256": "caf4734fbcfceb44fe22d1529badd6a99b0a22776833d121e172ac129461a50a"
+    },
+    {
+      "file": "regex/api.json",
+      "root": "libs/regex/src/root.zig",
+      "symbols": 62,
+      "bytes": 20799,
+      "sha256": "328cd8077b9e5d9101d673d543ac106db599dc59ea589aee5aebac7dc28c0a66"
+    },
+    {
+      "file": "rootfs/api.json",
+      "root": "libs/rootfs/src/root.zig",
+      "symbols": 393,
+      "bytes": 128340,
+      "sha256": "4d5c1e32240a6193352eb431feb6f68612fc5136c72af94a3d97ea6393ac1c98"
+    },
+    {
+      "file": "shakedown/api.json",
+      "root": "libs/shakedown/src/root.zig",
+      "symbols": 270,
+      "bytes": 99614,
+      "sha256": "925cc767a90b041783fdde986dbf5054ea649c625c976723adffe864cc5e7dad"
+    },
+    {
+      "file": "sigv4/api.json",
+      "root": "libs/sigv4/src/root.zig",
+      "symbols": 65,
+      "bytes": 30166,
+      "sha256": "e577b21ea5fc088c8cdc3b7d412c5fcfbdd3c16b632049dfe19b7568c0777bc0"
+    },
+    {
+      "file": "sqlite/api.json",
+      "root": "libs/sqlite/src/root.zig",
+      "symbols": 201,
+      "bytes": 62783,
+      "sha256": "40314c63edc64fd2d75c5f44fad74387fdd2b487f31b469bba7494eb2d28bd91"
+    },
+    {
+      "file": "ssh/api.json",
+      "root": "libs/ssh/src/root.zig",
+      "symbols": 920,
+      "bytes": 326788,
+      "sha256": "55b5faa28be5482859bdde67dd84d6158ec86b78297c6f592f36d13b4a993e5a"
+    },
+    {
+      "file": "stdx/api.json",
+      "root": "libs/stdx/src/root.zig",
+      "symbols": 1817,
+      "bytes": 761686,
+      "sha256": "a41a818ccce1c182e46564a7dcf4f84f49549487450071db3d0768694a6e9ce6"
+    },
+    {
+      "file": "sys/api.json",
+      "root": "libs/sys/src/root.zig",
+      "symbols": 545,
+      "bytes": 209636,
+      "sha256": "68cb7766c0ecc5f2eff4962ebf1d2455503e1e747da0fdf23ee5601d4636833b"
+    },
+    {
+      "file": "testingx/api.json",
+      "root": "libs/testingx/src/root.zig",
+      "symbols": 388,
+      "bytes": 128177,
+      "sha256": "b457986e8e3be5b62afc20796dc01f3dafdbe44bd14e13e59e50e90cf0838962"
+    },
+    {
+      "file": "text/api.json",
+      "root": "libs/text/src/root.zig",
+      "symbols": 785,
+      "bytes": 228035,
+      "sha256": "ce21da57d5606acac2186db10a68de12babd67e1135d6a3634dcc737c77d5029"
+    },
+    {
+      "file": "tls/api.json",
+      "root": "libs/tls/src/root.zig",
+      "symbols": 2055,
+      "bytes": 797017,
+      "sha256": "43bbb990860596843619ddca155e67fd452d3b6daa48bde2ccd718b1bfde71a0"
+    },
+    {
+      "file": "tls/tls_ktls/api.json",
+      "root": "libs/tls/integrations/tls-ktls/src/root.zig",
+      "symbols": 25,
+      "bytes": 10488,
+      "sha256": "da67c3da275b7c490341b0a6720ac87a576b0eb73899c3f1291461106fa463fd"
+    },
+    {
+      "file": "tls/tls_nonblocking/api.json",
+      "root": "libs/tls/integrations/tls-nonblocking/src/root.zig",
+      "symbols": 215,
+      "bytes": 85464,
+      "sha256": "871a56c67a273b3f3ea2d8e5cdba022344801a1938d888a8f41ff8496ee6351b"
+    },
+    {
+      "file": "tls/tls_std/api.json",
+      "root": "libs/tls/integrations/tls-std/src/root.zig",
+      "symbols": 198,
+      "bytes": 91558,
+      "sha256": "c5003794bbf6a8735281cfba3188f96a81859bb3813aac02e3a0e3d20ddb75dc"
+    },
+    {
+      "file": "toml/api.json",
+      "root": "libs/toml/src/root.zig",
+      "symbols": 162,
+      "bytes": 53081,
+      "sha256": "b7b0b005ed3600e58967586f907952ee8de90fd737241bee8072a465aeee21da"
+    },
+    {
+      "file": "tracy/api.json",
+      "root": "libs/tracy/src/root.zig",
+      "symbols": 39,
+      "bytes": 14650,
+      "sha256": "382165bfcc4bd957ebb10c8b17818d2bab0edcd57de433564dcb1f61b5636d73"
+    },
+    {
+      "file": "trust/api.json",
+      "root": "libs/trust/src/root.zig",
+      "symbols": 240,
+      "bytes": 81606,
+      "sha256": "eb24b14172348b724fdcae924921e6d605739eea78163e79be5676cfa997e308"
+    },
+    {
+      "file": "tui/api.json",
+      "root": "libs/tui/src/main.zig",
+      "symbols": 1104,
+      "bytes": 364130,
+      "sha256": "9a07f663a53aac9396736bdf3be976226298abfbb5463dbe827762727ded94a5"
+    },
+    {
+      "file": "uring/api.json",
+      "root": "libs/uring/src/root.zig",
+      "symbols": 177,
+      "bytes": 78360,
+      "sha256": "f198b0b41e48efe92f1d7f14538559c16bb5030d5acc50dd020702e2df548bd3"
+    },
+    {
+      "file": "utf/api.json",
+      "root": "libs/utf/src/root.zig",
+      "symbols": 202,
+      "bytes": 79231,
+      "sha256": "252f93c01116b23996d798a702be8d7caeb0ee48791c5317b1a1b67cfba8a51d"
+    },
+    {
+      "file": "walk/api.json",
+      "root": "libs/walk/src/root.zig",
+      "symbols": 81,
+      "bytes": 24919,
+      "sha256": "69daf71de4088d321b5773d7c02e115d4e44bef000f608945c2f9b46bec2bea7"
+    },
+    {
+      "file": "walk/dirent/api.json",
+      "root": "libs/walk/src/walker/dirent.zig",
+      "symbols": 13,
+      "bytes": 5285,
+      "sha256": "144d4689de23090416e06f0ceac9ebbf8335b33025ef7aeec71e59f368a80f06"
+    },
+    {
+      "file": "walk/walker/api.json",
+      "root": "libs/walk/src/walker.zig",
+      "symbols": 99,
+      "bytes": 37740,
+      "sha256": "bd6c4cdc01421c85cc657e688f9e1a0382dbedf2ecf2471e99abc5e9e8dfc7bf"
+    },
+    {
+      "file": "walk/zlob/api.json",
+      "root": "libs/walk/src/lib.zig",
+      "symbols": 29,
+      "bytes": 14652,
+      "sha256": "1a52f0715ff65490b317c360781855c954ca88ccdd8df90332770962fe3c8c19"
+    },
+    {
+      "file": "walk/zlob_core/api.json",
+      "root": "libs/walk/src/zlob.zig",
+      "symbols": 606,
+      "bytes": 233935,
+      "sha256": "ce2beb26841e01967258c5e4466cb734a07c8a608990f476239b7be9b5e0fe63"
+    },
+    {
+      "file": "walk/zlob_flags/api.json",
+      "root": "libs/walk/src/flags.zig",
+      "symbols": 62,
+      "bytes": 18147,
+      "sha256": "a2282d39991148d9abcc00a3ddcd77f0be342a23a593e70d6c5153ded2214fc1"
+    },
+    {
+      "file": "websocket/api.json",
+      "root": "libs/websocket/src/root.zig",
+      "symbols": 226,
+      "bytes": 77580,
+      "sha256": "e5e2ab5b803c8b08814059be04e1d82ad62c8835dab18f23bbb701f7bf5b7aa7"
+    },
+    {
+      "file": "yaml/api.json",
+      "root": "libs/yaml/src/root.zig",
+      "symbols": 721,
+      "bytes": 241290,
+      "sha256": "89bbc755b9e25118051bf87e223b5447a3b53b7cb219cdd59da3aee4073625e5"
+    },
+    {
+      "file": "zio/api.json",
+      "root": "vendor/zio/src/zio.zig",
+      "symbols": 5368,
+      "bytes": 1986954,
+      "sha256": "11ddba66eb7258f3df704bf25bc718be7ba1b1b5e908328f023e10c30df92d5a"
+    },
+    {
+      "file": "zxsh/api.json",
+      "root": "apps/zxsh/src/zxsh.zig",
+      "symbols": 2306,
+      "bytes": 683258,
+      "sha256": "17840317aa393256be36097b102a4cc858839234b83aaf66d5ba84c975146c23"
+    }
+  ],
+  "sqlite": [
+    {
+      "file": "sqlite3/README.md",
+      "source": "vendor/sqlite3/README.md",
+      "bytes": 644,
+      "sha256": "ec912bf38432fedde6afe48bab3ca45d9ade3001e5e2f1630ce48839408467f8"
+    },
+    {
+      "file": "sqlite3/sqlite3.h",
+      "source": "vendor/sqlite3/src/sqlite3.h",
+      "bytes": 695729,
+      "sha256": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+    }
+  ]
+}
