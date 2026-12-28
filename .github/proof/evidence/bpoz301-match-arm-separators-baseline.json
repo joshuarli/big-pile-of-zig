@@ -1,0 +1,1151 @@
+{
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "xsht_sha256": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "kind": "published Rust product, not source-built proof"
+  },
+  "candidate": {
+    "revision": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+    "zxsh_sha256": "85fab28c92d4d875ac0fd361abc8efed91ea7b90073271fa2d506068744fb0b8",
+    "zxsht_sha256": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e",
+    "run": 52228230093,
+    "kind": "old exact diagnostic product"
+  },
+  "metamorphic": [
+    {
+      "name": "block-inline-else",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "bcb456fd7e7f414fa4c30b669114e3c8aa06bda528a327a8aed3aeafa9ae0e94",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\nunknown\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:3\n    match column {\n    ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "0bb24c9044346d9e369c1234d07e8731e8fa49fba3d4caff5641b82181b15e48",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\nunknown\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\nunknown\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "pure choose(column: Str) -> Str {\n  match column {\n    \"CPU\" => \"cpu\"\n    \"MHZ\" | \"MAXMHZ\" | \"MINMHZ\" => { let kind = \"frequency\"; kind }\nelse => \"unknown\"\n  }\n}\nprint choose(\"CPU\")\nprint choose(\"MAXMHZ\")\nprint choose(\"bad\")\n"
+    },
+    {
+      "name": "block-newline-else",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "b9aee0013decb5ef86fe0fb20457de5e83bcc3825e02e6598dd335d5a9337221",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\nunknown\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\nunknown\n",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "0bb24c9044346d9e369c1234d07e8731e8fa49fba3d4caff5641b82181b15e48",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\nunknown\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\nunknown\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "pure choose(column: Str) -> Str {\n  match column {\n    \"CPU\" => \"cpu\"\n    \"MHZ\" | \"MAXMHZ\" | \"MINMHZ\" => { let kind = \"frequency\"; kind }\nelse => \"unknown\"\n  }\n}\nprint choose(\"CPU\")\nprint choose(\"MAXMHZ\")\nprint choose(\"bad\")\n"
+    },
+    {
+      "name": "statement-block-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "5c85c402b230e25158361ed2499c40d9020e0c4a28c3fb186293b1ebf30a1fa5",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "B\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match key { \"a\" => { print \"A\" } \"b\" => { print \"B\" } else => print \"C\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "c3bd298e2aef746409deef404475393ab40833f187ae0998fd6f818ae523e237",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "B\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "B\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let key=\"b\"\nmatch key { \"a\" => { print \"A\" }\n\"b\" => { print \"B\" }\nelse => print \"C\" }\n"
+    },
+    {
+      "name": "block-inline-result",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "35ff5c57acee6530f27c57f8707231039846b08d1416efd00647f8817537e228",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:3:3\n    match column {\n    ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "6419b3ab944c47ffc66b8bbc24b030372fb8a71c2f6dac1833bb8af149c80132",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "error Bad = Column\npure choose(column: Str) -> Result[Str,Bad] {\n  match column {\n    \"CPU\" => \"cpu\"\n    \"MHZ\" | \"MAXMHZ\" | \"MINMHZ\" => { let kind = \"frequency\"; kind }\nelse => Err(Bad.Column(\"unknown\"))\n  }\n}\nprint choose(\"CPU\")?\nprint choose(\"MAXMHZ\")?\nassert choose(\"bad\") is Err(_)\n"
+    },
+    {
+      "name": "block-newline-result",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "d8dde72a0cc7c9825208d5854f2f2af933af4d14494edd5922548870f7e1143d",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\n",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "6419b3ab944c47ffc66b8bbc24b030372fb8a71c2f6dac1833bb8af149c80132",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "cpu\nfrequency\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "error Bad = Column\npure choose(column: Str) -> Result[Str,Bad] {\n  match column {\n    \"CPU\" => \"cpu\"\n    \"MHZ\" | \"MAXMHZ\" | \"MINMHZ\" => { let kind = \"frequency\"; kind }\nelse => Err(Bad.Column(\"unknown\"))\n  }\n}\nprint choose(\"CPU\")?\nprint choose(\"MAXMHZ\")?\nassert choose(\"bad\") is Err(_)\n"
+    },
+    {
+      "name": "block-inline-guard",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "ce4aaaa393d0477365aac6993581407ffae8b73d582b86cdfabc16ea96214268",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "2\n3\n4\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:30\n  pure choose(x: Int) -> Int { match x { 1 if x == 1 => { 2 } 2 => { 3 } else => 4 } }\n                               ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "0a8493492868d4c9fa853d5ad545195e8326c1cd41c4967ebdd9235b9eb05593",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "2\n3\n4\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "2\n3\n4\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "pure choose(x: Int) -> Int { match x { 1 if x == 1 => { 2 }\n2 => { 3 }\nelse => 4 } }\nprint choose(1)\nprint choose(2)\nprint choose(9)\n"
+    },
+    {
+      "name": "block-statement-result-match",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "90097497c475e4c8b710a49ebddad65150ce3abb4d282c41caab624f23b5e7c1",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "2\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "2\n",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "4adcb96b8e3e0106b1170903e38cdaebc63617358472f955342581fa8e7731e2",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "2\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "2\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let r: Result[Int] = Ok(2)\nmatch r { Ok(value) => { print $value }\nErr(_) => { print \"bad\" } }\n"
+    },
+    {
+      "name": "stmt-record-comma",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "ab35e2e1d06a4a8e95d84032f1583a44c9911803ed98787fe6533ddb1d35bde5",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "1\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "1\n",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "ab35e2e1d06a4a8e95d84032f1583a44c9911803ed98787fe6533ddb1d35bde5",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "1\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "1\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "type R={n:Int}\npure f(x:Int)->R { match x { 1 => {n:1}, else => {n:2} } }\nprint ${f(1).n}\n"
+    },
+    {
+      "name": "stmt-if-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "cf272155f9178d52e307cf15b9db1b8b1297ec3e863f9eb45e8f11cf92f94ee5",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => if true { print \"one\" } else { print \"wrong\" } 2 => print \"two\"; else => print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "649d377795988a2cc46a88c43bb23653ef6aed23301b5d56ca2de43b4aa12008",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=2\nmatch x { 1 => if true { print \"one\" } else { print \"wrong\" }\n2 => print \"two\"; else => print \"other\" }\n"
+    },
+    {
+      "name": "stmt-if-else-arm",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "a853634642d764e5de200da7aadeae01130fde844ba0d869d5c723d75890ebf5",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "other\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "other\n",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "f1200b7e8b3fc490931fdad7355dc92116c24d5f2781107ce06d868ff914a91b",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "other\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "other\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=2\nmatch x { 1 => if true { print \"one\" }\nelse => print \"other\" }\n"
+    },
+    {
+      "name": "stmt-for-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "debbfc4962e84c5b665536d0ad963886b237715b7b36db5054a5d6fa590334b6",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => for i in [1,2] { print $i } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "7b391468d63bae580a7d9310973e9fc1a5d17eda24472f393c93003f2aa65008",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=2\nmatch x { 1 => for i in [1,2] { print $i }\n2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "stmt-while-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "6cfe3117843302ed0c30fe4aab9aedc6f81b3bfde08cc0939dc9945818387a5b",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => while false { print \"one\" } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "cc3ed20e3a504627a1b0bf87cc563a162ffa9f2b646e251789af35e5522eed35",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=2\nmatch x { 1 => while false { print \"one\" }\n2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "stmt-match-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "61f8dd14a8c9f40e5578e3461413bab970a0027802d06b72d99905400f15944f",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => match 1 { 1 => print \"one\"; else => print \"other\" } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "c2565e9e26ea9b7036e1c3d13a20d0711d4e7eb9b01f94cfbd6809f2302ca4ec",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=2\nmatch x { 1 => match 1 { 1 => print \"one\"; else => print \"other\" }\n2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "stmt-result-block-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "74c917e2dc12ed61b247526c18f063c5b9b88f8ad21498f184b94021bed505c7",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "three\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match value { Ok(3) => { print \"three\" } Ok(_) => { print \"other\" } Err(_) => print \"error\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "8e37ee456101164f5a9456c3e34fbd30da0f97ab8f1784d117aede347bc7476f",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "three\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "three\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let value: Result[Int] = Ok(3)\nmatch value { Ok(3) => { print \"three\" }\nOk(_) => { print \"other\" }\nErr(_) => print \"error\" }\n"
+    },
+    {
+      "name": "stmt-empty-block-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "744235bd2c7bcc849cee3e5536ad2cbfc9dfb03f03c2527b06068cd99fd134a0",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1=> {} 2=>print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "d1227f4f8f025ff72e838f339dd888820cba6a8bd7b1304289cf53e866e30c8c",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "two\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=2\nmatch x { 1=> {}\n2=>print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "loop-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "4f9ebae670f450b85df20ed2881969371bb60fd6a29a8db763205b319a828ca2",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "one\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => loop { print \"one\"; break } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "1f3164a416db854c90da6952ed92ba76e1e1c8f94c10965fe0f21f42dba78372",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "one\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "one\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=1\nmatch x { 1 => loop { print \"one\"; break }\n2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "guard-inline",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "b780811c3c2d9c56ff285cbb171b3248d8f58cc5f2c8bd238645ebd4ff4fa996",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "7\n2\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:22\n  pure f(x:Int)->Int { match x { 1 => guard false else { return 7 } 2 => { return 2 } else => 3 } }\n                       ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "763521758a48391f5f6b40596f789e16ab3c7cb3be8419224fd64ac0f7600e2b",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "7\n2\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "7\n2\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "pure f(x:Int)->Int { match x { 1 => guard false else { return 7 }\n2 => { return 2 }\nelse => 3 } }\nprint f(1)\nprint f(2)\n"
+    },
+    {
+      "name": "if-live",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "c3b80dde304db4736ccb1f598aec5394d9781528c199f477a6a89c3122ee160e",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "one\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => if true { print \"one\" } else { print \"wrong\" } 2 => print \"two\"; else => print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "97bc5532e81aee25f9735aab64d60194b574dc5a25509634ededce15360846a4",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "one\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "one\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=1\nmatch x { 1 => if true { print \"one\" } else { print \"wrong\" }\n2 => print \"two\"; else => print \"other\" }\n"
+    },
+    {
+      "name": "for-live",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "d91e0059e5a2a59945dbfa5373e123346739d0901f28533e3b7ac3de8b130793",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "1\n2\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => for i in [1,2] { print $i } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "76cadd8aa05604998223b18fa39c8e1431fa8ad65929a47f9f19606f43c432c1",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "1\n2\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "1\n2\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=1\nmatch x { 1 => for i in [1,2] { print $i }\n2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "while-live",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "ef0739a26997ee49d832c96af4393b2eb33d5a6e99e9f35f885aab7049544ea7",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "1\n2\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match n { 1 => while n<3 { print $n; n+=1 } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "b0c547c7995ebba6c020089a231cf3e996b7f2a510ae97aa41e3158895db26ff",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "1\n2\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "1\n2\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "var n=1\nmatch n { 1 => while n<3 { print $n; n+=1 }\n2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "nested-live",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "1a3baad550cb1d56c9f6dc559a9a0715896bcd53efc8e6a6a5145748677d50d7",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "nested\n",
+              "stderr": ""
+            },
+            {
+              "status": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => match 2 { 2 => print \"nested\"; else => print \"wrong\" } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "fcfc52d8aef1b37a710258aa8c4198d8b8f8f17fb819a321e13a66d26b39c664",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "nested\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "nested\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=1\nmatch x { 1 => match 2 { 2 => print \"nested\"; else => print \"wrong\" }\n2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "expr-block-allowed-separator",
+      "observations": [
+        {
+          "kind": "exact",
+          "sha256": "8242b723f6249bfa96acf5e3cecea32b0d6fb0e69edf373fa89ed5eff87926ee",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "B\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "B\n",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "kind": "newline-only",
+          "sha256": "8242b723f6249bfa96acf5e3cecea32b0d6fb0e69edf373fa89ed5eff87926ee",
+          "results": [
+            {
+              "status": 0,
+              "stdout": "B\n",
+              "stderr": ""
+            },
+            {
+              "status": 0,
+              "stdout": "B\n",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "transformed_source": "let x=match \"b\" { \"a\"=>{\"A\"}, \"b\"=>{\"B\"}, else=>\"C\" }\nprint $x\n"
+    }
+  ],
+  "frames": [
+    {
+      "name": "statement-block-inline",
+      "frames": true,
+      "sha256": "5c85c402b230e25158361ed2499c40d9020e0c4a28c3fb186293b1ebf30a1fa5",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "B\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match key { \"a\" => { print \"A\" } \"b\" => { print \"B\" } else => print \"C\" }\n  ^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "block-inline-result",
+      "frames": true,
+      "sha256": "35ff5c57acee6530f27c57f8707231039846b08d1416efd00647f8817537e228",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "cpu\nfrequency\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:3:3\n    match column {\n    ^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "guard-inline",
+      "frames": true,
+      "sha256": "b780811c3c2d9c56ff285cbb171b3248d8f58cc5f2c8bd238645ebd4ff4fa996",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "7\n2\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:22\n  pure f(x:Int)->Int { match x { 1 => guard false else { return 7 } 2 => { return 2 } else => 3 } }\n                       ^^^^^ unsupported\n"
+        }
+      ]
+    },
+    {
+      "name": "nested-live",
+      "frames": true,
+      "sha256": "1a3baad550cb1d56c9f6dc559a9a0715896bcd53efc8e6a6a5145748677d50d7",
+      "results": [
+        {
+          "status": 0,
+          "stdout": "nested\n",
+          "stderr": ""
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => match 2 { 2 => print \"nested\"; else => print \"wrong\" } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+        }
+      ]
+    }
+  ],
+  "negatives": [
+    {
+      "name": "block-next-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected `,` or newline after match arm\n  $CASE/case.xsh:1:36\n  let x = match \"b\" { \"a\" => { \"A\" } \"b\" => { \"B\" } else => \"C\" }\n                                     ^^^ expected `,` or newline after match arm\n\nerr[parse.expected-terminator]: expected `,` or newline after match arm\n  $CASE/case.xsh:1:51\n  let x = match \"b\" { \"a\" => { \"A\" } \"b\" => { \"B\" } else => \"C\" }\n                                                    ^^^^ expected `,` or newline after match arm\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:9\n  let x = match \"b\" { \"a\" => { \"A\" } \"b\" => { \"B\" } else => \"C\" }\n          ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "let x = match \"b\" { \"a\" => { \"A\" } \"b\" => { \"B\" } else => \"C\" }\nprint $x\n"
+    },
+    {
+      "name": "scalar-next-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected `,` or newline after match arm\n  $CASE/case.xsh:1:32\n  let x = match \"b\" { \"a\" => \"A\" \"b\" => \"B\" else => \"C\" }\n                                 ^^^ expected `,` or newline after match arm\n\nerr[parse.expected-terminator]: expected `,` or newline after match arm\n  $CASE/case.xsh:1:43\n  let x = match \"b\" { \"a\" => \"A\" \"b\" => \"B\" else => \"C\" }\n                                            ^^^^ expected `,` or newline after match arm\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:9\n  let x = match \"b\" { \"a\" => \"A\" \"b\" => \"B\" else => \"C\" }\n          ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "let x = match \"b\" { \"a\" => \"A\" \"b\" => \"B\" else => \"C\" }\nprint $x\n"
+    },
+    {
+      "name": "conditional-inline-next",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected `,` or newline after match arm\n  $CASE/case.xsh:1:57\n  let x = match \"b\" { \"a\" => if true { \"A\" } else { \"Z\" } \"b\" => \"B\"; else => \"C\" }\n                                                          ^^^ expected `,` or newline after match arm\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:9\n  let x = match \"b\" { \"a\" => if true { \"A\" } else { \"Z\" } \"b\" => \"B\"; else => \"C\" }\n          ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "let x = match \"b\" { \"a\" => if true { \"A\" } else { \"Z\" } \"b\" => \"B\"; else => \"C\" }\nprint $x\n"
+    },
+    {
+      "name": "block-inline-result-match",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected `,` or newline after match arm\n  $CASE/case.xsh:2:42\n  let v = match r { Ok(value) => { value } Err(_) => { 0 } }\n                                           ^^^ expected `,` or newline after match arm\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:9\n  let v = match r { Ok(value) => { value } Err(_) => { 0 } }\n          ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "let r: Result[Int] = Ok(2)\nlet v = match r { Ok(value) => { value } Err(_) => { 0 } }\nprint $v\n"
+    },
+    {
+      "name": "stmt-record-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected statement terminator\n  $CASE/case.xsh:2:41\n  pure f(x:Int)->R { match x { 1 => {n:1} else => {n:2} } }\n                                          ^^^^ expected statement terminator\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:20\n  pure f(x:Int)->R { match x { 1 => {n:1} else => {n:2} } }\n                     ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "type R={n:Int}\npure f(x:Int)->R { match x { 1 => {n:1} else => {n:2} } }\nprint $f(1).n\n"
+    },
+    {
+      "name": "stmt-scalar-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected statement terminator\n  $CASE/case.xsh:1:39\n  pure f(x:Int)->Int { match x { 1 => 2 else=>3 } }\n                                        ^^^^ expected statement terminator\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:22\n  pure f(x:Int)->Int { match x { 1 => 2 else=>3 } }\n                       ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "pure f(x:Int)->Int { match x { 1 => 2 else=>3 } }\nprint f(1)\n"
+    },
+    {
+      "name": "stmt-let-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected statement terminator\n  $CASE/case.xsh:2:39\n  match x { 1 => let v = { let y=1; y } 2 => print \"two\"; else=>print \"other\" }\n                                        ^ expected statement terminator\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { 1 => let v = { let y=1; y } 2 => print \"two\"; else=>print \"other\" }\n  ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "let x=2\nmatch x { 1 => let v = { let y=1; y } 2 => print \"two\"; else=>print \"other\" }\n"
+    },
+    {
+      "name": "stmt-return-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected statement terminator\n  $CASE/case.xsh:1:59\n  pure f(x:Int)->Int { match x { 1 => return { let y=1; y } 2 => return 2; else=>3 } }\n                                                            ^ expected statement terminator\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:22\n  pure f(x:Int)->Int { match x { 1 => return { let y=1; y } 2 => return 2; else=>3 } }\n                       ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "pure f(x:Int)->Int { match x { 1 => return { let y=1; y } 2 => return 2; else=>3 } }\nprint f(2)\n"
+    },
+    {
+      "name": "stmt-set-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected statement terminator\n  $CASE/case.xsh:1:44\n  pure f(x:Int)->Set[Int] { match x { 1 => {1,2} else=>set.from([3]) } }\n                                             ^ expected statement terminator\n\nerr[parse.expected-expression]: expected expression\n  $CASE/case.xsh:1:44\n  pure f(x:Int)->Set[Int] { match x { 1 => {1,2} else=>set.from([3]) } }\n                                             ^ expected expression\n\nerr[parse.expected-expression]: expected expression\n  $CASE/case.xsh:1:48\n  pure f(x:Int)->Set[Int] { match x { 1 => {1,2} else=>set.from([3]) } }\n                                                 ^^^^ expected expression\n\nerr[parse.expected-token]: expected `=>` in match arm\n  $CASE/case.xsh:2:7\n  print f(1).len()\n        ^ expected `=>` in match arm\n\nerr[parse.expected-token]: expected `}` to close match\n  $CASE/case.xsh:3:1\n  \n  ^ expected `}` to close match\n\nerr[parse.expected-token]: expected `}` to close block\n  $CASE/case.xsh:3:1\n  \n  ^ expected `}` to close block\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:27\n  pure f(x:Int)->Set[Int] { match x { 1 => {1,2} else=>set.from([3]) } }\n                            ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "pure f(x:Int)->Set[Int] { match x { 1 => {1,2} else=>set.from([3]) } }\nprint f(1).len()\n"
+    },
+    {
+      "name": "stmt-pattern-block-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-pattern]: expected pattern\n  $CASE/case.xsh:2:14\n  match x { [1,@rest] => { print rest.len() } else=>print \"other\" }\n               ^ expected pattern\n\nerr[parse.expected-expression]: expected expression\n  $CASE/case.xsh:2:45\n  match x { [1,@rest] => { print rest.len() } else=>print \"other\" }\n                                              ^^^^ expected expression\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:2:1\n  match x { [1,@rest] => { print rest.len() } else=>print \"other\" }\n  ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "let x=[1,2]\nmatch x { [1,@rest] => { print rest.len() } else=>print \"other\" }\n"
+    },
+    {
+      "name": "after-else",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.match-else-arm]: `else` must be the last match arm; this arm is unreachable\n  $CASE/case.xsh:1:20\n  match 2 { else=>{} 2=>print \"two\" }\n                     ^ `else` must be the last match arm; this arm is unreachable\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:1\n  match 2 { else=>{} 2=>print \"two\" }\n  ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "match 2 { else=>{} 2=>print \"two\" }\n"
+    },
+    {
+      "name": "defer-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected statement terminator\n  $CASE/case.xsh:1:56\n  proc main() [io] { match 1 { 1=> defer { print \"one\" } else=> print \"other\" } }\n                                                         ^^^^ expected statement terminator\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:20\n  proc main() [io] { match 1 { 1=> defer { print \"one\" } else=> print \"other\" } }\n                     ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "proc main() [io] { match 1 { 1=> defer { print \"one\" } else=> print \"other\" } }\nmain()\n"
+    },
+    {
+      "name": "resource-inline",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-terminator]: expected statement terminator\n  $CASE/case.xsh:1:44\n  match 1 { 1=> tempdir path { print $path } else=>print \"other\" }\n                                             ^^^^ expected statement terminator\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $CASE/case.xsh:1:1\n  match 1 { 1=> tempdir path { print $path } else=>print \"other\" }\n  ^^^^^ unsupported\n"
+        }
+      ],
+      "source": "match 1 { 1=> tempdir path { print $path } else=>print \"other\" }\n"
+    },
+    {
+      "name": "result-value-separator",
+      "results": [
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $CASE/case.xsh:2:48\n  let v = match r { Ok(value)=>{value}, Err(_)=>{0} }\n                                                 ^ expected Record, found Int\n\nerr[check.display-conversion]: value of type `Record` cannot be displayed by print\n  $CASE/case.xsh:3:7\n  print $v\n        ^^ this value is `Record`\n"
+        },
+        {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  $CASE/case.xsh:2:47\n  let v = match r { Ok(value)=>{value}, Err(_)=>{0} }\n                                                ^^^ expected Record, found Int\n\nerr[check.display-conversion]: value of type `Record` cannot be displayed by print\n  $CASE/case.xsh:3:7\n  print $v\n        ^^ this value is `Record`\n"
+        }
+      ],
+      "source": "let r: Result[Int] = Ok(2)\nlet v = match r { Ok(value)=>{value}, Err(_)=>{0} }\nprint $v\n"
+    }
+  ],
+  "system_report_original_checks": "=== core/lscpu.xsh ===\nRust=0\nZXSH=2\nerr[parse.module-load]: failed to load module\n  $REFERENCE/core/lscpu.xsh:3:1\n  use lib.hardware\n  ^^^^^^^^^^^^^^^^ `core/lib/hardware.xsh` has parse errors\n\nerr[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:358:3\n    match column {\n    ^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:60:7\n        labels[f\"c:{base_class}\"] = raw.byte_slice(1).trim().byte_slice(parts[1].byte_len()).trim()\n        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:25\n        if vendor != \"\" { labels[f\"{vendor}:{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{…\n                          ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:145\n  …slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{base_class}{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim…\n                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:71:9\n          labels[vendor] = raw.byte_slice(parts[0].byte_len()).trim()\n          ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:332:35\n        if key not in ids.sockets { ids.sockets[key] = ids.sockets.len() }\n                                    ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:335:36\n          if core not in ids.cores { ids.cores[core] = ids.cores.len() }\n                                     ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:339:34\n          if die not in ids.dies { ids.dies[die] = ids.dies.len() }\n                                   ^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:344:33\n        if key not in ids.nodes { ids.nodes[key] = ids.nodes.len() }\n                                  ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:351:5\n      cache_group[f\"{index}\"] = cache_group.len()\n      ^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:352:5\n      ids.caches[key] = cache_group\n      ^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)\n=== core/lspci.xsh ===\nRust=0\nZXSH=2\nerr[parse.module-load]: failed to load module\n  $REFERENCE/core/lspci.xsh:3:1\n  use lib.hardware\n  ^^^^^^^^^^^^^^^^ `core/lib/hardware.xsh` has parse errors\n\nerr[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:358:3\n    match column {\n    ^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:60:7\n        labels[f\"c:{base_class}\"] = raw.byte_slice(1).trim().byte_slice(parts[1].byte_len()).trim()\n        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:25\n        if vendor != \"\" { labels[f\"{vendor}:{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{…\n                          ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:145\n  …slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{base_class}{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim…\n                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:71:9\n          labels[vendor] = raw.byte_slice(parts[0].byte_len()).trim()\n          ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:332:35\n        if key not in ids.sockets { ids.sockets[key] = ids.sockets.len() }\n                                    ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:335:36\n          if core not in ids.cores { ids.cores[core] = ids.cores.len() }\n                                     ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:339:34\n          if die not in ids.dies { ids.dies[die] = ids.dies.len() }\n                                   ^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:344:33\n        if key not in ids.nodes { ids.nodes[key] = ids.nodes.len() }\n                                  ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:351:5\n      cache_group[f\"{index}\"] = cache_group.len()\n      ^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:352:5\n      ids.caches[key] = cache_group\n      ^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)\n=== core/lsusb.xsh ===\nRust=0\nZXSH=2\nerr[parse.module-load]: failed to load module\n  $REFERENCE/core/lsusb.xsh:3:1\n  use lib.hardware\n  ^^^^^^^^^^^^^^^^ `core/lib/hardware.xsh` has parse errors\n\nerr[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:358:3\n    match column {\n    ^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:60:7\n        labels[f\"c:{base_class}\"] = raw.byte_slice(1).trim().byte_slice(parts[1].byte_len()).trim()\n        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:25\n        if vendor != \"\" { labels[f\"{vendor}:{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{…\n                          ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:145\n  …slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{base_class}{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim…\n                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:71:9\n          labels[vendor] = raw.byte_slice(parts[0].byte_len()).trim()\n          ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:332:35\n        if key not in ids.sockets { ids.sockets[key] = ids.sockets.len() }\n                                    ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:335:36\n          if core not in ids.cores { ids.cores[core] = ids.cores.len() }\n                                     ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:339:34\n          if die not in ids.dies { ids.dies[die] = ids.dies.len() }\n                                   ^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:344:33\n        if key not in ids.nodes { ids.nodes[key] = ids.nodes.len() }\n                                  ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:351:5\n      cache_group[f\"{index}\"] = cache_group.len()\n      ^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:352:5\n      ids.caches[key] = cache_group\n      ^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.04s)\n=== core/rfkill.xsh ===\nRust=0\nZXSH=2\nerr[parse.module-load]: failed to load module\n  $REFERENCE/core/rfkill.xsh:3:1\n  use lib.hardware\n  ^^^^^^^^^^^^^^^^ `core/lib/hardware.xsh` has parse errors\n\nerr[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:358:3\n    match column {\n    ^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:60:7\n        labels[f\"c:{base_class}\"] = raw.byte_slice(1).trim().byte_slice(parts[1].byte_len()).trim()\n        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:25\n        if vendor != \"\" { labels[f\"{vendor}:{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{…\n                          ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:145\n  …slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{base_class}{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim…\n                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:71:9\n          labels[vendor] = raw.byte_slice(parts[0].byte_len()).trim()\n          ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:332:35\n        if key not in ids.sockets { ids.sockets[key] = ids.sockets.len() }\n                                    ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:335:36\n          if core not in ids.cores { ids.cores[core] = ids.cores.len() }\n                                     ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:339:34\n          if die not in ids.dies { ids.dies[die] = ids.dies.len() }\n                                   ^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:344:33\n        if key not in ids.nodes { ids.nodes[key] = ids.nodes.len() }\n                                  ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:351:5\n      cache_group[f\"{index}\"] = cache_group.len()\n      ^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:352:5\n      ids.caches[key] = cache_group\n      ^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)\n=== core/sensors.xsh ===\nRust=0\nZXSH=2\nerr[parse.module-load]: failed to load module\n  $REFERENCE/core/sensors.xsh:3:1\n  use lib.hardware\n  ^^^^^^^^^^^^^^^^ `core/lib/hardware.xsh` has parse errors\n\nerr[zxsh.unsupported]: `match` is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:358:3\n    match column {\n    ^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:60:7\n        labels[f\"c:{base_class}\"] = raw.byte_slice(1).trim().byte_slice(parts[1].byte_len()).trim()\n        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:25\n        if vendor != \"\" { labels[f\"{vendor}:{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{…\n                          ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:65:145\n  …slice(parts[0].byte_len()).trim() } else if base_class != \"\" { labels[f\"c:{base_class}{id}\"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim…\n                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:71:9\n          labels[vendor] = raw.byte_slice(parts[0].byte_len()).trim()\n          ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:332:35\n        if key not in ids.sockets { ids.sockets[key] = ids.sockets.len() }\n                                    ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:335:36\n          if core not in ids.cores { ids.cores[core] = ids.cores.len() }\n                                     ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:339:34\n          if die not in ids.dies { ids.dies[die] = ids.dies.len() }\n                                   ^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:344:33\n        if key not in ids.nodes { ids.nodes[key] = ids.nodes.len() }\n                                  ^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:351:5\n      cache_group[f\"{index}\"] = cache_group.len()\n      ^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet\n  $REFERENCE/core/lib/hardware.xsh:352:5\n      ids.caches[key] = cache_group\n      ^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)\n",
+  "system_report_one_newline_probe": "e07c1ccb38271a1dfcb7caf09cd6a0594eecb47d15a3f12e2d10a8737fbeac26  core/lib/hardware.xsh\nfd4f61166382cbbb330b605c89f0b0466adf95c88ba537c98abd76a3a6e36b70  core/lib/hardware.xsh\ndiagnostic_status=0\nxsht check: 1 file in 0.28s (thread time by stage: discover 0.00s, load 0.00s, check 0.28s, lower 0.00s)\n"
+}
