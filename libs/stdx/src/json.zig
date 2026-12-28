@@ -108,40 +108,12 @@ pub fn writeEscapedLimited(
 pub fn comptimeString(comptime bytes: []const u8) []const u8 {
     comptime {
         @setEvalBranchQuota(@max(1000, bytes.len * 100));
-        var out: []const u8 = "\"";
-        var i: usize = 0;
-        while (i < bytes.len) {
-            const b = bytes[i];
-            if (b < 0x80) {
-                out = out ++ switch (b) {
-                    '"' => "\\\"",
-                    '\\' => "\\\\",
-                    '\n' => "\\n",
-                    '\r' => "\\r",
-                    '\t' => "\\t",
-                    0x00...0x08, 0x0b, 0x0c, 0x0e...0x1f => std.fmt.comptimePrint(
-                        "\\u{x:0>4}",
-                        .{b},
-                    ),
-                    else => &[_]u8{b},
-                };
-                i += 1;
-                continue;
-            }
-            const seq_len = unicode.utf8ByteSequenceLength(b) catch {
-                out = out ++ "\\uFFFD";
-                i += 1;
-                continue;
-            };
-            if (i + seq_len > bytes.len or !unicode.utf8ValidateSlice(bytes[i .. i + seq_len])) {
-                out = out ++ "\\uFFFD";
-                i += 1;
-                continue;
-            }
-            out = out ++ bytes[i .. i + seq_len];
-            i += seq_len;
-        }
-        return out ++ "\"";
+        // Every input byte expands to at most one six-byte escape.
+        var out: [2 + bytes.len * 6]u8 = undefined;
+        var writer: Io.Writer = .fixed(&out);
+        writeString(&writer, bytes) catch unreachable;
+        const literal = writer.buffered()[0..writer.end].*;
+        return &literal;
     }
 }
 
@@ -465,6 +437,21 @@ test comptimeString {
         var w: Io.Writer = .fixed(&buf);
         try writeString(&w, sample);
         try testing.expectEqualStrings(expected, w.buffered());
+    }
+}
+
+test "comptimeString: exact hostile bytes and worst-case expansion" {
+    const input = "mixed:\xc3\xa9/\x00\x08\x0c\x1f\"\n\\\xff\xe2\x82A";
+    const expected = "\"mixed:\xc3\xa9/\\u0000\\u0008\\u000c\\u001f\\\"\\n\\\\\\uFFFD\\uFFFD\\uFFFDA\"";
+    try testing.expectEqualStrings(expected, comptime comptimeString(input));
+
+    const controls: [96]u8 = @splat(0);
+    const escaped = comptime comptimeString(&controls);
+    try testing.expectEqual(@as(usize, 2 + 6 * controls.len), escaped.len);
+    try testing.expectEqual(@as(u8, '"'), escaped[0]);
+    try testing.expectEqual(@as(u8, '"'), escaped[escaped.len - 1]);
+    for (0..controls.len) |i| {
+        try testing.expectEqualStrings("\\u0000", escaped[1 + 6 * i ..][0..6]);
     }
 }
 
