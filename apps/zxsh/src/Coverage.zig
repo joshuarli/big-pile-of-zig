@@ -262,10 +262,16 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
                 .@"fail" => |value| {
                     if (!simple(value)) return error.UnsupportedCoverage;
                     const written = try localSpan(file, origin, stmt.span);
-                    if (file.source.position(written.start).line != file.source.position(written.end).line)
+                    const payload = try localSpan(file, origin, value.span);
+                    if (payload.start < written.start or payload.end > written.end or
+                        file.source.position(written.start).line != file.source.position(payload.start).line)
                         return error.UnsupportedCoverage;
-                    // Rust registers the failure sugar's expression, not
-                    // the newline-terminated statement.
+                    // The fail parser includes a written terminator in the
+                    // statement span. Rust measures the expression, not
+                    // that newline or semicolon; don't guess any other tail.
+                    const terminator = std.mem.trim(u8, file.source.text[payload.end..written.end], " \t\r");
+                    if (terminator.len != 0 and !std.mem.eql(u8, terminator, "\n") and !std.mem.eql(u8, terminator, ";"))
+                        return error.UnsupportedCoverage;
                     try addSpan(self.arena, file, origin, value.span, false);
                     continue;
                 },

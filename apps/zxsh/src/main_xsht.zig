@@ -3405,6 +3405,28 @@ fn insideRoot(root: []const u8, path: []const u8) ?[]const u8 {
     return path[root.len + 1 ..];
 }
 
+/// Qualification compares the checked callable contract, not whether a
+/// physical entry has prose documentation. For the restricted single-entry
+/// surface only, re-check a doc-only rejection with the ordinary lint
+/// preparation purpose, which still checks semantics, lowers and verifies.
+/// Never erase a real checker/lower failure or an unmeasured imported file.
+fn comparisonPreparation(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, single_entry: bool) !zxsh.ScriptPreparation {
+    const checked = try zxsh.prepareScript(arena, io, env, path, text, .check);
+    if (!single_entry or checked != .prepared or checked.prepared != .rejected) return checked;
+    const findings = checked.prepared.rejected.diagnostics;
+    if (findings.len == 0) return checked;
+    for (findings) |finding| {
+        if (!std.mem.eql(u8, finding.code, "check.missing-module-doc") and !std.mem.eql(u8, finding.code, "check.missing-public-doc"))
+            return checked;
+    }
+    const qualified = try zxsh.prepareScript(arena, io, env, path, text, .lint);
+    if (qualified != .prepared or qualified.prepared != .program or qualified.prepared.program.source.files.len != 1) return checked;
+    for (qualified.prepared.program.notes) |note| {
+        if (std.mem.eql(u8, note.code, "check.reveal-type")) return checked;
+    }
+    return qualified;
+}
+
 fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, original_arg: []const u8, candidate_arg: []const u8, paths: []const []const u8) !u8 {
     const original = (try comparisonPath(arena, io, original_arg, err)) orelse return 2;
     const candidate = (try comparisonPath(arena, io, candidate_arg, err)) orelse return 2;
@@ -3473,7 +3495,8 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
         }
         if ((try entries.getOrPut(arena, original_entry)).found_existing) continue;
         const text = try cwd.readFileAlloc(io, original_entry, arena, .limited(zxsh.max_source_bytes));
-        const loaded = try zxsh.prepareScript(arena, io, env, original_entry, text, .check);
+        const single_entry = paths.len == 1 and candidate_files.items.len == 1;
+        const loaded = try comparisonPreparation(arena, io, env, original_entry, text, single_entry);
         const source = switch (loaded) {
             .project_error => |message| return comparisonFailure(err, message),
             .prepared => |prepared| switch (prepared) {
@@ -3483,7 +3506,7 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
         };
         if (changed_sources.count() != 0) {
             const candidate_text = try cwd.readFileAlloc(io, candidate_entry, arena, .limited(zxsh.max_source_bytes));
-            const checked = try zxsh.prepareScript(arena, io, env, candidate_entry, candidate_text, .check);
+            const checked = try comparisonPreparation(arena, io, env, candidate_entry, candidate_text, single_entry);
             const candidate_source = switch (checked) {
                 .project_error => |message| return comparisonFailure(err, message),
                 .prepared => |prepared| switch (prepared) {
@@ -3494,7 +3517,7 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
             try compareExportedTypeNames(arena, &failures, old_relative, original, source, candidate, candidate_source);
             // Only a single paired physical entry with no imports or other
             // candidate sources can use this restricted scalar proof.
-            if (paths.len == 1 and candidate_files.items.len == 1) {
+            if (single_entry) {
                 const scalar_compare = @import("xsht_compare_scalar.zig");
                 if (try scalar_compare.compare(arena, source, candidate_source)) |comparison| {
                     try scalar_compare.renderFailures(comparison, &failures, old_relative, original_entry);
