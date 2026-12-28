@@ -59,3 +59,33 @@ signature table or config inheritance case.
 
 No production source changes, pin changes or full native tests were made
 in this diagnostic stage.
+
+## Actual fresh diagnostic replay
+
+All 48 invocations completed: eight authored cases × two products ×
+`check`, `lint --only`, and `lint --fix --only`. The verified reference
+binary was SHA-256
+`8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7`;
+the fresh native x86-64 musl ReleaseSafe diagnostic binary was
+`63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e`
+from exact source 5ede56077bb4ad90232b7aa54f4775842647c6e4. This binary
+does not have the same bytes as the prior observed candidate artifact.
+
+Every reference invocation matched its pinned test assertions (24/24).
+The fresh candidate matched 16/24: all eight checks and both lint variants
+for valid, no-config, dynamic and value-flag cases. In the four invalid
+complete/partial/stale-version/absent-tool cases, both lint variants
+incorrectly exited **0** rather than **1**, with none of the expected
+findings. All 48 runs left both input files byte-identical. This rules out
+a general checker failure or config rejection and verifies the actual
+silent-success regression hypothesized above.
+
+The adjacent `bpoz302-command-signature-observed.json` preserves all
+statuses, source/config digests, diagnostic headers/spans/labels, outputs
+normalized only by replacing the actual case-root prefix, and original
+raw output SHA-256 values. Exact report SHA-256
+`8d25f69019466911975355b8ae15b244cabaa818835c4cc0611ed0724f05e796`,
+Git blob `0cf56bbc27768995d18fd45ec3c10105b8761626`.
+No fixture command or external tool was executed; all calls were to the
+checker/linter. This is a concrete diagnostic gap, not canonical full
+candidate promotion.
