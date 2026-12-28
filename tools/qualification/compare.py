@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare qualification result files and report exact counts."""
+"""Compare every result against the exact generated protocol's record count."""
 
 import re
 import sys
@@ -8,62 +8,96 @@ from pathlib import Path
 
 
 def read(path):
-    return Path(path).read_text().splitlines()
+    raw = Path(path).read_bytes()
+    if not raw or not raw.endswith(b"\n"):
+        raise SystemExit(f"compare: empty or incomplete file: {path}")
+    return raw.split(b"\n")[:-1]
 
 
-def summary(mode, path):
+def protocol(path, vectors):
     lines = read(path)
+    if vectors:
+        lines = [line for line in lines if line and not line.startswith(b"#")]
+    elif any(not line or line.startswith((b"#", b"skip ")) for line in lines):
+        raise SystemExit("compare: differential protocol must contain only case rows")
+    if not lines:
+        raise SystemExit("compare: empty protocol")
+    return lines
+
+
+def rows(path, expected_count):
+    lines = read(path)
+    if len(lines) != expected_count:
+        raise SystemExit(
+            f"compare: record count differs: {path}={len(lines)} "
+            f"protocol={expected_count}"
+        )
+    for index, line in enumerate(lines, 1):
+        fields = line.split(b" ")
+        if len(fields) < 2 or fields[0] != str(index).encode("ascii") or b"" in fields:
+            raise SystemExit(f"compare: malformed or nonsequential result: {path}:{index}")
+        yield fields
+
+
+def summary(mode, path, input_path):
+    inputs = protocol(input_path, vectors=True)
     counts = Counter()
-    for line in lines:
-        fields = line.split()
-        if len(fields) < 2:
-            raise SystemExit(f"compare: malformed result line: {line!r}")
-        counts[fields[1]] += 1
-    print(f"qualification: {mode} results pass={counts['pass']} fail={counts['fail']} skip={counts['skip']}")
-    if counts["fail"]:
-        for line in lines:
-            if " fail " in line:
-                print("compare: " + line, file=sys.stderr)
-        raise SystemExit(1)
-    if counts["pass"] == 0:
-        print("compare: no passing cases", file=sys.stderr)
+    for index, (fields, case) in enumerate(zip(rows(path, len(inputs)), inputs), 1):
+        status = fields[1]
+        parts = case.split()
+        if not parts:
+            raise SystemExit(f"compare: malformed protocol row: {input_path}:{index}")
+        if parts[0] == b"skip":
+            valid = len(parts) >= 2 and fields[1:] == [b"skip", parts[1]]
+        elif status == b"pass":
+            valid = len(fields) == 2
+        elif status == b"fail":
+            valid = (len(fields) == 4 and fields[2].startswith(b"expected=")
+                     and fields[3].startswith(b"got="))
+        else:
+            valid = False
+        if not valid:
+            raise SystemExit(f"compare: malformed or unexpected vector result: {path}:{index}")
+        counts[status] += 1
+        if status == b"fail":
+            print("compare: " + b" ".join(fields).decode("ascii"), file=sys.stderr)
+    print(f"qualification: {mode} results pass={counts[b'pass']} fail={counts[b'fail']} skip={counts[b'skip']}")
+    if counts[b"fail"] or counts[b"pass"] == 0:
         raise SystemExit(1)
 
 
-def differential(left_path, right_path):
-    left = [line.split(maxsplit=2) for line in read(left_path)]
-    right = [line.split(maxsplit=2) for line in read(right_path)]
-    if len(left) != len(right):
-        print(f"compare: record count differs: native={len(left)} graviola={len(right)}", file=sys.stderr)
-        raise SystemExit(1)
+# Both drivers emit one canonical result: accept, reject, a dash for an
+# empty byte string, or lower-case hex containing whole bytes.
+RESULT = re.compile(rb"(?:accept|reject|-|(?:[0-9a-f]{2})+)")
+
+
+def differential(left_path, right_path, input_path):
+    total = len(protocol(input_path, vectors=False))
     counts = Counter()
-    mismatches = []
-    for a, b in zip(left, right):
-        if len(a) < 2 or len(b) < 2:
-            raise SystemExit("compare: malformed differential result")
-        detail_a = a[2] if len(a) > 2 else ""
-        detail_b = b[2] if len(b) > 2 else ""
-        if a[0] == b[0] and detail_a == detail_b:
+    for index, (native, oracle) in enumerate(zip(rows(left_path, total), rows(right_path, total)), 1):
+        if any(len(fields) != 2 or RESULT.fullmatch(fields[1]) is None
+               for fields in (native, oracle)):
+            raise SystemExit(f"compare: malformed differential result at case {index}")
+        if native[1] == oracle[1]:
             counts["agree"] += 1
         else:
             counts["disagree"] += 1
-            if len(mismatches) < 10:
-                mismatches.append((a, b))
+            if counts["disagree"] <= 10:
+                print(f"compare: case={index} native={native[1]!r} graviola={oracle[1]!r}",
+                      file=sys.stderr)
     print(
         f"qualification: differential results agree={counts['agree']} "
-        f"disagree={counts['disagree']} total={len(left)}"
+        f"disagree={counts['disagree']} total={total}"
     )
-    for a, b in mismatches:
-        print(f"compare: native={a} graviola={b}", file=sys.stderr)
-    if counts["disagree"] or counts["agree"] == 0:
+    if counts["disagree"] or counts["agree"] != total:
         raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1]
-    if mode == "vectors":
-        summary("vectors", sys.argv[2])
-    elif mode == "differential":
-        differential(sys.argv[2], sys.argv[3])
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if mode == "vectors" and len(sys.argv) == 4:
+        summary("vectors", sys.argv[2], sys.argv[3])
+    elif mode == "differential" and len(sys.argv) == 5:
+        differential(sys.argv[2], sys.argv[3], sys.argv[4])
     else:
-        raise SystemExit(f"unknown mode {mode}")
+        raise SystemExit("usage: compare.py vectors RESULTS INPUT | differential NATIVE ORACLE INPUT")
