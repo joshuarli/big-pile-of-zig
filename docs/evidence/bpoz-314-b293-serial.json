@@ -1,0 +1,146 @@
+[
+  {
+    "arm": "ref",
+    "trial": "ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "2-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "3-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "4-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "5-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "6-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "7-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "8-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "ref",
+    "trial": "9-ref",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "2-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "3-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "4-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "5-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "6-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "7-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "8-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  },
+  {
+    "arm": "candidate",
+    "trial": "9-candidate",
+    "outcome": "passed",
+    "status": 0,
+    "bytes": 588895,
+    "sha256": "b2bc7d3f8b652d2ec96865b68ad8f80e22cca174abe1aed7889e242a747d590f"
+  }
+]
