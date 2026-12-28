@@ -34,7 +34,7 @@ fn uuid(raw: [16]u8) Text(36) {
     if (std.mem.allEqual(u8, &raw, 0)) return .{};
     var result: Text(36) = .{};
     const hex = std.fmt.bytesToHex(raw, .lower);
-    const output = std.fmt.bufPrint(&result.bytes, "{s}-{s}-{s}-{s}-{s}", .{ hex[0..8], hex[8..12], hex[12..16], hex[16..20], hex[20..32] }) catch unreachable;
+    const output = std.mem.print(&result.bytes, "{s}-{s}-{s}-{s}-{s}", .{ hex[0..8], hex[8..12], hex[12..16], hex[16..20], hex[20..32] }) catch unreachable;
     result.len = output.len;
     return result;
 }
@@ -49,7 +49,7 @@ fn trimWhitespace(point: u21) bool {
 }
 const LabelMode = enum { c_string, volume };
 fn readLabel(alloc: std.mem.Allocator, raw: []const u8, mode: LabelMode, comptime codec: anytype) error{OutOfMemory}!Text(96) {
-    const input = if (mode == .c_string) raw[0..std.mem.findScalar(u8, raw, 0) orelse raw.len] else raw;
+    const input = if (mode == .c_string) raw[0 .. std.mem.findScalar(u8, raw, 0) orelse raw.len] else raw;
     const decoded = try codec(alloc, input);
     defer alloc.free(decoded);
     const view = std.unicode.Utf8View.init(decoded) catch unreachable;
@@ -121,7 +121,7 @@ pub fn filesystem(alloc: std.mem.Allocator, reader: anytype, metadata_size: u64,
             break :fat;
         const serial = le32(&sector, serial_off);
         var result: Info = .{ .format = .vfat, .label = try readLabel(alloc, sector[label_off..][0..11], .volume, codec) };
-        const formatted = std.fmt.bufPrint(&result.uuid.bytes, "{X:0>4}-{X:0>4}", .{ serial >> 16, serial & 0xffff }) catch unreachable;
+        const formatted = std.mem.print(&result.uuid.bytes, "{X:0>4}-{X:0>4}", .{ serial >> 16, serial & 0xffff }) catch unreachable;
         result.uuid.len = formatted.len;
         return result;
     }
