@@ -109,7 +109,7 @@ def merged_steps(logs: list[Path]) -> tuple[dict[str, int], dict[str, tuple[Path
 
 def validate_execution_receipt(
     shard_dir: Path, record: dict[str, Any], profile: dict[str, Any]
-) -> None:
+) -> set[str]:
     name = profile["profile"]
     path = shard_dir / "execution" / (name + ".json")
     if not path.is_file():
@@ -166,6 +166,7 @@ def validate_execution_receipt(
     counts, _ = successful_steps(log)
     if set(counts) != lane_names or any(count != 1 for count in counts.values()):
         raise failure("structured and legacy lane coverage disagree in " + str(path))
+    return lane_names
 
 
 def validate_record(shard_dir: Path, expected_revision: str, expected_target_prefix: str) -> list[str]:
@@ -202,11 +203,10 @@ def validate_record(shard_dir: Path, expected_revision: str, expected_target_pre
     return names
 
 
-def validate_lanes(logs: list[Path]) -> None:
+def validate_lane_counts(counts: dict[str, int]) -> set[str]:
     modules = required_modules()
     if not modules:
         raise failure("no required contract modules found for the test lanes")
-    counts, run_tests = merged_steps(logs)
 
     for module in modules:
         step = "test-unit-" + module
@@ -226,7 +226,15 @@ def validate_lanes(logs: list[Path]) -> None:
         if count != 1:
             raise failure(step + " succeeded " + str(count) + " times across the shards, expected exactly once")
 
-    for step in sorted(set(expected_units) | set(FIXED_STEPS)):
+    expected = expected_units | set(FIXED_STEPS)
+    if set(counts) != expected:
+        raise failure("unexpected executed test lane: " + ",".join(sorted(set(counts) - expected)))
+    return expected
+
+
+def validate_lanes(logs: list[Path]) -> None:
+    counts, run_tests = merged_steps(logs)
+    for step in sorted(validate_lane_counts(counts)):
         location, has_run = run_tests.get(step, (Path("<missing>"), False))
         if not has_run:
             raise failure(step + " succeeded without a nested run test step in " + str(location))
@@ -276,8 +284,11 @@ def check_sharded_record(root: Path, expected_revision: str, qualification_arch:
     if set(root.glob("*/execution/*.json")) - receipts:
         raise failure("undeclared execution receipts")
     validate_lanes(sorted(logs))
+    structured_counts: dict[str, int] = {}
     for shard_dir, record, profile in declared:
-        validate_execution_receipt(shard_dir, record, profile)
+        for lane in validate_execution_receipt(shard_dir, record, profile):
+            structured_counts[lane] = structured_counts.get(lane, 0) + 1
+    validate_lane_counts(structured_counts)
     return "check-sharded-record: " + str(len(record_paths)) + " shards passed with every required profile and test lane exactly once"
 
 

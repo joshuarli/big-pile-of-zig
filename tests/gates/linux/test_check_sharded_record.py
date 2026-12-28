@@ -136,7 +136,24 @@ def copy_fixture(source: Path, destination: Path) -> None:
     shutil.copytree(source, destination)
 
 
+def verify_inventory_without_logs() -> None:
+    # The structured graph inventory is checked independently of human output.
+    from check_sharded_record import validate_lane_counts
+    expected = {"test-unit-" + module for module in required_modules()} | set(FIXED_STEPS.values())
+    counts = dict.fromkeys(expected, 1)
+    assert validate_lane_counts(counts) == expected
+    step = "test-unit-" + required_modules()[0]
+    for broken in ({**counts, step: 0}, {**counts, step: 2}, {**counts, "unexpected": 1}):
+        try:
+            validate_lane_counts(broken)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid structured inventory unexpectedly accepted")
+
+
 def main() -> None:
+    verify_inventory_without_logs()
     scratch = REPO / ".work" / "tmp"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="check-sharded-record-test.", dir=scratch) as temporary:
