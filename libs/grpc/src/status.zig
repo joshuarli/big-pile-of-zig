@@ -97,7 +97,7 @@ pub fn decode(out: []u8, wire: []const u8) Error![]const u8 {
         const high = hexValue(wire[index + 1]) orelse return error.InvalidEscape;
         const low = hexValue(wire[index + 2]) orelse return error.InvalidEscape;
         if (written == out.len) return error.NoSpace;
-        out[written] = high << 4 | low;
+        out[written] = (high << 4) | low;
         written += 1;
         index += 3;
     }

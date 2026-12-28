@@ -33,7 +33,7 @@
 const std = @import("std");
 const compat = @import("compat.zig");
 const builtin = @import("builtin");
-const Endian = std.builtin.Endian;
+const Endian = std.lang.Endian;
 const result = @import("result.zig");
 const ConvertResult = result.ConvertResult;
 const BmpResult = result.BmpResult;
@@ -805,7 +805,7 @@ const utf8_windows: struct { shuffles: [209][16]u8, index: [4096][2]u8 } = blk: 
         var count: usize = 0;
         var start: usize = 0;
         for (0..12) |bit| {
-            if (mask >> bit & 1 == 0) continue;
+            if ((mask >> bit) & 1 == 0) continue;
             lens[count] = bit + 1 - start;
             ends[count] = bit;
             count += 1;
@@ -851,7 +851,7 @@ const utf16_pairs = blk: {
         s.* = @splat(0x80);
         var o: usize = 0;
         for (0..4) |k| {
-            const units: usize = if (mask >> k & 1 != 0) 2 else 1;
+            const units: usize = if ((mask >> k) & 1 != 0) 2 else 1;
             for (0..units * 2) |b| s[o + b] = k * 4 + b;
             o += units * 2;
         }
@@ -882,8 +882,8 @@ inline fn utf8Window(comptime T: type, comptime e: Endian, in: V16, ends: u64, d
         // of the next window.
         const three = @shuffle(u8, in, splat(V16, 0), [16]i32{ 2, 1, 0, -1, 5, 4, 3, -1, 8, 7, 6, -1, 11, 10, 9, -1 });
         const x: U32x4 = @bitCast(three);
-        store(T, e, dst, o.*, x & splat(U32x4, 0x3F) | (x & splat(U32x4, 0x3F00)) >> splat(U32x4, 2) |
-            (x & splat(U32x4, 0x0F0000)) >> splat(U32x4, 4));
+        store(T, e, dst, o.*, (x & splat(U32x4, 0x3F)) | ((x & splat(U32x4, 0x3F00)) >> splat(U32x4, 2)) |
+            ((x & splat(U32x4, 0x0F0000)) >> splat(U32x4, 4)));
         o.* += 4;
         return 12;
     }
@@ -891,20 +891,20 @@ inline fn utf8Window(comptime T: type, comptime e: Endian, in: V16, ends: u64, d
     const perm = simd.lookup16(in, simd.loadVolatile(V16, &utf8_windows.shuffles[entry[0]]));
     if (entry[0] < 64) {
         const x: U16x8 = @bitCast(perm);
-        store(T, e, dst, o.*, x & splat(U16x8, 0x7F) | (x & splat(U16x8, 0x1F00)) >> splat(U16x8, 2));
+        store(T, e, dst, o.*, (x & splat(U16x8, 0x7F)) | ((x & splat(U16x8, 0x1F00)) >> splat(U16x8, 2)));
         o.* += 6;
     } else if (entry[0] < 145) {
         const x: U32x4 = @bitCast(perm);
-        store(T, e, dst, o.*, x & splat(U32x4, 0x7F) | (x & splat(U32x4, 0x3F00)) >> splat(U32x4, 2) |
-            (x & splat(U32x4, 0x0F0000)) >> splat(U32x4, 4));
+        store(T, e, dst, o.*, (x & splat(U32x4, 0x7F)) | ((x & splat(U32x4, 0x3F00)) >> splat(U32x4, 2)) |
+            ((x & splat(U32x4, 0x0F0000)) >> splat(U32x4, 4)));
         o.* += 4;
     } else {
         const x: U32x4 = @bitCast(perm);
         // The third byte is a continuation (keep six bits) or a three-byte
         // lead (keep four): a lead has bit 6 set, so clear bit 5 with it.
-        const third = x & splat(U32x4, 0x3F0000) ^ (x & splat(U32x4, 0x400000)) >> splat(U32x4, 1);
-        const cp = x & splat(U32x4, 0x7F) | (x & splat(U32x4, 0x3F00)) >> splat(U32x4, 2) |
-            third >> splat(U32x4, 4) | (x & splat(U32x4, 0x07000000)) >> splat(U32x4, 6);
+        const third = (x & splat(U32x4, 0x3F0000)) ^ ((x & splat(U32x4, 0x400000)) >> splat(U32x4, 1));
+        const cp = (x & splat(U32x4, 0x7F)) | ((x & splat(U32x4, 0x3F00)) >> splat(U32x4, 2)) |
+            (third >> splat(U32x4, 4)) | ((x & splat(U32x4, 0x07000000)) >> splat(U32x4, 6));
         if (T == u32) {
             store(T, e, dst, o.*, cp);
             o.* += 3;
@@ -912,8 +912,8 @@ inline fn utf8Window(comptime T: type, comptime e: Endian, in: V16, ends: u64, d
             const pairs = cp >= splat(U32x4, 0x10000);
             const mask = simd.bitmask(pairs) & 7;
             const s = cp -% splat(U32x4, 0x10000);
-            const pair = (splat(U32x4, 0xD800) | s >> splat(U32x4, 10)) |
-                (splat(U32x4, 0xDC00) | (s & splat(U32x4, 0x3FF))) << splat(U32x4, 16);
+            const pair = (splat(U32x4, 0xD800) | (s >> splat(U32x4, 10))) |
+                ((splat(U32x4, 0xDC00) | (s & splat(U32x4, 0x3FF))) << splat(U32x4, 16));
             const units = simd.lookup16(
                 @bitCast(@select(u32, pairs, pair, cp)),
                 simd.loadVolatile(V16, &utf16_pairs[mask]),
@@ -921,7 +921,7 @@ inline fn utf8Window(comptime T: type, comptime e: Endian, in: V16, ends: u64, d
             store(T, e, dst, o.*, @as(U16x8, @bitCast(units)));
             // aarch64 counts bits in a vector register: from a nibble
             // table, it costs no moves there.
-            const pairs_n = if (neon) @as(u32, 0x3221_2110) >> @as(u5, mask) * 4 & 0xF else @popCount(mask);
+            const pairs_n = if (neon) (@as(u32, 0x3221_2110) >> (@as(u5, mask) * 4)) & 0xF else @popCount(mask);
             o.* += 3 + @as(usize, pairs_n);
         }
     }
@@ -969,7 +969,7 @@ inline fn utf8BlockEnd(src: []const u8) ?usize {
     const last = std.mem.littleToNative(u32, @as(*align(1) const volatile u32, @ptrCast(src[60..64])).*);
     // The top bit of each byte that is not a continuation.
     const x = last ^ 0x80808080;
-    const leads = (x | x << 1) & 0x80808080;
+    const leads = (x | (x << 1)) & 0x80808080;
     if (leads == 0) return null;
     const at = 60 + (31 - @as(usize, @clz(leads))) / 8;
     const lead = src[at];
@@ -1056,23 +1056,23 @@ fn utf8ToUnitsAvx512(
             if (checked and utf8Invalid(64, block)) break;
         }
         // Bit i set where byte i ends a character.
-        const ends = (leads >> 1 | @as(u64, 1) << 63) & simd.lowBits(u64, take);
+        const ends = ((leads >> 1) | (@as(u64, 1) << 63)) & simd.lowBits(u64, take);
         const m4 = simd.bitmask(block >= splat(V, 0xF0));
         const fourth = m4 << 3;
         // For UTF-16, also the third byte of each four-byte character.
-        const mend = if (T == u16) ends | (m4 << 2 & ends >> 1) else ends;
+        const mend = if (T == u16) ends | ((m4 << 2) & (ends >> 1)) else ends;
         const count: usize = @popCount(mend);
         if (count > room) break;
 
         const cont = ~leads;
         const s = block & simd.lookup16(utf8_payload, block >> splat(V, 4));
         const s1 = @select(u8, @as(@Vector(64, bool), @bitCast(cont)), simd.prev(1, s, zero), zero);
-        const c2 = cont & cont << 1 & if (T == u16) ~fourth else ~@as(u64, 0);
+        const c2 = cont & (cont << 1) & if (T == u16) ~fourth else ~@as(u64, 0);
         const s2 = @select(u8, @as(@Vector(64, bool), @bitCast(c2)), simd.prev(2, s, zero), zero);
         // The 16-bit value of a character ending at each byte, low and
         // high halves.
-        const lo = s | s1 << splat(V, 6);
-        const hi = s1 >> splat(V, 2) | s2 << splat(V, 4);
+        const lo = s | (s1 << splat(V, 6));
+        const hi = (s1 >> splat(V, 2)) | (s2 << splat(V, 4));
         const pos = simd.compress(iota, mend);
         // Bit i set where the ith character is a low surrogate, or (for
         // UTF-32) four bytes long.
@@ -1084,7 +1084,7 @@ fn utf8ToUnitsAvx512(
             const t = @select(
                 u8,
                 at4,
-                simd.prev(2, s, zero) >> splat(V, 4) | simd.prev(3, s, zero) << splat(V, 2),
+                (simd.prev(2, s, zero) >> splat(V, 4)) | (simd.prev(3, s, zero) << splat(V, 2)),
                 zero,
             );
             break :blk simd.permute(t, pos);
@@ -1095,8 +1095,8 @@ fn utf8ToUnitsAvx512(
                 var w: W = @bitCast(simd.permute2(lo, idx, hi));
                 if (T == u16) {
                     if (m4 != 0) {
-                        const low_s: u32 = @truncate(fours >> 32 * half);
-                        const high_s: u32 = @truncate(fours >> 32 * half + 1);
+                        const low_s: u32 = @truncate(fours >> (32 * half));
+                        const high_s: u32 = @truncate(fours >> (32 * half + 1));
                         w = @select(
                             u16,
                             @as(@Vector(32, bool), @bitCast(low_s)),
@@ -1146,7 +1146,7 @@ const compress_words = blk: {
         sh.* = @splat(0x80);
         var o: usize = 0;
         for (0..8) |k| {
-            if (mask >> k & 1 == 0) continue;
+            if ((mask >> k) & 1 == 0) continue;
             sh[2 * o] = 2 * k;
             sh[2 * o + 1] = 2 * k + 1;
             o += 1;
@@ -1172,7 +1172,7 @@ const compress_units: [2][256][32]u8 align(64) = blk: {
         sh.* = @splat(0x80);
         var o: usize = 0;
         for (0..8) |k| {
-            if (mask >> k & 1 == 0) continue;
+            if ((mask >> k) & 1 == 0) continue;
             sh[4 * o] = 8 * h + k;
             sh[4 * o + 1] = 16 + 8 * h + k;
             o += 1;
@@ -1191,7 +1191,7 @@ const compress_pairs: [2][256][32]u8 align(64) = blk: {
         sh.* = @splat(0x80);
         var o: usize = 0;
         for (0..8) |k| {
-            if (mask >> k & 1 == 0) continue;
+            if ((mask >> k) & 1 == 0) continue;
             sh[4 * o] = k;
             sh[4 * o + 1] = 8 + k;
             sh[4 * o + 2] = 16 + 8 * h + k;
@@ -1239,12 +1239,12 @@ inline fn utf8DecodeBlock(
     const s1 = simd.prev(1, s, zero) & cont;
     var s2 = simd.prev(2, s, zero) & cont & simd.prev(1, cont, zero);
     if (four and T == u16) s2 &= ~fourth;
-    const lo = s | s1 << splat(V, 6);
-    const hi = s1 >> splat(V, 2) | s2 << splat(V, 4);
+    const lo = s | (s1 << splat(V, 6));
+    const hi = (s1 >> splat(V, 2)) | (s2 << splat(V, 4));
     if (apple and T == u32) {
         // Bits 16 to 20, as `tops` below.
         const top = if (four)
-            (simd.prev(2, s, zero) >> splat(V, 4) | simd.prev(3, s, zero) << splat(V, 2)) & fourth
+            ((simd.prev(2, s, zero) >> splat(V, 4)) | (simd.prev(3, s, zero) << splat(V, 2))) & fourth
         else
             zero;
         const b0 = simd.split(V16, lo);
@@ -1254,8 +1254,8 @@ inline fn utf8DecodeBlock(
         const sums = @as(u64, @bitCast(counts)) *% 0x0101_0101_0101_0101;
         const start = o.*;
         inline for (0..8) |g| {
-            const at = start + if (g == 0) 0 else @as(usize, @as(u8, @truncate(sums >> 8 * (g - 1))));
-            const m: u8 = @truncate(ends >> 8 * g);
+            const at = start + if (g == 0) 0 else @as(usize, @as(u8, @truncate(sums >> (8 * (g - 1)))));
+            const m: u8 = @truncate(ends >> (8 * g));
             const idx: *const [2]V16 = @ptrCast(if (four) &compress_pairs[g % 2][m] else &compress_units[g % 2][m]);
             // Unused without four-byte characters: zipped there, these
             // pairs took LLVM a lane move per byte.
@@ -1281,7 +1281,7 @@ inline fn utf8DecodeBlock(
         const U = @Vector(64, u16);
         if (T == u16) {
             // Third bytes end high surrogates, fourth bytes low ones.
-            mend |= simd.bitmask(block >= splat(V, 0xF0)) << 2 & ends >> 1;
+            mend |= (simd.bitmask(block >= splat(V, 0xF0)) << 2) & (ends >> 1);
             const lead_at = simd.prev(2, lead4, zero);
             const third: U = @bitCast(@shuffle(u8, lead_at, lead_at, interleave));
             const last: U = @bitCast(@shuffle(u8, fourth, fourth, interleave));
@@ -1289,7 +1289,7 @@ inline fn utf8DecodeBlock(
             words = @select(u16, third != splat(U, 0), (words >> splat(U, 4)) +% splat(U, 0xD7C0), words);
         } else {
             // Bits 16 to 20: the rest of the second byte and the lead's.
-            const t = (simd.prev(2, s, zero) >> splat(V, 4) | simd.prev(3, s, zero) << splat(V, 2)) & fourth;
+            const t = ((simd.prev(2, s, zero) >> splat(V, 4)) | (simd.prev(3, s, zero) << splat(V, 2))) & fourth;
             // Through a vector: Zig 0.17 lowers a @bitCast from a vector to
             // an array of another lane type as a loop that shifts the whole
             // 1024-bit value once per lane, 10x slower on this path.
@@ -1304,8 +1304,8 @@ inline fn utf8DecodeBlock(
     const sums = @as(u64, @bitCast(counts)) *% 0x0101_0101_0101_0101;
     const start = o.*;
     inline for (0..8) |g| {
-        if (neon and g > 0) o.* = start + @as(u8, @truncate(sums >> 8 * (g - 1)));
-        const m: u8 = @truncate(mend >> 8 * g);
+        if (neon and g > 0) o.* = start + @as(u8, @truncate(sums >> (8 * (g - 1))));
+        const m: u8 = @truncate(mend >> (8 * g));
         const shuffle = simd.loadVolatile(V16, &compress_words[m]);
         const group: V16 = @bitCast(@as(@Vector(8, u16), w[8 * g ..][0..8].*));
         const packed_words: @Vector(8, u16) = @bitCast(simd.lookup16(group, shuffle));
@@ -1317,7 +1317,7 @@ inline fn utf8DecodeBlock(
                 e,
                 dst,
                 o.*,
-                @as(@Vector(8, u32), packed_words) | @as(@Vector(8, u32), packed_tops) << splat(@Vector(8, u32), 16),
+                @as(@Vector(8, u32), packed_words) | (@as(@Vector(8, u32), packed_tops) << splat(@Vector(8, u32), 16)),
             );
         } else {
             store(T, e, dst, o.*, packed_words);
@@ -1335,8 +1335,8 @@ inline fn utf8DecodeThree(comptime T: type, comptime e: Endian, src: []const u8,
     if (neon) return utf8DecodeThreeNeon(T, e, 16, src, dst, o);
     inline for (0..4) |q| {
         const x: U = @bitCast(@shuffle(u8, simd.loadVolatile(V16, src[12 * q ..][0..16]), splat(V16, 0), pick));
-        store(T, e, dst, o.* + 4 * q, x & splat(U, 0x3F) | (x & splat(U, 0x3F00)) >> splat(U, 2) |
-            (x & splat(U, 0x0F0000)) >> splat(U, 4));
+        store(T, e, dst, o.* + 4 * q, (x & splat(U, 0x3F)) | ((x & splat(U, 0x3F00)) >> splat(U, 2)) |
+            ((x & splat(U, 0x0F0000)) >> splat(U, 4)));
     }
     o.* += 16;
 }
@@ -1360,7 +1360,7 @@ inline fn utf8DecodeThreeNeon(
     var cp: [(n + 3) / 4]U = undefined;
     inline for (&cp, 0..) |*c, q| {
         const x: U = @bitCast(@shuffle(u8, simd.loadVolatile(V16, src[12 * q ..][0..16]), splat(V16, 0), pick));
-        c.* = x & splat(U, 0x3F) | (x & splat(U, 0x3F00)) >> splat(U, 2) | (x & splat(U, 0x0F0000)) >> splat(U, 4);
+        c.* = (x & splat(U, 0x3F)) | ((x & splat(U, 0x3F00)) >> splat(U, 2)) | ((x & splat(U, 0x0F0000)) >> splat(U, 4));
     }
     store(T, e, dst, o.*, @as(@Vector(4 * cp.len, u32), @bitCast(cp)));
     o.* += n;
@@ -1442,7 +1442,7 @@ inline fn utf8AsciiThree(
     const whole: u64 = if (take == 64) ~@as(u64, 0) else (@as(u64, 1) << @intCast(take)) - 1;
     const head_shape = (@as(u64, 1) << @intCast(a)) - 1;
     const t = (take - a) / 3;
-    if (a + 3 * t == take and (leads ^ (head_shape | three << @intCast(a))) & whole == 0) {
+    if (a + 3 * t == take and (leads ^ (head_shape | (three << @intCast(a)))) & whole == 0) {
         const head = simd.loadVolatile(V16, src[0..16]);
         const run = utf8ThreeRun(checked, src, a, t);
         if (checked and anySet(run.bad | asciiBad(head, a))) return 0;
@@ -1457,7 +1457,7 @@ inline fn utf8AsciiThree(
     // block first cost CJK text 3%.
     const t1 = (@as(usize, @ctz((leads >> @intCast(a)) ^ three)) -| 1) / 3;
     if (t1 < 8) return null;
-    const ends = (leads >> 1 | @as(u64, 1) << 63) & whole;
+    const ends = ((leads >> 1) | (@as(u64, 1) << 63)) & whole;
     const start = o.*;
     var bad: @Vector(8, u16) = @splat(0);
     var pos: usize = 0;
@@ -1567,8 +1567,8 @@ inline fn utf8DecodeFour(comptime T: type, comptime e: Endian, block: @Vector(64
         break :blk m;
     };
     const x: U = @bitCast(@shuffle(u8, block, undefined, rev));
-    const cp = (x & splat(U, 0x3F)) | (x & splat(U, 0x3F00)) >> splat(U, 2) |
-        (x & splat(U, 0x3F_0000)) >> splat(U, 4) | (x & splat(U, 0x0700_0000)) >> splat(U, 6);
+    const cp = (x & splat(U, 0x3F)) | ((x & splat(U, 0x3F00)) >> splat(U, 2)) |
+        ((x & splat(U, 0x3F_0000)) >> splat(U, 4)) | ((x & splat(U, 0x0700_0000)) >> splat(U, 6));
     if (T == u32) {
         store(T, e, dst, o.*, cp);
         o.* += 16;
@@ -1576,7 +1576,7 @@ inline fn utf8DecodeFour(comptime T: type, comptime e: Endian, block: @Vector(64
     }
     // Each pair in its character's lane, the high surrogate first.
     const s = cp -% splat(U, 0x10000);
-    const pairs = (splat(U, 0xD800) | s >> splat(U, 10)) | (splat(U, 0xDC00) | (s & splat(U, 0x3FF))) << splat(U, 16);
+    const pairs = (splat(U, 0xD800) | (s >> splat(U, 10))) | ((splat(U, 0xDC00) | (s & splat(U, 0x3FF))) << splat(U, 16));
     store(T, e, dst, o.*, @as(@Vector(32, u16), @bitCast(pairs)));
     o.* += 32;
 }
@@ -1629,7 +1629,7 @@ inline fn utf8FourApple(
     }
     const V = @Vector(16, u32);
     const s = cp -% splat(V, 0x10000);
-    const pairs = (splat(V, 0xD800) | s >> splat(V, 10)) | (splat(V, 0xDC00) | (s & splat(V, 0x3FF))) << splat(V, 16);
+    const pairs = (splat(V, 0xD800) | (s >> splat(V, 10))) | ((splat(V, 0xDC00) | (s & splat(V, 0x3FF))) << splat(V, 16));
     store(T, e, dst, o.*, @as(@Vector(32, u16), @bitCast(pairs)));
     o.* += 32;
     return true;
@@ -1722,7 +1722,7 @@ inline fn utf8BlocksApple(
         // Blocks with four-byte characters too: on these cores
         // `utf8DecodeBlock` decodes emoji text 1.9x as fast as
         // windows.
-        const ends = (leads >> 1 | @as(u64, 1) << 63) & whole;
+        const ends = ((leads >> 1) | (@as(u64, 1) << 63)) & whole;
         const four = anyTrue(u8, block >= splat(@Vector(64, u8), 0xF0));
         if (checked and if (four) utf8Invalid(64, block) else utf8InvalidOf(64, false, block)) {
             if (mode == .replacing and room and utf8ReplaceHere(src, dst, &p, &o)) continue;
@@ -1776,7 +1776,7 @@ inline fn decodeReplacing(src: []const u8, i: usize) struct { u32, usize } {
     const b1: u32 = if (rem > 1) src[i + 1] else 0;
     if (lead < 0xE0) {
         if (b1 & 0xC0 != 0x80) return .{ 0xFFFD, 1 };
-        return .{ (lead & 0x1F) << 6 | (b1 & 0x3F), 2 };
+        return .{ ((lead & 0x1F) << 6) | (b1 & 0x3F), 2 };
     }
     // The second byte's range is narrower after E0 (overlong), ED
     // (surrogates), F0 (overlong), and F4 (above U+10FFFF).
@@ -1785,10 +1785,10 @@ inline fn decodeReplacing(src: []const u8, i: usize) struct { u32, usize } {
     if (b1 < lo or b1 > hi) return .{ 0xFFFD, 1 };
     const b2: u32 = if (rem > 2) src[i + 2] else 0;
     if (b2 & 0xC0 != 0x80) return .{ 0xFFFD, 2 };
-    if (lead < 0xF0) return .{ (lead & 0x0F) << 12 | (b1 & 0x3F) << 6 | (b2 & 0x3F), 3 };
+    if (lead < 0xF0) return .{ ((lead & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F), 3 };
     const b3: u32 = if (rem > 3) src[i + 3] else 0;
     if (b3 & 0xC0 != 0x80) return .{ 0xFFFD, 3 };
-    return .{ (lead & 0x07) << 18 | (b1 & 0x3F) << 12 | (b2 & 0x3F) << 6 | (b3 & 0x3F), 4 };
+    return .{ ((lead & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F), 4 };
 }
 
 /// Decodes the characters of `src` that start at `i` and before `stop` (or
@@ -1838,7 +1838,7 @@ fn utf8ReplaceBlocks(src: []const u8, dst: []u32, p: usize, o: usize) struct { u
             while (k < start) : (k += 16) storeWide(u32, native, dst, n + k, simd.load16(src[i + k ..]));
             n += start;
         } else {
-            const ends = leads >> 1 & simd.lowBits(u64, start);
+            const ends = (leads >> 1) & simd.lowBits(u64, start);
             if (anyTrue(u8, block >= splat(V, 0xF0)))
                 utf8DecodeBlock(u32, native, true, block, ends, dst, &n)
             else
@@ -1970,7 +1970,7 @@ fn utf8ToUnits(comptime T: type, comptime e: Endian, comptime mode: Utf8Mode, sr
             // characters; the rest of the block goes again.
             const neon_four = neon and anyTrue(u8, block >= splat(@Vector(64, u8), 0xF0));
             if (neon_four) {
-                const ends = (leads >> 1 | @as(u64, 1) << 63) & whole;
+                const ends = ((leads >> 1) | (@as(u64, 1) << 63)) & whole;
                 var pos: usize = 0;
                 while (pos + 12 <= take) {
                     const in = simd.loadVolatile(V16, src[p + pos ..]);
@@ -1986,7 +1986,7 @@ fn utf8ToUnits(comptime T: type, comptime e: Endian, comptime mode: Utf8Mode, sr
                 p += 48;
                 continue;
             }
-            const ends = (leads >> 1 | @as(u64, 1) << 63) & whole;
+            const ends = ((leads >> 1) | (@as(u64, 1) << 63)) & whole;
             if (neon or simd.bitmask(block >= splat(@Vector(64, u8), 0xF0)) & whole == 0)
                 utf8DecodeBlock(T, e, false, block, ends, dst, &o)
             else
@@ -2038,7 +2038,7 @@ const compress8 = blk: {
         s.* = @splat(0x80);
         var o: usize = 0;
         for (0..8) |k| {
-            if (mask >> k & 1 == 0) continue;
+            if ((mask >> k) & 1 == 0) continue;
             s[o] = k;
             o += 1;
         }
@@ -2216,7 +2216,7 @@ fn utf8ToLatin1Impl(comptime checked: bool, src: []const u8, dst: []u8) ConvertR
             const down = [16]i32{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, -1 };
             const next = @shuffle(u8, w, splat(V16, 0), down);
             const leads: @Vector(16, bool) = @bitCast(lead);
-            const v = @select(u8, leads, w << splat(V16, 6) | (next & splat(V16, 0x3F)), w);
+            const v = @select(u8, leads, (w << splat(V16, 6)) | (next & splat(V16, 0x3F)), w);
             // A lead in the last byte waits for the next window.
             const last: u16 = lead & 0x8000;
             o += compress16(v, ~cont & ~last, dst, o);
@@ -2243,7 +2243,7 @@ const utf8_pack2: struct { shuffles: [256][16]u8, lens: [256]u8 } = blk: {
         for (0..8) |k| {
             s[o] = 2 * k;
             o += 1;
-            if (mask >> k & 1 == 0) {
+            if ((mask >> k) & 1 == 0) {
                 s[o] = 2 * k + 1;
                 o += 1;
             }
@@ -2279,7 +2279,7 @@ inline fn utf8From2(v: @Vector(8, u16), dst: []u8, o: *usize) void {
     const U = @Vector(8, u16);
     // Signed, one instruction without AVX-512: the lanes are below 0x800.
     const ascii = @as(@Vector(8, i16), @bitCast(v)) < splat(@Vector(8, i16), 0x80);
-    const two = (splat(U, 0xC0) | v >> splat(U, 6)) | (splat(U, 0x80) | (v & splat(U, 0x3F))) << splat(U, 8);
+    const two = (splat(U, 0xC0) | (v >> splat(U, 6))) | ((splat(U, 0x80) | (v & splat(U, 0x3F))) << splat(U, 8));
     const mask: u8 = simd.bitmask(ascii);
     const lanes: [16]u8 = @bitCast(@select(u16, ascii, v, two));
     dst[o.*..][0..16].* = simd.lookup16(lanes, simd.loadVolatile(V16, &utf8_pack2.shuffles[mask]));
@@ -2309,7 +2309,7 @@ inline fn utf8From2x16(v: @Vector(16, u16), dst: []u8, o: *usize) void {
     }
     const U = @Vector(16, u16);
     const ascii = @as(@Vector(16, i16), @bitCast(v)) < splat(@Vector(16, i16), 0x80);
-    const two = (splat(U, 0xC0) | v >> splat(U, 6)) | (splat(U, 0x80) | (v & splat(U, 0x3F))) << splat(U, 8);
+    const two = (splat(U, 0xC0) | (v >> splat(U, 6))) | ((splat(U, 0x80) | (v & splat(U, 0x3F))) << splat(U, 8));
     // Each unit's two bits of the byte mask, where packing the compare to
     // bytes first takes two more shuffle-port operations.
     const bytes: u32 = simd.bitmask(@as(@Vector(32, i8), @bitCast(ones16(ascii))) < splat(@Vector(32, i8), 0));
@@ -2336,7 +2336,7 @@ const utf8_pack3: struct { shuffles: [256][16]u8, lens: [256]u8 } = blk: {
         var o: usize = 0;
         for (0..4) |k| {
             // Bytes as `bmpBytes` lays them out.
-            const n = 1 + (i >> k & 1) + (i >> (k + 4) & 1);
+            const n = 1 + ((i >> k) & 1) + ((i >> (k + 4)) & 1);
             const order: []const u8 = switch (n) {
                 1 => &.{0},
                 2 => &.{ 3, 1 },
@@ -2356,7 +2356,7 @@ const base5 = blk: {
     var t: [16]u16 = undefined;
     for (&t, 0..) |*x, mask| {
         x.* = 0;
-        for (0..4) |k| x.* += (mask >> k & 1) * std.math.pow(u16, 5, k);
+        for (0..4) |k| x.* += ((mask >> k) & 1) * std.math.pow(u16, 5, k);
     }
     break :blk t;
 };
@@ -2370,11 +2370,11 @@ inline fn utf8From16(cp: @Vector(16, u32), take: u16, dst: []u8, o: *usize) void
     const ge800 = cp >= splat(W, 0x800);
     const ge10000 = cp >= splat(W, 0x10000);
     const c0 = splat(W, 0x80) | (cp & splat(W, 0x3F));
-    const c1 = splat(W, 0x80) | (cp >> splat(W, 6) & splat(W, 0x3F));
-    const c2 = splat(W, 0x80) | (cp >> splat(W, 12) & splat(W, 0x3F));
-    const b2 = (splat(W, 0xC0) | cp >> splat(W, 6)) | c0 << splat(W, 8);
-    const b3 = (splat(W, 0xE0) | cp >> splat(W, 12)) | c1 << splat(W, 8) | c0 << splat(W, 16);
-    const b4 = (splat(W, 0xF0) | cp >> splat(W, 18)) | c2 << splat(W, 8) | c1 << splat(W, 16) | c0 << splat(W, 24);
+    const c1 = splat(W, 0x80) | ((cp >> splat(W, 6)) & splat(W, 0x3F));
+    const c2 = splat(W, 0x80) | ((cp >> splat(W, 12)) & splat(W, 0x3F));
+    const b2 = (splat(W, 0xC0) | (cp >> splat(W, 6))) | (c0 << splat(W, 8));
+    const b3 = (splat(W, 0xE0) | (cp >> splat(W, 12))) | (c1 << splat(W, 8)) | (c0 << splat(W, 16));
+    const b4 = (splat(W, 0xF0) | (cp >> splat(W, 18))) | (c2 << splat(W, 8)) | (c1 << splat(W, 16)) | (c0 << splat(W, 24));
     const bytes = @select(u32, ge10000, b4, @select(u32, ge800, b3, @select(u32, ge80, b2, cp)));
     // A lane's byte count is 1 for being taken, plus 1 for each threshold
     // it reaches.
@@ -2385,8 +2385,8 @@ inline fn utf8From16(cp: @Vector(16, u32), take: u16, dst: []u8, o: *usize) void
     inline for (0..4) |g| {
         const sh = 4 * g;
         const lanes: @Vector(4, u32) = b[sh..][0..4].*;
-        const i = @as(usize, base5[take >> sh & 15]) + base5[m1 >> sh & 15] +
-            base5[m2 >> sh & 15] + base5[m4 >> sh & 15];
+        const i = @as(usize, base5[(take >> sh) & 15]) + base5[(m1 >> sh) & 15] +
+            base5[(m2 >> sh) & 15] + base5[(m4 >> sh) & 15];
         dst[o.*..][0..16].* = simd.lookup16(@bitCast(lanes), simd.loadVolatile(V16, &utf8_pack4.shuffles[i]));
         o.* += utf8_pack4.lens[i];
     }
@@ -2405,7 +2405,7 @@ inline fn alignedPairs(v: anytype) ?@Vector(@typeInfo(@TypeOf(v)).vector.len / 2
     if (hi != ~@as(M, 0) / 3 or lo != ~@as(M, 0) / 3 * 2) return null;
     const d: D = @bitCast(v);
     const bias: u32 = @bitCast(@as(i32, 0x10000 - (0xD800 << 10) - 0xDC00));
-    return (d << splat(D, 10) & splat(D, 0x3FFFC00)) +% (d >> splat(D, 16)) +% splat(D, bias);
+    return ((d << splat(D, 10)) & splat(D, 0x3FFFC00)) +% (d >> splat(D, 16)) +% splat(D, bias);
 }
 
 /// Encodes code points above U+FFFF, four bytes of UTF-8 each, at
@@ -2413,10 +2413,10 @@ inline fn alignedPairs(v: anytype) ?@Vector(@typeInfo(@TypeOf(v)).vector.len / 2
 inline fn utf8FromFour(cp: anytype, dst: []u8, o: *usize) void {
     const n = @typeInfo(@TypeOf(cp)).vector.len;
     const D = @Vector(n, u32);
-    const b = (splat(D, 0xF0) | cp >> splat(D, 18)) |
-        (splat(D, 0x80) | (cp >> splat(D, 12) & splat(D, 0x3F))) << splat(D, 8) |
-        (splat(D, 0x80) | (cp >> splat(D, 6) & splat(D, 0x3F))) << splat(D, 16) |
-        (splat(D, 0x80) | (cp & splat(D, 0x3F))) << splat(D, 24);
+    const b = (splat(D, 0xF0) | (cp >> splat(D, 18))) |
+        ((splat(D, 0x80) | ((cp >> splat(D, 12)) & splat(D, 0x3F))) << splat(D, 8)) |
+        ((splat(D, 0x80) | ((cp >> splat(D, 6)) & splat(D, 0x3F))) << splat(D, 16)) |
+        ((splat(D, 0x80) | (cp & splat(D, 0x3F))) << splat(D, 24));
     store(u8, native, dst, o.*, @as(@Vector(4 * n, u8), @bitCast(b)));
     o.* += 4 * n;
 }
@@ -2438,9 +2438,9 @@ inline fn bmpBytes(v: @Vector(16, u16), lt800: @Vector(16, bool)) [2]@Vector(16,
         break :blk m;
     };
     const low: U = @bitCast(@shuffle(u8, @as(@Vector(32, u8), @bitCast(v)), undefined, dup));
-    const lead = ((v << splat(U, 2)) & splat(U, 0x3F00) | v >> splat(U, 12)) | splat(U, 0xC0E0);
+    const lead = (((v << splat(U, 2)) & splat(U, 0x3F00)) | (v >> splat(U, 12))) | splat(U, 0xC0E0);
     return .{
-        low & splat(U, 0x3F7F) | splat(U, 0x8000),
+        (low & splat(U, 0x3F7F)) | splat(U, 0x8000),
         lead ^ @select(u16, lt800, splat(U, 0), splat(U, 0x4000)),
     };
 }
@@ -2521,8 +2521,8 @@ inline fn utf8FromBmp(v: @Vector(16, u16), dst: []u8, o: *usize) void {
         const S = @Vector(32, i8);
         const m80: u64 = simd.bitmask(@as(S, @bitCast(ones16(lt80))) < splat(S, 0));
         const m800: u64 = simd.bitmask(@as(S, @bitCast(ones16(lt800))) < splat(S, 0));
-        const wide = ~(m80 | m800 << 32);
-        inline for (&idx, 0..) |*i, g| i.* = @intCast(simd.pext(wide, @as(u64, 0x55_0000_0055) << 8 * g));
+        const wide = ~(m80 | (m800 << 32));
+        inline for (&idx, 0..) |*i, g| i.* = @intCast(simd.pext(wide, @as(u64, 0x55_0000_0055) << (8 * g)));
     } else if (neon and native == .little) {
         // Each unit's bit of its group's index in its lane, and the lanes
         // of each group added with two pairwise adds: the four indexes in
@@ -2541,12 +2541,12 @@ inline fn utf8FromBmp(v: @Vector(16, u16), dst: []u8, o: *usize) void {
             @select(u16, lt800, splat(U, 0), bits[1]));
         const r = @"llvm.aarch64.neon.addp.v8i16"(x[0], x[1]);
         const q = @as(@Vector(2, u64), @bitCast(@"llvm.aarch64.neon.addp.v8i16"(r, r)))[0];
-        inline for (&idx, 0..) |*i, g| i.* = @as(u8, @truncate(q >> 16 * g));
+        inline for (&idx, 0..) |*i, g| i.* = @as(u8, @truncate(q >> (16 * g)));
     } else {
         // Two masks, not one of the compares joined: joined, NEON's mask
         // takes the lanes back out of an integer one at a time.
-        const wide = ~(@as(u32, simd.bitmask(lt800)) << 16 | simd.bitmask(lt80));
-        inline for (&idx, 0..) |*i, g| i.* = (wide >> 4 * g & 15) | (wide >> (12 + 4 * g) & 0xF0);
+        const wide = ~((@as(u32, simd.bitmask(lt800)) << 16) | simd.bitmask(lt80));
+        inline for (&idx, 0..) |*i, g| i.* = ((wide >> (4 * g)) & 15) | ((wide >> (12 + 4 * g)) & 0xF0);
     }
     if (wide_shuffle) {
         // Groups 0 and 2 are the lanes of `lo`, 1 and 3 those of `hi`.
@@ -2643,7 +2643,7 @@ inline fn utf8Encode512(cp: @Vector(16, u32), take: u16) struct { V64, usize } {
     const live: @Vector(16, bool) = @bitCast(take);
     const mask = @select(u32, live, simd.permute2(tables[0][0], lz, tables[0][1]), splat(D, 0));
     const tag = @select(u32, live, simd.permute2(tables[1][0], lz, tables[1][1]), splat(D, 0));
-    const b: V64 = @bitCast(shifted & mask | tag);
+    const b: V64 = @bitCast((shifted & mask) | tag);
     const keep = simd.bitmask(b != splat(V64, 0)) | simd.pdep(take, 0x8888888888888888);
     return .{ simd.compress(b, keep), @popCount(keep) };
 }
@@ -2652,7 +2652,7 @@ inline fn utf8Encode512(cp: @Vector(16, u32), take: u16) struct { V64, usize } {
 /// packed, and its length.
 inline fn utf8Encode512Two(v: @Vector(32, u16), n: usize) struct { V64, usize } {
     const W = @Vector(32, u16);
-    const two = (splat(W, 0xC0) | v >> splat(W, 6)) | (splat(W, 0x80) | (v & splat(W, 0x3F))) << splat(W, 8);
+    const two = (splat(W, 0xC0) | (v >> splat(W, 6))) | ((splat(W, 0x80) | (v & splat(W, 0x3F))) << splat(W, 8));
     const b: V64 = @bitCast(@select(u16, v < splat(W, 0x80), v, two));
     const keep = (simd.bitmask(b != splat(V64, 0)) | 0x5555555555555555) & simd.lowBits(u64, 2 * n);
     return .{ simd.compress(b, keep), @popCount(keep) };
@@ -2665,7 +2665,7 @@ inline fn utf8Encode512Two(v: @Vector(32, u16), n: usize) struct { V64, usize } 
 inline fn latin1Encode512(x: @Vector(32, u8), n: usize) struct { V64, usize } {
     const W = @Vector(32, u16);
     const v: W = x;
-    const two = (splat(W, 0xC0) | v >> splat(W, 6)) | (splat(W, 0x80) | (v & splat(W, 0x3F))) << splat(W, 8);
+    const two = (splat(W, 0xC0) | (v >> splat(W, 6))) | ((splat(W, 0x80) | (v & splat(W, 0x3F))) << splat(W, 8));
     const high: u32 = simd.bitmask(x >= splat(@Vector(32, u8), 0x80));
     const b: V64 = @bitCast(@select(u16, @as(@Vector(32, bool), @bitCast(high)), two, v));
     const keep = (simd.pdep(high, 0xAAAAAAAAAAAAAAAA) | 0x5555555555555555) & simd.lowBits(u64, 2 * n);
@@ -2753,7 +2753,7 @@ inline fn decodePairs512(comptime e: Endian, comptime checked: bool, src: []cons
         const next_lo: u32 = simd.bitmask(after & splat(U, 0xFC00) == splat(U, 0xDC00));
         const bad = (hi & ~next_lo & ~wait) | (lo & ~(hi << 1));
         // Bad, or a high surrogate ending the input.
-        if (bad != 0 or (hi >> @intCast(n - 1) & 1 != 0 and !last_hi)) return null;
+        if (bad != 0 or ((hi >> @intCast(n - 1)) & 1 != 0 and !last_hi)) return null;
     }
     const bias: u32 = @bitCast(@as(i32, 0x10000 - (0xD800 << 10) - 0xDC00));
     const a: [32]u16 = v;
@@ -2762,7 +2762,7 @@ inline fn decodePairs512(comptime e: Endian, comptime checked: bool, src: []cons
     inline for (0..2) |h| {
         const w: D = @as(@Vector(16, u16), a[16 * h ..][0..16].*);
         const pair = splat(D, bias) +% (w << splat(D, 10)) +% @as(D, @as(@Vector(16, u16), b[16 * h ..][0..16].*));
-        cp[h] = @select(u32, @as(@Vector(16, bool), @bitCast(@as(u16, @truncate(hi >> 16 * h)))), pair, w);
+        cp[h] = @select(u32, @as(@Vector(16, bool), @bitCast(@as(u16, @truncate(hi >> (16 * h))))), pair, w);
     }
     return .{ .cp = cp, .take = ~lo & live & ~wait, .consumed = if (last_hi) 31 else n };
 }
@@ -2849,7 +2849,7 @@ fn utf16ToUtf8Avx512(comptime e: Endian, comptime checked: bool, src: []const u1
         const o0 = o;
         inline for (0..2) |h| {
             if (h == 0 or n > 16) {
-                if (!put512(dst, &o, utf8Encode512(d.cp[h], @truncate(d.take >> 16 * h)))) {
+                if (!put512(dst, &o, utf8Encode512(d.cp[h], @truncate(d.take >> (16 * h))))) {
                     o = o0;
                     return .{ p, o };
                 }
@@ -3069,7 +3069,7 @@ const compress32 = blk: {
         s.* = @splat(0x80);
         var o: usize = 0;
         for (0..4) |k| {
-            if (mask >> k & 1 == 0) continue;
+            if ((mask >> k) & 1 == 0) continue;
             for (0..4) |b| s[o + b] = 4 * k + b;
             o += 4;
         }
@@ -3198,7 +3198,7 @@ fn utf16ToUtf32Impl(comptime e: Endian, comptime checked: bool, src: []const u16
             const c: [16]u32 = d.cp;
             const take: u16 = simd.bitmask(d.take);
             inline for (0..4) |g| {
-                const keep: u4 = @truncate(take >> 4 * g);
+                const keep: u4 = @truncate(take >> (4 * g));
                 const lanes: @Vector(4, u32) = c[4 * g ..][0..4].*;
                 const kept = simd.lookup16(@bitCast(lanes), simd.loadVolatile(V16, &compress32[keep]));
                 dst[o..][0..4].* = @as(@Vector(4, u32), @bitCast(kept));
@@ -3260,9 +3260,9 @@ inline fn utf32ToUtf16Step(comptime e: Endian, v: @Vector(16, u32), n: usize, ds
     // Each lane as one unit, or as a high and a low surrogate.
     const pairs: u16 = simd.bitmask(v >= splat(D, 0x10000)) & simd.lowBits(u16, n);
     const s = v -% splat(D, 0x10000);
-    const hi = splat(D, 0xD800) | s >> splat(D, 10);
+    const hi = splat(D, 0xD800) | (s >> splat(D, 10));
     const lo = splat(D, 0xDC00) | (s & splat(D, 0x3FF));
-    const pair = hi | lo << splat(D, 16);
+    const pair = hi | (lo << splat(D, 16));
     const keep: u32 = @truncate(simd.pdep(simd.lowBits(u16, n), 0x55555555) | simd.pdep(pairs, 0xAAAAAAAA));
     const count: usize = @popCount(keep);
     if (count > dst.len) return null;
@@ -3335,8 +3335,8 @@ fn utf32ToUtf16Impl(comptime e: Endian, comptime checked: bool, src: []const u32
                 const pairs = cp >= splat(U32x4, 0x10000);
                 const mask = simd.bitmask(pairs);
                 const s = cp -% splat(U32x4, 0x10000);
-                const pair = (splat(U32x4, 0xD800) | s >> splat(U32x4, 10)) |
-                    (splat(U32x4, 0xDC00) | (s & splat(U32x4, 0x3FF))) << splat(U32x4, 16);
+                const pair = (splat(U32x4, 0xD800) | (s >> splat(U32x4, 10))) |
+                    ((splat(U32x4, 0xDC00) | (s & splat(U32x4, 0x3FF))) << splat(U32x4, 16));
                 const units = simd.lookup16(
                     @bitCast(@select(u32, pairs, pair, cp)),
                     simd.loadVolatile(V16, &utf16_pairs[mask]),
@@ -4302,7 +4302,7 @@ test "inputs past a million bytes with errors replace as the scalar reference do
 }
 
 fn largeReplacingCases() !void {
-    const n = 1 << 20 | 35;
+    const n = (1 << 20) | 35;
     const a = testing.allocator;
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const r = prng.random();

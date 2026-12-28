@@ -495,7 +495,7 @@ test "the method is upper case" {
         .headers = &headers,
         .payload_hash = empty_payload_hash,
     });
-    try testing.expect(mem.startsWith(u8, canonical, "GET\n"));
+    try testing.expectStringStartsWith(canonical, "GET\n");
 }
 
 test "a request without host is refused" {

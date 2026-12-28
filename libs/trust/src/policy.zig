@@ -55,7 +55,7 @@ fn canonicalGeneration(text: []const u8) Error!u64 {
 pub fn parse(alloc: std.mem.Allocator, bytes: []const u8) Error!Policy {
     if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
     if (bytes.len == 0 or bytes[bytes.len - 1] != '\n') return error.MissingFinalNewline;
-    if (std.mem.indexOfScalar(u8, bytes, '\r') != null) return error.CarriageReturn;
+    if (std.mem.findScalar(u8, bytes, '\r') != null) return error.CarriageReturn;
 
     const body = bytes[0 .. bytes.len - 1];
     var lines = std.mem.splitScalar(u8, body, '\n');

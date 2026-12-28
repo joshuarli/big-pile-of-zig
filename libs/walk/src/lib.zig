@@ -267,7 +267,7 @@ fn flagsToZlobFlags(flags_param: anytype) ZlobFlags {
         // anonymous-to-named struct coercion which is brittle across Zig
         // versions, especially for empty literals.
         var gf = ZlobFlags{};
-        inline for (comptime std.meta.fieldNames(T)) |name| {
+        inline for (@typeInfo(T).@"struct".field_names) |name| {
             @field(gf, name) = @field(flags_param, name);
         }
         return gf;

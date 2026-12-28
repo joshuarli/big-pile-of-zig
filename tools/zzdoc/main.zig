@@ -43,7 +43,7 @@ fn renderDir(io: std.Io, arena: std.mem.Allocator, environ: *const std.process.E
         try refuseHolding(output, try cwd.realPathFileAlloc(io, input_path, arena));
         var sources = input_dir.iterate();
         while (try sources.next(io)) |entry| {
-            if (!std.mem.eql(u8, std.fs.path.extension(entry.name), ".scd")) continue;
+            if (!std.mem.eql(u8, std.Io.Dir.path.extension(entry.name), ".scd")) continue;
             try refuseHolding(output, try input_dir.realPathFileAlloc(io, entry.name, arena));
         }
     }
@@ -56,12 +56,12 @@ fn renderDir(io: std.Io, arena: std.mem.Allocator, environ: *const std.process.E
 
     var dir_iter = input_dir.iterate();
     while (try dir_iter.next(io)) |entry| {
-        if (!std.mem.eql(u8, std.fs.path.extension(entry.name), ".scd"))
+        if (!std.mem.eql(u8, std.Io.Dir.path.extension(entry.name), ".scd"))
             continue;
 
         // foo.1.scd -> foo.1 in man1/
         const name = entry.name[0 .. entry.name.len - ".scd".len];
-        const section = std.fs.path.extension(name);
+        const section = std.Io.Dir.path.extension(name);
         if (section.len < 2) {
             std.log.err("{s}: no man section, expected a name like foo.1.scd", .{entry.name});
             return error.NoManSection;
@@ -72,7 +72,7 @@ fn renderDir(io: std.Io, arena: std.mem.Allocator, environ: *const std.process.E
         var src_buffer: [1024]u8 = undefined;
         var src_reader = src.reader(io, &src_buffer);
 
-        var dst_dir = try output_dir.createDirPathOpen(io, try std.fmt.allocPrint(arena, "man{s}", .{section[1..]}), .{});
+        var dst_dir = try output_dir.createDirPathOpen(io, try arena.print("man{s}", .{section[1..]}), .{});
         defer dst_dir.close(io);
         var dst = try dst_dir.createFile(io, name, .{});
         defer dst.close(io);
@@ -91,9 +91,9 @@ fn refuseHolding(output: []const u8, source: []const u8) !void {
 
 /// Whether the resolved path `outer` is `inner` or one of its parents.
 fn contains(outer: []const u8, inner: []const u8) bool {
-    const prefix = std.mem.trimEnd(u8, outer, std.fs.path.sep_str);
+    const prefix = std.mem.trimEnd(u8, outer, std.Io.Dir.path.sep_str);
     if (!std.mem.startsWith(u8, inner, prefix)) return false;
-    return inner.len == prefix.len or std.fs.path.isSep(inner[prefix.len]);
+    return inner.len == prefix.len or std.Io.Dir.path.isSep(inner[prefix.len]);
 }
 
 test "contains: finds the same directory and its parents" {

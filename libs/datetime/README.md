@@ -80,9 +80,8 @@ same conditions; the observable accept/reject behavior is the same.
 - XSH's `time.now`, `monotonic`, `boottime`, `measure` and `sleep` are clocks
   and effects outside this library; only the calendar, zone, locale and
   numeric adapters named by BPOZ-47 are in scope.
-- The `zeit` snapshot is unmodified except for one `ziglint-ignore: Z022`
-  comment on its own test binding, added so the root lint gate can scan the
-  imported source.
+- The `zeit` snapshot changes only where root lint asks for it: current std
+  names and explicit parentheses.
 
 ## Security
 

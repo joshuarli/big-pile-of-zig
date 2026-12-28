@@ -171,7 +171,6 @@ state: struct {
 } = .{},
 
 /// Initialize Vaxis with runtime options
-// ziglint-ignore: Z023 -- public parameter order
 pub fn init(io: std.Io, alloc: std.mem.Allocator, env_map: *std.process.Environ.Map, opts: Options) !Vaxis {
     return .{
         .io = io,
@@ -891,7 +890,7 @@ pub fn render(self: *Vaxis, tty: *std.Io.Writer) !void {
         if (self.caps.no_color and prev_virtual and !virtual)
             try tty.writeAll(ctlseqs.fg_reset ++ ctlseqs.ul_reset);
         prev_virtual = virtual;
-        if (self.caps.no_color and virtual or !self.caps.no_color and !Cell.Color.eql(cursor.fg, cell.style.fg)) {
+        if ((self.caps.no_color and virtual) or (!self.caps.no_color and !Cell.Color.eql(cursor.fg, cell.style.fg))) {
             switch (cell.style.fg) {
                 .default => try tty.writeAll(ctlseqs.fg_reset),
                 .index => |idx| {
@@ -939,7 +938,7 @@ pub fn render(self: *Vaxis, tty: *std.Io.Writer) !void {
             }
         }
         // underline color
-        if (self.caps.no_color and virtual or !self.caps.no_color and !Cell.Color.eql(cursor.ul, cell.style.ul)) {
+        if ((self.caps.no_color and virtual) or (!self.caps.no_color and !Cell.Color.eql(cursor.ul, cell.style.ul))) {
             switch (cell.style.ul) {
                 .default => try tty.writeAll(ctlseqs.ul_reset),
                 .index => |idx| {
@@ -1756,7 +1755,7 @@ fn validImageId(id: u32) bool {
 fn nextImageId(id: u32) u32 {
     const next = id +% 1;
     if (next >= ctlseqs.kitty_graphics_feature_query_id) return 0x0100_0100;
-    if (next & 0x00ff_ff00 == 0) return next & 0xff00_0000 | 0x100;
+    if (next & 0x00ff_ff00 == 0) return (next & 0xff00_0000) | 0x100;
     return next;
 }
 
@@ -1950,7 +1949,7 @@ fn deleteVirtuals(self: *Vaxis, tty: *std.Io.Writer, start: usize) !void {
 }
 
 fn virtualKey(img: Image.Placement) u64 {
-    return @as(u64, img.img_id) << 32 | img.virtualId();
+    return (@as(u64, img.img_id) << 32) | img.virtualId();
 }
 
 fn writeVirtualPlacement(
@@ -2063,7 +2062,7 @@ fn mix(hash: u64, word: u64) u64 {
 }
 
 fn bytesWord(bytes: []const u8) u64 {
-    if (bytes.len == 1) return 1 | @as(u64, bytes[0]) << 8;
+    if (bytes.len == 1) return 1 | (@as(u64, bytes[0]) << 8);
     var word: u64 = bytes.len;
     for (bytes[0..@min(bytes.len, 7)], 1..) |byte, i| word |= @as(u64, byte) << @intCast(8 * i);
     return word;
@@ -2683,7 +2682,7 @@ pub fn prettyPrint(self: *Vaxis, tty: *std.Io.Writer) !void {
         if (self.caps.no_color and prev_virtual and !virtual)
             try tty.writeAll(ctlseqs.fg_reset ++ ctlseqs.ul_reset);
         prev_virtual = virtual;
-        if (self.caps.no_color and virtual or !self.caps.no_color and !Cell.Color.eql(cursor.fg, cell.style.fg)) {
+        if ((self.caps.no_color and virtual) or (!self.caps.no_color and !Cell.Color.eql(cursor.fg, cell.style.fg))) {
             switch (cell.style.fg) {
                 .default => try tty.writeAll(ctlseqs.fg_reset),
                 .index => |idx| {
@@ -2731,7 +2730,7 @@ pub fn prettyPrint(self: *Vaxis, tty: *std.Io.Writer) !void {
             }
         }
         // underline color
-        if (self.caps.no_color and virtual or !self.caps.no_color and !Cell.Color.eql(cursor.ul, cell.style.ul)) {
+        if ((self.caps.no_color and virtual) or (!self.caps.no_color and !Cell.Color.eql(cursor.ul, cell.style.ul))) {
             switch (cell.style.ul) {
                 .default => try tty.writeAll(ctlseqs.ul_reset),
                 .index => |idx| {

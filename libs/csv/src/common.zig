@@ -83,7 +83,7 @@ pub fn unquoteQuoted(data: []const u8, opts: CsvOpts) []const u8 {
     } else {
         // If we get here, we should be working on unquoted CSV data
         const quoted = [_]u8{opts.column_quote};
-        std.debug.assert(std.mem.indexOf(u8, data, quoted[0..]) == null);
+        std.debug.assert(std.mem.find(u8, data, quoted[0..]) == null);
         return data;
     }
 }

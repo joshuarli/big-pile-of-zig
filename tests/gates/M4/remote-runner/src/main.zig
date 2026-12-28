@@ -148,7 +148,7 @@ fn strictHostTrust(allocator: std.mem.Allocator, host: []const u8, port: u16, bl
     var pin_buf: [43]u8 = undefined;
     const pin = std.base64.standard_no_pad.Encoder.encode(&pin_buf, &digest);
     var pin_text_buf: [64]u8 = undefined;
-    const pin_text = try std.fmt.bufPrint(&pin_text_buf, "SHA256:{s}", .{pin});
+    const pin_text = try std.mem.print(&pin_text_buf, "SHA256:{s}", .{pin});
     if ((try ssh.xsh_trust.parsePin(pin_text)).len != pin.len) return error.PinMismatch;
     const fingerprint: ssh.xsh_trust.Trust = .{ .fingerprint = pin };
     if (try fingerprint.decide(host, port, blob) != .trusted) return error.PinRefused;
@@ -157,7 +157,7 @@ fn strictHostTrust(allocator: std.mem.Allocator, host: []const u8, port: u16, bl
     const endpoint = try ssh.xsh_trust.endpointName(&endpoint_buf, host, port);
     var encoded_buf: [4096]u8 = undefined;
     const encoded = std.base64.standard.Encoder.encode(&encoded_buf, blob);
-    const known_hosts_text = try std.fmt.allocPrint(allocator, "{s} ssh-ed25519 {s}\n", .{ endpoint, encoded });
+    const known_hosts_text = try allocator.print("{s} ssh-ed25519 {s}\n", .{ endpoint, encoded });
     defer allocator.free(known_hosts_text);
     const known_hosts: ssh.xsh_trust.Trust = .{ .known_hosts = try ssh.xsh_trust.KnownHosts.parse(known_hosts_text) };
     if (try known_hosts.decide(host, port, blob) != .trusted) return error.KnownHostsRefused;
@@ -167,7 +167,7 @@ fn strictHostTrust(allocator: std.mem.Allocator, host: []const u8, port: u16, bl
     wrong[wrong.len - 1] ^= 1;
     if (try fingerprint.decide(host, port, wrong) != .changed) return error.ChangedKeyAccepted;
     if (try known_hosts.decide(host, port, wrong) != .changed) return error.ChangedKnownHostAccepted;
-    const revoked_text = try std.fmt.allocPrint(allocator, "@revoked {s} ssh-ed25519 {s}\n", .{ endpoint, encoded });
+    const revoked_text = try allocator.print("@revoked {s} ssh-ed25519 {s}\n", .{ endpoint, encoded });
     defer allocator.free(revoked_text);
     const revoked: ssh.xsh_trust.Trust = .{ .known_hosts = try ssh.xsh_trust.KnownHosts.parse(revoked_text) };
     if (try revoked.decide(host, port, blob) != .revoked) return error.RevokedKeyAccepted;

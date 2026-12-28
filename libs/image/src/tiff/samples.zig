@@ -204,7 +204,7 @@ pub fn join(a: PixelFormat, b: PixelFormat) ?PixelFormat {
     else
         .{ .{ .rgb8, .rgba8, .rgba8_premul }, .{ .rgb16, .rgba16, .rgba16_premul } };
     const j = formats[@intFromBool(wide)][if (!alpha) 0 else if (premul) 2 else 1];
-    if (a.hasAlpha() and a.sample() != j.sample() or b.hasAlpha() and b.sample() != j.sample()) return null;
+    if ((a.hasAlpha() and a.sample() != j.sample()) or (b.hasAlpha() and b.sample() != j.sample())) return null;
     return j;
 }
 
@@ -394,7 +394,7 @@ pub fn readBits(row: []const u8, pos: usize, bits: u16) u64 {
     var v: u64 = 0;
     const first = pos / 8;
     const end = (pos + bits + 7) / 8;
-    for (row[first..end]) |b| v = v << 8 | b;
+    for (row[first..end]) |b| v = (v << 8) | b;
     const tail: u6 = @intCast(end * 8 - (pos + bits));
     return (v >> tail) & ((@as(u64, 1) << @intCast(bits)) - 1);
 }
@@ -412,7 +412,7 @@ fn readFloat(comptime bytes: u8, row: []const u8, i: usize) f32 {
 /// A 16-bit float. A NaN becomes the quiet NaN of its sign, whatever its
 /// payload, as for 24-bit floats: how a payload widens depends on the CPU.
 fn float16(v: u16) f32 {
-    if (v & 0x7c00 == 0x7c00 and v & 0x3ff != 0) return @bitCast(@as(u32, v >> 15) << 31 | 0x7fc00000);
+    if (v & 0x7c00 == 0x7c00 and v & 0x3ff != 0) return @bitCast((@as(u32, v >> 15) << 31) | 0x7fc00000);
     return @floatCast(@as(f16, @bitCast(v)));
 }
 
@@ -429,7 +429,7 @@ fn float24(v: u24) f32 {
         const r = m * std.math.pow(f32, 2, -78);
         return if (sign != 0) -r else r;
     }
-    return @bitCast(sign | (exp + 127 - 63) << 23 | frac << 7);
+    return @bitCast(sign | ((exp + 127 - 63) << 23) | (frac << 7));
 }
 
 /// YCbCr to RGB (section 21) for 8-bit samples.

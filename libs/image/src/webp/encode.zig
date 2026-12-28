@@ -92,7 +92,7 @@ const Plan = struct {
                 .analysis_step = 4,
                 .pred_bits = 5,
                 .pred_cost = .sad,
-                .pred_modes = 1 << 1 | 1 << 2 | 1 << 11,
+                .pred_modes = (1 << 1) | (1 << 2) | (1 << 11),
                 .cross = false,
                 .lz = .{ .chain = 0, .nice = 16 },
                 .cache = false,
@@ -410,7 +410,7 @@ const Stream = struct {
         }
         for (st.steps[0..st.step_count]) |*step| {
             bw.put(1, 1);
-            bw.put(@intFromEnum(step.kind), 2);
+            bw.put(@backingInt(step.kind), 2);
             switch (step.kind) {
                 .predictor, .color => bw.put(step.bits - 2, 3),
                 .color_index => bw.put(step.image.?.width - 1, 8),
@@ -450,7 +450,7 @@ const sub_params: lz77.Params = .{ .chain = 8 };
 /// Codes `px`, the transform image `sub`, with `sub`'s one group and no
 /// color cache, into `tokens`.
 fn codeSub(wk: Work, l: Layout, sub: Sub, px: []const u32, width: u32, tokens: []u32) Coded {
-    const k = l.clusters + @intFromEnum(sub);
+    const k = l.clusters + @backingInt(sub);
     const group = &wk.slice(codes.Group, l.groups, k + 1)[k];
     const histo = &wk.slice(codes.Histogram, l.histos, k + 1)[k];
     const s = wk.one(codes.Scratch, l.scratch);
@@ -548,7 +548,7 @@ const Source = union(enum) {
         switch (source) {
             .pixels => |p| toArgb(p, argb),
             .alpha => |a| for (argb, a[0..argb.len]) |*p, v| {
-                p.* = 0xff000000 | @as(u32, v) << 8;
+                p.* = 0xff000000 | (@as(u32, v) << 8);
             },
         }
     }
@@ -696,7 +696,7 @@ fn rankModes(
     var all = [modes_n]Mode{ .direct, .subtract_green, .spatial, .spatial_green, .palette };
     std.sort.insertion(Mode, all[0..n], &cost, struct {
         fn less(c: *const [modes_n]f64, a: Mode, b: Mode) bool {
-            return c[@intFromEnum(a)] < c[@intFromEnum(b)];
+            return c[@backingInt(a)] < c[@backingInt(b)];
         }
     }.less);
     order.* = all;
@@ -805,7 +805,7 @@ fn build(wk: Work, l: Layout, plan: Plan, mode: Mode, st: *Stream, meta: *Coded,
     // Again along the cheapest path, by what the last parse's symbols
     // cost.
     for (0..plan.passes) |_| {
-        const k = l.clusters + @intFromEnum(Sub.single);
+        const k = l.clusters + @backingInt(Sub.single);
         const h = &wk.slice(codes.Histogram, l.histos, k + 1)[k];
         h.clear();
         lz77.histogram(main_px, tokens, h);
@@ -852,12 +852,12 @@ fn chooseGroups(st: *Stream, wk: Work, l: Layout, plan: Plan, green_size: usize,
     const tokens = st.main.tokens;
     const cur_w = st.main.width;
     const height = st.height;
-    const single = &sub_group[@intFromEnum(Sub.single)];
-    sub_histo[@intFromEnum(Sub.single)].clear();
-    lz77.histogram(main_px, tokens, &sub_histo[@intFromEnum(Sub.single)]);
-    single.build(&sub_histo[@intFromEnum(Sub.single)], green_size, s);
+    const single = &sub_group[@backingInt(Sub.single)];
+    sub_histo[@backingInt(Sub.single)].clear();
+    lz77.histogram(main_px, tokens, &sub_histo[@backingInt(Sub.single)]);
+    single.build(&sub_histo[@backingInt(Sub.single)], green_size, s);
     st.main.groups = single[0..1];
-    st.main.histos = sub_histo[@intFromEnum(Sub.single)..][0..1];
+    st.main.histos = sub_histo[@backingInt(Sub.single)..][0..1];
     st.main.meta = null;
     st.main.meta_bits = 0;
     if (l.meta_bits == 0) return;
@@ -915,7 +915,7 @@ fn groupedBits(
     const s = wk.one(codes.Scratch, l.scratch);
     const group_mem = wk.slice(codes.Group, l.groups, l.clusters + sub_count);
     const histos = wk.slice(codes.Histogram, l.histos, l.clusters + sub_count);
-    for (ent) |*e| e.* = 0xff000000 | e.* << 8;
+    for (ent) |*e| e.* = 0xff000000 | (e.* << 8);
     const ew = transform.divRoundUp(main.width, l.meta_bits);
     meta.* = codeSub(wk, l, .entropy, ent, ew, wk.slice(u32, l.ent_tokens, ent.len + 2));
     for (group_mem[0..group_count], histos[0..group_count]) |*g, *h| g.build(h, green_size, s);
@@ -1003,7 +1003,7 @@ fn chooseCache(px: []const u32, tokens: []const u32, cs: *CacheScratch, cache: [
         f[2][v & 0xff] += 1;
         f[3][v >> 24] += 1;
         inline for (1..max + 1) |b| {
-            cs.symbols[(1 << b) + lz77.cacheIndex(v, b)] += held >> b & 1;
+            cs.symbols[(1 << b) + lz77.cacheIndex(v, b)] += (held >> b) & 1;
         }
         p += 1;
         t += 1;

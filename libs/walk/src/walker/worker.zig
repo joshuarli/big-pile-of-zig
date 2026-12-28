@@ -48,7 +48,7 @@ pub const SinkFn = *const fn (ctx: *anyopaque, worker_id: u32, entry: *const Ent
 /// the queue has closed.
 pub const FinishFn = *const fn (ctx: *anyopaque, worker_id: u32, sh: *SharedWorkerState) void;
 
-const Failure = enum(u8) { none = 0, aborted = 1, oom = 2, read_failed = 3, permission_denied = 4, name_too_long = 5 };
+pub const Failure = enum(u8) { none = 0, aborted = 1, oom = 2, read_failed = 3, permission_denied = 4, name_too_long = 5 };
 const InodeKey = struct { dev: u64, ino: u64 };
 const DarwinVisit = enum { queued_link, visited };
 
@@ -772,7 +772,7 @@ fn taskPrefixLen(sh: *SharedWorkerState, w: *Worker, task: *DirTask) usize {
 }
 
 inline fn basenameOf(rel: []const u8) []const u8 {
-    if (mem.lastIndexOfScalar(u8, rel, '/')) |pos| return rel[pos + 1 ..];
+    if (mem.findScalarLast(u8, rel, '/')) |pos| return rel[pos + 1 ..];
     return rel;
 }
 
@@ -999,7 +999,7 @@ pub fn loadParentIgnoreRules(sh: *SharedWorkerState) WalkError!void {
     var dirs: [MAX_PATH / 2 + 1][]const u8 = undefined;
     var count: usize = 0;
     var dir: []const u8 = absolute;
-    while (std.fs.path.dirname(dir)) |parent| {
+    while (std.Io.Dir.path.dirname(dir)) |parent| {
         dirs[count] = parent;
         count += 1;
         dir = parent;
@@ -1014,14 +1014,14 @@ pub fn loadParentIgnoreRules(sh: *SharedWorkerState) WalkError!void {
             else => continue,
         };
         defer closeHandle(handle, sh.io);
-        const offset = path.len + @intFromBool(!std.fs.path.isSep(path[path.len - 1]));
+        const offset = path.len + @intFromBool(!std.Io.Dir.path.isSep(path[path.len - 1]));
         if (try loadIgnoreNode(sh, handle, parents, path, offset, .unknown, true, !sh.options.skip_gitignore, !sh.options.skip_dot_ignore)) |node| {
             if (parents) |parent| parent.release(sh.allocator);
             parents = node;
         }
     }
     if (parents == null) return;
-    const need_slash = !std.fs.path.isSep(absolute[absolute.len - 1]);
+    const need_slash = !std.Io.Dir.path.isSep(absolute[absolute.len - 1]);
     const prefix = try sh.allocator.alloc(u8, absolute.len + @intFromBool(need_slash));
     @memcpy(prefix[0..absolute.len], absolute);
     if (need_slash) prefix[absolute.len] = '/';
@@ -1066,7 +1066,7 @@ fn readSmallFile(sh: *SharedWorkerState, handle: Handle, name: [:0]const u8, sym
 /// "src/foo" -> "src". Used to prune traversal outside the pattern's scope.
 pub fn literalPatternPrefixDirs(pattern: []const u8, flags: types.ZlobFlags) []const u8 {
     const lit = pattern[0..pattern_context.firstWildcardPos(pattern, flags)];
-    if (mem.lastIndexOfScalar(u8, lit, '/')) |pos| return lit[0..pos];
+    if (mem.findScalarLast(u8, lit, '/')) |pos| return lit[0..pos];
     return &.{};
 }
 

@@ -680,9 +680,9 @@ const Parser = struct {
                         '\n' => {},
                         else => return error.ExpectedSpaceOrNewline,
                     }
-                    if (std.mem.indexOf(u8, buffer.items, "T{")) |_|
+                    if (std.mem.find(u8, buffer.items, "T{")) |_|
                         return error.IllegalCellContents;
-                    if (std.mem.indexOf(u8, buffer.items, "T}")) |_|
+                    if (std.mem.find(u8, buffer.items, "T}")) |_|
                         return error.IllegalCellContents;
                     const cell = cur_cell.?;
                     const more = std.mem.trimStart(u8, buffer.items, " ");
@@ -739,9 +739,9 @@ const Parser = struct {
                 '\n' => continue,
                 else => return error.ExpectedSpaceOrNewline,
             }
-            if (std.mem.indexOf(u8, buffer.items, "T{")) |_|
+            if (std.mem.find(u8, buffer.items, "T{")) |_|
                 return error.IllegalCellContents;
-            if (std.mem.indexOf(u8, buffer.items, "T}")) |_|
+            if (std.mem.find(u8, buffer.items, "T}")) |_|
                 return error.IllegalCellContents;
             cur_cell.?.contents = try buffer.toOwnedSlice(allocator);
         }
@@ -1427,7 +1427,7 @@ fn expectGenerated(expected: []const u8, input: []const u8) !void {
     var parser = try Parser.init(std.testing.io, std.testing.allocator, &allocating.writer, &fixed);
     parser.source_timestamp = 0;
     try parser.renderPage();
-    const body = std.mem.indexOf(u8, allocating.written(), ".TH").?;
+    const body = std.mem.find(u8, allocating.written(), ".TH").?;
     try std.testing.expectEqualStrings(expected, allocating.written()[body..]);
 }
 

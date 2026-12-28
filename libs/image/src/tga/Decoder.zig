@@ -328,7 +328,7 @@ fn skipToPixels(d: *Decoder, palette: []u8) Error!void {
 
 inline fn widen5(c: u16) u8 {
     const v: u8 = @intCast(c & 31);
-    return v << 3 | v >> 2;
+    return (v << 3) | (v >> 2);
 }
 
 inline fn bgr555(v: u16) [3]u8 {
@@ -708,8 +708,8 @@ test "15- and 16-bit pixels" {
     // Red 31, green 3 (24 by bit replication; 25 if rounded, 24 if
     // truncated), blue 30 (247; 246 if truncated), with the top bit set and
     // clear.
-    const a: u16 = 0x8000 | 31 << 10 | 3 << 5 | 30;
-    const b: u16 = 1 << 10 | 2 << 5 | 1;
+    const a: u16 = 0x8000 | (31 << 10) | (3 << 5) | 30;
+    const b: u16 = (1 << 10) | (2 << 5) | 1;
     var px: [4]u8 = undefined;
     std.mem.writeInt(u16, px[0..2], a, .little);
     std.mem.writeInt(u16, px[2..4], b, .little);

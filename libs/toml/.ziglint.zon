@@ -1,3 +1,0 @@
-.{
-    .paths = .{ "build.zig", "src", "docs/examples", "test/corpus.zig" },
-}

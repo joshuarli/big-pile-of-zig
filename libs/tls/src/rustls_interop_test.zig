@@ -525,7 +525,7 @@ test "Rustls client interoperates with tls server" {
             return error.RustlsClientFailed;
         }
         if (result.failure) |err| if (err != error.ClientClosed) return err;
-        if (mem.indexOf(u8, result.outcome.output(), "hello") == null) return error.NoServerResponse;
+        if (mem.find(u8, result.outcome.output(), "hello") == null) return error.NoServerResponse;
     }
 }
 
@@ -582,7 +582,7 @@ test "Rustls client credentials interoperate with a requiring tls server" {
         return error.RustlsClientFailed;
     }
     if (result.failure) |err| if (err != error.ClientClosed) return err;
-    if (mem.indexOf(u8, result.outcome.output(), "hello") == null) return error.NoServerResponse;
+    if (mem.find(u8, result.outcome.output(), "hello") == null) return error.NoServerResponse;
 }
 
 // RFC 8446 §4.4.2–§4.4.4 — a requiring Rustls server accepts the engine

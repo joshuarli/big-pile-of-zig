@@ -462,6 +462,7 @@ fn Segmented(comptime T: type) type {
         fn deinit(self: *Self, gpa: Allocator) void {
             for (self.segs.items) |seg| gpa.free(seg);
             self.segs.deinit(gpa);
+            self.* = undefined;
         }
     };
 }

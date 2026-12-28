@@ -104,10 +104,10 @@ pub const Posix = struct {
                 },
                 'M' => {
                     var i: usize = 1;
-                    const m_end = std.mem.indexOfScalarPos(u8, str, i, '.') orelse return error.InvalidPosix;
+                    const m_end = std.mem.findScalarPos(u8, str, i, '.') orelse return error.InvalidPosix;
                     const month = try std.fmt.parseInt(u4, str[i..m_end], 10);
                     i = m_end + 1;
-                    const w_end = std.mem.indexOfScalarPos(u8, str, i, '.') orelse return error.InvalidPosix;
+                    const w_end = std.mem.findScalarPos(u8, str, i, '.') orelse return error.InvalidPosix;
                     const week = try std.fmt.parseInt(u6, str[i..w_end], 10);
                     i = w_end + 1;
                     const day = try std.fmt.parseInt(u3, str[i..], 10);
@@ -161,7 +161,7 @@ pub const Posix = struct {
         if (str[i] != ',') return error.InvalidPosix;
         i += 1;
 
-        const comma_idx = std.mem.indexOfScalarPos(u8, str, i, ',') orelse return error.InvalidPosix;
+        const comma_idx = std.mem.findScalarPos(u8, str, i, ',') orelse return error.InvalidPosix;
         const start = try parseDSTSpecWithTime(str[i..comma_idx]);
         const end = try parseDSTSpecWithTime(str[comma_idx + 1 ..]);
 
@@ -184,7 +184,7 @@ pub const Posix = struct {
         if (start >= str.len) return error.InvalidPosix;
 
         if (str[start] == '<') {
-            const end = std.mem.indexOfScalarPos(u8, str, start + 1, '>') orelse return error.InvalidPosix;
+            const end = std.mem.findScalarPos(u8, str, start + 1, '>') orelse return error.InvalidPosix;
             const text = str[start + 1 .. end];
             if (text.len < 3) return error.InvalidPosix; // we don't check TZNAME_MAX
             return .{ .text = text, .end = end + 1 };
@@ -207,7 +207,7 @@ pub const Posix = struct {
     };
 
     fn parseDSTSpecWithTime(str: []const u8) !DSTSpec {
-        const slash_idx = std.mem.indexOfScalar(u8, str, '/');
+        const slash_idx = std.mem.findScalar(u8, str, '/');
         var spec = try DSTSpec.parse(if (slash_idx) |idx| str[0..idx] else str);
         if (slash_idx) |idx| {
             const time = try parseTime(str[idx + 1 ..]);
@@ -356,7 +356,7 @@ pub const Posix = struct {
         if (self.isDST(timestamp)) {
             return .{
                 .designation = self.dst orelse self.std,
-                .timestamp = timestamp - (self.dst_offset orelse self.std_offset - s_per_hour),
+                .timestamp = timestamp - (self.dst_offset orelse (self.std_offset - s_per_hour)),
                 .is_dst = true,
             };
         }

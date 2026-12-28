@@ -50,7 +50,7 @@ pub const EncodeOptions = struct {
     /// sources and 65535 for wider ones. PBM and PFM have none.
     maxval: u16 = 0,
     /// PFM's byte order.
-    pfm_endian: std.builtin.Endian = .little,
+    pfm_endian: std.lang.Endian = .little,
 };
 
 pub const EncodeError = encoding.Error || error{
@@ -305,7 +305,7 @@ fn plainSamples(w: *Io.Writer, src: PixelBuffer, layout: Layout, maxval: u16) En
                     v = if (table) |t| t[span[j]] else span[j];
                 }
                 var digits: [5]u8 = undefined;
-                const text = std.fmt.bufPrint(&digits, "{d}", .{v}) catch unreachable;
+                const text = std.mem.print(&digits, "{d}", .{v}) catch unreachable;
                 if (len > 0 and len + 1 + text.len > line_max) {
                     line[len] = '\n';
                     try w.writeAll(line[0 .. len + 1]);
@@ -326,7 +326,7 @@ fn plainSamples(w: *Io.Writer, src: PixelBuffer, layout: Layout, maxval: u16) En
 }
 
 /// PFM: float samples, bottom row first, in `endian` order.
-fn floats(w: *Io.Writer, src: PixelBuffer, channels: usize, endian: std.builtin.Endian) EncodeError!void {
+fn floats(w: *Io.Writer, src: PixelBuffer, channels: usize, endian: std.lang.Endian) EncodeError!void {
     const conv: Converter = .init(.rgba_f32, src.format);
     const sbpp = src.format.bytesPerPixel();
     var span: [span_len]u8 align(16) = undefined;
@@ -424,7 +424,7 @@ test "PFM" {
     const g = [_]u8{ 0, 255 };
     const gray = try PixelBuffer.init(@constCast(&g), .gray8, 2, 1);
     const pf = try roundTrip(gray, .{ .kind = .pfm }, &file, .rgba_f32, &out);
-    try testing.expect(std.mem.startsWith(u8, pf, "Pf\n2 1\n-1.0\n"));
+    try testing.expectStringStartsWith(pf, "Pf\n2 1\n-1.0\n");
     const pam = "P7\nWIDTH 1\nHEIGHT 2\nDEPTH 4\nMAXVAL 65535\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
-    try testing.expect(std.mem.startsWith(u8, try roundTrip(src, .{}, &file, .rgba16, &out), pam));
+    try testing.expectStringStartsWith(try roundTrip(src, .{}, &file, .rgba16, &out), pam);
 }

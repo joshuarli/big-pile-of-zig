@@ -48,7 +48,6 @@ pub fn main(init: std.process.Init) !u8 {
 
     var write_buffer: [64 * 1024]u8 = undefined;
     var stdout_writer: Io.File.Writer = .init(.stdout(), io, &write_buffer);
-    defer stdout_writer.interface.flush() catch {};
 
     if (std.mem.eql(u8, args[1], "encode")) {
         const source = try file_reader.interface.allocRemaining(arena, .limited(max_stream_len));
@@ -59,6 +58,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         };
         try stdout_writer.interface.writeAll(target[0..written]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -76,6 +76,7 @@ pub fn main(init: std.process.Init) !u8 {
                     print("brotli-oracle: {s}\n", .{@errorName(err)});
                     return 1;
                 };
+                try stdout_writer.interface.flush();
                 return 0;
             },
             else => {
@@ -97,6 +98,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         };
         try stdout_writer.interface.writeAll(target[0..decoded_len]);
+        try stdout_writer.interface.flush();
         return 0;
     }
 
@@ -117,6 +119,7 @@ pub fn main(init: std.process.Init) !u8 {
                     print("brotli-oracle: {s}\n", .{@errorName(err)});
                     return 1;
                 };
+                try stdout_writer.interface.flush();
                 return 0;
             },
             else => {

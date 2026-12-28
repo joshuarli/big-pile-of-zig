@@ -1077,7 +1077,7 @@ test "codes round trip through the decoder" {
     const random = prng.random();
     var tokens: [3000]Token = undefined;
     for (0..12) |trial| {
-        const num_contexts: usize = 1 + trial % 5 * 7;
+        const num_contexts: usize = 1 + (trial % 5) * 7;
         for (&tokens, 0..) |*t, i| {
             const ctx = random.uintLessThan(u32, @intCast(num_contexts));
             // Skewed per context, with an occasional large value.

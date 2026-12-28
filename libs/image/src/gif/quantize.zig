@@ -623,7 +623,7 @@ pub const Lookup = struct {
     }
 
     pub inline fn find(l: *Lookup, r: u8, g: u8, b: u8) u8 {
-        const key = @as(u32, r >> 2) << 12 | @as(u32, g >> 2) << 6 | (b >> 2);
+        const key = (@as(u32, r >> 2) << 12) | (@as(u32, g >> 2) << 6) | (b >> 2);
         const bit = @as(u64, 1) << @intCast(key & 63);
         if (l.known[key >> 6] & bit != 0) return l.index[key];
         const i = l.nearest(@as(i32, r & 0xfc) * 2 + 3, @as(i32, g & 0xfc) * 2 + 3, @as(i32, b & 0xfc) * 2 + 3);
@@ -783,7 +783,7 @@ test "Wu's narrow table gives the palette its wide one does" {
         // Clusters of every size and a spread of bright pixels, so cuts
         // reach the top cells and many boxes empty out.
         for (0..n) |i| {
-            const c: u8 = @intCast(i % 7 * 36);
+            const c: u8 = @intCast((i % 7) * 36);
             h.add(c +| random.uintLessThan(u8, 30), random.int(u8), 255 - c / 2);
         }
         b.* = a.*;

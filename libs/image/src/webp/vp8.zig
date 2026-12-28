@@ -47,7 +47,7 @@ pub const FrameHeader = struct {
     /// Checks the frame tag and start code as libwebp does; `chunk_size`
     /// is the chunk's size, which the first partition must be smaller than.
     pub fn parse(b: *const [10]u8, chunk_size: u64) Error!FrameHeader {
-        const tag = @as(u32, b[0]) | @as(u32, b[1]) << 8 | @as(u32, b[2]) << 16;
+        const tag = @as(u32, b[0]) | (@as(u32, b[1]) << 8) | (@as(u32, b[2]) << 16);
         if (!std.mem.eql(u8, b[3..6], "\x9d\x01\x2a")) return error.BadVp8;
         if (tag & 1 != 0) return error.BadVp8; // an interframe
         if ((tag >> 1) & 7 > 3) return error.BadVp8; // the version
@@ -719,10 +719,6 @@ fn inverseWht(in: *const [16]i16, out: *[16][16]i16) void {
         out[i * 4 + 2][0] = @truncate((a0 - a1) >> 3);
         out[i * 4 + 3][0] = @truncate((a3 - a2) >> 3);
     }
-}
-
-fn mulhi(x: i16, k: i16) i16 {
-    return @intCast((@as(i32, x) * k) >> 16);
 }
 
 fn clamp255(v: i32) u8 {
@@ -1719,7 +1715,7 @@ test "frame header" {
     const h = try FrameHeader.parse(ok, 100);
     try testing.expectEqual(16, h.width);
     try testing.expectEqual(8, h.height);
-    try testing.expectEqual(0x50 >> 5 | 0x05 << 3, h.first_part_size);
+    try testing.expectEqual((0x50 >> 5) | (0x05 << 3), h.first_part_size);
     try testing.expectError(error.BadVp8, FrameHeader.parse(ok, 42));
     var b = ok.*;
     b[0] |= 1;

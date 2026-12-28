@@ -94,7 +94,7 @@ pub const Table = struct {
                 const shift: u5 = @intCast(fast_bits - l);
                 const lo = code << shift;
                 for (lo..lo + (@as(u32, 1) << shift)) |i| {
-                    t.fast[i] = @intCast(l << 8 | sym);
+                    t.fast[i] = @intCast((l << 8) | sym);
                     if (kind == .ac) {
                         const size: u32 = sym & 15;
                         const run: u32 = sym >> 4;
@@ -102,9 +102,9 @@ pub const Table = struct {
                             const mask = (@as(u32, 1) << @intCast(size)) - 1;
                             const bits: u32 = @intCast((i >> @intCast(fast_bits - l - size)) & mask);
                             const v = extend(bits, @intCast(size));
-                            t.fast_ac[i] = v << 16 | @as(i32, @intCast(run << 8 | (l + size)));
+                            t.fast_ac[i] = (v << 16) | @as(i32, @intCast((run << 8) | (l + size)));
                         } else {
-                            t.fast_ac[i] = @intCast(@as(u32, sym) << 8 | l);
+                            t.fast_ac[i] = @intCast((@as(u32, sym) << 8) | l);
                         }
                     }
                 }
@@ -343,7 +343,7 @@ pub const BitReader = struct {
             if (p < t.limit[l]) break;
         } else return error.BadHuffmanCode;
         const i = @as(i32, @intCast(p >> @intCast(16 - l))) + t.offset[l];
-        return l << 8 | t.values[@intCast(i)];
+        return (l << 8) | t.values[@intCast(i)];
     }
 
     /// A magnitude category's `size` bits as a signed value (F.2.2.1).
@@ -385,7 +385,7 @@ pub fn sequential(reader: *BitReader, dc: *const Table, ac: *const Table, pred: 
         const e = ac.fast_ac[br.peek(fast_bits)];
         if (e >> 16 != 0) {
             br.drop(@as(u32, @intCast(e & 0xff)));
-            k += @as(u32, @intCast(e >> 8 & 0xff));
+            k += @as(u32, @intCast((e >> 8) & 0xff));
             block[natural[k]] = @truncate(e >> 16);
             k += 1;
             continue;
@@ -593,7 +593,7 @@ test "bit reader: stuffing, fill bytes, and markers" {
 
 test "bit reader: the fast path stops at 0xFF" {
     var data: [40]u8 = undefined;
-    for (&data, 0..) |*b, i| b.* = @intCast(i * 7 % 255);
+    for (&data, 0..) |*b, i| b.* = @intCast((i * 7) % 255);
     data[13] = 0xff;
     data[14] = 0x00;
     var r: Io.Reader = .fixed(&data);

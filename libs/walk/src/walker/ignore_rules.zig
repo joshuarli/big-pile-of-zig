@@ -45,7 +45,7 @@ pub const IgnoreRules = struct {
     /// Returns `true` if the path needs to be ignored or not accessible
     pub fn isIgnoredPath(self: *const IgnoreRules, path: []const u8) bool {
         var normalized_buffer: [types.MAX_PATH]u8 = undefined;
-        const path_slash: []const u8 = if (mem.indexOfScalar(u8, path, '\\')) |_| blk: {
+        const path_slash: []const u8 = if (mem.findScalar(u8, path, '\\')) |_| blk: {
             if (path.len > normalized_buffer.len) return true; // pathologically long -> ignored
             @memcpy(normalized_buffer[0..path.len], path);
             for (normalized_buffer[0..path.len]) |*b| {
@@ -66,7 +66,7 @@ pub const IgnoreRules = struct {
         var relative: []const u8 = undefined;
         var abs_z: [:0]const u8 = undefined;
 
-        if (std.fs.path.isAbsolute(trimmed)) {
+        if (std.Io.Dir.path.isAbsolute(trimmed)) {
             const stripped = stripRootPrefix(self.walk_root, trimmed) orelse return true;
             relative = stripped;
             if (trimmed.len >= abs_buf.len) return true;
@@ -95,7 +95,7 @@ pub const IgnoreRules = struct {
         // ignore if the path is unreachable
         const is_dir = lstatIsDir(abs_z) orelse return true;
 
-        const basename = if (mem.lastIndexOfScalar(u8, relative, '/')) |p| relative[p + 1 ..] else relative;
+        const basename = if (mem.findScalarLast(u8, relative, '/')) |p| relative[p + 1 ..] else relative;
         return self.isIgnoredResolved(relative, basename, is_dir);
     }
 
@@ -111,7 +111,7 @@ pub const IgnoreRules = struct {
         const scoped = self.scopedPath(&buffer, relative);
         var start: ?*IgnoreNode = self.by_dir.get("") orelse self.parents;
         var end: usize = 0;
-        while (mem.indexOfScalarPos(u8, relative, end, '/')) |slash| {
+        while (mem.findScalarPos(u8, relative, end, '/')) |slash| {
             const prefix = relative[0..slash];
             const dir_name = relative[end..slash];
             if (self.extra) |extra| {

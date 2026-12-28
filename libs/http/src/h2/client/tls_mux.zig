@@ -609,7 +609,8 @@ pub const Mux = struct {
                     break :blk 0;
                 };
                 if (accepted != 0) {
-                    mem.copyForwards(u8, stream.out.items, stream.out.items[accepted..]);
+                    const pending = stream.out.items[accepted..];
+                    @memmove(stream.out.items[0..pending.len], pending);
                     stream.out.items.len -= accepted;
                     self.broadcast(stream);
                 }

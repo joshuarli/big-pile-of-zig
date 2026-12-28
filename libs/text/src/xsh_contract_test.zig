@@ -155,8 +155,8 @@ test "XSH rejects a non-positive wrap width" {
     const allocator = arena.allocator();
     const case = try recorded("tests/xsh-contract/text/wrap-rejects-nonpositive-width/expected.zon", allocator);
     try testing.expectEqual(@as(i32, 3), case.expected.status);
-    try testing.expect(std.mem.indexOf(u8, case.stderr, "text-wrap") != null);
-    try testing.expect(std.mem.indexOf(u8, case.stderr, "width must be positive") != null);
+    try testing.expect(std.mem.find(u8, case.stderr, "text-wrap") != null);
+    try testing.expect(std.mem.find(u8, case.stderr, "width must be positive") != null);
     try testing.expectError(error.NonPositiveWidth, xsh.wrap(allocator, "abc", 0, .{}));
     std.debug.print("xsh-contract: case text/wrap-rejects-nonpositive-width pass\n", .{});
 }

@@ -108,7 +108,7 @@ fn upsample(out: []u8, near: []const u8, far: []const u8, width: usize) void {
         const d1 = (avg + (tl + c) * @as(U16s, @splat(2))) >> @splat(3);
         // Both bytes of each pair in one 16-bit lane, little-endian: no
         // shuffle across lanes, which would join the halves into 512 bits.
-        const both = (d0 + tl) >> @splat(1) | ((d1 + t) >> @splat(1)) << @splat(8);
+        const both = ((d0 + tl) >> @splat(1)) | (((d1 + t) >> @splat(1)) << @splat(8));
         out[2 * x - 1 ..][0 .. 2 * lanes].* = @bitCast(std.mem.nativeToLittle(U16s, both));
     }
     while (x <= pairs) : (x += 1) {
@@ -157,8 +157,8 @@ fn interleave(comptime layout: Layout, rgb: [3]U16s, a: U8s) [lanes * layout.bpp
     const bpp = comptime layout.bpp();
     var out: [lanes * bpp]u8 = undefined;
     if (bpp == 4) {
-        const rg = first | rgb[1] << @splat(8);
-        const ba = third | @as(U16s, a) << @splat(8);
+        const rg = first | (rgb[1] << @splat(8));
+        const ba = third | (@as(U16s, a) << @splat(8));
         inline for (0..2) |half| {
             const quads = comptime blk: {
                 var m: [lanes]i32 = undefined;

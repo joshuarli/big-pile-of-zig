@@ -155,7 +155,7 @@ fn childRaces(allocator: std.mem.Allocator, io: Io) !void {
     var races: [4]Race = undefined;
     var group: std.Io.Group = .init;
     for (0..children.len) |index| {
-        const script = try std.fmt.allocPrint(allocator, "exit {d}", .{index});
+        const script = try allocator.print("exit {d}", .{index});
         defer allocator.free(script);
         children[index] = try process.Child.spawn(allocator, io, .{
             .argv = &.{ "/bin/sh", "-c", script },

@@ -69,14 +69,14 @@ fn packTable(comptime keep: fn (u8, u4) bool) [256][16]u8 {
 /// `i` of `n` is set for each that is ASCII and keeps only its lead.
 const pack_narrow = dispatch.shared("bmp_pack_narrow", packTable(struct {
     fn keep(n: u8, b: u4) bool {
-        return b % 2 == 0 or n >> (b / 2) & 1 == 0;
+        return b % 2 == 0 or (n >> (b / 2)) & 1 == 0;
     }
 }.keep));
 
 /// Eight UTF-16 units: bit `i` of `n` is set for each to keep.
 const pack_units = dispatch.shared("bmp_pack_units", packTable(struct {
     fn keep(n: u8, b: u4) bool {
-        return n >> (b / 2) & 1 == 1;
+        return (n >> (b / 2)) & 1 == 1;
     }
 }.keep));
 
@@ -92,7 +92,7 @@ const quads: extern struct { shuffles: [256][16]u8, lens: [256]u8 } = blk: {
         var idx: [16]u8 = @splat(0);
         var k: usize = 0;
         for (0..4) |j| {
-            for (0..1 + (n >> 2 * j & 1) + (n >> 2 * j + 1 & 1)) |b| {
+            for (0..1 + ((n >> (2 * j)) & 1) + ((n >> (2 * j + 1)) & 1)) |b| {
                 idx[k] = 4 * j + b;
                 k += 1;
             }
@@ -114,7 +114,7 @@ pub const shared_tables = .{ pack_narrow, pack_units, pack_quads };
 inline fn shuffleNarrow(comptime n: usize, words: [n]@Vector(32, u8), a: u32, d: []u8) usize {
     var o: usize = 0;
     inline for (words, 0..) |w, h| {
-        const m: [2]u32 = .{ a >> (16 * h) & 0xFF, a >> (16 * h + 8) & 0xFF };
+        const m: [2]u32 = .{ (a >> (16 * h)) & 0xFF, (a >> (16 * h + 8)) & 0xFF };
         const p = shufflePair(w, pack_narrow[m[0]], pack_narrow[m[1]]);
         inline for (p, m) |q, k| {
             d[o..][0..16].* = q;
@@ -168,10 +168,10 @@ pub fn bmpToUtf8(src: []const u16, dst: []u8) BmpResult {
         switch (n) {
             1 => dst[o] = @intCast(c),
             // `&` and `|` share a precedence: the trail's bits first.
-            2 => dst[o..][0..2].* = .{ @intCast(0xC0 | c >> 6), @intCast(0x80 | (c & 0x3F)) },
+            2 => dst[o..][0..2].* = .{ @intCast(0xC0 | (c >> 6)), @intCast(0x80 | (c & 0x3F)) },
             else => dst[o..][0..3].* = .{
-                @intCast(0xE0 | c >> 12),
-                @intCast(0x80 | (c >> 6 & 0x3F)),
+                @intCast(0xE0 | (c >> 12)),
+                @intCast(0x80 | ((c >> 6) & 0x3F)),
                 @intCast(0x80 | (c & 0x3F)),
             },
         }
@@ -187,8 +187,8 @@ pub fn bmpToUtf8(src: []const u16, dst: []u8) BmpResult {
 inline fn packNarrow(c: @Vector(2 * block, u16), d: *[pack_room]u8) usize {
     const N = @Vector(2 * block, u16);
     const ascii = c < @as(N, @splat(0x80));
-    const trail = c & @as(N, @splat(0x3F)) | @as(N, @splat(0x80));
-    const two = (c >> @splat(6) | @as(N, @splat(0xC0))) | trail << @splat(8);
+    const trail = (c & @as(N, @splat(0x3F))) | @as(N, @splat(0x80));
+    const two = ((c >> @splat(6)) | @as(N, @splat(0xC0))) | (trail << @splat(8));
     const words = @select(u16, ascii, c, two);
     const a: u32 = simd.bitmask(ascii);
     switch (pack) {
@@ -206,7 +206,7 @@ inline fn packNarrow(c: @Vector(2 * block, u16), d: *[pack_room]u8) usize {
             const groups: [4]@Vector(8, u16) = @bitCast(words);
             var o: usize = 0;
             inline for (groups, 0..) |g, h| {
-                const m = a >> (8 * h) & 0xFF;
+                const m = (a >> (8 * h)) & 0xFF;
                 if (m == 0xFF) {
                     d[o..][0..8].* = @as(@Vector(8, u8), @truncate(g));
                     o += 8;
@@ -214,7 +214,7 @@ inline fn packNarrow(c: @Vector(2 * block, u16), d: *[pack_room]u8) usize {
                     const ws: [8]u16 = g;
                     inline for (ws, 0..) |w, j| {
                         std.mem.writeInt(u16, d[o..][0..2], w, .little);
-                        o += 2 - (m >> j & 1);
+                        o += 2 - ((m >> j) & 1);
                     }
                 }
             }
@@ -229,7 +229,7 @@ inline fn packNarrow(c: @Vector(2 * block, u16), d: *[pack_room]u8) usize {
 fn interleave(first: i32) [block]i32 {
     var x: [block]i32 = undefined;
     for (&x, 0..) |*e, j| {
-        const lane = first + @as(i32, @intCast(j / 8 * 8 + j % 8 / 2));
+        const lane = first + @as(i32, @intCast(j / 8 * 8 + (j % 8) / 2));
         e.* = if (j % 2 == 0) lane else ~lane;
     }
     return x;
@@ -246,10 +246,10 @@ inline fn blockToUtf8(u: @Vector(block, u16), d: *[pack_room]u8) usize {
         .compress, .store => {
             const U = @Vector(block, u32);
             const c: U = u;
-            const low: U = c & @as(U, @splat(0x3F)) | @as(U, @splat(0x80));
-            const mid: U = c >> @splat(6) & @as(U, @splat(0x3F)) | @as(U, @splat(0x80));
-            const two = (c >> @splat(6) | @as(U, @splat(0xC0))) | low << @splat(8);
-            const three = (c >> @splat(12) | @as(U, @splat(0xE0))) | mid << @splat(8) | low << @splat(16);
+            const low: U = (c & @as(U, @splat(0x3F))) | @as(U, @splat(0x80));
+            const mid: U = ((c >> @splat(6)) & @as(U, @splat(0x3F))) | @as(U, @splat(0x80));
+            const two = ((c >> @splat(6)) | @as(U, @splat(0xC0))) | (low << @splat(8));
+            const three = ((c >> @splat(12)) | @as(U, @splat(0xE0))) | (mid << @splat(8)) | (low << @splat(16));
             const ascii = c < @as(U, @splat(0x80));
             const narrow = c < @as(U, @splat(0x800));
             const words = @select(u32, ascii, c, @select(u32, narrow, two, three));
@@ -279,8 +279,8 @@ inline fn blockToUtf8(u: @Vector(block, u16), d: *[pack_room]u8) usize {
             const H = @Vector(block, u16);
             const ascii = u < @as(H, @splat(0x80));
             const narrow = u < @as(H, @splat(0x800));
-            const trail = u & @as(H, @splat(0x3F)) | @as(H, @splat(0x80));
-            const two = (u >> @splat(6) | @as(H, @splat(0xC0))) | trail << @splat(8);
+            const trail = (u & @as(H, @splat(0x3F))) | @as(H, @splat(0x80));
+            const two = ((u >> @splat(6)) | @as(H, @splat(0xC0))) | (trail << @splat(8));
             // Two bits a code point, in a byte of its own: from U+0080, and
             // from U+0800; four code points' bits are a table index.
             const kind = @select(u16, ascii, @as(H, @splat(0)), @select(
@@ -295,8 +295,8 @@ inline fn blockToUtf8(u: @Vector(block, u16), d: *[pack_room]u8) usize {
                 // Two bytes a lane, the second dropped for ASCII.
                 return shuffleNarrow(1, @bitCast(@select(u16, ascii, u, two)), simd.bitmask(ascii), d);
             }
-            const mid = u >> @splat(6) & @as(H, @splat(0x3F)) | @as(H, @splat(0x80));
-            const three = (u >> @splat(12) | @as(H, @splat(0xE0))) | mid << @splat(8);
+            const mid = ((u >> @splat(6)) & @as(H, @splat(0x3F))) | @as(H, @splat(0x80));
+            const three = ((u >> @splat(12)) | @as(H, @splat(0xE0))) | (mid << @splat(8));
             if (kinds == 0xFFFF_FFFF) {
                 // Three bytes each, as Thai or Chinese text is: the same
                 // shuffle for every group, without the table's loads in the
@@ -317,7 +317,7 @@ inline fn blockToUtf8(u: @Vector(block, u16), d: *[pack_room]u8) usize {
             const qa: @Vector(32, u8) = @bitCast(@shuffle(u16, lo, hi, interleave(0)));
             const qb: @Vector(32, u8) = @bitCast(@shuffle(u16, lo, hi, interleave(4)));
             var idx: [4]u32 = undefined;
-            inline for (&idx, 0..) |*x, g| x.* = kinds >> (8 * g) & 0xFF;
+            inline for (&idx, 0..) |*x, g| x.* = (kinds >> (8 * g)) & 0xFF;
             const t = &pack_quads.shuffles;
             const pa = shufflePair(qa, t[idx[0]], t[idx[2]]);
             const pb = shufflePair(qb, t[idx[1]], t[idx[3]]);
@@ -363,7 +363,7 @@ inline fn packUnits(units: @Vector(window, u16), keep: Mask, d: *[window]u16) vo
             var o: usize = 0;
             inline for (us, 0..) |unit, j| {
                 d[o] = unit;
-                o += @intCast(keep >> j & 1);
+                o += @intCast((keep >> j) & 1);
             }
         },
     }
@@ -405,19 +405,19 @@ inline fn decodeWindow(
     // it.
     const cont = ones(b & @as(B, @splat(0xC0)) == @as(B, @splat(0x80)));
     const tail = cont & (lanesUp(two | three, 1) | lanesUp(three, 2));
-    var good = simd.bitmask((start | tail) != @as(B, @splat(0))) | (@as(Mask, 1) << @intCast(carry)) - 1;
+    var good = simd.bitmask((start | tail) != @as(B, @splat(0))) | ((@as(Mask, 1) << @intCast(carry)) - 1);
     if (limit < window) good &= (@as(Mask, 1) << @intCast(limit)) - 1;
     const end = @ctz(~good);
-    const starts = simd.bitmask(start != @as(B, @splat(0))) & std.math.shl(Mask, 1, end) -% 1;
+    const starts = simd.bitmask(start != @as(B, @splat(0))) & (std.math.shl(Mask, 1, end) -% 1);
     // Each lane's unit as its low and high bytes, from the lane's byte and
     // the two after it, then the two interleaved in the machine's byte
     // order.
     const ascii = b < @as(B, @splat(0x80));
     const is3 = b >= @as(B, @splat(0xE0));
-    const lo2 = b << @splat(6) | (n1 & @as(B, @splat(0x3F)));
-    const lo3 = n1 << @splat(6) | (n2 & @as(B, @splat(0x3F)));
-    const hi2 = b >> @splat(2) & @as(B, @splat(0x07));
-    const hi3 = b << @splat(4) | (n1 >> @splat(2) & @as(B, @splat(0x0F)));
+    const lo2 = (b << @splat(6)) | (n1 & @as(B, @splat(0x3F)));
+    const lo3 = (n1 << @splat(6)) | (n2 & @as(B, @splat(0x3F)));
+    const hi2 = (b >> @splat(2)) & @as(B, @splat(0x07));
+    const hi3 = (b << @splat(4)) | ((n1 >> @splat(2)) & @as(B, @splat(0x0F)));
     const lo = @select(u8, ascii, b, @select(u8, is3, lo3, lo2));
     const hi = @select(u8, ascii, @as(B, @splat(0)), @select(u8, is3, hi3, hi2));
     const units: @Vector(window, u16) = @bitCast(@shuffle(u8, lo, hi, blk: {
@@ -523,7 +523,7 @@ const ConvertResult = @import("result.zig").ConvertResult;
 /// bytes it would take as a code point.
 fn encodeUnit(u: u16, out: *[3]u8) usize {
     if (u >= 0xD800 and u <= 0xDFFF) {
-        out.* = .{ @intCast(0xE0 | u >> 12), @intCast(0x80 | (u >> 6 & 0x3F)), @intCast(0x80 | (u & 0x3F)) };
+        out.* = .{ @intCast(0xE0 | (u >> 12)), @intCast(0x80 | ((u >> 6) & 0x3F)), @intCast(0x80 | (u & 0x3F)) };
         return 3;
     }
     return std.unicode.utf8Encode(u, out) catch unreachable;

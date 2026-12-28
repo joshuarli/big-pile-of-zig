@@ -525,7 +525,7 @@ const Channel = struct {
 fn widen(v: u8, bits: u4) u8 {
     var out: u32 = 0;
     var have: u32 = 0;
-    while (have < 8) : (have += bits) out = out << bits | v;
+    while (have < 8) : (have += bits) out = (out << bits) | v;
     return @intCast(out >> @intCast(have - 8));
 }
 

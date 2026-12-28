@@ -24,7 +24,7 @@ fn text(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u8 {
     if (first) |bytes| return bytes;
     return std.Io.Dir.cwd().readFileAllocOptions(
         io,
-        try std.fmt.allocPrint(alloc, "../../{s}", .{relative}),
+        try alloc.print("../../{s}", .{relative}),
         alloc,
         limit,
         .@"1",
@@ -40,8 +40,8 @@ fn optionalText(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u
 }
 
 fn recorded(alloc: std.mem.Allocator, io: std.Io, name: []const u8) !struct { observation: Recorded, inputs: struct { plain: []u8, first: []u8, second: []u8 } } {
-    const base = try std.fmt.allocPrint(alloc, "tests/xsh-contract/compress/concat/bzip2-cases/{s}", .{name});
-    const source = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/expected.zon", .{base}));
+    const base = try alloc.print("tests/xsh-contract/compress/concat/bzip2-cases/{s}", .{name});
+    const source = try text(alloc, io, try alloc.print("{s}/expected.zon", .{base}));
     const terminated = try alloc.dupeSentinel(u8, source, 0);
     var diagnostics: std.zon.parse.Diagnostics = .{ .errors = &.{} };
     const observation = try std.zon.parse.fromSlice(Recorded, .{
@@ -57,9 +57,9 @@ fn recorded(alloc: std.mem.Allocator, io: std.Io, name: []const u8) !struct { ob
     return .{
         .observation = observation,
         .inputs = .{
-            .plain = try optionalText(alloc, io, try std.fmt.allocPrint(alloc, "{s}/inputs/plain.bin", .{base})),
-            .first = try optionalText(alloc, io, try std.fmt.allocPrint(alloc, "{s}/inputs/first.txt", .{base})),
-            .second = try optionalText(alloc, io, try std.fmt.allocPrint(alloc, "{s}/inputs/second.txt", .{base})),
+            .plain = try optionalText(alloc, io, try alloc.print("{s}/inputs/plain.bin", .{base})),
+            .first = try optionalText(alloc, io, try alloc.print("{s}/inputs/first.txt", .{base})),
+            .second = try optionalText(alloc, io, try alloc.print("{s}/inputs/second.txt", .{base})),
         },
     };
 }
@@ -93,8 +93,7 @@ test "XSH's bzip2 levels 1-9 round trip through this port" {
     var out: std.ArrayList(u8) = .empty;
     for (1..10) |level| {
         try roundTrip(alloc, case.inputs.plain, @intCast(level));
-        try out.appendSlice(alloc, try std.fmt.allocPrint(
-            alloc,
+        try out.appendSlice(alloc, try alloc.print(
             "bzip2 {d} {s}\n",
             .{ level, try digest(alloc, case.inputs.plain) },
         ));
@@ -114,7 +113,7 @@ test "XSH's concatenated bzip2 streams decode through this port" {
     const decoded = try bzip2.decode.decompress(alloc, joined, .{});
     const want_plain = try std.mem.concat(alloc, u8, &.{ case.inputs.first, case.inputs.second });
     if (!std.mem.eql(u8, want_plain, decoded)) return error.RoundTripMismatch;
-    const line = try std.fmt.allocPrint(alloc, "concat {s}\n", .{try digest(alloc, decoded)});
+    const line = try alloc.print("concat {s}\n", .{try digest(alloc, decoded)});
     try testing.expectEqualStrings(try observed(alloc, case.observation.stdout_hex), line);
     std.debug.print("xsh-contract: case compress/concat/bzip2-cases/bzip2-concat pass\n", .{});
 }

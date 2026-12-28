@@ -81,8 +81,8 @@ pub const Decoder = struct {
                 // itself, or EF, 9E or 9F, and 80 plus its low six bits.
                 const wide: @Vector(block, u32) = v;
                 const three = @as(@Vector(block, u32), @splat(0x80_9E_EF)) |
-                    (wide >> @splat(6) & @as(@Vector(block, u32), @splat(1))) << @splat(8) |
-                    (wide & @as(@Vector(block, u32), @splat(0x3F))) << @splat(16);
+                    (((wide >> @splat(6)) & @as(@Vector(block, u32), @splat(1))) << @splat(8)) |
+                    ((wide & @as(@Vector(block, u32), @splat(0x3F))) << @splat(16));
                 const high = v >= @as(V, @splat(0x80));
                 const words: [block]u32 = @select(u32, high, three, wide);
                 const lens: [block]u8 = @select(u8, high, @as(V, @splat(3)), @as(V, @splat(1)));
@@ -197,7 +197,7 @@ pub const Encoder = struct {
                 src[i + 1] & 0xFE == 0x9E and src[i + 2] & 0xC0 == 0x80)
             {
                 if (o == dst.len) return .{ .status = .output_full, .read = i, .written = o };
-                dst[o] = 0x80 | (src[i + 1] & 1) << 6 | (src[i + 2] & 0x3F);
+                dst[o] = 0x80 | ((src[i + 1] & 1) << 6) | (src[i + 2] & 0x3F);
                 i += 3;
                 o += 1;
                 continue;

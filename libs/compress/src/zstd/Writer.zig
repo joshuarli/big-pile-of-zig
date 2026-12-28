@@ -100,7 +100,8 @@ fn sequenceCapacity(comptime window_log: usize) usize {
 /// must be 10 to 31, the format's Window_Log range; `Buffer(0)` does not
 /// compile.
 pub fn Buffer(comptime window_log: usize) type {
-    comptime assert(window_log >= 10 and window_log <= 31);
+    comptime assert(window_log >= 10);
+    comptime assert(window_log <= 31);
     return struct {
         /// The finder's source: `historyLength(window_log)` bytes of
         /// retained history, then the accumulating block.

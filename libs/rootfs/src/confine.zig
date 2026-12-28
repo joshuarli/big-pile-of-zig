@@ -36,8 +36,8 @@ pub const Intent = enum {
 };
 
 pub fn validate(path: []const u8) ConfineError!void {
-    if (path.len == 0 or std.mem.indexOfScalar(u8, path, 0) != null) return error.BadPathName;
-    if (std.fs.path.isAbsolute(path)) return error.BadPathName;
+    if (path.len == 0 or std.mem.findScalar(u8, path, 0) != null) return error.BadPathName;
+    if (std.Io.Dir.path.isAbsolute(path)) return error.BadPathName;
     var parts = std.mem.splitScalar(u8, path, '/');
     while (parts.next()) |part| {
         if (std.mem.eql(u8, part, "..")) return error.BadPathName;
@@ -46,7 +46,7 @@ pub fn validate(path: []const u8) ConfineError!void {
 
 pub fn leaf(path: []const u8) ConfineError![]const u8 {
     try validate(path);
-    const found = std.mem.lastIndexOfScalar(u8, path, '/') orelse return path;
+    const found = std.mem.findScalarLast(u8, path, '/') orelse return path;
     const name = path[found + 1 ..];
     if (name.len == 0) return error.BadPathName;
     return name;
@@ -157,7 +157,7 @@ pub const ObservationAccess = enum { read, read_no_symlinks, directory, director
 /// The caller owns the returned descriptor. Read opens are nonblocking.
 /// Kernel errors retain their errno so callers can report exact observations.
 pub fn openObservation(dirfd: posix.fd_t, path: []const u8, access: ObservationAccess) ObservationOpen {
-    if (path.len == 0 or std.fs.path.isAbsolute(path) or std.mem.indexOfScalar(u8, path, 0) != null) return .invalid_path;
+    if (path.len == 0 or std.Io.Dir.path.isAbsolute(path) or std.mem.findScalar(u8, path, 0) != null) return .invalid_path;
     var code: posix.E = .IO;
     const intent: Intent = switch (access) {
         .read, .read_no_symlinks => .read,

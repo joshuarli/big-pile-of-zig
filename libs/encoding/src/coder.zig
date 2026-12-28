@@ -165,7 +165,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         };
 
         fn build(comptime e: Encoding) State {
-            const family = @tagName(codecs.family_of[@intFromEnum(e)].?);
+            const family = @tagName(codecs.family_of[@backingInt(e)].?);
             const T = @field(@field(codecs.families, family), decl);
             return if (single) T.init(e) else @unionInit(State, family, T.init(e));
         }
@@ -176,7 +176,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         const fresh_states = blk: {
             var t: [encoding_count]State = undefined;
             var es = set.iterator();
-            while (es.next()) |e| t[@intFromEnum(e)] = build(e);
+            while (es.next()) |e| t[@backingInt(e)] = build(e);
             break :blk t;
         };
 
@@ -186,16 +186,16 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
             if (encoding_count > 64) @compileError("encoding: more than 64 encodings");
             var m: u64 = 0;
             var es = set.iterator();
-            while (es.next()) |e| m |= @as(u64, 1) << @intFromEnum(e);
+            while (es.next()) |e| m |= @as(u64, 1) << @backingInt(e);
             break :blk m;
         };
 
         /// A fresh state for `e`; panics if `e` is not in the set.
         pub inline fn fresh(e: Encoding) State {
-            const in_set = members >> @as(u6, @intCast(@intFromEnum(e))) & 1 != 0;
+            const in_set = (members >> @as(u6, @intCast(@backingInt(e)))) & 1 != 0;
             if (!in_set) @panic("encoding: not in this decoder's or encoder's set of encodings");
             if (comptime set.count() == 1) return comptime build(first);
-            return fresh_states[@intFromEnum(e)];
+            return fresh_states[@backingInt(e)];
         }
 
         pub inline fn decode(
@@ -208,7 +208,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         ) codec.DecodeResult {
             if (single) return decodeIn(0, state, Unit, src, dst, last, mode);
             switch (state.*) {
-                inline else => |*s, tag| return decodeIn(@intFromEnum(tag), s, Unit, src, dst, last, mode),
+                inline else => |*s, tag| return decodeIn(@backingInt(tag), s, Unit, src, dst, last, mode),
             }
         }
 
@@ -248,7 +248,7 @@ fn Families(comptime set: Set, comptime decl: []const u8) type {
         ) codec.EncodeResult {
             if (single) return encodeIn(0, state, Unit, src, dst, last, mode);
             switch (state.*) {
-                inline else => |*s, tag| return encodeIn(@intFromEnum(tag), s, Unit, src, dst, last, mode),
+                inline else => |*s, tag| return encodeIn(@backingInt(tag), s, Unit, src, dst, last, mode),
             }
         }
 

@@ -156,11 +156,11 @@ test "UpgradeResponse: produces valid HTTP 101" {
     const resp: UpgradeResponse = .init(.{ .key = "dGhlIHNhbXBsZSBub25jZQ==" });
     const response = resp.constSlice();
 
-    try testing.expect(mem.startsWith(u8, response, "HTTP/1.1 101 Switching Protocols\r\n"));
+    try testing.expectStringStartsWith(response, "HTTP/1.1 101 Switching Protocols\r\n");
     try testing.expect(mem.find(u8, response, "Upgrade: websocket\r\n") != null);
     try testing.expect(mem.find(u8, response, "Connection: Upgrade\r\n") != null);
     try testing.expect(mem.find(u8, response, "Sec-WebSocket-Accept: ") != null);
-    try testing.expect(mem.endsWith(u8, response, "\r\n\r\n"));
+    try testing.expectStringEndsWith(response, "\r\n\r\n");
 }
 
 test "UpgradeResponse: correct accept value" {
@@ -186,10 +186,10 @@ test "UpgradeResponse: permessage-deflate" {
     });
     const response = resp.constSlice();
 
-    try testing.expect(mem.startsWith(u8, response, "HTTP/1.1 101 Switching Protocols\r\n"));
+    try testing.expectStringStartsWith(response, "HTTP/1.1 101 Switching Protocols\r\n");
     const ext_hdr = "Sec-WebSocket-Extensions: permessage-deflate\r\n";
     try testing.expect(mem.find(u8, response, ext_hdr) != null);
-    try testing.expect(mem.endsWith(u8, response, "\r\n\r\n"));
+    try testing.expectStringEndsWith(response, "\r\n\r\n");
 }
 
 test "UpgradeResponse: permessage-deflate with params" {

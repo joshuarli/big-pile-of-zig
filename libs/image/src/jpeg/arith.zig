@@ -397,7 +397,7 @@ test "K.4.1's test sequence" {
     var bin: Bin = 0;
     for (want) |byte| {
         var got: u8 = 0;
-        for (0..8) |_| got = got << 1 | try r.decode(&bin);
+        for (0..8) |_| got = (got << 1) | try r.decode(&bin);
         try testing.expectEqual(byte, got);
     }
     try testing.expectEqual(huffman.Stop{ .marker = 0xd9 }, r.stop);

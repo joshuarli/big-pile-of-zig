@@ -213,7 +213,7 @@ pub fn enum_weights(
     prng: *PRNG,
     comptime Enum: type,
 ) EnumWeightsType(Enum) {
-    const fields = comptime std.meta.fieldNames(Enum);
+    const fields = @typeInfo(Enum).@"enum".field_names;
 
     var combination = PRNG.Combination.init(.{
         .total = fields.len,
@@ -423,7 +423,7 @@ test "frozen combination, reservoir and shuffle draws" {
         };
         assert(combination.done());
         assert(count == 3);
-        e_taken_count += @intFromBool(std.mem.indexOfScalar(u8, &result, 'e') != null);
+        e_taken_count += @intFromBool(std.mem.findScalar(u8, &result, 'e') != null);
     }
     try std.testing.expectEqual(@as(u32, 432), e_taken_count);
 

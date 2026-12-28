@@ -50,12 +50,12 @@ fn i32At(raw: []const u8, at: usize) i32 {
 }
 
 fn fixedText(alloc: std.mem.Allocator, raw: []const u8) ![]const u8 {
-    const end = std.mem.indexOfScalar(u8, raw, 0) orelse raw.len;
+    const end = std.mem.findScalar(u8, raw, 0) orelse raw.len;
     return alloc.dupe(u8, raw[0..end]);
 }
 
 fn ipv4(alloc: std.mem.Allocator, raw: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(alloc, "{d}.{d}.{d}.{d}", .{ raw[0], raw[1], raw[2], raw[3] });
+    return alloc.print("{d}.{d}.{d}.{d}", .{ raw[0], raw[1], raw[2], raw[3] });
 }
 
 fn ipv6(alloc: std.mem.Allocator, raw: []const u8) ![]const u8 {
@@ -87,7 +87,7 @@ fn ipv6(alloc: std.mem.Allocator, raw: []const u8) ![]const u8 {
             if (index == 8) break;
         } else {
             if (out.items.len != 0 and out.items[out.items.len - 1] != ':') try out.append(alloc, ':');
-            const text = try std.fmt.allocPrint(alloc, "{x}", .{words[index]});
+            const text = try alloc.print("{x}", .{words[index]});
             defer alloc.free(text);
             try out.appendSlice(alloc, text);
             index += 1;

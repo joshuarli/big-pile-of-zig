@@ -38,8 +38,8 @@ fn cloneRow(self: *const column.Row, alloc: std.mem.Allocator) !column.Row {
     try new._fields.resize(alloc, self._fields.items.len);
     try new._bytes.resize(alloc, self._bytes.items.len);
 
-    std.mem.copyForwards(column.RowField, new._fields.items, self._fields.items);
-    std.mem.copyForwards(u8, new._bytes.items, self._bytes.items);
+    @memcpy(new._fields.items, self._fields.items);
+    @memcpy(new._bytes.items, self._bytes.items);
 
     return new;
 }

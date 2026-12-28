@@ -440,6 +440,7 @@ fn writeEscapedUtf8(w: *Io.Writer, bytes: []const u8) Io.Writer.Error!void {
             rest = rest[1..];
             continue;
         }
+        // ziglint-ignore: Z011 -- std has no replacement
         const code_point = std.unicode.utf8Decode(rest[0..len]) catch {
             try writeEscapedByte(w, rest[0]);
             rest = rest[1..];
@@ -909,20 +910,20 @@ pub const Parsed = struct {
         if (dnsNameInSubtree(suffix, sub)) return true;
         // The constraint is exactly one label below the suffix: a host the
         // wildcard covers.
-        const dot = mem.indexOfScalar(u8, sub, '.') orelse return false;
+        const dot = mem.findScalar(u8, sub, '.') orelse return false;
         return std.ascii.eqlIgnoreCase(sub[dot + 1 ..], suffix);
     }
 
     fn emailNameInSubtree(name: []const u8, subtree: []const u8) bool {
-        if (mem.indexOfScalar(u8, subtree, '@')) |subtree_at| {
+        if (mem.findScalar(u8, subtree, '@')) |subtree_at| {
             // Exact mailbox constraint: "user@host" matches only that address.
-            const name_at = mem.lastIndexOfScalar(u8, name, '@') orelse return false;
+            const name_at = mem.findScalarLast(u8, name, '@') orelse return false;
             return mem.eql(u8, name[0..name_at], subtree[0..subtree_at]) and
                 std.ascii.eqlIgnoreCase(name[name_at + 1 ..], subtree[subtree_at + 1 ..]);
         }
         // Host-only constraint. RFC 5280 §4.2.1.10: a bare host (no leading
         // '.') is an exact host match; a leading '.' matches any subdomain.
-        const at = mem.lastIndexOfScalar(u8, name, '@') orelse return false;
+        const at = mem.findScalarLast(u8, name, '@') orelse return false;
         const host = name[at + 1 ..];
         if (subtree.len > 0 and subtree[0] == '.')
             return dnsNameInSubtree(host, subtree);
@@ -930,11 +931,11 @@ pub const Parsed = struct {
     }
 
     fn uriNameInSubtree(uri: []const u8, subtree: []const u8) bool {
-        const scheme = mem.indexOf(u8, uri, "://") orelse return false;
+        const scheme = mem.find(u8, uri, "://") orelse return false;
         var authority = uri[scheme + 3 ..];
-        if (mem.indexOfAny(u8, authority, "/?#")) |end| authority = authority[0..end];
-        if (mem.indexOfScalar(u8, authority, '@')) |at| authority = authority[at + 1 ..];
-        if (mem.indexOfScalar(u8, authority, ':')) |port| authority = authority[0..port];
+        if (mem.findAny(u8, authority, "/?#")) |end| authority = authority[0..end];
+        if (mem.findScalar(u8, authority, '@')) |at| authority = authority[at + 1 ..];
+        if (mem.findScalar(u8, authority, ':')) |port| authority = authority[0..port];
         // RFC 5280 §4.2.1.10: a bare host (no leading '.') is an exact host
         // match; a leading '.' matches any subdomain.
         if (subtree.len > 0 and subtree[0] == '.')
@@ -1255,13 +1256,13 @@ pub const Parsed = struct {
             const wildcard_suffix = dns_name[2..];
 
             // This rejects top-level wildcards without embedding a full PSL.
-            if (mem.indexOfScalar(u8, wildcard_suffix, '.') == null) return false;
+            if (mem.findScalar(u8, wildcard_suffix, '.') == null) return false;
 
             // No additional wildcards allowed in the suffix
-            if (mem.indexOf(u8, wildcard_suffix, "*") != null) return false;
+            if (mem.find(u8, wildcard_suffix, "*") != null) return false;
 
             // Find the first dot in hostname to split first label from rest
-            const dot_pos = mem.indexOf(u8, host_name, ".") orelse return false;
+            const dot_pos = mem.find(u8, host_name, ".") orelse return false;
 
             // Wildcard matches exactly one label, so compare the rest
             const host_suffix = host_name[dot_pos + 1 ..];
@@ -1522,14 +1523,6 @@ fn oneAttribute(builder: *TestDer, oid: []const u8, value_tag: u8, value: []cons
 }
 
 const oid_common_name = &[_]u8{ 0x55, 0x04, 0x03 };
-const oid_organization = &[_]u8{ 0x55, 0x04, 0x0a };
-
-fn parsedWithSubject(buffer: []const u8, subject: Parsed.Slice) Parsed {
-    var parsed = parsedForNameConstraintsTest(buffer, .empty, .empty, .empty, false);
-    parsed.subject_slice = subject;
-    parsed.issuer_slice = subject;
-    return parsed;
-}
 
 fn renderString(value: DirectoryString, out: []u8) ![]const u8 {
     var w: Io.Writer = .fixed(out);
@@ -3792,9 +3785,9 @@ pub const rsa = struct {
             }
             var m_p_buf: [8 + Hash.digest_length + Hash.digest_length]u8 = undefined;
             var m_p = m_p_buf[0 .. 8 + Hash.digest_length + sLen];
-            std.mem.copyForwards(u8, m_p, &(@as([8]u8, @splat(0))));
-            std.mem.copyForwards(u8, m_p[8..], &mHash);
-            std.mem.copyForwards(u8, m_p[(8 + Hash.digest_length)..], salt);
+            @memset(m_p[0..8], 0);
+            @memcpy(m_p[8..][0..mHash.len], &mHash);
+            @memcpy(m_p[8 + Hash.digest_length ..], salt);
 
             // 13.  Let H' = Hash(M'), an octet string of length hLen.
             var h_p: [Hash.digest_length]u8 = undefined;

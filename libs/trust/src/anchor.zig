@@ -109,7 +109,7 @@ fn parseV3(der: []const u8) Fault!void {
     if (!fields.atEnd()) {
         var tagged: Reader = .{ .bytes = try fields.expect(tag_extensions) };
         var list: Reader = .{ .bytes = try tagged.expect(tag_sequence) };
-        var remembered: std.StaticBitSet(256) = .empty;
+        var remembered: std.bit_set.Static(256) = .empty;
         while (!list.atEnd()) {
             var extension: Reader = .{ .bytes = try list.expect(tag_sequence) };
             try rememberExtension(&extension, &remembered);
@@ -143,7 +143,7 @@ fn bitStringWithNoUnusedBits(reader: *Reader) Fault!void {
     if (try bits.byte() != 0) return error.BadDer;
 }
 
-fn rememberExtension(extension: *Reader, remembered: *std.StaticBitSet(256)) Fault!void {
+fn rememberExtension(extension: *Reader, remembered: *std.bit_set.Static(256)) Fault!void {
     const id = try extension.expect(tag_oid);
     if (extension.peek(tag_boolean)) {
         var critical: Reader = .{ .bytes = try extension.expect(tag_boolean) };

@@ -12,7 +12,7 @@ pub fn check_simple_star_sufix(pattern: []const u8) struct { ?SingleSuffixMatche
     const suffix = pattern[1..];
     if (glob.hasWildcardsBasic(suffix)) return .{ null, null };
     // A raw byte compare would treat `\` as a literal; leave escapes to fnmatch.
-    if (std.mem.indexOfScalar(u8, suffix, '\\') != null) return .{ null, null };
+    if (std.mem.findScalar(u8, suffix, '\\') != null) return .{ null, null };
 
     const suffix_matcher = SuffixMatch{ .suffix = suffix, .suffix_len = @intCast(suffix.len) };
 
@@ -333,37 +333,6 @@ pub const SingleSuffixMatcher = struct {
         };
     }
 
-    // used for match paths and allows a way better pipelineing of memory/branching instruction on x86
-    pub fn matchPathsBatched(
-        self: *const SingleSuffixMatcher,
-        paths: []const []const u8,
-        matches: *std.array_list.AlignedManaged([]const u8, null),
-    ) !void {
-        const len = paths.len;
-        var i: usize = 0;
-
-        // Process 4 paths at a time for better instruction pipelining
-        while (i + 4 <= len) : (i += 4) {
-            const m0 = self.matchSuffix(paths[i]);
-            const m1 = self.matchSuffix(paths[i + 1]);
-            const m2 = self.matchSuffix(paths[i + 2]);
-            const m3 = self.matchSuffix(paths[i + 3]);
-
-            // Batch appends to reduce branch mispredictions
-            if (m0) try matches.append(paths[i]);
-            if (m1) try matches.append(paths[i + 1]);
-            if (m2) try matches.append(paths[i + 2]);
-            if (m3) try matches.append(paths[i + 3]);
-        }
-
-        // Handle remainder
-        while (i < len) : (i += 1) {
-            if (self.matchSuffix(paths[i])) {
-                try matches.append(paths[i]);
-            }
-        }
-    }
-
     /// 4-way SIMD-pipelined batch matcher with comptime-selected output mode
     /// and comptime-selected `at` flag. When `collect_indices` is comptime-true,
     /// pushes the input index into `out`; otherwise pushes the matched path
@@ -381,6 +350,7 @@ pub const SingleSuffixMatcher = struct {
         path_offset: usize,
         comptime collect_indices: bool,
         comptime at: bool,
+        allocator: std.mem.Allocator,
         out: anytype,
         base_index: usize,
     ) !void {
@@ -405,16 +375,16 @@ pub const SingleSuffixMatcher = struct {
             const m3 = ok3 and self.matchSuffix(p3);
 
             if (m0) {
-                if (comptime collect_indices) try out.append(base_index + i + 0) else try out.append(p0);
+                if (comptime collect_indices) try out.append(allocator, base_index + i + 0) else try out.append(allocator, p0);
             }
             if (m1) {
-                if (comptime collect_indices) try out.append(base_index + i + 1) else try out.append(p1);
+                if (comptime collect_indices) try out.append(allocator, base_index + i + 1) else try out.append(allocator, p1);
             }
             if (m2) {
-                if (comptime collect_indices) try out.append(base_index + i + 2) else try out.append(p2);
+                if (comptime collect_indices) try out.append(allocator, base_index + i + 2) else try out.append(allocator, p2);
             }
             if (m3) {
-                if (comptime collect_indices) try out.append(base_index + i + 3) else try out.append(p3);
+                if (comptime collect_indices) try out.append(allocator, base_index + i + 3) else try out.append(allocator, p3);
             }
         }
 
@@ -424,7 +394,7 @@ pub const SingleSuffixMatcher = struct {
                 if (p.len < path_offset) continue;
             }
             if (self.matchSuffix(p)) {
-                if (comptime collect_indices) try out.append(base_index + i) else try out.append(p);
+                if (comptime collect_indices) try out.append(allocator, base_index + i) else try out.append(allocator, p);
             }
         }
     }

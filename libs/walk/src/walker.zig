@@ -547,7 +547,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
     // multiples, so record starts stay 8-aligned); items point at the
     // NUL-terminated names inside those records, so nothing is copied.
     sorted_items: std.ArrayList(SortedItem),
-    sorted_dirents: std.ArrayListAligned(u8, .@"8"),
+    sorted_dirents: std.array_list.Aligned(u8, .@"8"),
     levels: std.ArrayList(SortedLevel),
 
     pub const supports_sorted = true;
@@ -718,7 +718,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             .current_entry = undefined,
             .finished = false,
             .sorted_items = std.ArrayList(SortedItem).empty,
-            .sorted_dirents = std.ArrayListAligned(u8, .@"8").empty,
+            .sorted_dirents = std.array_list.Aligned(u8, .@"8").empty,
             .levels = std.ArrayList(SortedLevel).empty,
         };
     }
@@ -2254,7 +2254,7 @@ pub const DirIterator = struct {
                     // filtering, and its names stay valid until the next
                     // next() call, matching readdir's contract.
                     if (g.next()) |entry| {
-                        return IterEntry{ .name = entry.name, .kind = entry.kind };
+                        return .{ .name = entry.name, .kind = entry.kind };
                     }
                 }
                 return null;
@@ -2280,7 +2280,7 @@ pub const DirIterator = struct {
                         else => .unknown,
                     };
 
-                    return IterEntry{ .name = name, .kind = kind };
+                    return .{ .name = name, .kind = kind };
                 }
 
                 return null;
@@ -2290,7 +2290,7 @@ pub const DirIterator = struct {
                     // Unified filtering for ".", "..", and hidden files
                     if (shouldSkipEntry(entry.name, self.hidden)) continue;
 
-                    return IterEntry{
+                    return .{
                         .name = entry.name,
                         .kind = entry.kind,
                     };
@@ -2311,7 +2311,7 @@ pub const DirIterator = struct {
                         else => .unknown,
                     };
 
-                    return IterEntry{ .name = name, .kind = kind };
+                    return .{ .name = name, .kind = kind };
                 }
 
                 return null;

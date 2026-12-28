@@ -169,7 +169,7 @@ pub const short_scalar = builtin.cpu.model == &cpu.znver4 and
 pub const inline_short_first = builtin.cpu.model == &cpu.sapphirerapids and
     (auto_experiment or experiment == .small_paths);
 pub const vec = selected.vec;
-pub const inline_max = options.x86_inline_max orelse 4 * vec;
+pub const inline_max = options.x86_inline_max orelse (4 * vec);
 // Model gates also apply to explicit experiments. Other CPUs retain their defaults.
 // Keep the resolver in build.zig consistent with this table.
 // p3-x86d fleet A/B (docs/slop/results/p3-x86d.md): straight_1k on SPR and GNR.

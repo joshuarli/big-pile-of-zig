@@ -83,7 +83,7 @@ pub fn set(name: []const u8, pid: i32, limit: Limit) Error!void {
 pub fn formatLimit(alloc: std.mem.Allocator, limit: Limit) ![]const u8 {
     var soft_buf: [32]u8 = undefined;
     var hard_buf: [32]u8 = undefined;
-    const soft = if (limit.soft) |value| try std.fmt.bufPrint(&soft_buf, "{d}", .{value}) else "unlimited";
-    const hard = if (limit.hard) |value| try std.fmt.bufPrint(&hard_buf, "{d}", .{value}) else "unlimited";
-    return std.fmt.allocPrint(alloc, "{s}/{s}", .{ soft, hard });
+    const soft = if (limit.soft) |value| try std.mem.print(&soft_buf, "{d}", .{value}) else "unlimited";
+    const hard = if (limit.hard) |value| try std.mem.print(&hard_buf, "{d}", .{value}) else "unlimited";
+    return alloc.print("{s}/{s}", .{ soft, hard });
 }

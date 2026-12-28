@@ -77,6 +77,7 @@ fn validateUtf8(bytes: []const u8, diagnostic: ?*Diagnostic) Error![]const u8 {
     while (i < bytes.len) {
         const len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch break;
         if (i + len > bytes.len) break;
+        // ziglint-ignore: Z011 -- std has no replacement
         _ = std.unicode.utf8Decode(bytes[i..][0..len]) catch break;
         i += len;
     }

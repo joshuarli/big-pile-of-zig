@@ -1116,7 +1116,7 @@ test "a checksummed raw-block frame folds inside the copy" {
     var src: usize = 0;
     for ([_]usize{ first_len, second_len }, 0..) |size, i| {
         const last: u24 = if (i == 1) 1 else 0;
-        common.writeInt(u24, bytes[at..][0..3], last | @as(u24, @intCast(size)) << 3);
+        common.writeInt(u24, bytes[at..][0..3], last | (@as(u24, @intCast(size)) << 3));
         at += block.block_header_len;
         fastmem.copy(u8, bytes[at..][0..size], data[src..][0..size]);
         src += size;

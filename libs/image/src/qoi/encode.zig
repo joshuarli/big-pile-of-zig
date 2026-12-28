@@ -166,10 +166,10 @@ const State = struct {
                         const vg_r = vr -% vg;
                         const vg_b = vb -% vg;
                         if (vr +% 2 < 4 and vg +% 2 < 4 and vb +% 2 < 4) {
-                            out[o] = 0x40 | (vr +% 2) << 4 | (vg +% 2) << 2 | (vb +% 2);
+                            out[o] = 0x40 | ((vr +% 2) << 4) | ((vg +% 2) << 2) | (vb +% 2);
                             o += 1;
                         } else if (vg +% 32 < 64 and vg_r +% 8 < 16 and vg_b +% 8 < 16) {
-                            out[o..][0..2].* = .{ 0x80 | (vg +% 32), (vg_r +% 8) << 4 | (vg_b +% 8) };
+                            out[o..][0..2].* = .{ 0x80 | (vg +% 32), ((vg_r +% 8) << 4) | (vg_b +% 8) };
                             o += 2;
                         } else {
                             out[o..][0..4].* = .{ 0xfe, b[0], b[1], b[2] };
@@ -194,8 +194,8 @@ const State = struct {
 /// values into bits 48 to 63.
 inline fn hash(px: u32) u6 {
     const x: u64 = px;
-    const spread = (x & 0x00ff_00ff) | (x & 0xff00_ff00) << 24;
-    return @truncate((spread *% (3 << 48 | 7 << 32 | 5 << 16 | 11)) >> 48);
+    const spread = (x & 0x00ff_00ff) | ((x & 0xff00_ff00) << 24);
+    return @truncate((spread *% ((3 << 48) | (7 << 32) | (5 << 16) | 11)) >> 48);
 }
 
 fn testEncode(src: PixelBuffer, out: []u8) ![]u8 {

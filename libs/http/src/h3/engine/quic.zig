@@ -25,8 +25,6 @@ const Status = @import("../../status.zig").Status;
 
 pub fn Engine(comptime limits: quic_io.SizingLimits) type {
     return struct {
-        const Self = @This();
-
         pub const Endpoint = quic_io.Endpoint(quic_io.Sizing(limits));
 
         /// The field sections and frames the session buffers for one HEADERS
@@ -155,6 +153,7 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                 allocator.free(self.scalar_bytes);
                 allocator.free(self.field_bytes);
                 allocator.free(self.items);
+                self.* = undefined;
             }
         };
 

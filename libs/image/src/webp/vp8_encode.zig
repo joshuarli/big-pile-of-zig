@@ -1430,7 +1430,7 @@ fn load(data: []const u8, at: *usize, has_data: bool, first: u5, lv: *[16]i16) i
             v.* = @as(i7, @bitCast(@as(u7, @truncate(b))));
             i += 1;
         } else {
-            const u: u15 = @intCast(@as(u16, b & 0x7f) << 8 | data[i + 1]);
+            const u: u15 = @intCast((@as(u16, b & 0x7f) << 8) | data[i + 1]);
             v.* = @as(i15, @bitCast(u));
             i += 2;
         }
@@ -1553,7 +1553,7 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
     if (first_len >= 1 << 19) return error.ImageTooLarge;
 
     const vp8_len = 10 + first_len + parts.tokens_len;
-    const alpha_len: u64 = if (!has_alpha) 0 else 1 + (compressed orelse @as(u64, src.width) * src.height);
+    const alpha_len: u64 = if (!has_alpha) 0 else 1 + (compressed orelse (@as(u64, src.width) * src.height));
     const extended = has_alpha or options.icc != null or options.exif != null or options.xmp != null;
     var riff_len: u64 = 4 + chunkLen(vp8_len);
     if (extended) {

@@ -31,7 +31,7 @@ pub const TimeInfo = struct {
 };
 
 fn validate(name: []const u8) LocaleError!void {
-    if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null) return error.InvalidName;
+    if (name.len == 0 or std.mem.findScalar(u8, name, 0) != null) return error.InvalidName;
 }
 
 fn open(alloc: std.mem.Allocator, name: []const u8, mask: c_int) LocaleError!c.locale_t {

@@ -151,7 +151,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     var url_buffer: [128]u8 = undefined;
-    const url_text = try std.fmt.bufPrint(&url_buffer, "https://{s}:{d}/gate", .{ host_name, address.getPort() });
+    const url_text = try std.mem.print(&url_buffer, "https://{s}:{d}/gate", .{ host_name, address.getPort() });
     var url = try http.client.Url.parse(allocator, url_text);
     defer url.deinit(allocator);
 
