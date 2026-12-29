@@ -1,0 +1,630 @@
+{
+  "schema": "zxsh.relpath-diagnostics-focused.v1",
+  "scope": "Two checker diagnostic/contract repairs only; no general Any or Result weakening, broad matrix, canonical reference edit, release, or full ticket closure.",
+  "prior": {
+    "source": "5e388d7258985899b06b1edd004cc6610575ecc3",
+    "evidence": "c82af2008e17cb55f386e9540910295f32c06274",
+    "path": "docs/evidence/zxsh-relpath-focused-qualified.json",
+    "reporter_failure_retained": true
+  },
+  "current": {
+    "source": "c693c4c1e1bf1c38e309a770c86b6f12ff379cc7",
+    "tree": "47b25e5df4735a67e24718a76915dbeeaf074375",
+    "run": 52451231530,
+    "driver": "e50555e888e5d1379f62ceec5701db8eadd73270",
+    "product_artifact": 18116655938,
+    "result_artifact": 18116321787,
+    "workflow_conclusion": "success",
+    "scope": "Actual paired 72 of72 and type leaf1/1; unchanged native upstream Rust16/16, candidate15/16, one explicit sole dynamic-result residual. The driver records raw native test exit1 honestly and asserts the exact sole previously known residual identity and diagnostic. No promotion or complete native-gate claim."
+  },
+  "source_delta": {
+    "checker_blob": "580f592a825524a534a1ba186b2fe641f71113c6",
+    "selection_blob": "bd01b826031ac4c203d56f2998d6f43d21f04ef5",
+    "old_rows_preserved": 6525,
+    "five_exact_rows_added": true,
+    "scope": "Existing overlap-pair rule recognizes RelPath/Path in either order and exact Path→RelPath mismatch now carries the existing reference validation note. Wrong types remain rejected; list invariance and disjoint union unchanged. No runtime changes."
+  },
+  "independent": {
+    "source": "c693c4c1e1bf1c38e309a770c86b6f12ff379cc7",
+    "tree": "47b25e5df4735a67e24718a76915dbeeaf074375",
+    "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "actual_product_sha256": "4c78cf451d2eddcd45c50da28344fb5eb8b776c9fb5925ac35a7eebf89efeac3",
+    "actual_result_sha256": "b9b339ae616fa2d88ed49f3682190276b905fce37f643445bc3d29b8e6018193",
+    "focused_tar_sha256": "35ea479db8b1c18484bca5c66cca4f44decffad85e46028ba819a7fde5a89b1c",
+    "product_hashes": {
+      "zxsh": "e1d281e0c86a1ffff482d92569e6f8a18a3e678b4eb6c1f35d335733d996f41c",
+      "zxsht": "95ddaeec8ffdc46e5512268f691968b3980c89ae450a22f836bb629ddd2799ca",
+      "xsh-test-helper": "c3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83"
+    },
+    "prior_unchanged": 6525,
+    "total_selection": 6530,
+    "paired_count": 72,
+    "paired_counts": {
+      "match": 72
+    },
+    "paired_cases": {
+      "local/bpoz301-relpath-boundaries/rel-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-ext/frames": "match",
+      "local/bpoz301-relpath-boundaries/path-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext": "match",
+      "local/bpoz301-relpath-boundaries/path-with-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-guarded-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort/frames": "match",
+      "local/bpoz301-relpath-boundaries/path-sort": "match",
+      "local/bpoz301-relpath-boundaries/rel-union": "match",
+      "local/bpoz301-relpath-boundaries/path-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-set-sort": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-retains": "match",
+      "local/bpoz301-relpath-boundaries/rel-direct-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-map-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-nested-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-identity": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-inverse": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-int-list-invariant": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-bounded-list": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-key-record": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-invalid": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-invalid/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-named": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-noext": "match",
+      "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple": "match",
+      "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple/frames": "match",
+      "local/bpoz301-relpath-boundaries/path-guarded-with-ext-simple": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-source-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-type-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-type-test/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-map-union-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-bounded-list-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-union/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-union-inverse": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-source-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-record": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-record/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-optional-refusal": "match",
+      "local/bpoz301-relpath-boundaries/path-sort-record-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-guard-present": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-guard-null": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-parent": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-parent/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-normalize": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-normalize/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-type": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-display": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-if-let": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-field-projection": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-field-projection/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-no-validation": "match",
+      "local/bpoz301-relpath-boundaries/rel-normalize-proof-false": "match",
+      "local/bpoz301-relpath-boundaries/rel-normalize-proof-false/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-index-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-map-index-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-proc-narrow": "match",
+      "local/bpoz301-relpath-boundaries/rel-proc-narrow/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-nested-field-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-nested-field-test/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-combined-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-field-combined-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-any-test": "match",
+      "local/bpoz301-relpath-diagnostics/diag-overlap-relative-first": "match",
+      "local/bpoz301-relpath-diagnostics/diag-overlap-path-first": "match",
+      "local/bpoz301-relpath-diagnostics/diag-path-needs-validation": "match",
+      "local/bpoz301-relpath-diagnostics/diag-list-invariance": "match",
+      "local/bpoz301-relpath-diagnostics/diag-nonoverlap": "match"
+    },
+    "paired_regressions": [],
+    "paired_repaired": [
+      "local/bpoz301-relpath-diagnostics/diag-overlap-path-first",
+      "local/bpoz301-relpath-diagnostics/diag-overlap-relative-first",
+      "local/bpoz301-relpath-diagnostics/diag-path-needs-validation"
+    ],
+    "statuses": {
+      "type-leaf": "0",
+      "selection": "0",
+      "rust-original-check": "0",
+      "rust-original-test": "0",
+      "rust-original-events": "0",
+      "zig-original-check": "0",
+      "zig-original-test": "1",
+      "zig-original-events": "0"
+    },
+    "original_native": {
+      "rust": {
+        "counts": {
+          "passed": 16
+        },
+        "outcomes": {
+          "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary": "passed"
+        },
+        "missing": [],
+        "case_events": [
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected",
+            "duration_ns": 4649602,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter",
+            "duration_ns": 5657610,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path",
+            "duration_ns": 739041,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths",
+            "duration_ns": 454957,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected",
+            "duration_ns": 3758839,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected",
+            "duration_ns": 3454949,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path",
+            "duration_ns": 2322074,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee",
+            "duration_ns": 428493,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written",
+            "duration_ns": 393178,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked",
+            "duration_ns": 4126919,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths",
+            "duration_ns": 5139464,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails",
+            "duration_ns": 456049,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths",
+            "duration_ns": 4123216,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths",
+            "duration_ns": 459250,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path",
+            "duration_ns": 3337096,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          },
+          {
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary",
+            "duration_ns": 1135249,
+            "event": "case_finished",
+            "outcome": "passed",
+            "reason": null,
+            "run_id": "1710-1798520190824647195",
+            "schema": 1
+          }
+        ],
+        "stdout_sha256": "7ed3e65f2d7a0b7ef7a1d0b1d596fea8f25b78fc77a503a564322554e5316245",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "ca02995eca09b8a9eb0420b2da1fb6b63e036318c7ff793793a97f49039f88a6"
+      },
+      "zig": {
+        "counts": {
+          "passed": 15,
+          "failed": 1
+        },
+        "outcomes": {
+          "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths": "failed",
+          "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary": "passed"
+        },
+        "missing": [],
+        "case_events": [
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected",
+            "outcome": "passed",
+            "duration_ns": 20129302,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter",
+            "outcome": "passed",
+            "duration_ns": 20145355,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path",
+            "outcome": "passed",
+            "duration_ns": 20135071,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths",
+            "outcome": "passed",
+            "duration_ns": 20167490,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected",
+            "outcome": "passed",
+            "duration_ns": 20146888,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected",
+            "outcome": "passed",
+            "duration_ns": 20151647,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path",
+            "outcome": "passed",
+            "duration_ns": 20216190,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee",
+            "outcome": "passed",
+            "duration_ns": 20197665,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written",
+            "outcome": "passed",
+            "duration_ns": 20256426,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked",
+            "outcome": "passed",
+            "duration_ns": 20189365,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths",
+            "outcome": "failed",
+            "duration_ns": 20159561,
+            "reason": {
+              "kind": "test_failure",
+              "detail": "err[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  /srv/bpoz-q/focused-scratch/zig/test/xsh-test-1806-1798520191027539641-10-test_stream_and_dynamic_call_read_rel_paths_as_paths/script.xsh-1:19:7\n  match dynamic.call(rels) {\n        ^^^^^^^^^^^^^^^^^^ unsupported\n"
+            }
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails",
+            "outcome": "passed",
+            "duration_ns": 20239187,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths",
+            "outcome": "passed",
+            "duration_ns": 20159335,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths",
+            "outcome": "passed",
+            "duration_ns": 20146775,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path",
+            "outcome": "passed",
+            "duration_ns": 20135181,
+            "reason": null
+          },
+          {
+            "schema": 1,
+            "run_id": "1806-1798520191027539641",
+            "event": "case_finished",
+            "case_id": "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary",
+            "outcome": "passed",
+            "duration_ns": 20174114,
+            "reason": null
+          }
+        ],
+        "stdout_sha256": "7ff3e12df2c609b029339ef3d1788bedf2c5a24284a4290a3e69d26e5cb0bc0d",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "be442e7babef2444a470d27e9aed073fb4230d5ef8959e1d40b454c963037de8"
+      }
+    },
+    "original_candidate_failures": [
+      "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths"
+    ],
+    "known_remaining_dynamic_id": "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths",
+    "type_leaf_output": "1/1 types.test.validated base representations enter unions without narrowing authority...OK\nAll 1 tests passed.\n"
+  },
+  "raw_receipt_sha256": {
+    "diagnostics-independent-result.json": "0d75bcde79469487562f505084ca59568d542cffdc2415961797249a60177e29",
+    "dynamic-result-hold.json": "1ed4fdf1e098374e774335d2f8f667a453bd1c58c0ad492880cfc9eb86c65aff"
+  },
+  "remaining_dynamic_result": {
+    "issue_scope": "BPOZ287/289 related cross-cutting dynamic Result representation task, not a reason to hold unrelated focused diagnostics.",
+    "why_held": "dynamicPureCall returns erased Any; statement checkResultMatchSubject has no authenticated erased Result path. Existing scalar erased-result route still refuses original error.require(Error) because ordinary failure values are opaque schema references, and checker/IR verifier reject these direct schema targets. Do not convert all erased values to Result[Any,Error] or treat error.require(Error) as identity: typed String Err must remain String and checked require(Error) must reject it. Plain successful non-Result Any triggers match-no-arm, not Ok wrapping.",
+    "oracle_probes": {
+      "candidate_sha256": "1d7fddc4a879745401c863e13f0a00dcbc8d14db1d00eaa5cee2fd161bbad6ac",
+      "reference_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "candidate_source": "5e388d7258985899b06b1edd004cc6610575ecc3",
+      "cases": {
+        "plain": {
+          "sha256": "4df905ffef403a2f6b699b44a3b2dcf44fca5e6a8759a8b2c8f22bc51dd78f77",
+          "source": "pure ordinary() -> Int {\n  5\n}\nlet dynamic: Pure = ordinary\nmatch dynamic.call() {\n  Ok(value) => print \"ok\"\n  Err(error) => print \"err\"\n}\nprint \"after\"\n",
+          "observations": {
+            "rust": {
+              "exit": 3,
+              "stdout": "",
+              "stderr": "err[runtime.error]: match did not match any arm\n  plain.xsh:5:1\n  match dynamic.call() {\n  ^^^^^^^^^^^^^^^^^^^^^^\nerr: match-no-arm: match did not match any arm\nexecutable: <reference>/xsh\nat plain.xsh:5:1-8:2\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "ff2749bec52dc850ed10a59753cb69b4bfcfa310de13029c023377311b1acad9"
+            },
+            "zig": {
+              "exit": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  plain.xsh:5:7\n  match dynamic.call() {\n        ^^^^^^^^^^^^^^ unsupported\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "95ac9e6b0c11909f3c6fbbeaf6378256b2dcb9671fe88927801926934e39dfb7"
+            }
+          }
+        },
+        "value": {
+          "sha256": "8415110dccebf0693a0349c9faed0ad39586ecae1b7d658e626f707f0ef3072c",
+          "source": "pure worked() -> Result[Int] {\n  Ok(11)\n}\nlet dynamic: Pure = worked\nmatch dynamic.call() {\n  Ok(value) => print ${value.require(Int)?}\n  Err(error) => print \"err\"\n}\nprint \"after\"\n",
+          "observations": {
+            "rust": {
+              "exit": 0,
+              "stdout": "11\nafter\n",
+              "stderr": "",
+              "stdout_sha256": "7cf85e4ac0e9b14af98e66006b95b37a163056877e44059390d303dca616a047",
+              "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "zig": {
+              "exit": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  value.xsh:5:7\n  match dynamic.call() {\n        ^^^^^^^^^^^^^^ unsupported\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "7e39e3a7e6b08e1f6595fe2564f32e985c3df9cd2ab44e202b3f7afa8d193076"
+            }
+          }
+        },
+        "scalar-existing": {
+          "sha256": "ff79a4ff4f986947446fdca0651942e1a2d15cf1319ec212ad0bdc456335a598",
+          "source": "pure size(paths: List[Path]) -> Result[Int] {\n  Ok(paths.len())\n}\nlet rels: List[RelPath] = [\"a\", \"b\"]\nlet dynamic: Pure = size\nmatch dynamic.call(rels) {\n  Ok(value) => print ${value.require(Int)?}\n  Err(error) => Err(error.require(Error)?)?\n  else => print \"no result\"\n}\n",
+          "observations": {
+            "rust": {
+              "exit": 0,
+              "stdout": "2\n",
+              "stderr": "",
+              "stdout_sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+              "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "zig": {
+              "exit": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: a schema containing callable values is not supported by zxsh yet\n  scalar-existing.xsh:8:21\n    Err(error) => Err(error.require(Error)?)?\n                      ^^^^^^^^^^^^^^^^^^^^ unsupported\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "73588719046a0f3ff75487d0843480a7846251765dc778a9e51c5507f35dcf7e"
+            }
+          }
+        },
+        "broad-err": {
+          "sha256": "a03e48ef64387291a55af8acb1a4718a1ed98fab99bce9eb09410ec7cae01e06",
+          "source": "pure failing() -> Result[Unit] {\n  error.fail(\"boom\")\n}\nlet dynamic: Pure = failing\nmatch dynamic.call() {\n  Ok(value) => print \"ok\"\n  Err(error) => print ${error.require(Error)?.message}\n}\nprint \"after\"\n",
+          "observations": {
+            "rust": {
+              "exit": 0,
+              "stdout": "boom\nafter\n",
+              "stderr": "",
+              "stdout_sha256": "cfc88eaa01f10ae13b471beee202f0026e1c483a36aa8fa0842daedce81454e4",
+              "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "zig": {
+              "exit": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  broad-err.xsh:5:7\n  match dynamic.call() {\n        ^^^^^^^^^^^^^^ unsupported\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "7e53d99d2e78302b67115d882563c7589d88fb7f71bfcd5a484f137efcbd0339"
+            }
+          }
+        },
+        "typed-err": {
+          "sha256": "efe4ae22541111aaa67b47ae019ff87842b747c270622a96dd1da714096052e4",
+          "source": "pure failing() -> Result[Int, Str] {\n  Err(\"boom\")\n}\nlet dynamic: Pure = failing\nmatch dynamic.call() {\n  Ok(value) => print \"ok\"\n  Err(error) => print ${error.require(Error)?.message}\n}\nprint \"after\"\n",
+          "observations": {
+            "rust": {
+              "exit": 3,
+              "stdout": "",
+              "stderr": "err: schema: schema check failed at $: expected Error, found Str\nexecutable: <reference>/xsh\nat typed-err.xsh:7:25-7:45\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "5427e6a930da21826828518ec7356c2dffe8a755c0ae823388a80e35cd9ac5ff"
+            },
+            "zig": {
+              "exit": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  typed-err.xsh:5:7\n  match dynamic.call() {\n        ^^^^^^^^^^^^^^ unsupported\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "22535e186ad92dd313e8c04561e746ed688bc189ad5f6ed2edc14535b51a2102"
+            }
+          }
+        },
+        "typed-err-retains": {
+          "sha256": "9eeac8e241bcc1dca14fd23a3dbea3e93fc865857d8b2c1a0681dc3aba3d3fc5",
+          "source": "pure failing() -> Result[Int, Str] {\n  Err(\"boom\")\n}\nlet dynamic: Pure = failing\nmatch dynamic.call() {\n  Ok(value) => print \"ok\"\n  Err(error) => print ${error.require(Str)?}\n}\nprint \"after\"\n",
+          "observations": {
+            "rust": {
+              "exit": 0,
+              "stdout": "boom\nafter\n",
+              "stderr": "",
+              "stdout_sha256": "cfc88eaa01f10ae13b471beee202f0026e1c483a36aa8fa0842daedce81454e4",
+              "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "zig": {
+              "exit": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  typed-err-retains.xsh:5:7\n  match dynamic.call() {\n        ^^^^^^^^^^^^^^ unsupported\n",
+              "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "stderr_sha256": "408544047e75fbcfec85fae08840b5d2c410200f09cefd1c944aa6aec71533a5"
+            }
+          }
+        }
+      }
+    },
+    "next_acceptance": "Preserve arbitrary typed failure identity through the erased call ABI; positive broad Error require result and typed Str require result; negative typed Str→Error schema refusal and plain non-Result match failure; prove both interpreter and forced-frame path with unchanged original upstream test. Do not reopen the qualified ordinary RelPath representation or change the verifier to admit unauthenticated error values."
+  },
+  "status": "Focused qualified, held for canonical reference integration and unrelated dynamic Result follow-up. All work pushed; no broad qualification or closure claim."
+}
