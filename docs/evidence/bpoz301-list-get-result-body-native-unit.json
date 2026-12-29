@@ -1,0 +1,270 @@
+{
+  "schema": 1,
+  "candidate_source": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec",
+  "candidate_tree": "7bc6c1f2cba347b85aec7fba72373827fedf13a1",
+  "workflow_commit": "b36dcea0920656559a7724aed6469cca4c41e429",
+  "run_id": 52580209194,
+  "job_id": 162694874703,
+  "raw_job_conclusion": "failure",
+  "raw_unit_status": "not-admitted",
+  "artifact_id": 18167909745,
+  "artifact_sha256": "04dbad44909f7f4bd167a468cd95267f6c5e0b4e42784961df5b9e8d544ac905",
+  "artifact_zip_bytes": 5725,
+  "artifact_zip_base64": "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",
+  "artifact_members_sha256": {
+    "argv.txt": "c8726fc44d6ce2508108f1cb5bbc3fc1679e3ece8a039160743fbde650750612",
+    "build.log": "5409f7fead68bbe249673ddadf1c24b75b46af032088891d1be6fbe52a32d64f",
+    "build.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "host.txt": "40069186c4413e48fefbaaa80b86d3e642390a15ec41f6cbd52426672f6806ed",
+    "preflight.log": "a710c5df8bff644c37328c5deb44818f050aaab65becfb82eb67b61adf6b985e",
+    "preflight.status": "46248efe0c13761a8c29bd00dad0d0b08c071ec39952a7038a2c620e0352e8cc",
+    "selected-tests.txt": "cf8e41445be68797f1099dfa82f659ad732a2175e439dca54d39feab78f8fcef",
+    "source.actual": "d31a79264236d65042053165ef3b4c03cbab5cf1af8bc7e229aef4c3d1963fcf",
+    "source.expected": "d31a79264236d65042053165ef3b4c03cbab5cf1af8bc7e229aef4c3d1963fcf",
+    "source.sha256": "c9fa8718b81a2f4c507f8da6e8233d920d0e0169cc24b488f16c54e53baccc01",
+    "tee.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "tree.actual": "8871031209c7bc203da0c1c4d3bb796a93332f758838fbe323851721aa9688a2",
+    "tree.expected": "8871031209c7bc203da0c1c4d3bb796a93332f758838fbe323851721aa9688a2",
+    "unit.status": "bb6c232f2eb835e2d8c1c8012b8ea495f8ffbd4929e665bf6449b89931430c42",
+    "zig.version": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+  },
+  "independent_source_sha256": {
+    "zig": "abfe081deb6c3c29e3e558e2fbf76426c39282cf9f55e76113f47b4797a28044",
+    "toolchain/SHA256SUMS": "e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454",
+    "apps/zxsh/build.zig": "bcb313d231c2f45f8f3b1fbcea057df2193c0b7b62549a0018d8a35262ec026f",
+    "apps/zxsh/src/tests.zig": "56e27f33e296634e15c8d5a9449cf0c3c7bc22f487b0cc76b3947317444d60a8",
+    "apps/zxsh/src/eval.zig": "6d95c81d578b936f0f3b50355d86a0531f9b6f49b71135086081156a2c24c7ee",
+    "apps/zxsh/src/ir.zig": "a2d3b0e62fc9b3ce2aa2ab7cc8af5ccafb074dfd365c0556ed51fcbc79df9eed",
+    "apps/zxsh/src/lower.zig": "a9940c42f80e813b47d9ecce4475f22c20e8725d26e5b82defc44331fe8bf3d5",
+    "apps/zxsh/src/verify.zig": "1ce6fdd87dc6df805b81abf9363d8769cdfa47bd4a96d57a92fd2ae267714922"
+  },
+  "compiler_archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+  "compiler_payload_sha256": "aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051",
+  "native_actual": {
+    "host": "Linux 7.0.0-1021-aws x86_64",
+    "zig": "0.17.1",
+    "build_status": 0,
+    "tee_status": 0,
+    "steps": "16/16",
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "graph": "one actual filtered test executable; no shipping exe",
+    "summary": "Build Summary: 16/16 steps succeeded; 4/4 tests passed",
+    "compiler_filters": [
+      "fused list get preserves ordinary Result observers",
+      "fused Result body list get mode is explicitly verified"
+    ]
+  },
+  "selection_inference": {
+    "named_source_declarations": [
+      "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec:apps/zxsh/src/tests.zig:33921:test \"fused list get preserves ordinary Result observers\" {",
+      "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec:apps/zxsh/src/tests.zig:34019:test \"fused Result body list get mode is explicitly verified\" {"
+    ],
+    "anonymous_source_declarations": [
+      "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec:apps/zxsh/src/tests.zig:2321:test {",
+      "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec:apps/zxsh/src/zxsh.zig:19:test {"
+    ],
+    "expected_names_from_exact_pinned_semantics": [
+      "tests.test_0",
+      "tests.test.fused list get preserves ordinary Result observers",
+      "tests.test.fused Result body list get mode is explicitly verified",
+      "zxsh.test_0"
+    ],
+    "root_import": "tests.zig imports zxsh.zig; runCounted and prepared invoke zxsh.prepare; zxsh.zig anonymous imports prepared_cache",
+    "root_unnamed_guard": "tests.zig:2321 always includes unnamed tests and refuses if no named test; exact candidate imports existing test dependencies; only two lexical anonymous test declarations in apps/zxsh/src",
+    "raw_per_test_name_log_retained": false,
+    "unit_reference_controls": [
+      "body-context-message",
+      "body-error",
+      "body-nested",
+      "body-observed",
+      "body-plain-barrier",
+      "body-pure-observed",
+      "body-success",
+      "body-try",
+      "body-typed-control",
+      "list-body-repropagate",
+      "parse-body-observed",
+      "parse-body-repropagate"
+    ],
+    "mode_guards": [
+      "body d=1",
+      "default d=none",
+      "enclosing ordinary/default modes [1,none]",
+      "plain d=none",
+      "invalid mode rejected",
+      "invalid plain owner rejected"
+    ]
+  },
+  "calibration": {
+    "source": {
+      "root.zig": "const std = @import(\"std\");\nconst child = @import(\"child.zig\");\n\ntest {\n    _ = child;\n    for (@import(\"builtin\").test_functions) |entry| {\n        if (std.mem.indexOf(u8, entry.name, \".test.\") != null) break;\n    } else return error.NoMatchingNamedTests;\n}\n\ntest \"oracle named alpha\" {}\ntest \"oracle named beta\" {}\ntest \"unexpected root named\" { return error.MustNotRun; }\n",
+      "child.zig": "test {}\ntest \"unexpected child named\" { return error.MustNotRun; }\n"
+    },
+    "compiler_version": "0.17.1",
+    "target": "x86_64-linux-musl",
+    "results": {
+      "both": {
+        "status": 0,
+        "log": "1/4 root.test_0...OK\n2/4 root.test.oracle named alpha...OK\n3/4 root.test.oracle named beta...OK\n4/4 child.test_0...OK\nAll 4 tests passed.\n",
+        "raw_log_sha256": "437dc07d82cc2812ebfac2f432bcf9fbd22a0e486b61096021500f160387a9e4"
+      },
+      "one": {
+        "status": 0,
+        "log": "1/3 root.test_0...OK\n2/3 root.test.oracle named alpha...OK\n3/3 child.test_0...OK\nAll 3 tests passed.\n",
+        "raw_log_sha256": "699d3edc6582deec036163d809e4115c244dee7383cdedb1ed9762c36ce562f3"
+      },
+      "none": {
+        "status": 1,
+        "log": "1/2 root.test_0...FAIL (NoMatchingNamedTests)\nroot.zig:8:12: 0x12705b8 in test_0 (root.zig)\n    } else return error.NoMatchingNamedTests;\n           ^\n2/2 child.test_0...OK\n1 passed; 0 skipped; 1 failed.\nerror: the following test command failed with exit code 1:\nlocal/o/3f63c5eeb1f5bf66df98e03aa19558d3/test --seed=0x11851c68\n",
+        "raw_log_sha256": "adfeabb56e14ee3e8d770ddcd825dfba2bcc859fe986d1d10c2677c709fb99ad"
+      }
+    },
+    "note": "Independent two-file fixture, not candidate rebuild; names directly printed by standalone Zig runner. Same pin and two OR filters plus unnamed declarations; absent-name guard fails."
+  },
+  "admission": {
+    "decision": "source-bound named unit admission (inferred selection; raw CI remains red)",
+    "positives": 1,
+    "negative_controls": [
+      {
+        "case": "changed-source",
+        "rejected": true,
+        "reason": "exact source"
+      },
+      {
+        "case": "changed-tree",
+        "rejected": true,
+        "reason": "exact tree"
+      },
+      {
+        "case": "changed-file-digest",
+        "rejected": true,
+        "reason": "actual source file digests"
+      },
+      {
+        "case": "changed-compiler-version",
+        "rejected": true,
+        "reason": "exact compiler version"
+      },
+      {
+        "case": "changed-compiler-actual-argv",
+        "rejected": true,
+        "reason": "exact compiler archive in actual argv"
+      },
+      {
+        "case": "missing-archive-preflight",
+        "rejected": true,
+        "reason": "authenticated preflight"
+      },
+      {
+        "case": "missing-required-name",
+        "rejected": true,
+        "reason": "required names unique and exact"
+      },
+      {
+        "case": "duplicate-required-name",
+        "rejected": true,
+        "reason": "required names unique and exact"
+      },
+      {
+        "case": "missing-actual-filter",
+        "rejected": true,
+        "reason": "exact actual compiler filters"
+      },
+      {
+        "case": "duplicate-actual-filter",
+        "rejected": true,
+        "reason": "exact actual compiler filters"
+      },
+      {
+        "case": "unexpected-actual-filter",
+        "rejected": true,
+        "reason": "exact actual compiler filters"
+      },
+      {
+        "case": "missing-named-source-declaration",
+        "rejected": true,
+        "reason": "exact source named declaration inventory"
+      },
+      {
+        "case": "duplicate-named-source-declaration",
+        "rejected": true,
+        "reason": "exact source named declaration inventory"
+      },
+      {
+        "case": "unexpected-anonymous-source-declaration",
+        "rejected": true,
+        "reason": "exact source anonymous inventory"
+      },
+      {
+        "case": "absent-anonymous-source-declaration",
+        "rejected": true,
+        "reason": "exact source anonymous inventory"
+      },
+      {
+        "case": "unproven-import",
+        "rejected": true,
+        "reason": "actual import reachability and compiler control"
+      },
+      {
+        "case": "unproven-compiler-behavior",
+        "rejected": true,
+        "reason": "actual import reachability and compiler control"
+      },
+      {
+        "case": "changed-actual-root",
+        "rejected": true,
+        "reason": "exact native root and mode"
+      },
+      {
+        "case": "missing-native-binary-execution",
+        "rejected": true,
+        "reason": "actual single native test binary invocation"
+      },
+      {
+        "case": "failed-actual-build",
+        "rejected": true,
+        "reason": "actual compile/run exit zero and retained log"
+      },
+      {
+        "case": "failed-log-retention",
+        "rejected": true,
+        "reason": "actual compile/run exit zero and retained log"
+      },
+      {
+        "case": "failed-test-count",
+        "rejected": true,
+        "reason": "exact all-success aggregate; no modified denominator"
+      },
+      {
+        "case": "skipped-test",
+        "rejected": true,
+        "reason": "actual four pass no skip/fail"
+      },
+      {
+        "case": "unexpected-extra-test",
+        "rejected": true,
+        "reason": "exact all-success aggregate; no modified denominator"
+      },
+      {
+        "case": "shipping-prerequisite",
+        "rejected": true,
+        "reason": "no shipping graph"
+      },
+      {
+        "case": "retroactive-workflow-admission",
+        "rejected": true,
+        "reason": "preserve raw workflow admission failure"
+      }
+    ],
+    "negatives_rejected": 26,
+    "gate_changed": false,
+    "rerun": false,
+    "limitations": [
+      "The raw hosted job failed its original mistaken 2/2 aggregate predicate; it stays red.",
+      "The captured Zig build protocol logs show actual binary execution and 4/4 aggregate, not per-test names. The exact named set is derived from unique source inventory, actual filter argv, exact two anonymous declarations, import reachability and pinned standalone filter behavior.",
+      "No shipping binary, cross-architecture, full-suite, performance, imported product replay or default diagnostic closure is claimed."
+    ]
+  }
+}

@@ -2,8 +2,11 @@
 
 Scope: BPOZ-301 semantic closure, from exact convergence revision
 6004364f498fcf6badcc3744778751944e47bbf5 (tree bcc5016a0c6bcd3673d0d98bfb4f53ae90160354).
-This is not a qualification or closure receipt. The source candidate has not
-been compiled; promotion requires independent native qualification.
+This is not shipping qualification or closure. The source candidate subsequently
+passed a bounded native in-process unit build; the original workflow admission
+remains red solely because it demanded 2/2 tests despite Zig's two anonymous
+tests. See bpoz301-list-get-result-body-native-unit.json for the independent
+source-bound artifact admission, raw receipt ZIP, and compiler controls.
 
 ## Observed divergence and root cause
 
@@ -60,8 +63,11 @@ success, try-catch, nested real frames, plain fatal boundary, unrelated typed
 payload, pure observer, and two existing parse-int controls. The separate
 verifier test covers ordinary/default/plain lowering and mutation refusal.
 The direct imported eager/observed reference controls are also in the JSON
-receipt for independent product replay. No native source-candidate result is
-claimed. The pure-observer direct final600 baseline was not run.
+receipt for independent product replay. The pure-observer direct final600 baseline was not run. The later exact native
+unit build ran the two named filters plus the root and imported anonymous
+tests, with actual 4/4 passes. Raw workflow admission stays red; the separate
+receipt proves selection from the authenticated source inventory, actual
+compiler arguments and pinned filter calibration, not from a per-name log.
 
 The opt-in native unit-only step uses the actual tests.zig root and same
 pinned package imports but no test_paths module. Those two selected tests
@@ -77,9 +83,10 @@ cd apps/zxsh
 ```
 
 The launcher pins Zig 0.17.1 and authenticates the payload via its repository
-SHA256 manifest and payload digest. The driver is intentionally dormant;
-no run or graph admission has been attempted, and no shipping product
-qualification is implied by a future unit-only result.
+SHA256 manifest and payload digest. The driver is opt-in. The one hosted native unit run compiled and executed
+the selected test root without any shipping executable prerequisites. Its
+predeclared aggregate count predicate failed, retained unmodified in the
+raw receipt. No shipping product qualification follows from this result.
 
 ## Independent default-provenance hold
 
