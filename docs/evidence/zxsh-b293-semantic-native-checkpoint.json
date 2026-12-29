@@ -772,11 +772,12 @@
         }
       },
       "raw_comparator_unchanged": true,
-      "future_binding": "Future corrected graph's actual immutable artifact, source/tree and triplet must be independently admitted by the existing product verifier and new manifest. Exact approved fixture source hash and raw stderr hashes must match; separate policy receipt retains raw rc1, never masks other gates. Production comparator and strict native partition require unchanged."
+      "future_binding": "Future corrected graph's actual immutable artifact, source/tree and triplet must be independently admitted by the existing product verifier and new manifest. Exact approved fixture source hash and raw stderr hashes must match; separate policy receipt retains raw rc1, never masks other gates. Production comparator and strict native partition require unchanged.",
+      "root_review": "Root reviewed and approved retaining this exact proof-only delta for eventual corrected-product artifact binding. No separate sweep trigger or activation."
     }
   },
   "final_raw_qualification": {
-    "state": "both runners admitted; complete native comparisons in progress; no acceptance",
+    "state": "Both protected inventories verified; second complete exact raw report verified; first remaining gates pending. No promotion.",
     "driver_revision": "e837efd67495b41efd9a959725db3af5b990e16c",
     "driver_tree": "622aede41cb78ace137396a5e7a080c00179697c",
     "trigger": "proof/zxsh-b293-final-qualify",
@@ -1618,6 +1619,67 @@
         }
       },
       "read_only_native_ratchet": "zxsh-parity: ratchet: 17774 ids in the baseline, 0 lost, 157 new\n{\"result\": \"new\", \"before_after_sha256\": \"8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f\", \"paths\": 1338, \"matched\": 17931, \"no_write\": true}\n"
+    },
+    "second_full": {
+      "archive": 18164531964,
+      "zip_sha256": "68aaacd8333ab7024928b084ec30f19357a9562b4136bb913ce5f0923e8948f9",
+      "tar_sha256": "ae398b7a4da82d1971bb697a72db7777e88c0efb9808f5e51b7f61cd2bd6f7b0",
+      "members": 3871,
+      "gates": {
+        "artifact-admission": 0,
+        "native": 1,
+        "frontier": 1,
+        "workflow-lint": 0,
+        "buildlib": 0,
+        "repomod": 0
+      },
+      "records": {
+        "frontier": {
+          "id": "20261229T162232Z-frontier-265262",
+          "sha256": "b64a9a83d884f3f29a962c0bcaf2a81dc3e9b37206dc80451e1cdaae7a2dbc4c",
+          "counts": {
+            "files": 1338,
+            "gaps": 550,
+            "failed_tests": 902
+          },
+          "stable_failure_kind_sha256": "6f5c813ecff20bc481d31dffb32561ad76b20a0b70d1d3cc2a856a0c13ce5e68"
+        },
+        "native": {
+          "id": "20261229T155536Z-native-55",
+          "sha256": "31abccd3ff5450743b3773f097b6bdac9bd61f56760eff963c5c929745d130da",
+          "counts": {
+            "files": 1338,
+            "tests": 18939,
+            "passed": 17577,
+            "skipped": 354,
+            "unsupported": 934,
+            "differ": 69,
+            "rejected": 0,
+            "missing": 0,
+            "extra": 0,
+            "spurious": 4,
+            "needs_environment": 1,
+            "upstream_race": 0,
+            "not_ratcheted": 0,
+            "slow_in_reference": 0,
+            "ratchet": "new"
+          }
+        }
+      },
+      "frontier": {
+        "check_clean": 1317,
+        "baseline_check_clean": 1307,
+        "gaps": 550,
+        "baseline_gaps": 583,
+        "files_fewer": 19,
+        "files_more": 0,
+        "no_crash_or_clean_regression": true
+      },
+      "consumers": {
+        "buildlib_native": 579,
+        "buildlib_commands": 10,
+        "repomod": 1396
+      }
     }
   },
   "archived_two_fixture_proposal": {
