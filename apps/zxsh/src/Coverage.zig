@@ -3,6 +3,7 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
+const runner_scratch = @import("runner_scratch.zig");
 const test_select = @import("test_select.zig");
 const coverage_report = @import("coverage_report.zig");
 const child_run = @import("coverage_child_run.zig");
@@ -321,10 +322,11 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
     return file;
 }
 
-pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer) !void {
+pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, outer: ?runner_scratch.Context, own: ?runner_scratch.Context) !void {
     self.root = std.process.currentPathAlloc(io, self.arena) catch return error.UnsupportedCoverage;
     var discovery = try Discovery.init(self.arena, io, err);
-    const paths = try discovery.scripts(&.{}, .scripts);
+    const scope: ?runner_scratch.Context = if (outer) |context| if (context.descendant(self.root) != null) context else own else own;
+    const paths = try discovery.coverageScripts(scope);
     var configs = discovery.configs.valueIterator();
     while (configs.next()) |doc| if (doc.*) |config| {
         if (config.section("coverage") != null) return error.UnsupportedCoverage;

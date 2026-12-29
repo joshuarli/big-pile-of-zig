@@ -16,6 +16,9 @@ const zio = @import("zio");
 const cli = @import("cli.zig");
 const handler_tools = @import("handler_tools.zig");
 const process = @import("process");
+const rootfs = @import("rootfs");
+const walk = @import("walk").xsh;
+const runner_scratch = @import("runner_scratch.zig");
 const test_select = @import("test_select.zig");
 const Coverage = @import("Coverage.zig");
 const test_identity = @import("test_identity.zig");
@@ -70,28 +73,9 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.process.exit(@intCast(128 + @backingInt(signal)));
 }
 
-pub const TestOption = enum { stop_on_refusal, keep_temp, fail_fast, nocapture, progress, events_jsonl, timeout, jobs, exact, exact_id, exact_ids_file, coverage, coverage_json, api, list, list_json, help, unknown, file };
-
-pub fn testOption(arg: []const u8) TestOption {
-    if (std.mem.eql(u8, arg, "--progress")) return .progress;
-    if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
-    if (std.mem.eql(u8, arg, "--keep-temp")) return .keep_temp;
-    if (std.mem.eql(u8, arg, "--fail-fast")) return .fail_fast;
-    if (std.mem.eql(u8, arg, "--nocapture")) return .nocapture;
-    if (std.mem.eql(u8, arg, "--events-jsonl")) return .events_jsonl;
-    if (std.mem.eql(u8, arg, "--timeout")) return .timeout;
-    if (std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "-j")) return .jobs;
-    if (std.mem.eql(u8, arg, "--exact")) return .exact;
-    if (std.mem.eql(u8, arg, "--exact-id")) return .exact_id;
-    if (std.mem.eql(u8, arg, "--exact-ids-file")) return .exact_ids_file;
-    if (std.mem.eql(u8, arg, "--cov")) return .coverage;
-    if (std.mem.eql(u8, arg, "--cov-json")) return .coverage_json;
-    if (std.mem.eql(u8, arg, "--api")) return .api;
-    if (std.mem.eql(u8, arg, "--list")) return .list;
-    if (std.mem.eql(u8, arg, "--list-json")) return .list_json;
-    if (isHelp(arg)) return .help;
-    return if (std.mem.startsWith(u8, arg, "-")) .unknown else .file;
-}
+const test_options = @import("xsht_test_options.zig");
+pub const TestOption = test_options.TestOption;
+pub const testOption = test_options.testOption;
 
 fn notePreparationRefusal(io: std.Io, environ: *const std.process.Environ.Map, reason: []const u8) void {
     const value = environ.get(zxsh.eval.preparation_observation_env) orelse return;
@@ -160,8 +144,27 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     defer out.interface.flush() catch {};
     defer err.interface.flush() catch {};
 
-    const argv = try argv_source.toSlice(arena);
-    if (argv.len >= 2 and std.mem.eql(u8, argv[1], worker_flag)) return testWorker(gpa, arena, io, env, &err.interface, argv[2..]);
+    const raw_argv = try argv_source.toSlice(arena);
+    var inherited_scratch: ?runner_scratch.Context = null;
+    defer if (inherited_scratch) |context| context.close();
+    const argv = if (raw_argv.len >= 2 and std.mem.eql(u8, raw_argv[1], runner_scratch.nested_flag)) blk: {
+        if (!runner_scratch.available or raw_argv.len < 4 or !test_options.coverageInvocation(raw_argv[3..])) return 2;
+        const channel = std.fmt.parseInt(std.c.fd_t, raw_argv[2], 10) catch return 2;
+        if (channel < 3) return 2;
+        defer _ = std.c.close(channel);
+        inherited_scratch = runner_scratch.receive(arena, io, channel, .nested) catch {
+            try err.interface.writeAll("xsht: unauthenticated private scratch context\n");
+            return 2;
+        };
+        const ordinary = try arena.alloc([:0]const u8, raw_argv.len - 2);
+        ordinary[0] = raw_argv[0];
+        @memcpy(ordinary[1..], raw_argv[3..]);
+        break :blk ordinary;
+    } else raw_argv;
+    if (argv.len >= 2 and std.mem.eql(u8, argv[1], worker_flag))
+        return testWorker(gpa, arena, io, env, &err.interface, argv[2..], false);
+    if (argv.len >= 2 and std.mem.eql(u8, argv[1], owned_worker_flag))
+        return testWorker(gpa, arena, io, env, &err.interface, argv[2..], true);
     if (argv.len < 2 or isHelp(argv[1])) {
         try out.interface.writeAll(xsht_reference.help(null).?);
         return 0;
@@ -439,6 +442,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         .env = env,
         .xsh_bin = xsh_bin,
         .temp_base = temp_base,
+        .inherited_scratch = inherited_scratch,
         .test_limit = limit,
         .keep_temp = keep_temp,
         .stop_on_refusal = stop_on_refusal,
@@ -468,8 +472,14 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
     const paths = try selectedTestPaths(run.arena, run.io, paths_in, run.filters, run.exact_filter);
     if (progress) try reportTestPaths(run.err, paths.len);
     if (try prepareProjectTests(run, paths, &files, totals, progress)) |status| return status;
+    const own_scope: ?OwnedRunScope = if (hasRunnableCases(files.items) and runner_scratch.available) try OwnedRunScope.create(run) else null;
+    defer if (own_scope) |scope| scope.finish(run);
+    if (own_scope) |scope| {
+        run.temp_base = scope.context.path;
+        run.scratch = scope.context;
+    }
     if (run.coverage) |collector| {
-        collector.discover(run.io, run.env, run.err) catch |failure| switch (failure) {
+        collector.discover(run.io, run.env, run.err, run.inherited_scratch, run.scratch) catch |failure| switch (failure) {
             error.UnsupportedCoverage => return refuse(run.io, run.env, run.err, Coverage.unsupported),
             error.DiscoveryFailed => return 2,
             else => return failure,
@@ -2186,6 +2196,10 @@ const Run = struct {
     xsh_bin: []const u8,
     /// Where each test's temporary root is made.
     temp_base: []const u8,
+    /// Supervisor-owned current invocation; workers receive its descriptor.
+    scratch: ?runner_scratch.Context = null,
+    /// Authenticated outer invocation, only for this nested discovery.
+    inherited_scratch: ?runner_scratch.Context = null,
     test_limit: ?std.Io.Duration,
     keep_temp: bool,
     stop_on_refusal: bool,
@@ -2235,6 +2249,77 @@ fn halfRoundsUp(millis: i96, tenths: i96) bool {
     return @mod(tenths, 2) == 1;
 }
 
+fn hasRunnableCases(files: []const NativeFile) bool {
+    return for (files) |file| {
+        if (file.selected.len != 0) break true;
+    } else false;
+}
+
+test "empty and rejected native selections need no private scope" {
+    const testing = std.testing;
+    const empty: NativeFile = .{ .path = "missing.xsh", .prepared = .{ .project_error = "unavailable" } };
+    try testing.expect(!hasRunnableCases(&.{}));
+    try testing.expect(!hasRunnableCases(&.{ empty, empty }));
+    var selected = empty;
+    selected.selected = &.{.{ .function = 0, .name = "test_source", .id = "actual.xsh::test_source" }};
+    try testing.expect(hasRunnableCases(&.{ empty, selected }));
+}
+
+/// Own a stable per-run scratch ancestor. No capability is manufactured
+/// from an ambient TMPDIR path; only the exclusive private directory created
+/// here is eligible. An unsafe shared base preserves ordinary test behavior
+/// without granting any discovery exemption.
+const OwnedRunScope = struct {
+    parent: rootfs.Root,
+    scope: walk.PrivateScope,
+    context: runner_scratch.Context,
+
+    fn create(run: Run) !?OwnedRunScope {
+        const base = if (run.temp_base.len == 0) "." else run.temp_base;
+        const canonical = try std.Io.Dir.cwd().realPathFileAlloc(run.io, base, run.arena);
+        const enclosing = if (run.inherited_scratch) |outer|
+            if (std.mem.eql(u8, std.Io.Dir.path.dirname(outer.path) orelse "", canonical)) outer else null
+        else
+            null;
+        // Under the same configured TMPDIR, nest our fresh private scope
+        // inside the retained outer scope rather than create a new sibling
+        // that another concurrent nested discovery could race.
+        const parent_path = if (enclosing) |outer| outer.path else canonical;
+        const parent: rootfs.Root = if (enclosing) |outer| blk: {
+            if (!outer.current(run.arena, run.io)) return error.UntrustedScratch;
+            break :blk .{ .fd = try rootfs.confine.open(outer.fd, ".", .dir, 0, true) };
+        } else try rootfs.Root.open(canonical);
+        errdefer parent.close();
+        const private = walk.PrivateScope.create(run.arena, run.io, parent) catch |failure| switch (failure) {
+            error.UnownedDirectory => {
+                parent.close();
+                return null;
+            },
+            else => return failure,
+        };
+        errdefer private.close(run.arena);
+        const path = try std.fs.path.join(run.arena, &.{ parent_path, private.name });
+        const context = try runner_scratch.Context.fromOwned(run.arena, run.io, path, private.held, private.identity.device, private.identity.inode);
+        return .{ .parent = parent, .scope = private, .context = context };
+    }
+
+    fn finish(self: OwnedRunScope, run: Run) void {
+        defer self.parent.close();
+        defer self.scope.close(run.arena);
+        if (run.keep_temp) return;
+        // All supervised worker retire/join defers have completed. Only
+        // rmdir the still-bound empty ancestor, never recursively erase or
+        // trust a replaced path. A nonempty or stale scope stays visible.
+        _ = self.scope.bind(self.parent, self.scope.name) catch |failure| {
+            std.log.err("cannot retire native scratch {s}: {s}", .{ self.context.path, @errorName(failure) });
+            return;
+        };
+        self.parent.removeDir(run.io, self.scope.name) catch |failure| {
+            std.log.err("cannot retire native scratch {s}: {s}", .{ self.context.path, @errorName(failure) });
+        };
+    }
+};
+
 var next_temp: usize = 0;
 
 /// A fresh, empty temporary root for one test.
@@ -2243,7 +2328,12 @@ fn makeTempRoot(run: Run, test_name: []const u8, number: usize) ![]const u8 {
     while (true) {
         const name = try std.fmt.allocPrint(run.arena, "xsh-test-{d}-{d}-{d}-{s}", .{ std.c.getpid(), run.run_nanos, index, test_name });
         const path = try std.fs.path.join(run.arena, &.{ run.temp_base, name });
-        std.Io.Dir.cwd().createDir(run.io, path, .default_dir) catch |e| switch (e) {
+        const created = if (run.scratch) |context| blk: {
+            if (!context.current(run.arena, run.io)) return error.UntrustedScratch;
+            const parent: rootfs.Root = .{ .fd = context.fd };
+            break :blk parent.mkdir(run.io, name, false, std.Io.File.Permissions.default_dir.toMode());
+        } else std.Io.Dir.cwd().createDir(run.io, path, .default_dir);
+        created catch |e| switch (e) {
             error.PathAlreadyExists => {
                 index = next_temp;
                 next_temp += 1;
@@ -2286,6 +2376,7 @@ const TestThread = struct {
 
 /// Makes `zxsht` a test worker; see `testWorker`.
 const worker_flag = "--zxsht-test-worker";
+const owned_worker_flag = "--zxsht-test-worker-owned-scratch";
 
 const PreparedProgram = @FieldType(zxsh.Prepared, "program");
 
@@ -2678,17 +2769,27 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         const on: c_int = 1;
         if (std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, std.mem.asBytes(&on), @sizeOf(c_int)) != 0) return error.SystemResources;
     };
+    const executable_fd = if (run.scratch) |context| blk: {
+        const path_z = try run.arena.dupeSentinel(u8, run.executable, 0);
+        const fd = runner_scratch.openSameNativeExecutable(path_z) orelse return error.UntrustedScratch;
+        errdefer _ = std.c.close(fd);
+        if (!context.current(run.arena, run.io)) return error.UntrustedScratch;
+        try runner_scratch.send(run.io, pair[0], context);
+        break :blk fd;
+    } else null;
+    defer if (executable_fd) |fd| _ = std.c.close(fd);
     const limit = if (run.test_limit) |duration| try std.fmt.allocPrint(run.arena, "{d}", .{duration.nanoseconds}) else "none";
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(run.arena, &.{
-        run.executable,                                       worker_flag,
-        try std.fmt.allocPrint(run.arena, "{d}", .{pair[1]}), path,
-        limit,                                                if (run.keep_temp) "1" else "0",
-        if (run.stop_on_refusal) "1" else "0",                if (run.nocapture) "1" else "0",
+        run.executable,                                                     if (run.scratch != null) owned_worker_flag else worker_flag,
+        try std.fmt.allocPrint(run.arena, "{d}", .{pair[1]}),               path,
+        limit,                                                              if (run.keep_temp) "1" else "0",
+        if (run.stop_on_refusal) "1" else "0",                              if (run.nocapture) "1" else "0",
         if (run.coverage) |coverage| coverage.sourceHash(path) else "none",
     });
     try argv.appendSlice(run.arena, run.exact_ids);
     slot.child = try process.Child.spawn(run.gpa, run.io, .{
+        .executable_fd = executable_fd,
         .argv = argv.items,
         .environ_map = run.env,
         .stdin = .inherit,
@@ -2831,7 +2932,7 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, 
 /// `zxsht --zxsht-test-worker FD FILE LIMIT KEEP STOP NOCAPTURE SOURCE_HASH [ID...]` prepares FILE
 /// as `zxsht test` does, then runs each test the parent sends on the socket
 /// FD and answers with its result, until the parent closes the socket.
-fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
+fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8, owned: bool) !u8 {
     if (args.len < 7) {
         try err.writeAll(usage);
         return 2;
@@ -2841,6 +2942,8 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         return 2;
     };
     if (std.c.fcntl(channel, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0) return 2;
+    const scratch = if (owned) runner_scratch.receive(arena, io, channel, .worker) catch return 2 else null;
+    defer if (scratch) |context| context.close();
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = interruptNative }, .mask = std.posix.sigemptyset(), .flags = 0 };
     std.posix.sigaction(.INT, &action, null);
     std.posix.sigaction(.TERM, &action, null);
@@ -2860,6 +2963,7 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         .env = env,
         .xsh_bin = try interpreterBeside(arena, io, executable),
         .temp_base = "",
+        .scratch = scratch,
         .test_limit = limit,
         .keep_temp = std.mem.eql(u8, args[3], "1"),
         .stop_on_refusal = std.mem.eql(u8, args[4], "1"),
@@ -2952,6 +3056,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
             .temp_root = temp_root,
             .module_path = module_path,
             .coverage_child = if (child_directory) |directory| .{ .path = child_path.?, .directory = directory } else null,
+            .runner_scratch = run.scratch,
             .stop_on_refusal = run.stop_on_refusal,
             .records = if (run.keep_temp or run.stop_on_refusal) &records else null,
             .deadline = clock.deadline(),

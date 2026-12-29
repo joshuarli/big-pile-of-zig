@@ -2,6 +2,7 @@ const std = @import("std");
 const ini = @import("ini").xsh;
 const rootfs = @import("rootfs");
 const walk = @import("walk").xsh;
+const runner_scratch = @import("runner_scratch.zig");
 const zxsh = @import("zxsh.zig");
 const xsht_reference = @import("xsht_reference.zig");
 const signature_policy = @import("command_signature.zig");
@@ -196,14 +197,19 @@ pub const Discovery = struct {
         }
     }
 
-    fn collect(self: *Discovery, directory: []const u8, purpose: Purpose, files: *std.ArrayList([]const u8)) !void {
+    fn collect(self: *Discovery, directory: []const u8, purpose: Purpose, files: *std.ArrayList([]const u8), scope: ?runner_scratch.Context) !void {
         const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, directory });
         const root = rootfs.Root.open(absolute) catch |failure| {
             try self.err.print("xsht: {s}: {s}\n", .{ directory, @errorName(failure) });
             return error.DiscoveryFailed;
         };
         defer root.close();
-        var walker = try walk.Walker.init(self.arena, self.io, root, directory, .{ .emit = .files, .exts = &.{"xsh"} });
+        const owned_directory: ?walk.OwnedDirectory = if (scope) |context| blk: {
+            const relative = context.descendant(absolute) orelse break :blk null;
+            if (!context.current(self.arena, self.io)) break :blk null;
+            break :blk walk.OwnedDirectory.fromValidatedOwner(root, relative, context.fd) catch null;
+        } else null;
+        var walker = try walk.Walker.init(self.arena, self.io, root, directory, .{ .emit = .files, .exts = &.{"xsh"}, .owned_directory = owned_directory });
         defer walker.deinit(self.arena, self.io);
         while (walker.next(self.arena, self.io) catch |failure| {
             if (failure == error.OutOfMemory) return error.OutOfMemory;
@@ -226,9 +232,20 @@ pub const Discovery = struct {
     }
 
     pub fn scripts(self: *Discovery, paths: []const []const u8, purpose: Purpose) ![]const []const u8 {
+        return self.scriptsWithScope(paths, purpose, null);
+    }
+
+    /// Only default coverage walking may use an authenticated invocation's
+    /// retained strict-descendant scope. Explicit includes and paths use
+    /// normal discovery, even when under that scope.
+    pub fn coverageScripts(self: *Discovery, scope: ?runner_scratch.Context) ![]const []const u8 {
+        return self.scriptsWithScope(&.{}, .scripts, scope);
+    }
+
+    fn scriptsWithScope(self: *Discovery, paths: []const []const u8, purpose: Purpose, scope: ?runner_scratch.Context) ![]const []const u8 {
         var files: std.ArrayList([]const u8) = .empty;
         if (paths.len == 0) {
-            try self.collect(".", purpose, &files);
+            try self.collect(".", purpose, &files, scope);
             if (try self.config(self.cwd)) |doc| {
                 var includes = std.mem.splitScalar(u8, iniText(doc.global("include")) orelse "", '\n');
                 while (includes.next()) |include| {
@@ -242,7 +259,7 @@ pub const Discovery = struct {
                         else => return failure,
                     };
                     if (stat.kind == .directory) {
-                        try self.collect(root, purpose, &files);
+                        try self.collect(root, purpose, &files, null);
                     } else if (std.mem.eql(u8, std.fs.path.extension(root), ".xsh")) {
                         try files.append(self.arena, root);
                     }
@@ -253,7 +270,7 @@ pub const Discovery = struct {
         for (paths) |path| {
             const stat = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch null;
             if (stat != null and stat.?.kind == .directory) {
-                try self.collect(path, purpose, &files);
+                try self.collect(path, purpose, &files, null);
             } else {
                 try files.append(self.arena, path);
             }
@@ -290,7 +307,7 @@ pub const Discovery = struct {
                 else => return failure,
             };
             if (stat.kind == .directory) {
-                try self.collect(root, .scripts, &files);
+                try self.collect(root, .scripts, &files, null);
             } else if (stat.kind == .file and std.mem.eql(u8, std.fs.path.extension(root), ".xsh")) {
                 try files.append(self.arena, root);
             }
@@ -766,4 +783,56 @@ fn matchSegment(pattern: []const u8, segment: []const u8) bool {
     }
     while (p < pattern.len and pattern[p] == '*') : (p += 1) {}
     return p == pattern.len;
+}
+
+test "owned scope skips only default coverage descent and never explicit sources" {
+    if (comptime !runner_scratch.available) return error.SkipZigTest;
+    const testing = std.testing;
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const allocator = memory.allocator();
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    const cwd = try tmp.dir.realPathFileAlloc(io, ".", allocator);
+    const root = try rootfs.Root.open(cwd);
+    defer root.close();
+    const private = try walk.PrivateScope.create(allocator, io, root);
+    defer private.close(allocator);
+    const path = try std.fs.path.join(allocator, &.{ cwd, private.name });
+    const context = try runner_scratch.Context.fromOwned(allocator, io, path, private.held, private.identity.device, private.identity.inode);
+    const inner = try std.fs.path.join(allocator, &.{ path, "inner.xsh" });
+    const lookalike = "xsh-run-00000000000000000000000000000000";
+    try tmp.dir.createDir(io, lookalike, .fromMode(0o700));
+    try tmp.dir.writeFile(io, .{ .sub_path = "ordinary.xsh", .data = "print 1\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = lookalike ++ "/unobserved.xsh", .data = "print 2\n" });
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = inner, .data = "print 3\n" });
+
+    var err: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer err.deinit();
+    var discovery: Discovery = .{ .arena = allocator, .io = io, .err = &err.writer, .cwd = cwd };
+    const defaults = try discovery.coverageScripts(context);
+    try testing.expectEqual(@as(usize, 2), defaults.len);
+    for (defaults) |file| try testing.expect(std.mem.endsWith(u8, file, "ordinary.xsh") or std.mem.endsWith(u8, file, "unobserved.xsh"));
+    // Other commands and an explicit nested root retain the whole inventory.
+    const ordinary = try discovery.scripts(&.{}, .scripts);
+    try testing.expectEqual(@as(usize, 3), ordinary.len);
+    var nested: Discovery = .{ .arena = allocator, .io = io, .err = &err.writer, .cwd = path };
+    const nested_files = try nested.coverageScripts(context);
+    try testing.expectEqual(@as(usize, 1), nested_files.len);
+    try testing.expect(std.mem.endsWith(u8, nested_files[0], "inner.xsh"));
+
+    // Root config remains authoritative even for a file inside the scope.
+    const include = try std.fmt.allocPrint(allocator, "include = {s}\n", .{inner});
+    try tmp.dir.writeFile(io, .{ .sub_path = "xsht-config.ini", .data = include });
+    var explicit: Discovery = .{ .arena = allocator, .io = io, .err = &err.writer, .cwd = cwd };
+    const with_include = try explicit.coverageScripts(context);
+    try testing.expectEqual(@as(usize, 3), with_include.len);
+    try testing.expect(for (with_include) |file| {
+        if (std.mem.eql(u8, file, inner)) break true;
+    } else false);
+    const missing = try std.fmt.allocPrint(allocator, "include = {s}/missing.xsh\n", .{path});
+    try tmp.dir.writeFile(io, .{ .sub_path = "xsht-config.ini", .data = missing });
+    var invalid: Discovery = .{ .arena = allocator, .io = io, .err = &err.writer, .cwd = cwd };
+    try testing.expectError(error.DiscoveryFailed, invalid.coverageScripts(context));
 }

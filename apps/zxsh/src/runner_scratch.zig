@@ -67,10 +67,28 @@ fn procExecutable(path: [:0]const u8) ?Metadata {
 /// No path-string equality shortcut: compare the actual currently executing
 /// native runner with the candidate executable.
 pub fn sameNativeExecutable(path: [:0]const u8) bool {
-    if (comptime !available) return false;
-    const own = procExecutable("/proc/self/exe") orelse return false;
-    const target = procExecutable(path) orelse return false;
-    return own.same(target);
+    const fd = openSameNativeExecutable(path) orelse return false;
+    closeFd(fd);
+    return true;
+}
+
+/// Keep the exact native executable pinned through the capability-bearing
+/// exec. Checking a pathname and then re-opening it during launch would
+/// allow replacement between admission and the inherited descriptor.
+pub fn openSameNativeExecutable(path: [:0]const u8) ?fd_t {
+    if (comptime !available) return null;
+    const own = procExecutable("/proc/self/exe") orelse return null;
+    const fd = c.open(path, .{ .PATH = true, .CLOEXEC = true });
+    if (fd < 0) return null;
+    const actual = metadata(fd) orelse {
+        closeFd(fd);
+        return null;
+    };
+    if (actual.mode & 0o170000 != 0o100000 or !own.same(actual)) {
+        closeFd(fd);
+        return null;
+    }
+    return fd;
 }
 
 fn nativePid(pid: pid_t) bool {
@@ -197,6 +215,12 @@ pub const Context = struct {
 
     pub fn close(self: Context) void {
         closeFd(self.fd);
+    }
+
+    pub fn current(self: Context, arena: std.mem.Allocator, io: std.Io) bool {
+        if (comptime !available) return false;
+        const actual = verifyScope(arena, io, self.path, self.fd) catch return false;
+        return actual.device == self.device and actual.inode == self.inode;
     }
 
     /// Only the default discovery root as a strict lexical ancestor may
@@ -387,12 +411,47 @@ pub fn receive(arena: std.mem.Allocator, io: std.Io, channel: fd_t, hop: Hop) !C
     return .{ .path = path, .fd = descriptor, .creator = creator, .device = device, .inode = inode };
 }
 
-fn socketPair() ![2]fd_t {
+pub fn socketPair() ![2]fd_t {
     if (comptime !available) return error.SkipZigTest;
     var pair: [2]fd_t = undefined;
     if (c.socketpair(c.AF.UNIX, c.SOCK.STREAM | c.SOCK.CLOEXEC, 0, &pair) != 0) return error.ScratchChannel;
     return pair;
 }
+
+/// A prequeued, exact-native direct nested launch. Both parent endpoints
+/// and the pinned executable remain CLOEXEC and caller-owned; close every
+/// one as soon as Child.spawn returns, including on launch refusal.
+pub const NestedLaunch = struct {
+    argv: []const []const u8,
+    pair: [2]fd_t,
+    executable_fd: fd_t,
+
+    pub fn prepare(arena: std.mem.Allocator, io: std.Io, executable: [:0]const u8, argv: []const []const u8, context: Context) !?NestedLaunch {
+        if (comptime !available) return null;
+        if (argv.len < 2 or !@import("xsht_test_options.zig").coverageInvocation(argv[1..])) return null;
+        const executable_fd = openSameNativeExecutable(executable) orelse return null;
+        errdefer closeFd(executable_fd);
+        if (!context.current(arena, io)) return error.UntrustedScratch;
+        const pair = try socketPair();
+        errdefer {
+            closeFd(pair[0]);
+            closeFd(pair[1]);
+        }
+        try send(io, pair[0], context);
+        const launch_argv = try arena.alloc([]const u8, argv.len + 2);
+        launch_argv[0] = argv[0];
+        launch_argv[1] = nested_flag;
+        launch_argv[2] = try std.fmt.allocPrint(arena, "{d}", .{pair[1]});
+        @memcpy(launch_argv[3..], argv[1..]);
+        return .{ .argv = launch_argv, .pair = pair, .executable_fd = executable_fd };
+    }
+
+    pub fn close(self: NestedLaunch) void {
+        closeFd(self.pair[0]);
+        closeFd(self.pair[1]);
+        closeFd(self.executable_fd);
+    }
+};
 
 test "proc status streaming admission rejects incomplete and over-limit input" {
     if (comptime !available) return error.SkipZigTest;
@@ -515,6 +574,27 @@ fn openFdCount(io: std.Io) !usize {
     return count;
 }
 
+test "native executable pin rejects replacement and nonnative child" {
+    if (comptime !available) return error.SkipZigTest;
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.symLink(testing.io, "/proc/self/exe", "runner", .{});
+    const path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(path);
+    const entry = try std.fmt.allocPrintSentinel(testing.allocator, "{s}/runner", .{path}, 0);
+    defer testing.allocator.free(entry);
+    const pinned = openSameNativeExecutable(entry) orelse return error.UntrustedScratch;
+    defer closeFd(pinned);
+    const held = metadata(pinned).?;
+    try testing.expect(isCloexec(pinned));
+    try tmp.dir.deleteFile(testing.io, "runner");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "runner", .data = "different inode" });
+    try testing.expect(openSameNativeExecutable(entry) == null);
+    try testing.expect(held.same(metadata(pinned).?));
+    try testing.expect(!held.same(procExecutable(entry).?));
+}
+
 test "descriptor transfer rejects forged path identity and extra rights" {
     if (comptime !available) return error.SkipZigTest;
     const testing = std.testing;
@@ -528,6 +608,12 @@ test "descriptor transfer rejects forged path identity and extra rights" {
     defer scope.close();
     const id = metadata(scope.fd).?;
     try testing.expectError(error.UntrustedScratch, Context.fromOwned(testing.allocator, testing.io, path, scope.fd, id.device, id.inode + 1));
+    const context = try Context.fromOwned(testing.allocator, testing.io, path, scope.fd, id.device, id.inode);
+    // No transport is prepared for nonnative programs, a literal option
+    // value, or ordinary test runs that lack a coverage request.
+    try testing.expect((try NestedLaunch.prepare(testing.allocator, testing.io, "/bin/sh", &.{ "sh", "test", "--cov" }, context)) == null);
+    try testing.expect((try NestedLaunch.prepare(testing.allocator, testing.io, "/proc/self/exe", &.{ "xsht", "test", "--events-jsonl", "--cov" }, context)) == null);
+    try testing.expect((try NestedLaunch.prepare(testing.allocator, testing.io, "/proc/self/exe", &.{ "xsht", "test", "filter" }, context)) == null);
     const pair = try socketPair();
     defer closeFd(pair[0]);
     defer closeFd(pair[1]);

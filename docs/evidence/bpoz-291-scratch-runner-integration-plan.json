@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "task": "BPOZ-291",
+  "disposition": "ISOLATED_RUNNER_SOURCE_STAGED_UNCOMPILED",
+  "base": {
+    "native": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "auth_helper_proof": "d6d82d8f7374ecc40ae1387b1c1077270e9d73b6",
+    "actual_standalone_run": 52591183796
+  },
+  "scope": "Linux direct native runner only. No live PR/main, coverage count wire or root coverage policy changes; no hosted/full graph run.",
+  "source_paths": [
+    "apps/zxsh/src/main_xsht.zig",
+    "apps/zxsh/src/eval.zig",
+    "apps/zxsh/src/Coverage.zig",
+    "apps/zxsh/src/xsht_discovery.zig",
+    "apps/zxsh/src/runner_scratch.zig",
+    "apps/zxsh/src/xsht_test_options.zig",
+    "libs/process/src/root.zig",
+    "libs/process/src/post_fork.zig",
+    "libs/process/tests/post_fork.zig"
+  ],
+  "ownership": [
+    "Supervisor constructs one exclusive descriptor-owned private scope only when prepared selected cases exist, canonical TMPDIR; unsafe shared base receives no capability and ordinary behavior.",
+    "Keep owned descriptor through normal worker retirement and join; rmdir only still-matching empty ancestor, never recursively remove scope; explicit keep-temp retained. Signal exits may retain scratch instead of unsafe cleanup.",
+    "Existing worker socketpair gets prequeued private frame/SCM_RIGHTS before ordinary protocol; only versioned owned worker route receives with actual same-native parent. Legacy route has no scratch authority.",
+    "Direct native nested coverage CLI route uses exact shared test argument parser; skip values, literal -- words, list/help/unknown. Open and pin actual same-native executable O_PATH+CLOEXEC and pass existing execveat FD route; old observation FD unchanged; private socket distinct, creator/UID/domain/stream/flags verified, child only CLOEXEC cleared and rearmed/closed on receipt.",
+    "New nested invocation's own stable scope stays inside authenticated outer scope when original canonical TMPDIR matches enclosing scope's parent; separate configured TMPDIR honored. No authority for indirect shell or other executable; only authenticated direct hop. Deeper nesting does not propagate an arbitrary ancestor chain.",
+    "Default coverage discovery prunes only strict-descendant, currently matching held private descriptor; explicit configured includes, explicit paths, nested root inside scope, ordinary discovery, ordinary missing files or ENOENT unchanged. No synthetic trace or assumed covered rows."
+  ],
+  "controls_staged": [
+    "Native helper tests actual same-native open and pinned replacement/wrong inode, ordinary nonnative/option value/direct selection refusals plus previously qualified two-hop and multiple rights tests.",
+    "Shared test option controls flag value, literal --, list, help, unknown, valid coverage flags.",
+    "Actual walker discovery with ordinary and lookalike unobserved file, exact scope omission, nested root, ordinary full inventory, explicit include inside owned scope, configured missing include still refused.",
+    "No runnable selection helper, real post-fork owned process two inherited FD flags and parent unaffected, same-native O_PATH/CLOEXEC private socket admission vs wrong inode, alias, wrong type and non-CLOEXEC."
+  ],
+  "qualification_plan": {
+    "before_full_graph": "Review exact source, no local compile on current ENOSPC. One bounded native helper/process leaf compile if feasible; retain original red and scoped standalone receipt. No merge or release claim.",
+    "actual_runner": [
+      "Build exact integrated native Linux static source once on admitted host. Exercise original unchanged tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections concurrently with sibling test_process_output, exact native final600 and b293 Rust reference, preserve raw stdout/stderr/status and source_scope IDs. Existing static-site/child coverage limitations are distinct; never accept a plan refusal as passing original case.",
+      "Exercise a private project with TMPDIR inside root and two concurrent actual worker tests, one direct nested xsht --cov(-json) using exact native binary, other deleting its own test root. Verify source_scope includes all ordinary/unobserved/late-added sources and no private owned scratch; direct nested cwd inside parent scope still includes generated project. Preserve actual explicit required include, missing include and ordinary stale directory errors.",
+      "Exercise same native nested route with original preparation observation FD active; ensure actual raw preparation observation remains and private socket/held scope absent from unrelated descendant after exec. Verify ordinary launch unchanged and no leaked descriptor or leftover owned empty scope after all joins; keep-temp retains scope and per-case roots.",
+      "Exact wrong native executable, same path replacement inode, self-created/foreign socket or forged private prefix refuse capability and cannot omit source; nonnative indirect shell invocation receives no private authority. Require native qualification evidence and independent review before any source integration."
+    ],
+    "known_gap": "BPOZ-291/302 native ENOENT original evidence bda221a984611a54f7acb7d09c31504a16f95eb6; counted child wire/static source plan failures remain separate. A successful absence of ENOENT does not close the full coverage case."
+  },
+  "verification": "Exact pinned Zig0.17.1 fmt parser checked all touched sources; baseline unrelated preexisting fmt changes not applied. No new Zig compile/run, no local disk deletion, no hosted activation.",
+  "overlap": {
+    "core": {
+      "head": "8a535ee5fe08b045a84d6b8a999ce2c0fdceb519",
+      "compare_base": "6004364f498fcf6badcc3744778751944e47bbf5",
+      "actual_shared_file": "apps/zxsh/src/eval.zig",
+      "only_nearby_import_additions": true,
+      "core_old_line_insert_or_replace": [
+        16,
+        270,
+        312,
+        2065,
+        21831,
+        21882,
+        29897
+      ],
+      "scratch_old_lines": [
+        20,
+        449,
+        34108,
+        34129,
+        34139,
+        34143
+      ],
+      "conclusion": "No overlapping behavior hunks. Core uses checked loading and bound eval operations; scratch adds ScriptHost field and runProcess private direct nested launch. Preserve both import sets, existing observation FD and original argv/trace. No check.zig/checked_leaf_cache/verify.zig edits here."
+    },
+    "pr212": {
+      "head": "505f730157392309d3c95b56e0afed9a686086a1",
+      "base": "fb9bca395a5b28b263c4e8b0976214c1878f8da9",
+      "changed_paths": [
+        "apps/zxsh/src/parser.zig",
+        "apps/zxsh/src/eval.zig"
+      ],
+      "actual_eval_sections": [
+        "StatusRecord",
+        "slot transfer",
+        "statusRecord",
+        "valuesEqual"
+      ],
+      "scratch_sections": [
+        "ScriptHost",
+        "runProcess"
+      ],
+      "conclusion": "No overlapping functions or parser changes. Reconcile exact actual #212 patch independently when combining; no PR mutation here."
+    }
+  }
+}
