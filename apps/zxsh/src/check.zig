@@ -9349,6 +9349,8 @@ const Checker = struct {
                 const saved_loop = self.ctx.value_loop;
                 self.ctx.value_loop = null;
                 defer self.ctx.value_loop = saved_loop;
+                const iteration_diagnostics_start = self.diags.items.items.len;
+                const iteration_conflicts_start = self.inference_conflicts.items.len;
                 const empty_iterable = unparen(f.iterable).kind == .list and unparen(f.iterable).kind.list.len == 0;
                 const item = if (empty_iterable) blk: {
                     const inferred = try self.solver.fresh(f.iterable.span);
@@ -9358,7 +9360,9 @@ const Checker = struct {
                 } else try self.forItemType(stmt, null, f.iterable);
                 // Resolve the iteration source before its own loop binding can
                 // shadow a name. Retain no stale proof on a subsequent check.
-                const reach = if (item == .poison or f.pipeline or f.comprehension != null)
+                const reach = if (item == .poison or f.pipeline or f.comprehension != null or
+                    self.diags.items.items.len != iteration_diagnostics_start or
+                    self.inference_conflicts.items.len != iteration_conflicts_start)
                     LoopIterationProof{}
                 else
                     self.checkedIterationProof(stmt, f.iterable);
@@ -9703,6 +9707,8 @@ const Checker = struct {
     /// a value `if` whose empty success branch stands at the `guard` word.
     noinline fn checkLet(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const l = stmt.kind.let;
+        const binding_diagnostics_start = self.diags.items.items.len;
+        const binding_conflicts_start = self.inference_conflicts.items.len;
         if (l.pipeline_input) {
             if (try self.bindCallableAlias(stmt)) return;
             const ty = try self.checkExpr(l.value);
@@ -10151,7 +10157,9 @@ const Checker = struct {
             binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
             binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
             binding.nonempty_list = nonempty_list;
-            binding.empty_iteration = ref == .local and empty_iteration;
+            binding.empty_iteration = ref == .local and empty_iteration and
+                self.diags.items.items.len == binding_diagnostics_start and
+                self.inference_conflicts.items.len == binding_conflicts_start;
             if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
                 if (self.lookup(unparen(l.value).kind.name)) |source| binding.nonempty_from_mutable = source.mutable or source.nonempty_from_mutable;
             }
@@ -18379,7 +18387,7 @@ const Checker = struct {
         const expression = unparen(value);
         return switch (expression.kind) {
             .name => |name| blk: {
-                const binding = self.lookup(name) orelse break :blk .unknown;
+                const binding = self.bindingInScope(name) orelse break :blk .unknown;
                 break :blk if (!binding.mutable and binding.ref == .local and binding.empty_iteration) .empty else .unknown;
             },
             .list => |items| blk: {

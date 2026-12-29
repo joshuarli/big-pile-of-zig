@@ -1,0 +1,196 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "rows": [
+    {
+      "name": "copy-push",
+      "mode": "check",
+      "source": "pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys = ys.push(1); loop { for _ in xs { return 1 } } }\n",
+      "sha256": "23e5a25c382c2c8c04dc9edadb9706c9c0548b372d64a8ada50a51373d743778",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/copy-push.xsh:1:73\n  pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys = ys.push(1); loop { for _ in xs { return 1 } } }\n                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "copy-extend",
+      "mode": "check",
+      "source": "pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys += [1]; loop { for _ in xs { return 1 } } }\n",
+      "sha256": "b9d4c101134db943afa51ba03c717a9bb04af7eadf99003ec1c52a005b4a740a",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/copy-extend.xsh:1:67\n  pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys += [1]; loop { for _ in xs { return 1 } } }\n                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "copy-alias-push",
+      "mode": "check",
+      "source": "pure f() -> Int { let xs: List[Int] = []; let alias = xs; var ys = alias; ys = ys.push(1); loop { for _ in alias { return 1 } } }\n",
+      "sha256": "c9f962b5c58b2d797733ad79f72b71cf0603e72f9887787b16ac8bd7b5001d4d",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/copy-alias-push.xsh:1:92\n  pure f() -> Int { let xs: List[Int] = []; let alias = xs; var ys = alias; ys = ys.push(1); loop { for _ in alias { return 1 } } }\n                                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "copy-name-mutable",
+      "mode": "check",
+      "source": "pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys = ys.push(1); loop { for _ in ys { return 1 } } }\n",
+      "sha256": "10fd6cdaf0083c051a78dc44360279e1d3e682451a022664cdbd4de7b55d01b9",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+    },
+    {
+      "name": "immutable-assignment",
+      "mode": "check",
+      "source": "pure f() -> Int { let xs: List[Int] = []; xs = [1]; loop { for _ in xs { return 1 } } }\n",
+      "sha256": "e27896e10ca908fc92214079957bfedc003b01c74ab54ba90dac2004b3540989",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.pure-assignment]: pure functions can assign only to local `var` bindings declared inside the same pure function\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/immutable-assignment.xsh:1:43\n  pure f() -> Int { let xs: List[Int] = []; xs = [1]; loop { for _ in xs { return 1 } } }\n                                            ^^^^^^^^^ pure functions can assign only to local `var` bindings declared inside the same pure function\n\nerr[check.assign-let]: cannot assign to `xs`: it is not a `var`; declare with `var` to allow reassignment\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/immutable-assignment.xsh:1:43\n  pure f() -> Int { let xs: List[Int] = []; xs = [1]; loop { for _ in xs { return 1 } } }\n                                            ^^^^^^^^^ cannot assign to `xs`: it is not a `var`; declare with `var` to allow reassignment\n\nerr[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/immutable-assignment.xsh:1:53\n  pure f() -> Int { let xs: List[Int] = []; xs = [1]; loop { for _ in xs { return 1 } } }\n                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "bad-declaration",
+      "mode": "check",
+      "source": "pure f() -> Int { let xs: List[Int] = \"\"; loop { for _ in xs { return 1 } } }\n",
+      "sha256": "0391b2ec31c357516a38d8152f519dddb1f48b62e6334bbe50974145dca27278",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-declaration.xsh:1:39\n  pure f() -> Int { let xs: List[Int] = \"\"; loop { for _ in xs { return 1 } } }\n                                        ^^ expected List[Int], found Str\n\nerr[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-declaration.xsh:1:43\n  pure f() -> Int { let xs: List[Int] = \"\"; loop { for _ in xs { return 1 } } }\n                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "callback-captured",
+      "mode": "check",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |_| loop { for _ in xs { break }; break }; xs.len() } |> collect() }\n",
+      "sha256": "da047f7339be3fd0dbba5a53563b384bcdf7a2620c94860fb189fc632550252d",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+    },
+    {
+      "name": "callback-captured-exit",
+      "mode": "check",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |_| loop { for _ in xs { return 1 } } } |> collect() }\n",
+      "sha256": "a9b73b2f8046a76d2a9085ae1fe4c5e155310563720dcc29915bdd840bf633aa",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/callback-captured-exit.xsh:1:94\n  pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |_| loop { for _ in xs { return 1 } } } |> collect() }\n                                                                                               ^ expected List[Int], found Int\n\nerr[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/callback-captured-exit.xsh:1:66\n  pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |_| loop { for _ in xs { return 1 } } } |> collect() }\n                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\n\nerr[check.map-tail]: map requires a tail value\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/callback-captured-exit.xsh:1:56\n  pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |_| loop { for _ in xs { return 1 } } } |> collect() }\n                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ map requires a tail value\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/callback-captured-exit.xsh:1:49\n  pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |_| loop { for _ in xs { return 1 } } } |> collect() }\n                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Int], found List[Unit]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "callback-shadow-exit",
+      "mode": "check",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; [[1]] |> map { |xs| loop { for _ in xs { return 1 } } } |> collect() }\n",
+      "sha256": "2415e46f56a3c7e8d1ffc25d41d99a0289c73d3a61cedf3fae27b1708d64bb82",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/callback-shadow-exit.xsh:1:97\n  pure f() -> List[Int] { let xs: List[Int] = []; [[1]] |> map { |xs| loop { for _ in xs { return 1 } } } |> collect() }\n                                                                                                  ^ expected List[Int], found Int\n\nerr[check.map-tail]: map requires a tail value\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/callback-shadow-exit.xsh:1:58\n  pure f() -> List[Int] { let xs: List[Int] = []; [[1]] |> map { |xs| loop { for _ in xs { return 1 } } } |> collect() }\n                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ map requires a tail value\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/callback-shadow-exit.xsh:1:49\n  pure f() -> List[Int] { let xs: List[Int] = []; [[1]] |> map { |xs| loop { for _ in xs { return 1 } } } |> collect() }\n                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Int], found List[Unit]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "callback-shadow",
+      "mode": "check",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |xs| xs } |> collect() }\n",
+      "sha256": "794c54996347596c107f008069251150308f816a4f23ad2205d320a4ac57fa08",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+    },
+    {
+      "name": "callback-mutated-copy",
+      "mode": "check",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |x| var ys = xs; ys = ys.push(x); xs.len() } |> collect() }\n",
+      "sha256": "6e3f0629786608dd7da126aa03a8f7ae366af34335cb0cbdefe639c1fce71376",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+    },
+    {
+      "name": "bad-range-type",
+      "mode": "check",
+      "source": "pure f() -> Int { loop { for _ in range(\"0\", \"0\") { return 1 } } }\n",
+      "sha256": "e5ecf8cbaa1921194bbbb988afe0c736a45aa745d026b64d460dcc19b48e5e2a",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-type.xsh:1:41\n  pure f() -> Int { loop { for _ in range(\"0\", \"0\") { return 1 } } }\n                                          ^^^ expected Int, found Str\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-type.xsh:1:46\n  pure f() -> Int { loop { for _ in range(\"0\", \"0\") { return 1 } } }\n                                               ^^^ expected Int, found Str\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "bad-range-arity",
+      "mode": "check",
+      "source": "pure f() -> Int { loop { for _ in range(0, 0, 0) { return 1 } } }\n",
+      "sha256": "029a53204cc8d4a0f6bdec0e62e86ec496b77fc91c6e080f4d014d712896cbdf",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.arity]: range expects one or two integer bounds\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-arity.xsh:1:35\n  pure f() -> Int { loop { for _ in range(0, 0, 0) { return 1 } } }\n                                    ^^^^^^^^^^^^^^ range expects one or two integer bounds\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "bad-range-named",
+      "mode": "check",
+      "source": "pure f() -> Int { loop { for _ in range(start: 0, end: 0) { return 1 } } }\n",
+      "sha256": "12df8fea8e9d84f162b795a85dd12401c31870a1992693e6e0ff002a1f4ec6c1",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: range bounds must be positional arguments\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-named.xsh:1:41\n  pure f() -> Int { loop { for _ in range(start: 0, end: 0) { return 1 } } }\n                                          ^^^^^^^^ range bounds must be positional arguments\n\nerr[check.named-arg]: range bounds must be positional arguments\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-named.xsh:1:51\n  pure f() -> Int { loop { for _ in range(start: 0, end: 0) { return 1 } } }\n                                                    ^^^^^^ range bounds must be positional arguments\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "bad-range-unsigned",
+      "mode": "check",
+      "source": "pure f() -> Int { loop { for _ in range(0u, 0u) { return 1 } } }\n",
+      "sha256": "586eb8c2dfdfd299bda5a535a0337404f6e7148364a941f418c04dbc6e2787a5",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-token]: expected `)` after call arguments\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-unsigned.xsh:1:42\n  pure f() -> Int { loop { for _ in range(0u, 0u) { return 1 } } }\n                                           ^ expected `)` after call arguments\n\nerr[parse.expected-token]: expected `{` to start block\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-unsigned.xsh:1:42\n  pure f() -> Int { loop { for _ in range(0u, 0u) { return 1 } } }\n                                           ^ expected `{` to start block\n\nerr[parse.expected-token]: expected `}` to close block\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/bad-range-unsigned.xsh:2:1\n  \n  ^ expected `}` to close block\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+    },
+    {
+      "name": "noncallable-range",
+      "mode": "check",
+      "source": "pure f() -> Int { let range = 1; loop { for _ in range(0) { return 1 } } }\n",
+      "sha256": "fa1a05dde9c24d88764eb5161c10a4984fdd382626c6ee140c4e03046011f156",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/noncallable-range.xsh:1:34\n  pure f() -> Int { let range = 1; loop { for _ in range(0) { return 1 } } }\n                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "callable-range",
+      "mode": "check",
+      "source": "pure f() -> Int { loop { for _ in range(0) { return 1 } } }\npure range(n: Int) -> List[Int] { [n] }\n",
+      "sha256": "30e3c2924f1fbd7b8053cdcda46d7a8d291821bb878526be143514006bf77d0c",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+    },
+    {
+      "name": "alias-narrowing",
+      "mode": "check",
+      "source": "pure f(flag: Bool) -> Int { let xs: List[Int] = []; let alias = xs; loop { if flag { let xs = [1]; let _ = xs }; for _ in alias { return 1 } } }\n",
+      "sha256": "d7bc11f49ac9451d98713eee00736ddf46d9681a21abd2c13e69b15683a0e0df",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/reachability-review/alias-narrowing.xsh:1:69\n  pure f(flag: Bool) -> Int { let xs: List[Int] = []; let alias = xs; loop { if flag { let xs = [1]; let _ = xs }; for _ in alias { return 1 } } }\n                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "name": "copy-push-runtime",
+      "mode": "run",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; let alias = xs; var ys = alias; ys = ys.push(1); ys += [2]; [xs.len(), alias.len(), ys.len()] }\nassert f() == [0, 0, 2]\nprint \"ok\"\n",
+      "sha256": "97c4575b677295a6bce10d15fc70b0113e5f61cc16548db5bdc0758a621fbbc9",
+      "status": 0,
+      "stdout": "ok\n",
+      "stderr": ""
+    },
+    {
+      "name": "callback-copy-runtime",
+      "mode": "run",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |x| var ys = xs; ys = ys.push(x); xs.len() } |> collect() }\nassert f() == [0]\nprint \"ok\"\n",
+      "sha256": "776b16309683294571e5372f6063b057498d9440b45080dc1e142e53d2a55c4f",
+      "status": 0,
+      "stdout": "ok\n",
+      "stderr": ""
+    },
+    {
+      "name": "callback-shadow-runtime",
+      "mode": "run",
+      "source": "pure f() -> List[Int] { let xs: List[Int] = []; [1] |> map { |xs| xs } |> collect() }\nassert f() == [1]\nprint \"ok\"\n",
+      "sha256": "46a9a6e5217762fc8d43ba147d2195928cdec9aec045f1ed530ac27680c6dde8",
+      "status": 0,
+      "stdout": "ok\n",
+      "stderr": ""
+    }
+  ]
+}

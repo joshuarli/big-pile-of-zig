@@ -33971,6 +33971,18 @@ test "checked empty iteration reachability and literal first-item admission" {
         .{ .source = "pure f() -> Int { loop { for _ in range(0 + 0) { return 1 } } }\n", .expected = null },
         .{ .source = "pure never_returns() -> Int { loop { for _ in range(0) { return 1 } } }\n", .expected = "check.loop-no-break" },
         .{ .source = "pure f() -> Int { loop { for _ in range(4, 4) { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys = ys.push(1); loop { for _ in xs { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys += [1]; loop { for _ in xs { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; let alias = xs; var ys = alias; ys = ys.push(1); loop { for _ in alias { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; var ys = xs; ys = ys.push(1); loop { for _ in ys { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; xs = [1]; loop { for _ in xs { return 1 } } }\n", .expected = "check.pure-assignment" },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = \"\"; loop { for _ in xs { return 1 } } }\n", .expected = "check.type-mismatch" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(\"0\", \"0\") { return 1 } } }\n", .expected = "check.type-mismatch" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(0, 0, 0) { return 1 } } }\n", .expected = "check.arity" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(start: 0, end: 0) { return 1 } } }\n", .expected = "check.named-arg" },
+        .{ .source = "pure f() -> Int { let range = 1; loop { for _ in range(0) { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(0) { return 1 } } }\npure range(n: Int) -> List[Int] { [n] }\n", .expected = null },
+        .{ .source = "pure f(flag: Bool) -> Int { let xs: List[Int] = []; let alias = xs; loop { if flag { let xs = [1]; let _ = xs }; for _ in alias { return 1 } } }\n", .expected = "check.loop-no-break" },
     };
     for (cases) |case| {
         var state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -33996,6 +34008,7 @@ test "literal first-item return preserves actual initial values" {
         .{ .source = "pure f() -> Int { for x in range(-1, -2) { return x } }\nprint f()\n", .stdout = "-1\n" },
         .{ .source = "pure f() -> Int { for x in range(-1) { return x } }\nprint f()\n", .stdout = "0\n" },
         .{ .source = "pure f() -> Str { for x in \"é\" { return x } }\nprint f()\n", .stdout = "é\n" },
+        .{ .source = "pure f() -> List[Int] { let xs: List[Int] = []; let alias = xs; var ys = alias; ys = ys.push(1); ys += [2]; [xs.len(), alias.len(), ys.len()] }\nassert f() == [0, 0, 2]\nprint \"ok\"\n", .stdout = "ok\n" },
     };
     for (cases) |case| {
         var state: std.heap.ArenaAllocator = .init(testing.allocator);
