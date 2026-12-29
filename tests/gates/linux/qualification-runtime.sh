@@ -3,7 +3,7 @@
 # actual native ELF before it can be executed. No runtime selection via PATH.
 set -eu
 die() { printf 'qualification-runtime: %s\n' "$*" >&2; exit 1; }
-[ "$#" -ge 3 ] || die 'usage: qualification-runtime.sh recipe LOCK DOCKERFILE | runtime LOCK ELF SCRIPT [ARG ...]'
+[ "$#" -ge 3 ] || die 'usage: qualification-runtime.sh recipe LOCK DOCKERFILE | verify LOCK ELF | runtime LOCK ELF SCRIPT [ARG ...]'
 mode=$1
 lock=$2
 input=$3
@@ -35,10 +35,14 @@ case "$mode" in
                 adds["amd64"] != 1 || adds["arm64"] != 1 || aliases != 1 || copies != 1) exit 1
         }' "$lock" "$input" || die 'Docker XSH scratch stages do not match the consumer lock'
         ;;
-    runtime)
-        [ "$#" -ge 1 ] || die 'runtime requires a script'
-        script=$1
-        shift
+    runtime|verify)
+        if [ "$mode" = runtime ]; then
+            [ "$#" -ge 1 ] || die 'runtime requires a script'
+            script=$1
+            shift
+        else
+            [ "$#" -eq 0 ] || die 'verify accepts no extra arguments'
+        fi
         runtime_product=$input
         case "$(uname -s):$(uname -m)" in
             Linux:x86_64) target=x86_64-unknown-linux-musl; machine=62 ;;
@@ -63,6 +67,7 @@ case "$mode" in
         "$runtime_product" --startup || die 'runtime startup failed'
         printf 'qualification-runtime: verified %s %s\n' "$target" "$expected_digest" >&2
         unset XSH_MODULE_PATH
+        [ "$mode" = runtime ] || exit 0
         exec "$runtime_product" "$script" -- "$@"
         ;;
     *) die 'unknown verification mode' ;;

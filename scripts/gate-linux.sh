@@ -18,12 +18,13 @@ host_os=$(uname -s)
 [ "$host_os" = Linux ] || die 'gate-linux requires a Linux host; use scripts/gate.sh on macOS'
 
 # Container qualification explicitly selects the admitted locked runtime.
-# A direct local gate is a separate legacy host-oracle path, not a fallback:
-# once selected, an unavailable or failing XSH caller stops qualification.
+# Direct profiles acquire the same verified native runtime outside isolation.
+qualification_admitted=0
 qualification_xsh=${BPOZ_QUALIFICATION_XSH:-}
 if [ -n "$qualification_xsh" ]; then
     [ "$qualification_xsh" = /opt/laputa/bpoz-qualification-xsh ] && [ -x "$qualification_xsh" ] ||
         die 'invalid selected qualification XSH runtime'
+    qualification_admitted=1
 fi
 
 mode=${1:-}
@@ -66,6 +67,34 @@ trap 'signal_cleanup QUIT' QUIT
 case "$work/" in
     "$repo/"*) die "scratch directory must live outside the checkout: $work" ;;
 esac
+
+if [ "$qualification_admitted" -eq 0 ]; then
+    case "$mode" in
+        isolation|all|profiles)
+            qualification_xsh=$(scripts/qualification-xsh.sh --runtime-path) ||
+                die 'cannot acquire locked direct-host XSH runtime'
+            case "$qualification_xsh" in
+                /*) ;;
+                *) die 'direct-host XSH runtime must be absolute' ;;
+            esac
+            [ -f "$qualification_xsh" ] && [ -x "$qualification_xsh" ] && [ ! -L "$qualification_xsh" ] ||
+                die 'direct-host XSH runtime is not a regular executable'
+            # The same cache entry must remain accessible while source reads
+            # are denied; reject even a symlinked cache directory below source.
+            runtime_parent=$(CDPATH='' cd -- "$(dirname -- "$qualification_xsh")" && pwd -P) ||
+                die 'cannot resolve direct-host XSH cache directory'
+            qualification_xsh="$runtime_parent/${qualification_xsh##*/}"
+            repo_physical=$(pwd -P) || die 'cannot resolve checkout directory'
+            case "$qualification_xsh" in
+                "$repo_physical/"*) die 'direct-host XSH cache must live outside the checkout' ;;
+            esac
+            tests/gates/linux/qualification-runtime.sh verify \
+                tests/gates/linux/qualification.xsh-runtime.lock "$qualification_xsh" ||
+                die 'cannot verify resolved direct-host XSH runtime'
+            unset XSH_MODULE_PATH
+            ;;
+    esac
+fi
 
 install_shims() {
     shim_bin="$work/bin"
@@ -169,11 +198,7 @@ run_isolation() {
     compiler_workspace "$ws"
     mkdir -p "$ws/gate-linux/src"
     cp tests/gates/linux/src/main.zig "$ws/gate-linux/src/main.zig"
-    if [ -n "$qualification_xsh" ]; then
-        cp tests/gates/linux/probe.xsh "$ws/gate-linux/probe.xsh"
-    else
-        cp tests/gates/linux/probe.py "$ws/gate-linux/probe.py"
-    fi
+    cp tests/gates/linux/probe.xsh "$ws/gate-linux/probe.xsh"
     (
         cd "$ws/gate-linux" || exit 1
         "$ws/compiler/zig" build-exe src/main.zig -femit-bin=isolation-consumer
@@ -198,11 +223,7 @@ run_isolation() {
             export BPOZ_LINUX_SOURCE_PATH
             sandbox-exec -p "$profile" "$dir/compiler/zig" build-exe src/main.zig -femit-bin=isolation-consumer > "$log" 2>&1 || exit 1
             sandbox-exec -p "$profile" ./isolation-consumer >> "$log" 2>&1 || exit 1
-            if [ -n "$qualification_xsh" ]; then
-                sandbox-exec -p "$profile" env BPOZ_ISOLATED_PROBE=1 "$qualification_xsh" ./probe.xsh >> "$log" 2>&1 || exit 1
-            else
-                sandbox-exec -p "$profile" python3 probe.py >> "$log" 2>&1 || exit 1
-            fi
+            sandbox-exec -p "$profile" env BPOZ_ISOLATED_PROBE=1 "$qualification_xsh" ./probe.xsh >> "$log" 2>&1 || exit 1
         ) || status=$?
         if [ "$status" -ne 0 ]; then
             cat "$log" >&2
@@ -393,7 +414,7 @@ run_profiles() {
     zig_env=$(./zig env)
     target=$(printf '%s\n' "$zig_env" | awk -F'"' '/^    \.target = / { print $2 }')
     [ -n "$target" ] || die 'the bundled compiler did not report a native target'
-    if [ -n "$qualification_xsh" ]; then
+    if [ "$qualification_admitted" -eq 1 ]; then
         tests/gates/linux/qualification-runtime.sh runtime \
             tests/gates/linux/qualification.xsh-runtime.lock "$qualification_xsh" \
             tests/gates/linux/qualification_identity.xsh
@@ -401,7 +422,7 @@ run_profiles() {
         # package release string and never the static XSH executable's libc.
         capabilities=$("$qualification_xsh" tests/gates/linux/capabilities.xsh musl 1)
     else
-        capabilities=$(python3 tests/gates/linux/capabilities.py)
+        capabilities=$("$qualification_xsh" tests/gates/linux/direct_host_capabilities.xsh "/proc/$$/exe")
     fi
 
     record() {

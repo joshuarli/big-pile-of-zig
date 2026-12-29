@@ -1262,9 +1262,13 @@ runs it with the isolation probe in fresh and relocated workspaces. The Zig
 consumer checks that a child's nonzero exit is observed and that original-source
 reads fail. Container qualification uses the exact locked XSH `probe.xsh`
 inside the same sandbox, with guarded loopback TCP and named `AF_UNIX` streams
-and external TCP refusal. A direct host invocation without container admission
-continues to use the independent Python host oracle; a failed selected XSH
-probe never falls back to it.
+and external TCP refusal. Direct host invocation acquires exactly the same
+locked XSH release through Buildlib before the existing sandbox, and uses
+that absolute cache executable outside the denied checkout. No acquisition
+or Python fallback runs in isolation. For offline direct-host operation,
+preseed the existing checksum-verified Buildlib bootstrap and native runtime
+(`BPOZ_BUILDLIB_BOOTSTRAP` and `BUILDLIB_XSH_RUNTIME_ASSET`) outside the
+checkout; an unverified or inaccessible cache is a hard error.
 
 `./scripts/gate-linux.sh offline` replays the committed tree's `check`, `stdx`
 unit, component and graph lanes in fresh and relocated checkouts with isolated
@@ -1283,6 +1287,25 @@ under `zig-out/linux-qualification/logs/`. It exits nonzero when a required
 profile fails or is unavailable. `VERIFY_EXECUTION=emulated` records every
 profile unavailable without executing a lane, because Rosetta kills the
 compiler; it never claims a pass.
+
+Direct capability-bearing profiles have an explicit Linux x86-64/ARM64
+native **host qualification envelope**, not permission to ship glibc fleet
+products. The actual gate executable is one witness, together with available
+dynamic native ELF system reporters at `/bin/sh`, `/usr/bin/env`, `/bin/env`,
+`/usr/bin/getconf` and `/bin/getconf`. All recognized dynamic witnesses
+must agree on the same resolved loader and libc family. A static shell or
+standalone loader is not a libc identity and can qualify through the other
+system witnesses. Musl reports the existing loader ABI marker `1`; on glibc
+the inspected absolute native system `getconf GNU_LIBC_VERSION` must use
+the same resolved loader. No arbitrary PATH reporter, Python interpreter,
+or static XSH libc is used to infer host capability. Missing, unknown,
+cross-target or conflicting native loader witnesses and nonempty
+`LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT` or
+`LD_TRACE_LOADED_OBJECTS` are explicit unsupported direct-profile conditions:
+use the separately admitted container qualifier instead, never silently
+guess or fall back. Direct isolation-only still runs the original sandbox
+contract without claiming libc capability. The immutable OCI profile's
+separate identity admission and serialized `musl` / `1` are unchanged.
 
 `VERIFY_EXECUTION=native ./scripts/gate-linux.sh profiles PROFILE...` runs a
 selected subset and writes the same record shape. The offline profile has two

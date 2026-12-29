@@ -2,9 +2,14 @@
 # Bootstrap the locked native Linux XSH release through Buildlib.
 set -eu
 die() { printf 'qualification-xsh: %s\n' "$*" >&2; exit 1; }
-[ "$#" -ge 1 ] || die 'usage: qualification-xsh SCRIPT [ARG ...]'
+[ "$#" -ge 1 ] || die 'usage: qualification-xsh SCRIPT [ARG ...] | --runtime-path | --host-libc-test'
 script=$1
 shift
+case "$script" in
+    --runtime-path|--host-libc-test)
+        [ "$#" -eq 0 ] || die "$script accepts no arguments"
+        ;;
+esac
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 [ "$(uname -s)" = Linux ] || die 'native Linux qualification runtime required'
 umask 077
@@ -32,5 +37,15 @@ parse_lock "$root/tests/gates/linux/qualification.xsh-runtime.lock"
 [ -n "$runtime_url" ] || die "no XSH product pinned for $target"
 select_cache
 acquire_runtime "$cache"
+if [ "$script" = --runtime-path ]; then
+    printf '%s\n' "$runtime_product"
+    exit 0
+fi
 unset XSH_MODULE_PATH
+if [ "$script" = --host-libc-test ]; then
+    # Keep this observing shell alive until the real XSH test has finished.
+    status=0
+    "$runtime_product" "$root/tests/gates/linux/test_host_libc.xsh" -- "/proc/$$/exe" || status=$?
+    exit "$status"
+fi
 exec "$runtime_product" "$script" -- "$@"

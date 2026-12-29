@@ -282,6 +282,10 @@ jobs:
           path: qualification-shards-arm64
           merge-multiple: false
 
+      - name: Check direct-host libc and probe guards
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        run: scripts/qualification-xsh.sh --host-libc-test
+
       - name: Check image cache helper
         if: ${{ needs.changes.outputs.code == 'true' }}
         run: python3 tests/gates/linux/test_qualification_image.py
