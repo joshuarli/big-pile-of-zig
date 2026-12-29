@@ -1,0 +1,34 @@
+name: ZXSH policy successor convergence
+on:
+  push:
+    branches: [dot/bpoz224-policy-convergence-proof]
+permissions:
+  contents: read
+jobs:
+  convergence:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 9c37a66d43629d5c5affd3e5c1e076d6011d4732
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 206614de655095048f04902648684975af17d694
+          path: previous
+          persist-credentials: false
+      - name: Exact pinned fleet source policy
+        working-directory: policy
+        env:
+          POLICY_BASE: 206614de655095048f04902648684975af17d694
+          FLEET_POLICY_BASE_TREE: ${{ github.workspace }}/previous
+          CANDIDATE: 9c37a66d43629d5c5affd3e5c1e076d6011d4732
+        run: GITHUB_SHA="$CANDIDATE" fleet/xsh xsh/repomod/convergence_check.xsh -- "$POLICY_BASE" --root "$GITHUB_WORKSPACE/candidate"
