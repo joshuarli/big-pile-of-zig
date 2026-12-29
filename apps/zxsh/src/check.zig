@@ -29039,7 +29039,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and result_expected != null and wanted_desc == .result) {
             const item = wanted_desc.result;
-            if (call.args.len == 1) try self.checkArgAs(call.args[0], item) else try self.mismatch(e.span, item, .unit);
+            if (call.args.len == 1) try self.checkBroadOkPayload(e, call.args[0], wanted, item) else try self.mismatch(e.span, item, .unit);
             self.facts.builtins[e.id] = .result_ok;
             return wanted;
         }
@@ -29889,6 +29889,24 @@ const Checker = struct {
         try self.facts.call_plans.put(self.arena, e.id, plan);
         self.facts.builtins[e.id] = .json_edit;
         return self.facts.table.result(self.arena, .any);
+    }
+
+    /// An incompatible whole success payload makes the Result constructor
+    /// incompatible. Keep diagnostics inside a payload and actionable edits
+    /// on their original expressions. Do not change the argument check.
+    fn checkBroadOkPayload(self: *Checker, constructor: *const ast.Expr, payload: *const ast.Expr, want: Type, item: Type) error{OutOfMemory}!void {
+        const before = self.diags.items.items.len;
+        const actual = try self.checkArgType(payload, item, .expression);
+        if (self.diags.items.items.len != before + 1 or actual == .poison or self.facts.table.isOpen(actual) or self.facts.table.isOpen(item)) return;
+        const finding = &self.diags.items.items[before];
+        if (!std.mem.eql(u8, finding.code, "check.type-mismatch") or !std.meta.eql(finding.span, payload.span) or
+            finding.secondary.len != 0 or finding.note != null or finding.additional_notes.len != 0 or
+            finding.help != null or finding.additional_help.len != 0 or finding.hasFix() or finding.migration_edit != null) return;
+        if (self.facts.table.assignable(actual, item)) return;
+        const payload_label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeNameBeside(item, actual), try self.typeNameBeside(actual, item) });
+        if (!std.mem.eql(u8, finding.label, payload_label)) return;
+        finding.span = constructor.span;
+        finding.label = try self.diags.fmt("expected {s}, found Result[{s}, Error]", .{ try self.typeName(want), try self.typeName(actual) });
     }
 
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
@@ -35300,6 +35318,14 @@ fn loopStatementMayExit(stmt: *const ast.Stmt, captured: bool) bool {
                 .block => |block| loopMayExit(block, captured),
                 .@"if" => |nested| loopStatementMayExit(nested, captured),
             } else false;
+        },
+        // An ordinary for over a literal empty iterable cannot reach
+        // its body. Keep the conservative answer for other iteration.
+        // checkStmt has already checked the body's types and effects.
+        .@"for" => |loop| loop.pipeline or loop.comprehension != null or switch (unparen(loop.iterable).kind) {
+            .string, .bytes => |literal| literal.len != 0,
+            .list => |items| items.len != 0,
+            else => true,
         },
         .@"continue" => false,
         else => true,

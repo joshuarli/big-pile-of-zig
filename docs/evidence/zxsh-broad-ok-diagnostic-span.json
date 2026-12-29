@@ -1,0 +1,838 @@
+{
+  "schema": 1,
+  "state": "source-only; candidate not compiled or run",
+  "baseline": {
+    "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+    "checker_blob": "580f592a825524a534a1ba186b2fe641f71113c6",
+    "graph_archive_artifact": 18159263094,
+    "proof_run": 52557248060,
+    "proof_artifacts": [
+      18160933269,
+      18162302390
+    ],
+    "upstream_source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "upstream_file": "tests/xsh/result-contexts.xsh",
+    "upstream_blob": "91f72decf04eabaa64f14a6aaca6f103f0fcb8ba",
+    "upstream_test": "test_optional_result_constructor_preserves_other_payload_contracts",
+    "upstream_case": "script.xsh-5",
+    "expected_status": 2,
+    "expected_diagnostic": [
+      "check.type-mismatch",
+      "<test>/script.xsh-5",
+      2,
+      37
+    ],
+    "actual_status": 2,
+    "actual_diagnostic": [
+      "check.type-mismatch",
+      "<test>/script.xsh-5",
+      2,
+      40
+    ]
+  },
+  "candidate": {
+    "checker_blob": "ea8c119af5d3f7c07403c6b8601a740fb49d4620",
+    "combined_loop_checker_blob": "d2e9b19f157f5ab9e7f2c1375844efcc38901c80",
+    "syntax_parse": "Zig 0.17.1 fmt --stdin; no native compile",
+    "scope": "Only already produced solitary plain check.type-mismatch covering entire ordinary broad Ok success payload, closed incompatible types, exact label, no secondary diagnostics/notes/help/fixes; relocate constructor span and present Result-level label. No changes to argument checker, type inference, evaluator or verifier.",
+    "intended_improvements": [
+      "exact",
+      "wrong-arg",
+      "wrong-branch",
+      "wrong-call",
+      "wrong-int-tail",
+      "wrong-list-any-let",
+      "wrong-list-int-tail",
+      "wrong-list-variable",
+      "wrong-local",
+      "wrong-name",
+      "wrong-null",
+      "wrong-return",
+      "wrong-scalar-record",
+      "wrong-union"
+    ],
+    "held_or_non_targeted": [
+      "wrong-any",
+      "wrong-any-int",
+      "wrong-list-any",
+      "wrong-block",
+      "wrong-record-field",
+      "wrong-uint",
+      "wrong-unit"
+    ]
+  },
+  "oracles": {
+    "b293": {
+      "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+    },
+    "current": {
+      "revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+      "xsht_sha256": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231"
+    },
+    "historic": {
+      "revision": "5e388d7258985899b06b1edd004cc6610575ecc3",
+      "zxsh_sha256": "1d7fddc4a879745401c863e13f0a00dcbc8d14db1d00eaa5cee2fd161bbad6ac",
+      "zxsht_sha256": "afcb199a85dbd1a83615ab0422d5f2c29bab83ed1797ea59d904f175396e9d29",
+      "scope": "Auxiliary earlier product, not exact 600 or source candidate."
+    }
+  },
+  "method": "Only xsht/zxsht check. env -i PATH=/usr/bin:/bin LC_ALL=C HOME=isolated fixture dir. Actual stdout/stderr retained, fixture paths normalized. Diagnostic timing summaries retained, not comparison contract.",
+  "counts": {
+    "scripts": 34,
+    "rust_status_agreement": 34,
+    "rust_accepted": 8,
+    "rust_refused": 26
+  },
+  "rows": [
+    {
+      "id": "exact",
+      "source": "\nproc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\nlet _ = wrong()\n",
+      "source_sha256": "9d8c04c30c68a6c7bde351df6c8ca3b878ad3003a265eb159c6ba8f0b78be5d0",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/exact.xsh:2:37\n  proc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\n                                      ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/exact.xsh:2:37\n  proc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\n                                      ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/exact.xsh:2:40\n  proc wrong() -> Result[List[Any]] { Ok(\"wrong\") }\n                                         ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "good-empty-list",
+      "source": "proc good() -> Result[List[Any]] { Ok([]) }\n",
+      "source_sha256": "987a24a420e3b969155b490c7cc788785eb1b3a2ba12339c510485940cdd2715",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "good-optional",
+      "source": "proc good() -> Result[Str?] { Ok(\"a\") }\n",
+      "source_sha256": "e622d67a1dfd568bf0cdd9dbe7a0cc908698f2a7cc4602a507849e4c3c331a15",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "good-pretyped",
+      "source": "proc pretyped(flag: Bool) -> Result[List[Any]]? { if flag { let items: List[Any] = [8]; Ok(items) } else { null } }\n",
+      "source_sha256": "a94fd89af1130785693d1efa78cc13455267f5925083a1424fd40070c902bdf6",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "good-required",
+      "source": "proc required() -> Result[List[Any]] { Ok([9]) }\n",
+      "source_sha256": "efeb37a0c047a72b3a03772eedc9af8c62fb48e48742e79f90c0d585783336b0",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "good-scalar",
+      "source": "proc scalar(flag: Bool) -> Result[Any]? { if flag { Ok(11) } else { null } }\n",
+      "source_sha256": "0f97d96f6333e271d4148e8e07a4d7720a4918596374bc1c7cd47ad71d728346",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "good-sum-context",
+      "source": "proc good() -> Result[List[Int]] { Ok([] + [1]) }\n",
+      "source_sha256": "7541e8265995d8da1edab9685234f8582ddbff1df7ddb700834cfa8a9fd0ec31",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "good-typed",
+      "source": "proc typed(flag: Bool) -> Result[List[Int]]? { if flag { Ok([7]) } else { null } }\nprint (typed(false) == null)\n",
+      "source_sha256": "637f62c046b62ac280b3d49a0d35d00a9e1dfdf9b27a20e9471578a6d28f7139",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-any-int",
+      "source": "proc wrong(value: Any) -> Result[Int] { Ok(value) }\n",
+      "source_sha256": "84908b1df16d12ac9ada845314ddbf4f0ea814b625b1db3621e5df224bed962a",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Result[Any, Error] cannot establish Result[Int, Error]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-any-int.xsh:1:41\n  proc wrong(value: Any) -> Result[Int] { Ok(value) }\n                                          ^^^^^^^^^ unchecked Result[Any, Error] cannot establish Result[Int, Error]; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Result[Any, Error] cannot establish Result[Int, Error]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-any-int.xsh:1:41\n  proc wrong(value: Any) -> Result[Int] { Ok(value) }\n                                          ^^^^^^^^^ unchecked Result[Any, Error] cannot establish Result[Int, Error]; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Any cannot establish Int; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-any-int.xsh:1:44\n  proc wrong(value: Any) -> Result[Int] { Ok(value) }\n                                             ^^^^^ unchecked Any cannot establish Int; validate with `.require(Type)` or use a checked type pattern\nhelp: validate the dynamic value as Int -> .require()?\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-any",
+      "source": "proc wrong(value: Any) -> Result[List[Any]] { Ok(value) }\n",
+      "source_sha256": "85b9ce742039b7a0f5569e9654853297925f8706fbe92e6c326720b1aa4aae99",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Result[Any, Error] cannot establish Result[List[Any], Error]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-any.xsh:1:47\n  proc wrong(value: Any) -> Result[List[Any]] { Ok(value) }\n                                                ^^^^^^^^^ unchecked Result[Any, Error] cannot establish Result[List[Any], Error]; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Result[Any, Error] cannot establish Result[List[Any], Error]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-any.xsh:1:47\n  proc wrong(value: Any) -> Result[List[Any]] { Ok(value) }\n                                                ^^^^^^^^^ unchecked Result[Any, Error] cannot establish Result[List[Any], Error]; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Any cannot establish List[Any]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-any.xsh:1:50\n  proc wrong(value: Any) -> Result[List[Any]] { Ok(value) }\n                                                   ^^^^^ unchecked Any cannot establish List[Any]; validate with `.require(Type)` or use a checked type pattern\nhelp: validate the dynamic value as List[Any] -> .require()?\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-arg",
+      "source": "pure accepts(x: Result[List[Any]]) -> Bool { true }\nprint (accepts(Ok(\"wrong\")))\n",
+      "source_sha256": "f70da550c3ff60446199b27b1ab479e68dafcea0996903276590e856fde7f6be",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-arg.xsh:2:16\n  print (accepts(Ok(\"wrong\")))\n                 ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-arg.xsh:2:16\n  print (accepts(Ok(\"wrong\")))\n                 ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-arg.xsh:2:19\n  print (accepts(Ok(\"wrong\")))\n                    ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-block",
+      "source": "proc wrong() -> Result[List[Any]] { Ok({ \"wrong\" }) }\n",
+      "source_sha256": "8ca0cde88c359b28004fb7f964299edb946b6dd90100bcc42228eb97d67ee52f",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-block.xsh:1:42\n  proc wrong() -> Result[List[Any]] { Ok({ \"wrong\" }) }\n                                           ^^^^^^^ expected List[Any], found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-block.xsh:1:37\n  proc wrong() -> Result[List[Any]] { Ok({ \"wrong\" }) }\n                                      ^^^^^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-block.xsh:1:42\n  proc wrong() -> Result[List[Any]] { Ok({ \"wrong\" }) }\n                                           ^^^^^^^ expected List[Any], found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-block.xsh:1:37\n  proc wrong() -> Result[List[Any]] { Ok({ \"wrong\" }) }\n                                      ^^^^^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-block.xsh:1:42\n  proc wrong() -> Result[List[Any]] { Ok({ \"wrong\" }) }\n                                           ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-branch",
+      "source": "proc wrong(flag: Bool) -> Result[List[Any]] { if flag { Ok(\"wrong\") } else { Ok([1]) } }\n",
+      "source_sha256": "38a6a04594d7b4e6264cb1691d5ce88b025484b7a627bdb1247c59f2d56bd885",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-branch.xsh:1:57\n  proc wrong(flag: Bool) -> Result[List[Any]] { if flag { Ok(\"wrong\") } else { Ok([1]) } }\n                                                          ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-branch.xsh:1:57\n  proc wrong(flag: Bool) -> Result[List[Any]] { if flag { Ok(\"wrong\") } else { Ok([1]) } }\n                                                          ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-branch.xsh:1:60\n  proc wrong(flag: Bool) -> Result[List[Any]] { if flag { Ok(\"wrong\") } else { Ok([1]) } }\n                                                             ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-call",
+      "source": "pure misplaced() -> Str { \"wrong\" }\nproc wrong() -> Result[List[Any]] { Ok(misplaced()) }\n",
+      "source_sha256": "0c900f2554417bec56b5fbe2f773058c3e0213f71ef16b42d7130abe0586ea9d",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-call.xsh:2:37\n  proc wrong() -> Result[List[Any]] { Ok(misplaced()) }\n                                      ^^^^^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-call.xsh:2:37\n  proc wrong() -> Result[List[Any]] { Ok(misplaced()) }\n                                      ^^^^^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-call.xsh:2:40\n  proc wrong() -> Result[List[Any]] { Ok(misplaced()) }\n                                         ^^^^^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-if",
+      "source": "proc wrong(flag: Bool) -> Result[List[Any]] { Ok(if flag { \"wrong\" } else { \"wrong\" }) }\n",
+      "source_sha256": "e713884e60a8b6ca9b9763a34b3467422e2d65783eac3c6d61f84aeb39c82796",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-if.xsh:1:60\n  proc wrong(flag: Bool) -> Result[List[Any]] { Ok(if flag { \"wrong\" } else { \"wrong\" }) }\n                                                             ^^^^^^^ expected List[Any], found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-if.xsh:1:77\n  proc wrong(flag: Bool) -> Result[List[Any]] { Ok(if flag { \"wrong\" } else { \"wrong\" }) }\n                                                                              ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-if.xsh:1:60\n  proc wrong(flag: Bool) -> Result[List[Any]] { Ok(if flag { \"wrong\" } else { \"wrong\" }) }\n                                                             ^^^^^^^ expected List[Any], found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-if.xsh:1:77\n  proc wrong(flag: Bool) -> Result[List[Any]] { Ok(if flag { \"wrong\" } else { \"wrong\" }) }\n                                                                              ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-if.xsh:1:60\n  proc wrong(flag: Bool) -> Result[List[Any]] { Ok(if flag { \"wrong\" } else { \"wrong\" }) }\n                                                             ^^^^^^^ expected List[Any], found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-if.xsh:1:77\n  proc wrong(flag: Bool) -> Result[List[Any]] { Ok(if flag { \"wrong\" } else { \"wrong\" }) }\n                                                                              ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-int-tail",
+      "source": "proc wrong() -> Result[Int] { Ok(\"wrong\") }\n",
+      "source_sha256": "1b26944cd1acd265494dedc84f7ef898c3c245bfed3ecc80c18e55ea78a6baec",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-int-tail.xsh:1:31\n  proc wrong() -> Result[Int] { Ok(\"wrong\") }\n                                ^^^^^^^^^^^ expected Result[Int, Error], found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-int-tail.xsh:1:31\n  proc wrong() -> Result[Int] { Ok(\"wrong\") }\n                                ^^^^^^^^^^^ expected Result[Int, Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-int-tail.xsh:1:34\n  proc wrong() -> Result[Int] { Ok(\"wrong\") }\n                                   ^^^^^^^ expected Int, found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-list-any-let",
+      "source": "let wrong: Result[List[Any]] = Ok(\"wrong\")\n",
+      "source_sha256": "c18123e69bebf5e816564c11a8e2a930235933b54d606e6c89b12f0a36ed1078",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-any-let.xsh:1:32\n  let wrong: Result[List[Any]] = Ok(\"wrong\")\n                                 ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-any-let.xsh:1:32\n  let wrong: Result[List[Any]] = Ok(\"wrong\")\n                                 ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-any-let.xsh:1:35\n  let wrong: Result[List[Any]] = Ok(\"wrong\")\n                                    ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-list-any",
+      "source": "proc wrong(value: List[Any]) -> Result[List[Int]] { Ok(value) }\n",
+      "source_sha256": "8adaca1a6240fd23bc846de6c00bdb9a6e1ccd67445841f96e5723c34d3c8a8f",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Result[List[Any], Error] cannot establish Result[List[Int], Error]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-list-any.xsh:1:53\n  proc wrong(value: List[Any]) -> Result[List[Int]] { Ok(value) }\n                                                      ^^^^^^^^^ unchecked Result[List[Any], Error] cannot establish Result[List[Int], Error]; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Result[List[Any], Error] cannot establish Result[List[Int], Error]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-list-any.xsh:1:53\n  proc wrong(value: List[Any]) -> Result[List[Int]] { Ok(value) }\n                                                      ^^^^^^^^^ unchecked Result[List[Any], Error] cannot establish Result[List[Int], Error]; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked List[Any] cannot establish List[Int]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/wrong-list-any.xsh:1:56\n  proc wrong(value: List[Any]) -> Result[List[Int]] { Ok(value) }\n                                                         ^^^^^ unchecked List[Any] cannot establish List[Int]; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-list-int-element",
+      "source": "proc wrong() -> Result[List[Int]] { Ok([\"wrong\"]) }\n",
+      "source_sha256": "f56a81b13ea05e24d780772b85bba0c9fa3cbcad321554a7c0ddc67af61ab3b9",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-int-element.xsh:1:41\n  proc wrong() -> Result[List[Int]] { Ok([\"wrong\"]) }\n                                          ^^^^^^^ expected Int, found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-int-element.xsh:1:41\n  proc wrong() -> Result[List[Int]] { Ok([\"wrong\"]) }\n                                          ^^^^^^^ expected Int, found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-int-element.xsh:1:41\n  proc wrong() -> Result[List[Int]] { Ok([\"wrong\"]) }\n                                          ^^^^^^^ expected Int, found Str\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-list-int-tail",
+      "source": "proc wrong() -> Result[List[Int]] { Ok(\"wrong\") }\n",
+      "source_sha256": "a21f28ea8599bd6223599785d9ca51c7a3010297f1f24d2ff83054350817f975",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-int-tail.xsh:1:37\n  proc wrong() -> Result[List[Int]] { Ok(\"wrong\") }\n                                      ^^^^^^^^^^^ expected Result[List[Int], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-int-tail.xsh:1:37\n  proc wrong() -> Result[List[Int]] { Ok(\"wrong\") }\n                                      ^^^^^^^^^^^ expected Result[List[Int], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-int-tail.xsh:1:40\n  proc wrong() -> Result[List[Int]] { Ok(\"wrong\") }\n                                         ^^^^^^^ expected List[Int], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-list-variable",
+      "source": "proc wrong(value: List[Str]) -> Result[List[Int]] { Ok(value) }\n",
+      "source_sha256": "876396adc1db86215502dca8c07bc584f2d4cb1ccff0c42fe59f63f7a96ce789",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-variable.xsh:1:53\n  proc wrong(value: List[Str]) -> Result[List[Int]] { Ok(value) }\n                                                      ^^^^^^^^^ expected Result[List[Int], Error], found Result[List[Str], Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-variable.xsh:1:53\n  proc wrong(value: List[Str]) -> Result[List[Int]] { Ok(value) }\n                                                      ^^^^^^^^^ expected Result[List[Int], Error], found Result[List[Str], Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-list-variable.xsh:1:56\n  proc wrong(value: List[Str]) -> Result[List[Int]] { Ok(value) }\n                                                         ^^^^^ expected List[Int], found List[Str]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-local",
+      "source": "proc wrong() -> Result[List[Any]] { let result: Result[List[Any]] = Ok(\"wrong\"); result }\n",
+      "source_sha256": "1e8302f7ff0f1ec4b0bffe29349fa7cc10fc8a0accd698fc002c9a925d6c91ed",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-local.xsh:1:69\n  proc wrong() -> Result[List[Any]] { let result: Result[List[Any]] = Ok(\"wrong\"); result }\n                                                                      ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-local.xsh:1:69\n  proc wrong() -> Result[List[Any]] { let result: Result[List[Any]] = Ok(\"wrong\"); result }\n                                                                      ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-local.xsh:1:72\n  proc wrong() -> Result[List[Any]] { let result: Result[List[Any]] = Ok(\"wrong\"); result }\n                                                                         ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-name",
+      "source": "proc wrong(value: Str) -> Result[List[Any]] { Ok(value) }\n",
+      "source_sha256": "e4fc29669330a85d106dc76b494faaeed2586c6e353b77846ed24feb1d9289ea",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-name.xsh:1:47\n  proc wrong(value: Str) -> Result[List[Any]] { Ok(value) }\n                                                ^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-name.xsh:1:47\n  proc wrong(value: Str) -> Result[List[Any]] { Ok(value) }\n                                                ^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-name.xsh:1:50\n  proc wrong(value: Str) -> Result[List[Any]] { Ok(value) }\n                                                   ^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-null",
+      "source": "proc wrong() -> Result[List[Any]] { Ok(null) }\n",
+      "source_sha256": "a064f10986aa716c2673061f094352cf8d415cf89d0870bb403003e9de158d5d",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-null.xsh:1:37\n  proc wrong() -> Result[List[Any]] { Ok(null) }\n                                      ^^^^^^^^ expected Result[List[Any], Error], found Result[Null, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-null.xsh:1:37\n  proc wrong() -> Result[List[Any]] { Ok(null) }\n                                      ^^^^^^^^ expected Result[List[Any], Error], found Result[Null, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-null.xsh:1:40\n  proc wrong() -> Result[List[Any]] { Ok(null) }\n                                         ^^^^ expected List[Any], found Null\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-optional-list-tail",
+      "source": "proc wrong() -> Result[List[Any]]? { Ok(\"wrong\") }\n",
+      "source_sha256": "63dd2988ac11da2475ab9e39fe7edf598f95d1209c8ff6c4730ad71d20801aa8",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-optional-list-tail.xsh:1:38\n  proc wrong() -> Result[List[Any]]? { Ok(\"wrong\") }\n                                       ^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-optional-list-tail.xsh:1:38\n  proc wrong() -> Result[List[Any]]? { Ok(\"wrong\") }\n                                       ^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-optional-list-tail.xsh:1:38\n  proc wrong() -> Result[List[Any]]? { Ok(\"wrong\") }\n                                       ^^^^^^^^^^^ expected Result[List[Any], Error]?, found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-record-extra",
+      "source": "type Item = {n:Int}\nproc wrong() -> Result[Item] { Ok({n:1,m:2}) }\n",
+      "source_sha256": "1416e4424857c7549fd4febdfbd9996e48b3fe2f87080da8b982bdc416c1decb",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.schema-field]: unknown schema field\n  <FIXTURE>/wrong-record-extra.xsh:2:40\n  proc wrong() -> Result[Item] { Ok({n:1,m:2}) }\n                                         ^^^ unknown schema field\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.schema-field]: unknown schema field\n  <FIXTURE>/wrong-record-extra.xsh:2:40\n  proc wrong() -> Result[Item] { Ok({n:1,m:2}) }\n                                         ^^^ unknown schema field\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.schema-field]: unknown schema field\n  <FIXTURE>/wrong-record-extra.xsh:2:40\n  proc wrong() -> Result[Item] { Ok({n:1,m:2}) }\n                                         ^^^ unknown schema field\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-record-field",
+      "source": "type Item = {n:Int}\nproc wrong() -> Result[Item] { Ok({n:\"wrong\"}) }\n",
+      "source_sha256": "650bcd3b785441e916c125ff7471e66d6f118699bc938250be59cd720415f133",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-record-field.xsh:2:38\n  proc wrong() -> Result[Item] { Ok({n:\"wrong\"}) }\n                                       ^^^^^^^ expected Int, found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-record-field.xsh:2:32\n  proc wrong() -> Result[Item] { Ok({n:\"wrong\"}) }\n                                 ^^^^^^^^^^^^^^^ expected Result[Record, Error], found Result[Record, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-record-field.xsh:2:38\n  proc wrong() -> Result[Item] { Ok({n:\"wrong\"}) }\n                                       ^^^^^^^ expected Int, found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-record-field.xsh:2:32\n  proc wrong() -> Result[Item] { Ok({n:\"wrong\"}) }\n                                 ^^^^^^^^^^^^^^^ expected Result[Record, Error], found Result[Record, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-record-field.xsh:2:38\n  proc wrong() -> Result[Item] { Ok({n:\"wrong\"}) }\n                                       ^^^^^^^ expected Int, found Str\n\nerr[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-record-field.xsh:2:35\n  proc wrong() -> Result[Item] { Ok({n:\"wrong\"}) }\n                                    ^^^^^^^^^^^ expected {n: Int}, found {n: Str}\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-relpath",
+      "source": "proc wrong() -> Result[RelPath] { Ok(\"../no\") }\n",
+      "source_sha256": "a289294b5445a3d1915a348cf6e6b4cbad78321532f8e9e6fab6a37ca308154e",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath\n  <FIXTURE>/wrong-relpath.xsh:1:38\n  proc wrong() -> Result[RelPath] { Ok(\"../no\") }\n                                       ^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath\n  <FIXTURE>/wrong-relpath.xsh:1:38\n  proc wrong() -> Result[RelPath] { Ok(\"../no\") }\n                                       ^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath\n  <FIXTURE>/wrong-relpath.xsh:1:38\n  proc wrong() -> Result[RelPath] { Ok(\"../no\") }\n                                       ^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-return",
+      "source": "proc wrong() -> Result[List[Any]] { return Ok(\"wrong\") }\n",
+      "source_sha256": "0f7824129bdd1c6fda46615751cf0210cd324949375d6916fa1f2c6e1fe55caf",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-return.xsh:1:44\n  proc wrong() -> Result[List[Any]] { return Ok(\"wrong\") }\n                                             ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-return.xsh:1:44\n  proc wrong() -> Result[List[Any]] { return Ok(\"wrong\") }\n                                             ^^^^^^^^^^^ expected Result[List[Any], Error], found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-return.xsh:1:47\n  proc wrong() -> Result[List[Any]] { return Ok(\"wrong\") }\n                                                ^^^^^^^ expected List[Any], found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-scalar-record",
+      "source": "type Item = {n:Int}\nproc wrong() -> Result[Item] { Ok(\"wrong\") }\n",
+      "source_sha256": "96d4c8e2eb3a7c589fe46792d53b5b1390a9628be2f896ae9a50a6be1ce20612",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-scalar-record.xsh:2:32\n  proc wrong() -> Result[Item] { Ok(\"wrong\") }\n                                 ^^^^^^^^^^^ expected Result[Record, Error], found Result[Str, Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-scalar-record.xsh:2:32\n  proc wrong() -> Result[Item] { Ok(\"wrong\") }\n                                 ^^^^^^^^^^^ expected Result[Record, Error], found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-scalar-record.xsh:2:35\n  proc wrong() -> Result[Item] { Ok(\"wrong\") }\n                                    ^^^^^^^ expected Record, found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-typed-result",
+      "source": "proc wrong() -> Result[List[Any], Str] { Ok(\"wrong\") }\n",
+      "source_sha256": "c12b214f13dc410e06f6be09784f793abea87e34f6a4fcbe476eb376470db965",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-typed-result.xsh:1:42\n  proc wrong() -> Result[List[Any], Str] { Ok(\"wrong\") }\n                                           ^^^^^^^^^^^ expected Result[List[Any], Str], found Result[Str, Str]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-typed-result.xsh:1:42\n  proc wrong() -> Result[List[Any], Str] { Ok(\"wrong\") }\n                                           ^^^^^^^^^^^ expected Result[List[Any], Str], found Result[Str, Str]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-typed-result.xsh:1:42\n  proc wrong() -> Result[List[Any], Str] { Ok(\"wrong\") }\n                                           ^^^^^^^^^^^ expected Result[List[Any], Str], found Result[Str, Str]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-uint",
+      "source": "proc wrong() -> Result[UInt] { Ok(-1) }\n",
+      "source_sha256": "56c72aa8a63d1a11d9ca2393dd7b0ea53d6d7fdecaabdfd5bef3cd73c39c471e",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-uint.xsh:1:35\n  proc wrong() -> Result[UInt] { Ok(-1) }\n                                    ^^ expected UInt, found Int\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-union",
+      "source": "type Choice = Union[Str, Int]\nproc wrong(value: Choice) -> Result[List[Any]] { Ok(value) }\n",
+      "source_sha256": "6e95ca28956f0dcbcb5aa97e593f191b9a011bdbefb2dc5d7e18b65a4d2622e6",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-union.xsh:2:50\n  proc wrong(value: Choice) -> Result[List[Any]] { Ok(value) }\n                                                   ^^^^^^^^^ expected Result[List[Any], Error], found Result[Union[Str, Int], Error]\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-union.xsh:2:50\n  proc wrong(value: Choice) -> Result[List[Any]] { Ok(value) }\n                                                   ^^^^^^^^^ expected Result[List[Any], Error], found Result[Union[Str, Int], Error]\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-union.xsh:2:53\n  proc wrong(value: Choice) -> Result[List[Any]] { Ok(value) }\n                                                      ^^^^^ expected List[Any], found Union[Str, Int]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-unit",
+      "source": "proc wrong() -> Result[List[Any]] { Ok() }\n",
+      "source_sha256": "81aaf4ed69fcd11f0a7ba03b09c4ef1cda85f2f9d32ae6213d8346044910c4fc",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-unit.xsh:1:37\n  proc wrong() -> Result[List[Any]] { Ok() }\n                                      ^^^^ expected Result[List[Any], Error], found Result[Unit, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-unit.xsh:1:37\n  proc wrong() -> Result[List[Any]] { Ok() }\n                                      ^^^^ expected Result[List[Any], Error], found Result[Unit, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "historic": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-unit.xsh:1:37\n  proc wrong() -> Result[List[Any]] { Ok() }\n                                      ^^^^ expected List[Any], found Unit\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    }
+  ]
+}
