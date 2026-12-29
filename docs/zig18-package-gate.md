@@ -39,3 +39,39 @@ source-only change. Before a full experimental run, separately prove that a
 failed help command, empty or duplicate inventory, changed inventory, and
 missing scored step each give a nonzero result. No stable pin or release
 change follows from this focused check.
+
+## Native package-list-only result: HOLD
+
+[Run 52436120972](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52436120972)
+bound source `5e552c40170f8158805dfc01198861cfe863c5c4` and the two exact
+versions on a native Linux x86-64 runner. It intentionally ran no package
+suite. Stable provided [56 unique test-unit steps](evidence/zig18-package-52436120972-stable.steps)
+(SHA-256 `e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca`). The development compiler
+returned success for the option listing, but showed this exact heading:
+
+```text
+Steps:                    (unavailable due to build.zig compilation failure)
+```
+
+Its stderr began:
+
+```text
+build.zig:63:65: error: struct 'hash_map.Custom([]const u8,*Build.Dependency,hash_map.StringContext,80)' has no member named 'init'
+        .dependencies = std.StringHashMap(*std.Build.Dependency).init(b.allocator),
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+```
+
+The two original generator diagnostics were absent. This next compilation
+error prevented discovery of all candidate steps. The gate returned 1
+rather than marking an empty inventory as green; **zero packages were
+qualified**. The [actual logs and inventories](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52436120972/artifacts/18108778589)
+are artifact 18108778589, verified independently at SHA-256
+`a8b3246f2b286483d25bbd9f7597d750a4d28dc355ee05ea9b8abd731f8af3d3`.
+
+The isolated successor uses `std.StringHashMapUnmanaged` and passes the
+existing build allocator to insertion. Its presence and insertion signature
+were checked directly in the pinned 0.18.0 development tarball. The gate now
+also detects the explicit failed-configuration heading even when `--help`
+returns 0, returning nonzero with the actual compiler stderr. This successor
+is source-only and still needs one fresh `package-list` run before any
+package tests or promotion can be considered.
