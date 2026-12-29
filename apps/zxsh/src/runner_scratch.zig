@@ -121,6 +121,7 @@ fn readParentStatus(arena: std.mem.Allocator, fd: fd_t) ?pid_t {
     const text = arena.alloc(u8, max_proc_status + 1) catch return null;
     defer arena.free(text);
     var used: usize = 0;
+    var interrupts: u8 = 0;
     while (used < text.len) {
         const count = c.read(fd, text[used..].ptr, text.len - used);
         switch (std.posix.errno(count)) {
@@ -128,7 +129,11 @@ fn readParentStatus(arena: std.mem.Allocator, fd: fd_t) ?pid_t {
                 if (count == 0) return parseParentStatus(text[0..used]);
                 used += @intCast(count);
             },
-            .INTR => continue,
+            .INTR => {
+                // Bound total interrupted reads, not merely consecutive ones.
+                if (interrupts == 32) return null;
+                interrupts += 1;
+            },
             else => return null,
         }
     }
