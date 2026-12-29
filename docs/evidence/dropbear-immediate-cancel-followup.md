@@ -1,4 +1,4 @@
-# BPOZ-339 pinned Dropbear provenance and current donor status
+# Proposed Dropbear immediate-cancellation follow-up
 
 The fixture Dockerfile pins Dropbear 2026.91-r0 from the fleet's signed
 Alpine v3.24 mirror and base OCI digest
@@ -40,13 +40,16 @@ are in `bpoz-337-dropbear-second-proof.md`; subsequent deterministic
 pre-exec signal delivery and donor correction need a distinct approved
 native proof.
 
-## Integration boundary
+## Proposed acceptance
 
-This branch overlays the exact previously proven fixture changes onto
-post-#218 main `0c0ffc27324aa0c93fc170335646b64cdd4d8862`. The original
-staged TODO number 338 was never published and is now superseded by
-BPOZ-339 (Next340), because main assigned BPOZ-338 to reference promotion. The actual hosted v2 proof source was
-5e7192ae before #218 integration; its fixture code blobs are identical,
-but a fresh combined-tree verification is a coordinator decision.
-BPOZ337's original canonical ticket is retained for that decision.
-No mirrored ticket was created by this branch.
+Keep the original immediate-on-exec-ack cancellation scenario, key-only
+authentication, separate post-RxData witness, one TERM, and bounded close
+unchanged. A reviewed donor correction must satisfy the original case on the
+approved pinned native peer without adding a readiness wait, increasing the
+timeout, or counting a skip as a pass. Report exact source, package and image
+identities, and keep the rest of the original peer and four rekey cases visible.
+
+This proposal is not allocated a TODO number here. The coordinator should use
+the TODO CLI after current main and the next ID have been reconciled. BPOZ-337
+stays open pending exact integrated fixture qualification; this proposal is
+not evidence that immediate cancellation works.
