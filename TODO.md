@@ -140,16 +140,6 @@ Next: 339
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-338 · P2 · Review the qualified ZXSH reference promotion
-
-- **Area:** XSH campaign · reference promotion
-- **Where:** docs/zxsh-reference-refresh.md, docs/roadmap.md, https://github.com/joshuarli/big-pile-of-zig/pull/198
-- **Problem:** The owner conditionally authorized the reference refresh under its documented gates. The step 5 promotion PR requires the qualifying results, the retired IDs and open gaps; the candidate remains unqualified. Until the promotion is approved, the existing reference, inventory and ratchet remain canonical.
-- **Recommendation:** Prepare the exact promotion evidence and submit it for `decision:BPOZ-338/reference`; preparatory work remains governed by the existing qualification gates.
-- **Blocked by:** owner: decision:BPOZ-338/reference
-- **Fix with:** none
-- **Effort:** S
-
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
 - **Area:** Lint gate
