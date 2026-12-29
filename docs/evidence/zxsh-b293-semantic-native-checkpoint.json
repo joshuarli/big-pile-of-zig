@@ -256,7 +256,24 @@
       "tree": "34d2c45d659cfec8e6a1bc9ee51ab1478ffdc897",
       "trigger": "proof/zxsh-b293-final-graph",
       "expected_scope": "one static product, unchanged 28 original native IDs, 12 reference and 14 candidate direct controls including malformed and nonregular paths; wider successor qualification separately gated",
-      "run": 52547211112
+      "run": 52547211112,
+      "checkout_hold": {
+        "run": 52547211112,
+        "job": 162579971119,
+        "observed": "source checkout still in progress; source authentication and build pending; no product artifact",
+        "bounded_successor": {
+          "state": "staged only; do not activate while original is active",
+          "revision": "5173fd145e525a2841ec27fba7d196db506294df",
+          "tree": "bcd1fba8bf1f195bff248baf1c6b6aa85fb907e4",
+          "trigger": "proof/zxsh-b293-final-graph-admission",
+          "proof_driver_timeout_minutes": 3,
+          "exact_source_checkout_timeout_minutes": 5,
+          "source_identity_timeout_minutes": 3,
+          "unchanged_candidate_revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+          "unchanged_candidate_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+          "workflow_only_delta": "+9/-3; same fixture, permissions, controls, source identity checks and build"
+        }
+      }
     }
   },
   "old_product_consumer_and_frontier_proof": {
@@ -299,12 +316,43 @@
   "main_merge_reconciliation": {
     "as_checked": "2026-12-29T15:00Z",
     "common_ancestor": "f95f0d4047e7d72aabe1813d836346b7701e498c",
-    "main_ahead_commits": 6,
+    "main_ahead_commits": 16,
     "only_changed_paths": [
       "TODO.md",
       "docs/buildlib-current-f95-trial.md",
-      "docs/roadmap.md"
+      "docs/commands.md",
+      "docs/evidence/bpoz-317/native-linux-sparse-copy.json",
+      "docs/evidence/bpoz-317/native-linux-sparse-copy.md",
+      "docs/evidence/bpoz-337-dropbear-key-ownership.md",
+      "docs/evidence/bpoz-337-dropbear-second-proof.md",
+      "docs/evidence/bpoz-337-key-ownership-first-proof.md",
+      "docs/evidence/dropbear-immediate-cancel-followup.md",
+      "docs/evidence/linux-closure-native-proof.md",
+      "docs/evidence/linux-closure-reconciliation.md",
+      "docs/evidence/zxsh-experimental-f95f0d40.json",
+      "docs/qualification.md",
+      "docs/roadmap.md",
+      "docs/zxsh-experimental.md",
+      "libs/rootfs/tests/xsh_contract.zig",
+      "libs/ssh/test/rekey-peers.sh",
+      "scripts/verify-ssh-peers.sh",
+      "scripts/verify.sh",
+      "scripts/xsh-oracle.sh",
+      "tests/peers/ssh/entry-dropbear.sh",
+      "tests/peers/ssh/keygen-dropbear.xsh",
+      "tests/xsh-contract/pilot_test.zig",
+      "tests/xsh-contract/registry.tsv",
+      "tests/xsh-contract/rootfs/metadata-sparse-copy-linux/README.md",
+      "tests/xsh-contract/rootfs/metadata-sparse-copy-linux/case.zon",
+      "tests/xsh-contract/rootfs/metadata-sparse-copy-linux/expected.zon",
+      "tests/xsh-contract/rootfs/metadata-sparse-copy-linux/inputs/.gitkeep",
+      "tests/xsh-contract/rootfs/metadata-sparse-copy-linux/probe.xsh",
+      "tools/qualification/compare.py",
+      "tools/qualification/oracle/src/main.rs",
+      "tools/qualification/run.sh"
     ],
-    "integration": "All three paths match the common ancestor in 6004364f (new docs trial absent on both); retain main's blobs via normal merge. Recheck at final review; no rebase or reused product hash for changed runtime."
+    "integration": "Verified full candidate change list from exact local f95..ac04 tree delta plus all later known test/applet paths; 32 main docs/test/qualification changes are disjoint. Preserve main changes by normal merge. PR remains exact be772 draft.",
+    "candidate_changed_paths": 622,
+    "intersection": []
   }
 }
