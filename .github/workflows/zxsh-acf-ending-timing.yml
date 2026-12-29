@@ -1,0 +1,141 @@
+name: ZXSH bounded ending timing diagnostic
+
+on:
+  push:
+    branches: [proof/zxsh-acf-ending-timing]
+    paths:
+      - .github/workflows/zxsh-acf-ending-timing.yml
+      - .github/proof/zxsh-ending-timing.py
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zxsh-acf-ending-timing
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REVISION: acf287828320630b8c121a94069d80538362580b
+  TREE: ca0fd33bce7c82e5914357bf9a029991d834e684
+  F95: f95f0d4047e7d72aabe1813d836346b7701e498c
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+  FIXTURE: zxsh-acf-ending-timing
+
+jobs:
+  diagnose-only:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: bpoz
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: driver
+      - name: Admit the exact three existing products
+        id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: bpoz
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git -C ../driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          test "$(git hash-object scripts/zxsh-endings.py)" = 1f1058440a9a5030d278b6f2ce63592620631add
+          test "$(git hash-object scripts/zxsh_endings/lifecycle.py)" = 21ece2461093d9d9b926fc826ba9e4f784dd4596
+          test "$(git hash-object scripts/zxsh_endings/sets.py)" = 0fe4952de6b89e7887e871f1e1dc3d5d4487cb1f
+          test "$(git hash-object scripts/zxsh_endings/changed.txt)" = f94e3f31ea0579708d6d656cc131de10a568b5c8
+          test "$(git hash-object scripts/zxsh_endings/known.txt)" = 20e10ebac4c865d037582c884015fc6179be0902
+          test "$(git hash-object scripts/zxsh_endings/explore.py)" = 5ba5d0989ff92278ccb1948eb717e432af567df8
+          test "$(git hash-object scripts/zxsh_endings/spellings.py)" = 6b92730b0ed92ba9be470cdb17e01d067f2b8aac
+          test -z "$(git status --porcelain --untracked-files=all)"
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do grep -qwm1 -- "$flag" /proc/cpuinfo; done
+          report="$GITHUB_WORKSPACE/evidence"
+          products="$GITHUB_WORKSPACE/products"
+          mkdir -p "$report" "$products/rust" "$RUNNER_TEMP/archives"
+          archive() {
+            local id=$1 size=$2 digest=$3 name=$4
+            timeout 300s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/archives/$name.zip"
+            if test -n "$size"; then test "$(wc -c < "$RUNNER_TEMP/archives/$name.zip")" = "$size"; fi
+            printf '%s  %s\n' "$digest" "$RUNNER_TEMP/archives/$name.zip" | sha256sum -c -
+            unzip -tq "$RUNNER_TEMP/archives/$name.zip"
+          }
+          acquire_zxsh() {
+            local arm=$1 id=$2 size=$3 zip_sha=$4 rev=$5 tar_sha=$6 tar_bytes=$7 name
+            archive "$id" "$size" "$zip_sha" "$arm"
+            name="zxsh-experimental-$rev-x86_64-linux-musl.tar.gz"
+            unzip -p "$RUNNER_TEMP/archives/$arm.zip" "$name" > "$RUNNER_TEMP/archives/$name"
+            test "$(wc -c < "$RUNNER_TEMP/archives/$name")" = "$tar_bytes"
+            unzip -p "$RUNNER_TEMP/archives/$arm.zip" archive.json > "$report/$arm.archive.json"
+            jq -e --arg source "$rev" --arg pin "$XSH_PIN" --arg sha "$tar_sha" '.source==$source and .xsh==$pin and .sha256==$sha' "$report/$arm.archive.json"
+            python3 -I scripts/zxsh-experimental.py unpack "$RUNNER_TEMP/archives/$name" "$products/$arm" --sha256 "$tar_sha" --revision "$rev" --xsh "$XSH_PIN"
+            test "$("$products/$arm/zxsh" --version)" = "xsh 0.0.1 ($rev)"
+          }
+          acquire_zxsh acf 18159448214 58842529 4b8e14327b61296702c50b5691d9974e5401e12881ad8cd0a50c0abfc0539957 "$REVISION" 5b29d0725020fd013009ca4a66c63b7216c47ad3c4aef0db42670ca84b38bad8 59031563
+          acquire_zxsh f95 18150893484 57833898 443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901 "$F95" 635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92 58023545
+          archive 17962940897 "" 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 rust
+          unzip -p "$RUNNER_TEMP/archives/rust.zip" srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh > "$products/rust/xsh"
+          chmod 755 "$products/rust/xsh"
+          printf '%s  %s\n' f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442 "$products/acf/zxsh" ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b "$products/f95/zxsh" f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc "$products/rust/xsh" | sha256sum -c -
+          sha256sum "$products/acf/zxsh" "$products/f95/zxsh" "$products/rust/xsh" > "$report/products.sha256"
+          python3 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"scripts"); from zxsh_native import require_musl; [require_musl(Path(name)) for name in sys.argv[1:]]' "$products/acf/zxsh" "$products/f95/zxsh" "$products/rust/xsh"
+          "$products/rust/xsh" --version > "$report/rust.version"
+          uname -a > "$report/host"
+          cp apps/zxsh/compat/inventory/linux-x86-64-musl/"$XSH_PIN"/reference.json "$report/rust-reference.json"
+      - name: Prepare the immutable existing fixture
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        id: fixture
+        run: |
+          report="$GITHUB_WORKSPACE/evidence"
+          test "$(id -u)" -ne 0
+          timeout 300s docker pull --platform linux/amd64 "$FIXTURE_IMAGE"
+          docker run -d --init --platform linux/amd64 --name "$FIXTURE" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" \
+            -v "$report:$report:rw" \
+            -w "$GITHUB_WORKSPACE/bpoz" "$FIXTURE_IMAGE" tail -f /dev/null > "$report/fixture.id"
+          docker inspect --format '{{.Id}} {{.Config.Image}} {{.Image}} {{.HostConfig.SecurityOpt}}' "$FIXTURE" > "$report/fixture"
+          docker exec --user "$(id -u):$(id -g)" "$FIXTURE" sh -c 'id; uname -a; grep -E "CapEff|NoNewPrivs|Seccomp" /proc/self/status; python3.15 --version' > "$report/fixture.admission"
+      - name: Run only the predeclared exact-case diagnostic
+        if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}
+        run: |
+          report="$GITHUB_WORKSPACE/evidence"
+          products="$GITHUB_WORKSPACE/products"
+          status=0
+          docker exec --user "$(id -u):$(id -g)" --env LC_ALL=C "$FIXTURE" \
+            python3.15 -I -B "$GITHUB_WORKSPACE/driver/.github/proof/zxsh-ending-timing.py" \
+            "$products/acf/zxsh" "$products/f95/zxsh" "$products/rust/xsh" "$report" "$GITHUB_WORKSPACE/bpoz/scripts/zxsh_endings" |& tee "$report/run.log" || status=$?
+          printf '%s\n' "$status" > "$report/driver.status"
+          sha256sum -c "$report/products.sha256"
+          test -z "$(git -C bpoz status --porcelain --untracked-files=all)"
+          test "$status" -eq 0
+          jq -e '.state=="release-hold-diagnostic-only" and ([.summary[]|.samples]|add)==108' "$report/summary.json"
+          jq -c . "$report/summary.json"
+      - name: Preserve all evidence including refused runs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zxsh-acf-ending-timing
+          path: evidence/
+          if-no-files-found: error
+      - name: Remove the disposable owned fixture
+        if: always()
+        run: |
+          if test -s "$GITHUB_WORKSPACE/evidence/fixture.id"; then
+            id=$(cat "$GITHUB_WORKSPACE/evidence/fixture.id")
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            docker rm -f "$id" >/dev/null
+          fi
