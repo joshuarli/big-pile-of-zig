@@ -1,20 +1,20 @@
-name: ZXSH combined reference graph
+name: ZXSH b293 semantic candidate graph
 # Build the exact combined source once. No compatibility or promotion is implied.
 on:
   push:
-    branches: [proof/zxsh-b293-combined-build]
+    branches: [proof/zxsh-b293-semantic-build]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-combined-build
+  group: zxsh-b293-semantic-build
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 4b885ddbf7ac9f9318550e5273f146de05db0b1e
-  CANDIDATE_TREE: 7ef5d82b193510f0b67e6bd8d05a8655805d077a
+  CANDIDATE_REVISION: ac04e996ef3663e6c3a6cbd4f7b2a828f9b085dc
+  CANDIDATE_TREE: 0f7f41077d581a591ad5dff912a30d8aa5a1a976
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -36,9 +36,9 @@ jobs:
           test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           test -z "$(git -C candidate status --porcelain --untracked-files=all)"
           test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
-          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 22db2168450b118ac38a13b0fc209689aad1bfd4
+          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8
           test "$(git -C candidate hash-object apps/zxsh/src/worker_retirement.zig)" = 64726c3f47a712e94bd76a14f16cb6c04e98f5be
-          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = d8e851b466a394af8b30558ff8ab04bc20dddfb5
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = bd01b826031ac4c203d56f2998d6f43d21f04ef5
           jq -e '.answers == [] and .fulfillment == []' candidate/work/decisions/bpoz-338-reference.json >/dev/null
           test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
           test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
@@ -63,11 +63,11 @@ jobs:
           ' "$evidence/product.json" >/dev/null
           test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
           (cd "$evidence/products"; sha256sum -c ../products.sha256)
-          printf '%s\n' 'GRAPH BUILD ONLY: exact combined b293 scope; no compatibility or promotion result inherited' >"$evidence/build-only.txt"
+          printf '%s\n' 'GRAPH BUILD ONLY: exact integrated b293 semantic scope; no compatibility or promotion result inherited' >"$evidence/build-only.txt"
       - name: Retain actual immutable graph-built product and source receipt
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: zxsh-combined-graph-products
+          name: zxsh-semantic-graph-products
           path: |
             /srv/bpoz-q/evidence/products
             /srv/bpoz-q/evidence/products.sha256
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          name: zxsh-combined-graph-refusal
+          name: zxsh-semantic-graph-refusal
           path: /srv/bpoz-q/evidence/
           include-hidden-files: true
           if-no-files-found: warn
