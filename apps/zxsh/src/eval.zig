@@ -1974,7 +1974,7 @@ const SegmentHistory = union(enum) {
     }
 };
 
-test "failed launch status retains raw identity across allocation failure and transfer" {
+test "cli status preserves failed launch identity across allocation failure and transfer" {
     const check = struct {
         fn run(heap: std.mem.Allocator) !void {
             var machine: Machine = .{ .arena = heap, .heap = heap, .host = undefined, .p = undefined };
