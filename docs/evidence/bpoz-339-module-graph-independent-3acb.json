@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "scope": "bounded independent exact-artifact product replay; no full suite or production qualification",
+  "candidate": "3acb61ed7d3a54f0904c8ec551205dfa7f37364a",
+  "source_tree": "b166b44f87cf10cc056be88eaa504e54f64aa795",
+  "workflow": 52543115298,
+  "package_job": 162565754628,
+  "artifact": 18155560942,
+  "artifact_zip_bytes": 58811840,
+  "artifact_zip_sha256": "34cd0bdbafaebc2f0e6696ba28f4982e4acac15a247b635c72a3bbe243203d2c",
+  "archive_bytes": 59001563,
+  "archive_sha256": "50fd9c230f2ea50bf55e6df769b1272647e1037b80251fa0512cee5ea2888728",
+  "manifest": {
+    "cpu": "x86-64-v3+aes+pclmul+adx",
+    "native_tests": false,
+    "optimize": "ReleaseSafe",
+    "sha256": {
+      "xsh-test-helper": "f38c4ee84f1890992cf986f7a0e73d46239d327910a705b4acc55bdd91e9a3ee",
+      "zxsh": "99e997913f47f39b63b2922cb6dd1183747a7ded38efdd2d6cb43d9a49a87e0f",
+      "zxsht": "00c7a956b341910912ad129bfffa039d6e2b80025edc314910bdaa839ea33689"
+    },
+    "target": "x86_64-linux-musl",
+    "version": "experimental-3acb61ed7d3a54f0904c8ec551205dfa7f37364a",
+    "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "zig": "0.17.1"
+  },
+  "oracle": "93ada9b73f8b5cbdffcd1d9aa7bafd212df253fc",
+  "buildlib_source": "03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc",
+  "results": [
+    {
+      "name": "self-shadow",
+      "comparison": "exact parsed graph; runtime_revision bound to candidate",
+      "match": true,
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"3acb61ed7d3a54f0904c8ec551205dfa7f37364a\",\"entries\":[\"main.xsh\"],\"modules\":[{\"path\":\"bar.xsh\",\"imports\":[]},{\"path\":\"foo/bar.xsh\",\"imports\":[{\"name\":\"bar\",\"resolution\":\"file\",\"path\":\"bar.xsh\"}]},{\"path\":\"main.xsh\",\"imports\":[{\"name\":\"foo.bar\",\"resolution\":\"file\",\"path\":\"foo/bar.xsh\"}]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "order",
+      "comparison": "exact parsed graph; runtime_revision bound to candidate",
+      "match": true,
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"3acb61ed7d3a54f0904c8ec551205dfa7f37364a\",\"entries\":[\"lib/b.xsh\",\"a.xsh\"],\"modules\":[{\"path\":\"a.xsh\",\"imports\":[{\"name\":\"shared\",\"resolution\":\"file\",\"path\":\"shared.xsh\"},{\"name\":\"lib.b\",\"resolution\":\"file\",\"path\":\"lib/b.xsh\"}]},{\"path\":\"lib/b.xsh\",\"imports\":[{\"name\":\"fs\",\"resolution\":\"standard\"},{\"name\":\"shared\",\"resolution\":\"file\",\"path\":\"lib/shared.xsh\"},{\"name\":\"stdlib.git\",\"resolution\":\"library\",\"library\":\"git\"}]},{\"path\":\"lib/shared.xsh\",\"imports\":[]},{\"path\":\"shared.xsh\",\"imports\":[]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "hermetic",
+      "comparison": "exact refusal stderr/status after fixture path normalization",
+      "match": true,
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[check.unknown-module]: only standard modules can be imported\n  <FIXTURE>/project/main.xsh:1:1\n  use helper\n  ^^^^^^^^^^ unknown module\n  use helper\n  ---------- module search tried `<FIXTURE>/project/helper.xsh`\n"
+    },
+    {
+      "name": "outside",
+      "comparison": "strict outside refusal (two intentional upstream differences)",
+      "match": true,
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: cannot read entry `tool.xsh`: module is outside the module root: `<FIXTURE>/outside/tool`\n"
+    },
+    {
+      "name": "alias-order",
+      "comparison": "exact parsed graph; runtime_revision bound to candidate",
+      "match": true,
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"3acb61ed7d3a54f0904c8ec551205dfa7f37364a\",\"entries\":[\"main.xsh\"],\"modules\":[{\"path\":\"lib/a.xsh\",\"imports\":[]},{\"path\":\"main.xsh\",\"imports\":[{\"name\":\"stdlib.git\",\"resolution\":\"library\",\"library\":\"git\"},{\"name\":\"lib.a\",\"resolution\":\"file\",\"path\":\"lib/a.xsh\"},{\"name\":\"fs\",\"resolution\":\"standard\"}]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "inside-link",
+      "comparison": "exact parsed graph; runtime_revision bound to candidate",
+      "match": true,
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"3acb61ed7d3a54f0904c8ec551205dfa7f37364a\",\"entries\":[\"main.xsh\"],\"modules\":[{\"path\":\"linked.xsh\",\"imports\":[]},{\"path\":\"main.xsh\",\"imports\":[{\"name\":\"linked\",\"resolution\":\"file\",\"path\":\"linked.xsh\"}]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "outside-entry-no-imports",
+      "comparison": "strict outside refusal (two intentional upstream differences)",
+      "match": true,
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: cannot read entry `tool.xsh`: module is outside the module root: `<FIXTURE>/outside/tool`\n"
+    },
+    {
+      "name": "outside-dependency",
+      "comparison": "strict outside refusal (two intentional upstream differences)",
+      "match": true,
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[parse.module-read]: failed to read module\n  <FIXTURE>/root/main.xsh:1:1\n  use side\n  ^^^^^^^^ module is outside the module root: `<FIXTURE>/outside/side`\n"
+    },
+    {
+      "name": "current Buildlib seven-module graph",
+      "comparison": "exact parsed graph; runtime_revision bound to candidate",
+      "match": true,
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"3acb61ed7d3a54f0904c8ec551205dfa7f37364a\",\"entries\":[\"tool_install.xsh\"],\"modules\":[{\"path\":\"elf_file.xsh\",\"imports\":[{\"name\":\"image_bytes\",\"resolution\":\"file\",\"path\":\"image_bytes.xsh\"}]},{\"path\":\"http_status.xsh\",\"imports\":[]},{\"path\":\"image_bytes.xsh\",\"imports\":[]},{\"path\":\"lock_text.xsh\",\"imports\":[{\"name\":\"targets\",\"resolution\":\"file\",\"path\":\"targets.xsh\"}]},{\"path\":\"targets.xsh\",\"imports\":[]},{\"path\":\"tool_cache.xsh\",\"imports\":[{\"name\":\"lock_text\",\"resolution\":\"file\",\"path\":\"lock_text.xsh\"},{\"name\":\"targets\",\"resolution\":\"file\",\"path\":\"targets.xsh\"}]},{\"path\":\"tool_install.xsh\",\"imports\":[{\"name\":\"tool_cache\",\"resolution\":\"file\",\"path\":\"tool_cache.xsh\"},{\"name\":\"http_status\",\"resolution\":\"file\",\"path\":\"http_status.xsh\"},{\"name\":\"elf_file\",\"resolution\":\"file\",\"path\":\"elf_file.xsh\"},{\"name\":\"targets\",\"resolution\":\"file\",\"path\":\"targets.xsh\"}]}]}\n",
+      "stderr": ""
+    }
+  ],
+  "notes": [
+    "The exact upstream prescribed escaping-entry test expects the diagnostic path to reference its adjacent outside import, but candidate rejects before reading the external entry and reports the entry itself; this is a deliberate stronger boundary, not exact diagnostic parity.",
+    "The two extra Rust-accepted escaping links are explicitly refused by candidate; inside-root lexical link still succeeds.",
+    "Five successful reports match the oracle except revision, which was checked against actual candidate source. Hermetic refusal matches byte-exactly except fixture path normalization.",
+    "No full native suite or current Buildlib comparator was rerun."
+  ]
+}
