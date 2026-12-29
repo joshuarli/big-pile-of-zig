@@ -20,13 +20,15 @@ Exact source d507673f3c3f4ca64fccfc50a9539283544c62c4 qualifies seven named
 native unit controls plus two harness imports, 9/9 actual tests
 (d258c489a77afdb17e120c9087ed812db4ea784f); raw workflow remains red due to
 an aggregate predicate error, not a compile or test error. Exact W9
-successor f70a3e8f59faca02a2b13c8786d7b4e79330e2ad, tree
-85c50f76c18b74bd3d86b970b0f0146fdd1be1cb, was independently read-only
-reviewed against exact full Git source and matched the four reviewed
-source blobs: check b9e06c8159ff0fbe45953c216ba060a09f6afe71,
-checked_leaf_cache 3f893ee271ec267debb789dfbe2fb89edd83460b,
+successor 00062af01c1f857e81ee9cd81bc32cf42c31c9a2, tree
+63add3bcc2717206ec4be7a777b58999713f79bb, is the independently reviewed
+f70a3e8 base plus the early path/source/statement length gate in leafKey
+before any quadratic duplicate scan (shared with Key.init), and a
+33-literal repeat control requiring unchanged IR and trace bytes. Exact
+successor source blobs read back: check f1c479f563164319cc90019effb2ed6917f3fd49,
+checked_leaf_cache ba88265515521bdcc7a524c42488193dcb413575,
 eval 20a6061308d2d45afb1e2ee9ef68024220c9bab0,
-zxsh 5778ec50c8ce0a29f7099d2851be45360ef6cb7f; prepared_cache remains
+zxsh dbd8aa831772af49efa02308853db3c367cdf028; prepared_cache remains
 965f099341397dc8121586befde34646fdff77a6 from d507. The source review
 found narrow absolute real-file identity, nonallocating persistent/receipt
 intent guard, all five scalar class controls including private/public
