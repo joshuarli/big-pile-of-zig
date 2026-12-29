@@ -1,0 +1,396 @@
+{
+  "initial-amd64": {
+    "id": 18112265335,
+    "run": 52441443831,
+    "sha256": "4e189809aa64c5df7d31256776ba0ad6246aab831c142fc0e25b252ff27ccec8",
+    "size": 2987,
+    "members": {
+      "cache-replay.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bootstrap.elf": "16e552d6867eb78e3df154614fb285e899d822672f55f94a69f8a1a53b0a3003",
+      "bootstrap.version": "a14109d979ba5716b72288f47f2cb78adefcb9d0fb794a24d7a1fa61d69b4ef3",
+      "native.elf": "82501c2c9041761169975a39323ff7f0173a9c35ab153e7571a8e09b112ed95b",
+      "native.version": "80a0fdb93ad323d0248cb9bbaa94e820128afc3a4c41c38b3381e0b7b78338f2",
+      "sources.lock": "27b7cc167228578793d4915b88f1e9d5e049533fab962157c1e0596c969d2ab3"
+    }
+  },
+  "initial-arm64": {
+    "id": 18111931076,
+    "run": 52441443831,
+    "sha256": "f3a6c1b2a7101398625a1baf7869afc5993b184d54228a56323cf05198df8e8a",
+    "size": 2955,
+    "members": {
+      "bootstrap.elf": "fe31136c185432d082e548e5bb803830677758871d23dcbb665261d8c80bffb3",
+      "bootstrap.version": "a14109d979ba5716b72288f47f2cb78adefcb9d0fb794a24d7a1fa61d69b4ef3",
+      "cache-replay.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "native.elf": "d1428f5775a35b92b27a2dd0abcb83bf507795a9b921efe78ffbe7f978653122",
+      "native.version": "648ddc03eb8407631c9e68c08afa8113b9bfbc800eb0f46b6572cd68831f8eae",
+      "sources.lock": "27b7cc167228578793d4915b88f1e9d5e049533fab962157c1e0596c969d2ab3"
+    }
+  },
+  "corrected-amd64": {
+    "id": 18110588072,
+    "run": 52441729726,
+    "sha256": "a5d7d784b6a875efaa6acb39acb1ec98be1f97c146fc5bee85e0ee4b93711920",
+    "size": 5608,
+    "members": {
+      "bootstrap.elf": "16e552d6867eb78e3df154614fb285e899d822672f55f94a69f8a1a53b0a3003",
+      "cache-replay.json": "21574fa8956155a086c881c8fa7fa419b9f014bc032a99a07b289ea90692282b",
+      "bootstrap.version": "a14109d979ba5716b72288f47f2cb78adefcb9d0fb794a24d7a1fa61d69b4ef3",
+      "capability-replay.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "image.json": "c598671b5563ddd7a9a9a78dcd9ce99e14faa91bdc0bd5ddf62a0fc401fca0eb",
+      "native.elf": "82501c2c9041761169975a39323ff7f0173a9c35ab153e7571a8e09b112ed95b",
+      "native.version": "80a0fdb93ad323d0248cb9bbaa94e820128afc3a4c41c38b3381e0b7b78338f2",
+      "sources.lock": "27b7cc167228578793d4915b88f1e9d5e049533fab962157c1e0596c969d2ab3"
+    },
+    "cache": {
+      "native_host": "x86_64",
+      "original_sha": "2bf2d0f2cb34be28204181f00420ef42f85a8d19ffb87afe027e2d707d00d3d4",
+      "rows": [
+        {
+          "case": "pre-image-bootstrap-live-load",
+          "image": "sha256:61dc9a578997fdf35d5ece06cc73a49e9757a842c9ac096a250cce2760ef30ba"
+        },
+        {
+          "case": "bootstrap-actual-image-save-restore",
+          "bytes": 62858752,
+          "archive_sha": "c2854bc53b67b8f2e61101630b002a71924bf8495e67ccdd1d22eb4fa4738559",
+          "config": "sha256:85291979a18decf6c1fb856f3935b0a8f44c7933e14935a3a2ae3a20fe81dc12",
+          "rootfs": [
+            "sha256:49a3d30cff52c902fae32911a085b50bc7177409471ea6c5d61fd9444a18cc59",
+            "sha256:6d4b517272eeec6fcd6964dc48cabb28780f07e2e9ad40757754a97ef5d9daaf",
+            "sha256:14a09593bd7284960180f0e6c811d3b7e2d57c434aba60983e883cc3cac00674",
+            "sha256:ca4246d54735a6c308e9f391878d4b501dcc022886e460ab40388caa9c2a1a9c",
+            "sha256:b45b8b6688bd69cf5df552d33d019a16bac5f52b366d0eb506e9e9b05076827f",
+            "sha256:c5b8a2ee42044e3e6cb1c4909592533ee545bbae8488565a22b4451d5f5dfacb",
+            "sha256:0f363023f17ab0ae083761bd5af720670ca7b661b1194ff618a74b92231f058a",
+            "sha256:727f73f433026ecbdc374f721a4a965bb977381b3a4e452c3a100dbacc761ce4",
+            "sha256:16765ce39943f3c2cecf1e9aeed222fdc689f300a6ffc96412fba176af83644e"
+          ]
+        },
+        {
+          "case": "native-actual-image-save-restore",
+          "bytes": 62858752,
+          "archive_sha": "04606193aed0e7043fad5c2e5187751c98e6f083c36e5eb2e42486ea004ce1f3",
+          "config": "sha256:85291979a18decf6c1fb856f3935b0a8f44c7933e14935a3a2ae3a20fe81dc12",
+          "rootfs": [
+            "sha256:49a3d30cff52c902fae32911a085b50bc7177409471ea6c5d61fd9444a18cc59",
+            "sha256:6d4b517272eeec6fcd6964dc48cabb28780f07e2e9ad40757754a97ef5d9daaf",
+            "sha256:14a09593bd7284960180f0e6c811d3b7e2d57c434aba60983e883cc3cac00674",
+            "sha256:ca4246d54735a6c308e9f391878d4b501dcc022886e460ab40388caa9c2a1a9c",
+            "sha256:b45b8b6688bd69cf5df552d33d019a16bac5f52b366d0eb506e9e9b05076827f",
+            "sha256:c5b8a2ee42044e3e6cb1c4909592533ee545bbae8488565a22b4451d5f5dfacb",
+            "sha256:0f363023f17ab0ae083761bd5af720670ca7b661b1194ff618a74b92231f058a",
+            "sha256:727f73f433026ecbdc374f721a4a965bb977381b3a4e452c3a100dbacc761ce4",
+            "sha256:16765ce39943f3c2cecf1e9aeed222fdc689f300a6ffc96412fba176af83644e"
+          ]
+        }
+      ]
+    }
+  },
+  "corrected-arm64": {
+    "id": 18111871538,
+    "run": 52441729726,
+    "sha256": "424335b1396d43dfda5ebc685180727d396be2ff1ce45ae85d2289666a030e45",
+    "size": 5573,
+    "members": {
+      "bootstrap.elf": "fe31136c185432d082e548e5bb803830677758871d23dcbb665261d8c80bffb3",
+      "bootstrap.version": "a14109d979ba5716b72288f47f2cb78adefcb9d0fb794a24d7a1fa61d69b4ef3",
+      "cache-replay.json": "692a48aed97011e7747476a2a0354f64860a201fbcb4e4334e1992808529b1cd",
+      "capability-replay.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "image.json": "a825a8150792c7f7146388d193ed03dd548a4d79720b90568fcc3c27f42fccd3",
+      "native.elf": "d1428f5775a35b92b27a2dd0abcb83bf507795a9b921efe78ffbe7f978653122",
+      "native.version": "648ddc03eb8407631c9e68c08afa8113b9bfbc800eb0f46b6572cd68831f8eae",
+      "sources.lock": "27b7cc167228578793d4915b88f1e9d5e049533fab962157c1e0596c969d2ab3"
+    },
+    "cache": {
+      "native_host": "aarch64",
+      "original_sha": "59dff98720964c1a720af43dbb5c7fdaab1d370f61751d2b08b45bf7e376b8d0",
+      "rows": [
+        {
+          "case": "pre-image-bootstrap-live-load",
+          "image": "sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255"
+        },
+        {
+          "case": "bootstrap-actual-image-save-restore",
+          "bytes": 61978112,
+          "archive_sha": "c31d011f4b191506f5eb2b98cae976b99ab5ec398cb76a25c0a0ec580d1fd5de",
+          "config": "sha256:b1520a572973fd667bc6ad9880653116a34d50f520a20f7655e665d36b2b4329",
+          "rootfs": [
+            "sha256:f26380d7a45a6a168219b1cf12bcbdc4baf42900db32565a643d093eadbd5660",
+            "sha256:39280e930b3d956e7ec21440c31a2313c6f1e72ce850c3f9886d7f9596b383b0",
+            "sha256:b0d77facb933df77e96c5b717ece0cbb572f98a4a5eb0720076ea0161d6f8b85",
+            "sha256:4675061bea236ec8add6781bcbcb5f6c51767a922800fddea9cfc7c4b0225120",
+            "sha256:dbaef550a8e31099dd682ff42e8d60400eea51a3e80e6f0c12d7ac7dd379734e",
+            "sha256:b92fa97ce0b45969f8bdec97c71a62cf728706e2b9c74e13173af16eff1bbdae",
+            "sha256:09bf10ff68cafaa001bf609f185e335360f2f55eef58b31280413cccc558a065",
+            "sha256:00e35e5437ef323cb6849bf69489acc61e29a69f59a817c3553d16e0ff782071",
+            "sha256:f793e4fd80381643de6011ee75f9c63104bbce8004df296e66a643affe1a0da1"
+          ]
+        },
+        {
+          "case": "native-actual-image-save-restore",
+          "bytes": 61978112,
+          "archive_sha": "a0c12d8dc6f75cb6fefd453e73e9bcc7e262225e86c3ae29226a8000e045b969",
+          "config": "sha256:b1520a572973fd667bc6ad9880653116a34d50f520a20f7655e665d36b2b4329",
+          "rootfs": [
+            "sha256:f26380d7a45a6a168219b1cf12bcbdc4baf42900db32565a643d093eadbd5660",
+            "sha256:39280e930b3d956e7ec21440c31a2313c6f1e72ce850c3f9886d7f9596b383b0",
+            "sha256:b0d77facb933df77e96c5b717ece0cbb572f98a4a5eb0720076ea0161d6f8b85",
+            "sha256:4675061bea236ec8add6781bcbcb5f6c51767a922800fddea9cfc7c4b0225120",
+            "sha256:dbaef550a8e31099dd682ff42e8d60400eea51a3e80e6f0c12d7ac7dd379734e",
+            "sha256:b92fa97ce0b45969f8bdec97c71a62cf728706e2b9c74e13173af16eff1bbdae",
+            "sha256:09bf10ff68cafaa001bf609f185e335360f2f55eef58b31280413cccc558a065",
+            "sha256:00e35e5437ef323cb6849bf69489acc61e29a69f59a817c3553d16e0ff782071",
+            "sha256:f793e4fd80381643de6011ee75f9c63104bbce8004df296e66a643affe1a0da1"
+          ]
+        }
+      ]
+    }
+  },
+  "capability-amd64": {
+    "id": 18110298787,
+    "run": 52441979207,
+    "sha256": "68b5567fd0805a929c3e43fe9a22077d46a6f56260494e6449406d7198c8b62b",
+    "size": 4680,
+    "observation": {
+      "native_host": "x86_64",
+      "musl_package": "musl-1.2.6-r2",
+      "legacy": {
+        "abi": "x86_64",
+        "filesystem_available_blocks": 22410254,
+        "filesystem_block_bytes": 4096,
+        "kernel": "7.0.0-1024-azure",
+        "libc": "musl",
+        "libc_version": "1"
+      },
+      "rows": [
+        {
+          "product": "bootstrap",
+          "mode": "legacy-exact",
+          "expected": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410254,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "observed": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410247,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "before": 22410254,
+          "after": 22410247
+        },
+        {
+          "product": "bootstrap",
+          "mode": "package-provenance-explicit",
+          "expected": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410254,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "observed": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410245,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "before": 22410247,
+          "after": 22410245
+        },
+        {
+          "product": "native",
+          "mode": "legacy-exact",
+          "expected": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410254,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "observed": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410245,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "before": 22410245,
+          "after": 22410245
+        },
+        {
+          "product": "native",
+          "mode": "package-provenance-explicit",
+          "expected": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410254,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "observed": {
+            "abi": "x86_64",
+            "filesystem_available_blocks": 22410245,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "before": 22410245,
+          "after": 22410245
+        }
+      ]
+    },
+    "provenance": {
+      "apk_database_sha256": "0c708dadc96a6a6ad5053331adebf8dd29ff8f1866b3bf9d9ca8d3c2d3b80fc1",
+      "installed_musl_record_sha256": "c97111c4cd29711a81eae00c90c48f641b9a7385a2b173896aaa955a362e6af4",
+      "musl_package": "musl-1.2.6-r2"
+    },
+    "members": {
+      "bootstrap-load.txt": "b00e881c1ed72891e74fe1d0a9bed3c2aaa57c59f2f4782387bccc5f0f87cc02",
+      "bootstrap.version": "a14109d979ba5716b72288f47f2cb78adefcb9d0fb794a24d7a1fa61d69b4ef3",
+      "bootstrap.elf": "16e552d6867eb78e3df154614fb285e899d822672f55f94a69f8a1a53b0a3003",
+      "capability-replay.json": "b8f4739311ffbb1e6a57c0d438dffc6c23ec09bed722d0f35a5f34706966f7fd",
+      "image.json": "ac0f0bd872001e39d1274b9a345da4a026b3ab8051bc2aee0027f14179b24faf",
+      "native.elf": "82501c2c9041761169975a39323ff7f0173a9c35ab153e7571a8e09b112ed95b",
+      "native.version": "80a0fdb93ad323d0248cb9bbaa94e820128afc3a4c41c38b3381e0b7b78338f2",
+      "sources.lock": "27b7cc167228578793d4915b88f1e9d5e049533fab962157c1e0596c969d2ab3"
+    }
+  },
+  "capability-arm64": {
+    "id": 18111761361,
+    "run": 52441979207,
+    "sha256": "66088d6538e18988989eebc92b1f454ab8174985e74c031924f007058c806014",
+    "size": 4652,
+    "observation": {
+      "native_host": "aarch64",
+      "musl_package": "musl-1.2.6-r2",
+      "legacy": {
+        "abi": "aarch64",
+        "filesystem_available_blocks": 27590822,
+        "filesystem_block_bytes": 4096,
+        "kernel": "7.0.0-1024-azure",
+        "libc": "musl",
+        "libc_version": "1"
+      },
+      "rows": [
+        {
+          "product": "bootstrap",
+          "mode": "legacy-exact",
+          "expected": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590822,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "observed": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590815,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "before": 27590822,
+          "after": 27590815
+        },
+        {
+          "product": "bootstrap",
+          "mode": "package-provenance-explicit",
+          "expected": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590822,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "observed": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590813,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "before": 27590815,
+          "after": 27590813
+        },
+        {
+          "product": "native",
+          "mode": "legacy-exact",
+          "expected": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590822,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "observed": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590813,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1"
+          },
+          "before": 27590813,
+          "after": 27590813
+        },
+        {
+          "product": "native",
+          "mode": "package-provenance-explicit",
+          "expected": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590822,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "observed": {
+            "abi": "aarch64",
+            "filesystem_available_blocks": 27590813,
+            "filesystem_block_bytes": 4096,
+            "kernel": "7.0.0-1024-azure",
+            "libc": "musl",
+            "libc_version": "1.2.6-r2"
+          },
+          "before": 27590813,
+          "after": 27590813
+        }
+      ]
+    },
+    "provenance": {
+      "apk_database_sha256": "b4e76ba99da1780e2c4a494c723a1defcdf3e218a4b8d65177fc0513b92043f1",
+      "installed_musl_record_sha256": "44d99710fb8201525f4a7ae339e8894082143bc4a7d946cb71cd4fd6f13304e9",
+      "musl_package": "musl-1.2.6-r2"
+    },
+    "members": {
+      "bootstrap.elf": "fe31136c185432d082e548e5bb803830677758871d23dcbb665261d8c80bffb3",
+      "bootstrap.version": "a14109d979ba5716b72288f47f2cb78adefcb9d0fb794a24d7a1fa61d69b4ef3",
+      "bootstrap-load.txt": "93c1fc47be617eb33e1d5a9dc76a730d3ff0112228d8879f5af67841c8e86903",
+      "capability-replay.json": "2ffa1499fb365001209646555c524ae015bcb2e1c818c229c90ac59832694e70",
+      "image.json": "5aac9ab1fe2584d8233ec9e42f9d4981f3d63d9e5c02ff872647b33f036b0721",
+      "native.elf": "d1428f5775a35b92b27a2dd0abcb83bf507795a9b921efe78ffbe7f978653122",
+      "native.version": "648ddc03eb8407631c9e68c08afa8113b9bfbc800eb0f46b6572cd68831f8eae",
+      "sources.lock": "27b7cc167228578793d4915b88f1e9d5e049533fab962157c1e0596c969d2ab3"
+    }
+  }
+}
