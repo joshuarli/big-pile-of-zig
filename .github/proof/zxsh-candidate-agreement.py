@@ -8,6 +8,7 @@ import json
 import sys
 import subprocess
 import re
+import runpy
 
 TARGET = "b29303014216eda9e3ec3625f37d1b89d9003c34"
 OLD = "6aa5a740ab1fb218bad6ec161c96edbfda9d99c8"
@@ -215,6 +216,24 @@ a_meta,a_bins = products(first,first_products,expected_revision,expected_tree,"f
 b_meta,b_bins = products(second,second_products,expected_revision,expected_tree,"second",second_status)
 require(a_bins == b_bins and (a_meta["runner"] != b_meta["runner"]) and
         (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent execution provenance or frozen product mismatch")
+# Independently report the owner-approved duplicate, even if later native or
+# frontier checks fail. All original receipts/statuses remain unmodified.
+sweep = receipt(first, "sweep")
+oracle_policy = runpy.run_path(str(Path(__file__).with_name("zxsh-sweep-disposition.py")))
+oracle_graph_path = Path(__file__).parent / "evidence" / "semantic-graph-admission.json"
+oracle_graph = read(oracle_graph_path)
+oracle_disposition = oracle_policy["admit_report"](
+    first, sweep, first_status["sweep"], oracle_graph, expected_revision, expected_tree,
+    a_bins, (first / "sweep-duplicate-source.xsh").read_bytes())
+approved_sweep_count = int(oracle_disposition is not None)
+if oracle_disposition is not None:
+    disposition_path = output.with_name("sweep-oracle-disposition.json")
+    require(not disposition_path.exists(), "refusing to overwrite oracle disposition")
+    disposition_path.write_text(json.dumps(oracle_disposition, indent=2) + "\n")
+    print("Owner-approved scoped oracle difference; original sweep status retained:", first_status["sweep"])
+    subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("zxsh-sweep-disposition-test.py")),
+                    str(first), str(oracle_graph_path), str(first / "sweep-duplicate-source.xsh")], check=True)
+
 compat = root / "apps" / "zxsh" / "compat"
 record_dir = compat / "inventory" / PLATFORM / TARGET
 published_reference = read(record_dir / "reference.json")
@@ -305,7 +324,6 @@ left = [c["id"] for c in paired["cases"] if c["verdict"] == "needs_environment"]
 require(left == ["local/bpoz300-kernel-calls-unsupported"], f"unexpected paired omission: {left}")
 require(paired["candidate"]["sha256"] == artifacts(a)[0] and paired["trace_tools"]["candidate"]["sha256"] == artifacts(a)[1]
         and paired["test_helpers"]["candidate"]["sha256"] == artifacts(a)[2], "paired candidate binaries changed")
-sweep = receipt(first, "sweep")
 same_product(a, sweep)
 # The original sweep must compare the exact named fixture, and the same native
 # executor must retain the curl compatibility probe without substituting curl.
@@ -326,9 +344,9 @@ archive_contracts = {
 archive_passes = {name.decode("ascii") for name in re.findall(rb"^xsh-contract: case extract/([\w-]+) pass$", (first / "archive.log").read_bytes(), re.M)}
 require(archive_contracts <= archive_passes, f"missing extraction contract witnesses: {archive_contracts - archive_passes}")
 sc = sweep["counts"]
-require(sc["files"] == 2208 and sc["unmeasured"] == 7 and sc["differ"] == 0 and sc["invalid"] == 0
+require(sc["files"] == 2208 and sc["unmeasured"] == 7 and sc["differ"] == approved_sweep_count and sc["invalid"] == 0
         and sc["unsupported"] <= 114 and sc["executed"]+sc["rejected"]+sc["native_test_files_as_scripts"] >= 2087
-        and sc["executed"]+sc["rejected"]+sc["native_test_files_as_scripts"]+sc["unsupported"]+sc["unmeasured"] == sc["files"],
+        and sc["executed"]+sc["rejected"]+sc["native_test_files_as_scripts"]+sc["unsupported"]+sc["unmeasured"]+approved_sweep_count == sc["files"],
         f"unexpected sweep totals {sc}")
 require("579 of 579 native test cases and 10 of 10 commands match." in (second / "buildlib.log").read_text(),
         "missing exact Buildlib summary")
@@ -345,5 +363,7 @@ for name in sorted(retired):
     print(" ", name)
 print("Paired Darwin-only case (verify attribution with the receipt):", left[0])
 print(f"reporting agreement: {len(av)} native IDs; {len(protected)} protected exact outcomes; binaries={artifacts(a)}")
-require(not non_native, f"non-native original gates failed: {non_native}")
+unapproved_non_native = [(d,k,v) for d,k,v in non_native
+                         if not (approved_sweep_count == 1 and d == str(first) and k == "sweep" and v == 1)]
+require(not unapproved_non_native, f"non-native original gates failed: {unapproved_non_native}")
 print("Integrated qualification evidence only; known native gaps and raw status retained. No baseline or consumer pin promotion.")

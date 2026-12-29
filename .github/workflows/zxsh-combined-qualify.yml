@@ -91,6 +91,10 @@ jobs:
           sha256sum "$oracle/$name" >"$root/evidence/curl-fixture.source"
           grep -Fxq "5242da749a30dbc36d1f46f66e52e863b0ca114e0ece5f916de2d176223727ef  $oracle/$name" "$root/evidence/curl-fixture.source"
           test "$(git -c "safe.directory=$root/bpoz" -C "$root/bpoz" hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
+          duplicate=docs/snippets/spec/rejected/31-rel-path-unvalidated.xsh
+          test "$(sha256sum "$oracle/$duplicate" | cut -d' ' -f1)" = f2b1485f63bc6ce88ee37f11e9ab02444d9459f17287a1789f0af95d827c6e24
+          cp "$oracle/$duplicate" "$root/evidence/sweep-duplicate-source.xsh"
+
           env_config=(PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=/home/compat LC_ALL=C.UTF-8 'https_proxy=http://[' 'HTTPS_PROXY=http://[' 'ALL_PROXY=http://[' NO_PROXY=)
           docker exec --user 1000:1000 bpoz-linux-fixtures env -i "${env_config[@]}" curl --version >"$root/evidence/curl-fixture.version"
           grep -Fq 'curl 8.23.0 (x86_64-alpine-linux-musl)' "$root/evidence/curl-fixture.version"
@@ -205,4 +209,10 @@ jobs:
         with:
           name: zxsh-observed-native-gap-baseline
           path: observed-native-gaps.json
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zxsh-approved-oracle-disposition
+          path: sweep-oracle-disposition.json
           if-no-files-found: ignore
