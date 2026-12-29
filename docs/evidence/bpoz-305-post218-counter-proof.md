@@ -50,3 +50,59 @@ this source audit changes no controller or fixture. The two reference
 checkpoints are now terminal, but protected-outcome disagreement still
 blocks promotion. Any later detached count run remains independent of that
 gate and requires an available runner.
+
+## Run 52434792043: actual partial count evidence (2026-12-29 UTC)
+
+Both exact native overlay builds succeeded, and the static musl ABI check
+succeeded. The run's overall result is **FAILURE**, not qualification. The
+functional proof observed the expected plain-output/status semantics for all
+12 ordinary cases and repeat-on controls, deadline, TERM and raw trace;
+its final coverage case exited 2 in the **baseline** arm with
+`err[zxsh.unsupported]: coverage requires source statements with unambiguous checkpoints and no unmeasured branches or modules`.
+The remaining coverage arms did not execute and no full summary.json was
+written. The default-off .text gate would independently have rejected the
+candidate: zxsh 14,677,465 → 14,677,449 bytes and zxsht 17,293,641 →
+17,293,625 bytes, different hashes in both products; helper binary and .text
+are exact. Do not attribute these differences to specific instructions
+without the actual OFF executable; compact proof uploaded hashes only.
+
+Artifact `18109463204`: 52,624 bytes, 191 unique ZIP members, SHA-256
+`35db6b11e9a49209435fab4ec6c0b9d70676010f6209f709695c647b9236c1a1`.
+Independently downloaded, CRC/hashes checked. Both build statuses 0; exact
+source/overlay/target/stamp verified against section/product ledgers.
+Independently re-read all available arm stdout/stderr and count JSON,
+checking equality and ordinary ON-repeat equality and dispatch sums.
+Deadline 5 check calls, TERM 7 pending-signal events, raw trace 68 trace
+path events, nonempty balanced stage enter/exit and equal normalized raw
+events. 57 completed arm results before coverage (48 ordinary, 9 semantic);
+no complete summary/status ledger, and the baseline coverage failure is
+explicit in the actual job log.
+
+| Workload | Dispatch / item | load_global / item | store_global / item | owned-text share + release / item | nonref store / share / release per item |
+| --- | ---: | ---: | ---: | ---: | --- |
+| byte-at | 25 | 6 | 2 | 4 + 4 | 8 / 7 / 8 |
+| byte iteration | 11 | 1 | 1 | 0 + 0 | 3 / 2 / 3 |
+| range sum | 11 | 1 | 1 | 0 + 0 | 3 / 3 / 3 |
+| comprehension | 10 | 0 | 0 | 0 + 0 | 1 / 1 / 1 |
+| concat | 10 | 0 | 0 | 0 + 0 | 1 / 1 / 1 |
+| append | 11 | 0 | 0 | 0 + 0 | 1 / 1 / 1 |
+
+Every rate is the measured 4,096 vs 64 count difference divided by 4,032.
+Stop-point and worker-stop queries equal dispatch for each workload. One
+deadline-check invocation per additional item is common, with no signal/
+worker activity in these ordinary runs. No list allocation events grew in
+any byte or range case. Comprehension and concat observe 4,095 singleton
+reuses at size 4,096 (63 at size 64), two fresh list_new attempts and two
+new-list attempts at both sizes, zero COW throughout. Append also has two
+fresh list_new attempts, three new-list attempts and one COW at both sizes.
+All list cases grow capacity 16 times (6 at size 64). The supposed one
+heap allocation per yielded singleton is disproven for these examples.
+
+Byte-at's 25 vs direct iteration's 11 instructions/item and four additional
+owned-text share/release pairs are concrete costs of lowering/ownership;
+six global loads, indexed null/branch/unwrap and repeated length read are
+observed. Direct iteration has the same dispatch density as range-sum,
+and per-byte payload allocation is absent for both. These event counts
+do NOT measure CPU-site cost, explain the entire historical speed gap or
+establish a timing benefit. No promotion, independent timing, or production
+source optimization follows from this failed proof alone.
