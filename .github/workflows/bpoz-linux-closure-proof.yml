@@ -1,0 +1,161 @@
+name: BPOZ Linux closure proof (one-off)
+
+# Inert unless the coordinator creates the explicitly named proof ref.
+on:
+  push:
+    branches: [proof/bpoz-linux-closure-47148b52-run]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz-linux-closure-47148b52
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  native:
+    name: native-primitives-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+            uname: x86_64
+            zig: x86_64-linux-musl
+            rust: x86_64-unknown-linux-musl
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            uname: aarch64
+            zig: aarch64-linux-musl
+            rust: aarch64-unknown-linux-musl
+    env:
+      SOURCE_SHA: 47148b52fcd4c4e34150871bdd57378ce55ea3cf
+      ARCH: ${{ matrix.arch }}
+      EXPECTED_UNAME: ${{ matrix.uname }}
+      ZIG_TARGET: ${{ matrix.zig }}
+      RUST_TARGET: ${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: proof
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 47148b52fcd4c4e34150871bdd57378ce55ea3cf
+          path: source
+          persist-credentials: false
+
+      - name: Identify exact source and bundled native QA toolchain
+        id: setup
+        run: bash proof/.github/proof/bpoz11-host.sh setup
+
+      - name: Native ReleaseFast vector and differential rows
+        id: vectors
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh vectors
+
+      - name: Acquire exact independent native Rust oracle toolchain and locked crates
+        id: rust
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh rust-acquire
+
+      - name: Build and run the Rust oracle with network disabled
+        id: oracle
+        if: ${{ always() && steps.rust.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh oracle
+
+      - name: Compare every native and independent result byte
+        if: ${{ always() && steps.oracle.outcome == 'success' }}
+        run: bash proof/.github/proof/bpoz11-host.sh compare
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: linux-closure-functional-${{ matrix.arch }}-47148b52
+          path: proof-out/${{ matrix.arch }}/
+          if-no-files-found: error
+          overwrite: false
+
+  sparse-and-peers:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    env:
+      SOURCE_SHA: 47148b52fcd4c4e34150871bdd57378ce55ea3cf
+      IMAGE_INPUT_REVISION: 7ec953cf5a9b95266318bf4b1534c1fd266b77a6
+      QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
+      RESULT_DIR: ${{ runner.temp }}/linux-closure-receipts
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: proof
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.IMAGE_INPUT_REVISION }}
+          path: image-inputs
+          persist-credentials: false
+
+      - name: Scoped native x86-64 musl sparse replay and registry
+        working-directory: source
+        run: bash ../proof/.github/proof/linux-closure-peer.sh sparse
+
+      - name: Restore locked qualification image
+        id: qualification-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-amd64.tar
+          key: linux-qualification-image-amd64-${{ hashFiles('image-inputs/tests/peers/ssh/Dockerfile.openssh', 'image-inputs/tests/peers/ssh/entry-openssh.sh', 'image-inputs/tests/peers/ssh/licenses/**') }}
+
+      - name: Load or build the locked native qualification image
+        id: image
+        env:
+          CACHE_HIT: ${{ steps.qualification-cache.outputs.cache-hit }}
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-amd64.tar
+        run: |
+          test "$(git -C image-inputs rev-parse HEAD)" = "$IMAGE_INPUT_REVISION"
+          test -z "$(git -C image-inputs status --porcelain)"
+          test "$(git -C image-inputs hash-object tests/peers/ssh/Dockerfile.openssh)" = 5b1d125c106688faec861091af4b16d1de122b05
+          if [ "$CACHE_HIT" = true ]; then
+            python3 image-inputs/tests/gates/linux/qualification_image.py load
+          else
+            docker build --quiet --platform linux/amd64 --target qualification \
+              -t "$QUALIFICATION_IMAGE" \
+              -f image-inputs/tests/peers/ssh/Dockerfile.openssh image-inputs/tests/peers/ssh
+          fi
+          image_id=$(docker image inspect "$QUALIFICATION_IMAGE" --format '{{.Id}}')
+          test "$(docker image inspect "$image_id" --format '{{.Architecture}}')" = amd64
+          printf '%s\n' "$image_id" > "$RESULT_DIR/qualification-image-id.txt"
+          echo "id=$image_id" >> "$GITHUB_OUTPUT"
+
+      - name: Pinned native Dropbear auth and rekey fixtures
+        env:
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        working-directory: source
+        run: bash ../proof/.github/proof/linux-closure-peer.sh peer
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: linux-closure-sparse-and-peers-47148b52
+          path: ${{ env.RESULT_DIR }}/
+          if-no-files-found: error
+          overwrite: false
