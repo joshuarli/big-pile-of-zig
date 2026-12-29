@@ -140,4 +140,17 @@ pub fn build(b: *std.Build) void {
         const selected = b.addTest(.{ .root_module = tests.root_module, .filters = &.{filter} });
         focused.dependOn(&b.addRunArtifact(selected).step);
     }
+
+    // Independent in-process proof of the exact pattern cohort. No shipping
+    // interpreter, xsht, helper, or synthetic test_paths dependency.
+    const pattern_cohort = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        }),
+        .filters = &.{"structural final arms and record rest obey complete match and capture contracts"},
+    });
+    b.step("test-pattern-diagnostic-unit", "Run the in-process structural pattern diagnostic").dependOn(&b.addRunArtifact(pattern_cohort).step);
 }

@@ -34020,20 +34020,54 @@ test "structural final arms and record rest obey complete match and capture cont
         .{ .source = "let xs: List[Any] = [1,2]\nlet selected = match xs { [same is Int,same is Int] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
         .{ .source = "let xs = [1,2]\nlet selected = match xs { [same,..same] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
     };
-    for (cases) |case| {
+    var failed: usize = 0;
+    for (cases, 1..) |case, ordinal| {
         var state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state.deinit();
-        if (case.diagnostic) |diagnostic| {
-            try expectDiagnostic(state.allocator(), case.source, diagnostic);
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(case.source, &digest, .{});
+        std.debug.print("\nBPOZ_PATTERN_BEGIN {d} {s} expected-status={d} expected-diagnostic={s}\n", .{ ordinal, std.fmt.bytesToHex(digest, .lower), case.status, case.diagnostic orelse "none" });
+        patternReviewDiagnosticCase(state.allocator(), case, ordinal) catch |failure| {
+            failed += 1;
+            std.debug.print("BPOZ_PATTERN_RESULT {d} FAIL {s}\n", .{ ordinal, @errorName(failure) });
+            continue;
+        };
+        std.debug.print("BPOZ_PATTERN_RESULT {d} PASS\n", .{ordinal});
+    }
+    std.debug.print("BPOZ_PATTERN_SUMMARY {d}/{d} fail={d}\n", .{ cases.len - failed, cases.len, failed });
+    try testing.expectEqual(@as(usize, 0), failed);
+}
+
+// Diagnostic-only observation followed by the exact original independent
+// assertions. Every row still fails on any original mismatch; no row is skipped.
+fn patternReviewDiagnosticCase(arena: std.mem.Allocator, case: anytype, ordinal: usize) !void {
+    const path = if (case.diagnostic != null) "rejected.xsh" else "t.xsh";
+    const observed = try zxsh.prepare(arena, path, case.source, .run);
+    const source = switch (observed) {
+        .program => |program| program.source,
+        .rejected => |rejected| rejected.source,
+    };
+    const findings = switch (observed) {
+        .program => |program| program.notes,
+        .rejected => |rejected| rejected.diagnostics,
+    };
+    std.debug.print("BPOZ_PATTERN_PREPARE {d} {s} diagnostics={d}\n", .{ ordinal, @tagName(observed), findings.len });
+    for (findings, 1..) |finding, diagnostic_ordinal| {
+        var rendered: std.Io.Writer.Allocating = .init(arena);
+        try zxsh.diag.render(&rendered.writer, source, finding);
+        std.debug.print("BPOZ_PATTERN_DIAGNOSTIC {d} {d} {s} bytes={d}\n{s}\nBPOZ_PATTERN_DIAGNOSTIC_END {d} {d}\n", .{ ordinal, diagnostic_ordinal, finding.code, rendered.written().len, rendered.written(), ordinal, diagnostic_ordinal });
+    }
+    if (case.diagnostic) |diagnostic| {
+        try expectDiagnostic(arena, case.source, diagnostic);
+    } else {
+        const ran = try runCounted(arena, case.source, &.{});
+        std.debug.print("BPOZ_PATTERN_RUNTIME {d} status={d} stdout-bytes={d} stderr-bytes={d}\nBPOZ_PATTERN_STDOUT {d}\n{s}\nBPOZ_PATTERN_STDERR {d}\n{s}\nBPOZ_PATTERN_RUNTIME_END {d}\n", .{ ordinal, ran.status, ran.stdout.len, ran.stderr.len, ordinal, ran.stdout, ordinal, ran.stderr, ordinal });
+        try testing.expectEqual(case.status, ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        if (case.status == 0) {
+            try testing.expectEqualStrings("", ran.stderr);
         } else {
-            const ran = try runCounted(state.allocator(), case.source, &.{});
-            try testing.expectEqual(case.status, ran.status);
-            try testing.expectEqualStrings(case.stdout, ran.stdout);
-            if (case.status == 0) {
-                try testing.expectEqualStrings("", ran.stderr);
-            } else {
-                try testing.expect(std.mem.indexOf(u8, ran.stderr, "match did not match any arm") != null);
-            }
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, "match did not match any arm") != null);
         }
     }
 }
