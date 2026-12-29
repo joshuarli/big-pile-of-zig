@@ -1,0 +1,150 @@
+name: BPOZ-331 native validator shadow
+on:
+  push:
+    branches: [wip/bpoz-331-sharded-primary]
+    paths: [.github/workflows/bpoz331-native-shadow-proof.yml]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  shadow:
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            host: x86_64
+            runner: ubuntu-26.04
+          - arch: arm64
+            host: aarch64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARCH: ${{ matrix.arch }}
+      HOST_ARCH: ${{ matrix.host }}
+      IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/qualification/bpoz331-native-shadow/
+      - name: Verify exact archived products, native evidence and source blobs
+        run: |
+          [ "$(uname -m)" = "$HOST_ARCH" ]
+          mkdir -p .work/shadow/{input/products,input/views,out}
+          cp tools/qualification/bpoz331-native-shadow/replay.py .work/shadow/input/
+          cd .work/shadow
+          gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/18025862894/zip > native.zip
+          printf '%s  native.zip\n' 67a35d4385120ac27a68bea8d92d9fd9b54a24e70f59d322ec8b6ddc53c28773 | sha256sum -c -
+          if [ "$ARCH" = amd64 ]; then
+            gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/17962940897/zip > rust.zip
+            gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/18110411735/zip > zig.zip
+            printf '%s  rust.zip\n%s  zig.zip\n' \
+              5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 \
+              42f46bcb505df7e692ff9861df5903b86a6a2f380330d87ede56fc5ea007edc2 | sha256sum -c -
+          else
+            gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/18030941624/zip > arm.zip
+            printf '%s  arm.zip\n' b6729e65b3ca49cfc87fcf37ca06786307bb0ae581152047dbf0eb556f7875d3 | sha256sum -c -
+          fi
+          python3 - "$ARCH" <<'PY'
+          import hashlib,json,pathlib,stat,sys,zipfile
+          arch=sys.argv[1]
+          out=pathlib.Path("out")
+          root=pathlib.Path("input/products")
+          if arch=="amd64":
+              rust=zipfile.ZipFile("rust.zip")
+              zig=zipfile.ZipFile("zig.zip")
+              p=json.loads(zig.read("product.json"))
+              assert p["revision"]=="4b885ddbf7ac9f9318550e5273f146de05db0b1e"
+              assert p["tree"]=="7ef5d82b193510f0b67e6bd8d05a8655805d077a"
+              arms=[(rust,"srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh","reference","f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"),(zig,"products/zxsh","candidate","8387415ef3d19ac6aa8e11e6ad44137cf399d84fd08b6ebecf917d00783aa43b")]
+              for name in ("product.json","products.sha256"):
+                  (out/("candidate."+name)).write_bytes(zig.read(name))
+          else:
+              arm=zipfile.ZipFile("arm.zip")
+              p=json.loads(arm.read("receipts/product.json"))
+              assert p["revision"]=="8dbf435a7395f410bd80535aa3b8144b60ff22da"
+              assert p["tree"]=="6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887"
+              arms=[(arm,"products/rust/xsh","reference","66a01645e88d09c3cc54d2029fcda6f080dd785fd69802652646f91bed75aa3c"),(arm,"products/zig/zxsh","candidate","b17ef56008af5756af7f1e24290006d78ecb818c6d210385fb873142054bf22c")]
+              for name in ("product.json","products.sha256","rust-command","zig-command"):
+                  (out/("candidate."+name)).write_bytes(arm.read("receipts/"+name))
+          assert p["reference"]=="b29303014216eda9e3ec3625f37d1b89d9003c34"
+          for z,name,dst,sha in arms:
+              assert z.testzip() is None
+              b=z.read(name)
+              assert hashlib.sha256(b).hexdigest()==sha
+              path=root/dst
+              path.write_bytes(b)
+              path.chmod(0o755)
+          with zipfile.ZipFile("native.zip") as z:
+              assert z.testzip() is None and len(z.namelist())==66 and len(set(z.namelist()))==66
+              for member in z.infolist():
+                  path=pathlib.PurePosixPath(member.filename)
+                  assert not path.is_absolute() and ".." not in path.parts
+                  assert not member.is_dir() and stat.S_IFMT(member.external_attr>>16) in (0,stat.S_IFREG)
+                  dest=pathlib.Path("input/native")/path
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(z.read(member))
+          PY
+          for product in reference candidate; do
+            readelf -h -l "input/products/$product" > "out/$product.elf"
+            readelf -d "input/products/$product" >> "out/$product.elf"
+            if grep -Eq 'INTERP|NEEDED' "out/$product.elf"; then exit 1; fi
+            if [ "$ARCH" = amd64 ]; then grep -F 'Advanced Micro Devices X86-64' "out/$product.elf"; else grep -F 'AArch64' "out/$product.elf"; fi
+          done
+          cat > out/sources.lock <<'LOCK'
+          record 1c22b902124f0af5de662ab07c608460c00600e8 tests/gates/linux/test_check_record_port.py ba2acec865b6ea328f3f77dd58160b3e2b97bd94
+          record 1c22b902124f0af5de662ab07c608460c00600e8 tests/gates/linux/check_record.xsh c63ed7fd57f110ed39cfd6ab565a1d5a1237b3e1
+          record 1c22b902124f0af5de662ab07c608460c00600e8 tests/gates/linux/check_record_payload.xsh b5b9ca7c630787a8087bd8416c14202d3a6f3837
+          record a2b426bd479c844732cbd0cea6003295b67cc973 tests/gates/linux/check_record.py 723930429f5318201558a6e2787c9145744fbbac
+          shadow 678298a37b3e4ff7d7ebde8349656182e99eab86 tests/gates/linux/check_sharded_record.xsh aba137eef776cb8704289c59a10c4c4daa4b2e50
+          shadow 678298a37b3e4ff7d7ebde8349656182e99eab86 tests/gates/linux/test_check_sharded_record_port.py 8f3fb01408924dba97738a06665a76bd46216f5d
+          shadow a2b426bd479c844732cbd0cea6003295b67cc973 tests/gates/linux/check_sharded_record.py 2da79a4e980d4296258f8b9f00a6ad64b8ca0c73
+          shadow a2b426bd479c844732cbd0cea6003295b67cc973 tests/gates/linux/test_check_sharded_record.py 713444aa8dd4aa655934dd3e046e19557b6d31f0
+          primary 1c22b902124f0af5de662ab07c608460c00600e8 tests/gates/linux/check_sharded_record.xsh de301c7ccc1532cc8a95b3f2e64afc11f7997dc1
+          primary 1c22b902124f0af5de662ab07c608460c00600e8 tests/gates/linux/test_check_sharded_record_port.py 88199247564ca65df059dea16c4fd69fb7a19d5e
+          primary 300d09d2ef1e769c1df19551d912f1e051de518b tests/gates/linux/check_sharded_record.py cc8d92b02699b26514314e33aa838a7c2c0c2ef7
+          primary 300d09d2ef1e769c1df19551d912f1e051de518b tests/gates/linux/test_check_sharded_record.py 10a53993fbe46647650caa689ef6537819d0417e
+          record 300d09d2ef1e769c1df19551d912f1e051de518b tests/xsh-contract/registry.tsv 8ac649ad80cec435f4f0a8e494a6420a17ae9b00
+          LOCK
+          while read -r lane ref path blob; do
+            target="input/views/$lane/$path"
+            mkdir -p "$(dirname "$target")"
+            curl --proto '=https' -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/joshuarli/big-pile-of-zig/$ref/$path" > "$target"
+            [ "$(git hash-object "$target")" = "$blob" ]
+          done < out/sources.lock
+          for lane in shadow primary; do
+            cp input/views/record/tests/gates/linux/check_record_payload.xsh "input/views/$lane/tests/gates/linux/"
+            cp input/views/record/tests/gates/linux/check_record.py "input/views/$lane/tests/gates/linux/"
+            mkdir -p "input/views/$lane/tests/xsh-contract"
+            cp input/views/record/tests/xsh-contract/registry.tsv "input/views/$lane/tests/xsh-contract/"
+          done
+          uname -a > out/native-host.txt
+      - name: Replay native strict contracts and unchanged caller envelope
+        run: |
+          cd .work/shadow
+          docker pull "$IMAGE"
+          [ "$(docker image inspect "$IMAGE" --format '{{.Architecture}}')" = "$ARCH" ]
+          docker image inspect "$IMAGE" > out/image.json
+          chmod 777 out
+          docker run --rm --network none --user 1000:1000 \
+            -v "$PWD/input:/proof:ro" -v "$PWD/out:/out:rw" \
+            --entrypoint python3 "$IMAGE" /proof/replay.py
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-native-shadow-${{ matrix.arch }}
+          path: |
+            .work/shadow/out/*.json
+            .work/shadow/out/*.jsonl
+            .work/shadow/out/*.elf
+            .work/shadow/out/*.txt
+            .work/shadow/out/*.lock
+            .work/shadow/out/candidate.*
+          retention-days: 14
