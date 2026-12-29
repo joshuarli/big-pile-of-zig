@@ -1,0 +1,66 @@
+name: BPOZ305 hot-cold focused native units only
+on:
+  push:
+    branches: [proof/bpoz305-hot-cold-units-41faf]
+    paths: [.github/workflows/bpoz305-hot-cold-units.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz305-hot-cold-units
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  REVISION: 41faf33292d3c0f9c9ff29e286985e30f026b40b
+  TREE: c3efb1535e54c9024c5f5e081aeab3c464f8e025
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+jobs:
+  scalar-corridor:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: source
+      - name: admit exact source and toolchain
+        working-directory: source
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git rev-parse HEAD:apps/zxsh/src/eval.zig)" = e41c35ca9b784976c2beb8688b547ec98c82540c
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          proof="$RUNNER_TEMP/corridor-proof"
+          mkdir -p "$proof/evidence" "$proof/cache"
+          uname -a > "$proof/evidence/host"
+          ./zig version > "$proof/evidence/zig-version"
+          test "$(cat "$proof/evidence/zig-version")" = 0.17.1
+          git rev-parse HEAD > "$proof/evidence/source"
+          git rev-parse 'HEAD^{tree}' > "$proof/evidence/tree"
+          git rev-parse HEAD:apps/zxsh/src/eval.zig > "$proof/evidence/evaluator"
+      - name: run the focused native evaluator unit controls
+        working-directory: source
+        run: |
+          proof="$RUNNER_TEMP/corridor-proof"
+          export ZIG_LOCAL_CACHE_DIR="$proof/cache/local" ZIG_GLOBAL_CACHE_DIR="$proof/cache/global"
+          status=0
+          ./zig build --build-file apps/zxsh/build.zig -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false \
+            "-Dsource-revision=$REVISION" -j1 --summary all test-focused "-Dtest-filter=scalar dispatch corridor" \
+            |& tee "$proof/evidence/unit.log" || status=$?
+          printf '%s\n' "$status" > "$proof/evidence/unit.status"
+          test "$status" = 0
+      - name: retain all correctness evidence including failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz305-hot-cold-focused-units-41faf
+          path: ${{ runner.temp }}/corridor-proof/evidence/
+          if-no-files-found: error
