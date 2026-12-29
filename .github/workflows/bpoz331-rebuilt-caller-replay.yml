@@ -1,0 +1,185 @@
+name: BPOZ-331 AMD64 rebuilt artifact caller replay
+on:
+  push:
+    branches: [proof/bpoz331-rebuilt-caller-amd64]
+    paths: [.github/workflows/bpoz331-rebuilt-caller-replay.yml]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  actual:
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            runner: ubuntu-26.04
+            image: sha256:61dc9a578997fdf35d5ece06cc73a49e9757a842c9ac096a250cce2760ef30ba
+            cache: 2bf2d0f2cb34be28204181f00420ef42f85a8d19ffb87afe027e2d707d00d3d4
+            asset: '18151602699'
+            zip: 0bb9717302292764b866719095dd93b3a7f4bbe34038ac811a1f3e9199bc6705
+            native_sha: 1e599544cff15f36a547610faaa0b39bf97e0df15f0baefb72aa519b809ccabb
+            rust_sha: 4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+      IMAGE_ID: ${{ matrix.image }}
+      CACHE_SHA: ${{ matrix.cache }}
+      PRODUCT_ARTIFACT: ${{ matrix.asset }}
+      PRODUCT_ZIP_SHA: ${{ matrix.zip }}
+      NATIVE_SHA: ${{ matrix.native_sha }}
+      RUST_SHA: ${{ matrix.rust_sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+          path: bpoz
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/gates/linux/
+            /tests/xsh-contract/registry.tsv
+            /tests/peers/ssh/
+      - name: Verify isolated products, source and immutable native records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(uname -s):$(uname -m)" = "Linux:$MACHINE" ]
+          [ "$(git -C bpoz rev-parse HEAD)" = 4a57c688bf8ed49a68a651fabcb4f5ffc5260000 ]
+          [ "$(git -C bpoz rev-parse HEAD^{tree})" = 8a0f99c402ee9c59f519e948c1a66b12e919cea4 ]
+          proof="$RUNNER_TEMP/bpoz331-artifact-replay"
+          mkdir -p "$proof/input/bin" "$proof/out"
+          gh api "repos/joshuarli/big-pile-of-zig/actions/artifacts/$PRODUCT_ARTIFACT/zip" > "$proof/products.zip"
+          printf '%s  %s\n' "$PRODUCT_ZIP_SHA" "$proof/products.zip" | sha256sum -c -
+          unzip -tq "$proof/products.zip"
+          for runtime in rust zig; do
+            unzip -p "$proof/products.zip" "bin/$runtime" > "$proof/input/bin/$runtime"
+            chmod 0555 "$proof/input/bin/$runtime"
+            readelf -h -l -d "$proof/input/bin/$runtime" > "$proof/out/$runtime.elf"
+            if grep -Eq 'INTERP|NEEDED' "$proof/out/$runtime.elf"; then exit 1; fi
+            case "$ARCH" in
+              amd64) grep -F 'Advanced Micro Devices X86-64' "$proof/out/$runtime.elf" ;;
+              arm64) grep -F 'AArch64' "$proof/out/$runtime.elf" ;;
+            esac
+          done
+          (
+            cd "$proof/input/bin"
+            printf '%s  rust\n%s  zig\n' "$RUST_SHA" "$NATIVE_SHA" | tee "$proof/out/products.sha256" | sha256sum -c -
+          )
+          unzip -p "$proof/products.zip" out/identity.txt > "$proof/out/isolation-product-identity.txt"
+          unzip -p "$proof/products.zip" out/source-host.txt > "$proof/out/isolation-product-source.txt"
+          grep -Fxq "rebuild=$NATIVE_SHA" "$proof/out/isolation-product-identity.txt"
+          grep -Fxq 'source_commit=4a57c688bf8ed49a68a651fabcb4f5ffc5260000' "$proof/out/isolation-product-source.txt"
+          gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/18025862894/zip > "$proof/native.zip"
+          printf '%s  %s\n' 67a35d4385120ac27a68bea8d92d9fd9b54a24e70f59d322ec8b6ddc53c28773 "$proof/native.zip" | sha256sum -c -
+          unzip -tq "$proof/native.zip"
+          unzip -q "$proof/native.zip" -d "$proof/input/native"
+          [ "$(find "$proof/input/native" -type f | wc -l)" -eq 66 ]
+          cat > "$proof/out/sources.lock" <<'LOCK'
+          record local tests/gates/linux/check_record.py 723930429f5318201558a6e2787c9145744fbbac
+          record local tests/gates/linux/check_record.xsh c63ed7fd57f110ed39cfd6ab565a1d5a1237b3e1
+          record local tests/gates/linux/check_record_payload.xsh b5b9ca7c630787a8087bd8416c14202d3a6f3837
+          primary local tests/gates/linux/check_sharded_record.py cc8d92b02699b26514314e33aa838a7c2c0c2ef7
+          primary local tests/gates/linux/check_sharded_record.xsh de301c7ccc1532cc8a95b3f2e64afc11f7997dc1
+          shadow a2b426bd479c844732cbd0cea6003295b67cc973 tests/gates/linux/check_sharded_record.py 2da79a4e980d4296258f8b9f00a6ad64b8ca0c73
+          shadow 678298a37b3e4ff7d7ebde8349656182e99eab86 tests/gates/linux/check_sharded_record.xsh aba137eef776cb8704289c59a10c4c4daa4b2e50
+          record local tests/xsh-contract/registry.tsv 8ac649ad80cec435f4f0a8e494a6420a17ae9b00
+          cache local tests/gates/linux/qualification_image.xsh 4c2201c9c11c3232c8aa821d698ebfc6f34d9dd4
+          LOCK
+          while read -r lane ref path blob; do
+            target="$proof/input/views/$lane/$path"
+            mkdir -p "$(dirname "$target")"
+            if [ "$ref" = local ]; then
+              cp "bpoz/$path" "$target"
+            else
+              curl --proto '=https' -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/joshuarli/big-pile-of-zig/$ref/$path" > "$target"
+            fi
+            [ "$(git hash-object "$target")" = "$blob" ]
+          done < "$proof/out/sources.lock"
+          for lane in shadow primary; do
+            cp "$proof/input/views/record/tests/gates/linux/"{check_record_payload.xsh,check_record.py} "$proof/input/views/$lane/tests/gates/linux/"
+            mkdir -p "$proof/input/views/$lane/tests/xsh-contract"
+            cp "$proof/input/views/record/tests/xsh-contract/registry.tsv" "$proof/input/views/$lane/tests/xsh-contract/"
+          done
+      - name: Restore the same immutable native image
+        id: qualification-image
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
+          key: linux-qualification-image-${{ matrix.arch }}-${{ hashFiles('bpoz/tests/peers/ssh/Dockerfile.openssh', 'bpoz/tests/peers/ssh/entry-openssh.sh', 'bpoz/tests/peers/ssh/licenses/**') }}
+      - name: Replay only the 23 actual legacy caller envelopes
+        env:
+          CACHE_HIT: ${{ steps.qualification-image.outputs.cache-hit }}
+        run: |
+          proof="$RUNNER_TEMP/bpoz331-artifact-replay"
+          [ "$CACHE_HIT" = true ] || { echo 'exact qualified image unavailable; hold' | tee "$proof/out/cache-hold.txt"; exit 77; }
+          tar="$RUNNER_TEMP/qualification-image-$ARCH.tar"
+          printf '%s  %s\n' "$CACHE_SHA" "$tar" | sha256sum -c -
+          QUALIFICATION_IMAGE_TAR="$tar" "$proof/input/bin/rust" "$proof/input/views/cache/tests/gates/linux/qualification_image.xsh" load | tee "$proof/out/image-load.txt"
+          tag="bpoz-linux-qualification:$ARCH"
+          [ "$(docker image inspect "$tag" --format '{{.Id}}')" = "$IMAGE_ID" ]
+          [ "$(docker image inspect "$tag" --format '{{.Architecture}}')" = "$ARCH" ]
+          docker image inspect "$tag" > "$proof/out/image.json"
+          cat > "$proof/input/caller-replay" <<'DRIVER'
+          set -eu
+          export EXPECTED_REVISION=a2b426bd479c844732cbd0cea6003295b67cc973
+          export PYTHONDONTWRITEBYTECODE=1
+          total=0
+          exact=0
+          printf 'case\tpython\trust\tzig\tmatch\n' > /out/calls.tsv
+          replay() {
+            lane=$1
+            name=$2
+            input=$3
+            id="$lane-$QUALIFICATION_ARCH-${input##*/}"
+            entry="/proof/views/$lane/tests/gates/linux/$name"
+            out="/out/cases/$id"
+            mkdir -p "$out"
+            a=0 b=0 c=0
+            /opt/laputa/cpython/bin/python3.15 "$entry.py" "$input" > "$out/python.stdout" 2> "$out/python.stderr" || a=$?
+            /proof/bin/rust "$entry.xsh" "$input" > "$out/rust.stdout" 2> "$out/rust.stderr" || b=$?
+            /proof/bin/zig "$entry.xsh" "$input" > "$out/zig.stdout" 2> "$out/zig.stderr" || c=$?
+            total=$((total+1))
+            match=no
+            if [ "$a:$b:$c" = 0:0:0 ] && [ ! -s "$out/python.stderr" ] &&
+              cmp -s "$out/python.stdout" "$out/rust.stdout" && cmp -s "$out/python.stdout" "$out/zig.stdout" &&
+              cmp -s "$out/python.stderr" "$out/rust.stderr" && cmp -s "$out/python.stderr" "$out/zig.stderr"; then
+                exact=$((exact+1))
+                match=yes
+            fi
+            printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$a" "$b" "$c" "$match" >> /out/calls.tsv
+          }
+          for producer in amd64 arm64; do
+            export QUALIFICATION_ARCH="$producer"
+            root="/proof/native/qualification-shards-$producer"
+            current=0
+            for record in "$root"/*/results.json; do
+              [ -f "$record" ]
+              replay record check_record "${record%/*}"
+              current=$((current+1))
+            done
+            expected=9
+            [ "$producer" != arm64 ] || expected=10
+            [ "$current" -eq "$expected" ]
+            replay shadow check_sharded_record "$root"
+            replay primary check_sharded_record "$root"
+          done
+          printf 'actual=%s\nexact=%s\n' "$total" "$exact" | tee /out/summary.txt
+          [ "$total" -eq 23 ] && [ "$exact" -eq 23 ]
+          DRIVER
+          docker run --rm --network none --read-only --tmpfs /tmp:mode=1777,size=32m --workdir /tmp \
+            --user "$(id -u):$(id -g)" -v "$proof/input:/proof:ro" -v "$proof/out:/out:rw" \
+            --entrypoint /bin/sh "$tag" /proof/caller-replay
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-rebuilt-caller-replay-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bpoz331-artifact-replay/out/
+          if-no-files-found: error
+          retention-days: 14
