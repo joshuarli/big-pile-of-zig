@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 341
+Next: 342
 
 `baskingspot/bs` stays out of scope.
 
@@ -113,15 +113,6 @@ Next: 341
 - **Fix with:** Fixture-qualified reference result
 - **Effort:** M
 
-### BPOZ-331 · P2 · Port Linux qualification helper infrastructure from Python to XSH
-
-- **Area:** Linux qualification CI
-- **Where:** tests/gates/linux/*.py; scripts/gate-linux.sh; scripts/verify-linux-container.sh
-- **Problem:** The sharded qualification workflow introduced several hundred lines of Python helper and validation infrastructure. That is useful bootstrap tooling but should not become a permanent Python dependency in a repository whose owned automation direction is XSH.
-- **Recommendation:** Once ZXSH supports the required filesystem, process, archive and JSON behavior with qualified Linux evidence, port the helpers to XSH, keep behavioral fixtures, and remove the Python entry points when no caller needs them.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-335 · P2 · posix-regex misses matches with an anchor or a counted repeat inside a repeat
 
 - **Area:** Correctness
@@ -141,6 +132,16 @@ Next: 341
 - **Acceptance:** The original immediate-on-exec-ack case passes on the approved native pinned/corrected peer without readiness wait, extra TERM, longer deadlines, altered bounded-close semantics or skip-as-pass; the separate post-RxData witness passes and all nine preserved peer cases and four original rekey cases pass with key-only admission and wrong-key refusal. Retain exact source, package, image, execution and raw signal-delivery identities, timeout/status evidence and the prior skip; do not claim process-group cleanup without separate proof.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-341 · P2 · Retire direct-host Python qualification helpers and frozen oracles
+
+- **Area:** Linux qualification portability · post-BPOZ-331
+- **Where:** scripts/gate-linux.sh; tests/gates/linux/probe.py, capabilities.py, check_record.py, check_sharded_record.py, qualification_image.py and their regression tests
+- **Problem:** BPOZ-331 closed the admitted native Linux CI helper migration in #234/#235: pinned XSH now owns record validation, image cache, container isolation and capabilities. The explicitly distinct direct generic Linux gate still uses the legacy Python host oracle, and frozen Python validator/image tests retain acceptance. Arbitrary local libc identity is not the admitted immutable musl image contract.
+- **Recommendation:** Acquire the locked XSH runtime outside isolation for direct-host calls, preserve existing generic local/non-musl behavior or explicitly define and qualify a scoped profile before narrowing it, and derive libc capability from the actual target host rather than the static interpreter. Port the frozen behavioral controls into maintained XSH tests with independent parity evidence, then remove each Python helper entry point only when its last caller and oracle requirement are gone; never replace an XSH failure with a Python fallback. Leave unrelated CPython TLS and drift fixtures alone.
+- **Acceptance:** Native AMD64/ARM64 direct-host isolation and capability controls preserve local/external socket, hidden source, child status, fresh/relocated and failure semantics, including the documented generic non-musl contract or explicit reviewed profile; the #235 pinned container route remains green. Maintained XSH controls independently preserve all prior valid/strict malformed record, sharded structured-receipt, image save/load/interruption and isolation acceptance before retiring frozen Python oracles; no production helper caller or Python fallback remains in this scope, and unrelated TLS/drift tests are unchanged.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
