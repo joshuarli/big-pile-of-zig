@@ -59,7 +59,7 @@ pub const Type = enum(u32) {
     }
 
     pub fn isScalarSortKey(t: Type) bool {
-        return t == .int or t == .float or t == .str or t == .bool or t == .path;
+        return t == .int or t == .float or t == .str or t == .bool or t == .path or t == .rel_path;
     }
 
     pub fn isDisplayable(t: Type) bool {
@@ -1577,13 +1577,27 @@ fn ViewFor(comptime Descriptor: type) type {
         if (structural_records and self.isRecord(from) and structural_target and self.nominal(from) == null and self.containsNullField(from, 0))
             return self.nullFieldsFit(from, self.present(to));
         if (to == .any) return !self.containsTypedError(from);
-        if (self.isUnion(to)) return self.within(from, to);
+        if (self.isUnion(to)) return self.assignableUnionMember(from, to);
         const optional_item = switch (self.desc(to)) {
             .optional => |inner| inner,
             else => return false,
         };
         if (self.desc(optional_item) == .optional and self.assignableAt(from, optional_item, structural_records)) return true;
+        if (self.isUnion(optional_item)) return from == .null or self.assignableUnionMember(from, optional_item);
         return from == .null or self.within(from, optional_item);
+    }
+
+    /// An assignment may first forget a validation and then place the
+    /// base representation into one disjoint union member. Do not use
+    /// this relation for `within`: narrowing/type-test membership must
+    /// keep the written union contract, not infer a stronger validation.
+    fn assignableUnionMember(self: Self, from: Type, to: Type) bool {
+        if (self.within(from, to)) return true;
+        if (self.isUnion(from)) return false;
+        for (self.desc(to).@"union") |member| {
+            if (self.fitsValidatedBase(from, member)) return true;
+        }
+        return false;
     }
 
     fn containsNullField(self: Self, ty: Type, depth: usize) bool {
@@ -2170,4 +2184,44 @@ test "dynamic module collection contracts compare detached invariant shapes" {
     try testing.expect(caller.view().moduleCallType(erased, .parameter) == null);
     try testing.expect(caller.view().moduleCallType(owned, .result) == null);
     try testing.expect(caller.view().moduleCallType(nominal_map, .result) == null);
+}
+
+test "validated base representations enter unions without narrowing authority" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table: Table = try .init(arena);
+    const rels = try table.list(arena, .rel_path);
+    const paths = try table.list(arena, .path);
+    const rel_list_union = try table.@"union"(arena, &.{ .str, rels });
+    const path_list_union = try table.@"union"(arena, &.{ .str, paths });
+    const optional_union = try table.optional(arena, path_list_union);
+    const optional_rels = try table.optional(arena, rels);
+    const ints = try table.list(arena, .int);
+    const uints = try table.list(arena, .uint);
+    const uint_list_union = try table.@"union"(arena, &.{ .str, uints });
+    const path_union = try table.@"union"(arena, &.{ .int, .path });
+    const rel_map = try table.map(arena, .str, .rel_path);
+    const path_map = try table.map(arena, .str, .path);
+    const path_map_union = try table.@"union"(arena, &.{ .str, path_map });
+    const rel_record = (try table.record(arena, &.{.{ .name = "paths", .ty = rels }})).?;
+    const path_record = (try table.record(arena, &.{.{ .name = "paths", .ty = paths }})).?;
+    const path_record_union = try table.@"union"(arena, &.{ .str, path_record });
+    const sort_record = (try table.record(arena, &.{ .{ .name = "path", .ty = .rel_path }, .{ .name = "rank", .ty = .int } })).?;
+    const view = table.view();
+
+    try testing.expect(view.assignable(.rel_path, path_union));
+    try testing.expect(view.assignable(rels, path_list_union));
+    try testing.expect(view.assignable(rels, optional_union));
+    try testing.expect(view.assignable(rel_map, path_map_union));
+    try testing.expect(view.assignable(rel_record, path_record_union));
+    try testing.expect(!view.assignable(paths, rel_list_union));
+    try testing.expect(!view.assignable(ints, uint_list_union));
+    try testing.expect(!view.assignable(optional_rels, optional_union));
+    try testing.expect(!view.within(.rel_path, path_union));
+    try testing.expect(!view.within(rels, path_list_union));
+    try testing.expect(view.isSortKey(.rel_path));
+    try testing.expect(view.isSortKey(sort_record));
+    try testing.expect(!view.isSortKey(rel_record));
 }

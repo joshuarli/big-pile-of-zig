@@ -1,0 +1,904 @@
+{
+  "schema": "zxsh.relpath-focused.v1",
+  "scope": "One isolated RelPath compatibility tranche. No canonical change, full native suite, promotion, release, or broad BPOZ287/289/301 closure.",
+  "source": "5e388d7258985899b06b1edd004cc6610575ecc3",
+  "tree": "5361e547a12c9214fc016f9ef0e9ab0eec0249ee",
+  "baseline_source": "c92bbc8834306fc29f84206ec98ddf6f81f612fa",
+  "existing_patch": "0808fd278",
+  "existing_patch_intake": "The original 3 source files applied without semantic edits after removing a single already-present field→member capture identifier lint rename; exact postimage verified. All 53 original fixtures restored using immutable Git blobs; appended exactly 67 rows without editing any of the prior 6,458 rows.",
+  "baseline_previous_evidence": {
+    "commit": "96395831792fcf7690379f5e2ce08197fe5b3edc",
+    "path": "docs/evidence/bpoz287-bpoz289-relpath-followup.json",
+    "old_source": "dccd239cf9223f74a1db29b2b92539b2ccb5253b"
+  },
+  "proof": {
+    "run": 52449066469,
+    "job": 162250451222,
+    "driver": "dd90677a500241ba150ac14c1ab57cba0a8cd68a",
+    "graph_product_artifact": 18115177749,
+    "focused_result_artifact": 18115536733,
+    "workflow_conclusion": "failure",
+    "reason": "After actual type-leaf=0 and selection=0 and archiving both genuine receipts, the reporting Python asserted record['trace_tools'] despite ordinary script selection (no trace-mode case and no trace field present). KeyError is a reporter defect, not a native case or type unit failure. Original run remains red, no retry or rebuild; independent read-only archive verifier checked complete exact case IDs, all actual counts and status, candidate/reference hashes and source-provenance. Existing report is not treated as a green CI run."
+  },
+  "fixed_prior_clusters": {
+    "unsupported_diagnostic": 12,
+    "type_mismatch": 10,
+    "sort_diagnostic": 5,
+    "indexed_verifier_refusal": 13,
+    "total40": 40
+  },
+  "reconstructed_receipt": {
+    "source": "5e388d7258985899b06b1edd004cc6610575ecc3",
+    "tree": "5361e547a12c9214fc016f9ef0e9ab0eec0249ee",
+    "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "product_sha256": "a0264a0aca9b9ab8275c43eb7302de8985fdb79b2ae1c5dea17bc26d4035022c",
+    "result_sha256": "41c0dd8125828fd5e1b84165ba642db3af54c701d225446554639d7cc6df9d99",
+    "focused_tar_sha256": "577eaddf73aa597101cd4d8eb80a3b21e2a2af1598cf95614c15f7dea545e789",
+    "product_hashes": {
+      "zxsh": "1d7fddc4a879745401c863e13f0a00dcbc8d14db1d00eaa5cee2fd161bbad6ac",
+      "zxsht": "afcb199a85dbd1a83615ab0422d5f2c29bab83ed1797ea59d904f175396e9d29",
+      "xsh-test-helper": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"
+    },
+    "source_before": 6458,
+    "source_after": 6525,
+    "fixture_count": 53,
+    "prior": {
+      "source": "c92bbc8834306fc29f84206ec98ddf6f81f612fa",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "case_count": 67,
+      "matches": 27,
+      "changed_from_dccd": [],
+      "rows": [
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-ext",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-ext/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/path-ext",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-with-ext",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/path-with-ext",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-guarded-ext",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-sort",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-sort/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/path-sort",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/path-union",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-set-sort",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-sort-retains",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-direct-union",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-map-union",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-nested-union",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-identity",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-mutation",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-mutation/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-inverse",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 2,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-int-list-invariant",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 2,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-bounded-list",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-sort-key-record",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-with-ext-invalid",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 3,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-with-ext-invalid/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 3,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-with-ext-named",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-with-ext-noext",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/path-guarded-with-ext-simple",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-source-union",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-type-test",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 2,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-type-test/frames",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 2,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-map-union-control",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-mutation-control",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-union-bounded-list-control",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-optional-union",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-optional-union/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-optional-union-inverse",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 2,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-optional-source-union",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 2,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-sort-record",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-sort-record/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-sort-optional-refusal",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 2,
+            "zig": 2
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/path-sort-record-control",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-parent-guard-present",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-parent-guard-null",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-validated-name-parent",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-validated-name-parent/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-validated-name-normalize",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-validated-name-normalize/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-validated-name-type",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-validated-name-display",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-validated-if-let",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-parent-field-projection",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-parent-field-projection/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-parent-no-validation",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-normalize-proof-false",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-normalize-proof-false/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-index-test",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-map-index-test",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-proc-narrow",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-proc-narrow/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-nested-field-test",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-nested-field-test/frames",
+          "match": false,
+          "previous": false,
+          "status": {
+            "rust": 0,
+            "zig": 70
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-optional-combined-test",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-optional-field-combined-test",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        },
+        {
+          "id": "local/bpoz301-relpath-boundaries/rel-any-test",
+          "match": true,
+          "previous": true,
+          "status": {
+            "rust": 0,
+            "zig": 0
+          }
+        }
+      ]
+    },
+    "current": {
+      "match": 67
+    },
+    "fixed": [
+      "local/bpoz301-relpath-boundaries/rel-direct-union",
+      "local/bpoz301-relpath-boundaries/rel-ext",
+      "local/bpoz301-relpath-boundaries/rel-ext/frames",
+      "local/bpoz301-relpath-boundaries/rel-guarded-ext",
+      "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple",
+      "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple/frames",
+      "local/bpoz301-relpath-boundaries/rel-map-union",
+      "local/bpoz301-relpath-boundaries/rel-nested-field-test",
+      "local/bpoz301-relpath-boundaries/rel-nested-field-test/frames",
+      "local/bpoz301-relpath-boundaries/rel-nested-union",
+      "local/bpoz301-relpath-boundaries/rel-normalize-proof-false",
+      "local/bpoz301-relpath-boundaries/rel-normalize-proof-false/frames",
+      "local/bpoz301-relpath-boundaries/rel-optional-union",
+      "local/bpoz301-relpath-boundaries/rel-optional-union/frames",
+      "local/bpoz301-relpath-boundaries/rel-parent-field-projection",
+      "local/bpoz301-relpath-boundaries/rel-parent-field-projection/frames",
+      "local/bpoz301-relpath-boundaries/rel-proc-narrow",
+      "local/bpoz301-relpath-boundaries/rel-proc-narrow/frames",
+      "local/bpoz301-relpath-boundaries/rel-set-sort",
+      "local/bpoz301-relpath-boundaries/rel-sort",
+      "local/bpoz301-relpath-boundaries/rel-sort-key-record",
+      "local/bpoz301-relpath-boundaries/rel-sort-record",
+      "local/bpoz301-relpath-boundaries/rel-sort-record/frames",
+      "local/bpoz301-relpath-boundaries/rel-sort-retains",
+      "local/bpoz301-relpath-boundaries/rel-sort/frames",
+      "local/bpoz301-relpath-boundaries/rel-union",
+      "local/bpoz301-relpath-boundaries/rel-union-bounded-list",
+      "local/bpoz301-relpath-boundaries/rel-union-identity",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation/frames",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-normalize",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-normalize/frames",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-parent",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-parent/frames",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-type",
+      "local/bpoz301-relpath-boundaries/rel-with-ext",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-invalid",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-invalid/frames",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-named",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-noext"
+    ],
+    "pending": [],
+    "regressions": [],
+    "statuses": {
+      "type-leaf": "0",
+      "selection": "0"
+    },
+    "type_leaf_stdout": "",
+    "type_leaf_stderr": "1/1 types.test.validated base representations enter unions without narrowing authority...OK\nAll 1 tests passed.\n",
+    "outcomes": {
+      "local/bpoz301-relpath-boundaries/rel-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-ext/frames": "match",
+      "local/bpoz301-relpath-boundaries/path-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext": "match",
+      "local/bpoz301-relpath-boundaries/path-with-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-guarded-ext": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort/frames": "match",
+      "local/bpoz301-relpath-boundaries/path-sort": "match",
+      "local/bpoz301-relpath-boundaries/rel-union": "match",
+      "local/bpoz301-relpath-boundaries/path-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-set-sort": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-retains": "match",
+      "local/bpoz301-relpath-boundaries/rel-direct-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-map-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-nested-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-identity": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-inverse": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-int-list-invariant": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-bounded-list": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-key-record": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-invalid": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-invalid/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-named": "match",
+      "local/bpoz301-relpath-boundaries/rel-with-ext-noext": "match",
+      "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple": "match",
+      "local/bpoz301-relpath-boundaries/rel-guarded-with-ext-simple/frames": "match",
+      "local/bpoz301-relpath-boundaries/path-guarded-with-ext-simple": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-source-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-type-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-type-test/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-map-union-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-mutation-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-union-bounded-list-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-union/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-union-inverse": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-source-union": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-record": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-record/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-sort-optional-refusal": "match",
+      "local/bpoz301-relpath-boundaries/path-sort-record-control": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-guard-present": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-guard-null": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-parent": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-parent/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-normalize": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-normalize/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-type": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-name-display": "match",
+      "local/bpoz301-relpath-boundaries/rel-validated-if-let": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-field-projection": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-field-projection/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-parent-no-validation": "match",
+      "local/bpoz301-relpath-boundaries/rel-normalize-proof-false": "match",
+      "local/bpoz301-relpath-boundaries/rel-normalize-proof-false/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-index-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-map-index-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-proc-narrow": "match",
+      "local/bpoz301-relpath-boundaries/rel-proc-narrow/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-nested-field-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-nested-field-test/frames": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-combined-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-optional-field-combined-test": "match",
+      "local/bpoz301-relpath-boundaries/rel-any-test": "match"
+    }
+  },
+  "local_receipts_sha256": {
+    "independent-final.json": "e477b354fa8565a0d827375d17fa201649f0542550305b9345cb854a15a8be68",
+    "native-original.json": "f1bd233e7246de4721577d79c6bf5110fa56492813b819b3dbdf6511a769107e",
+    "baseline-c92-relpath.json": "f683136b7dcd6751f19fe61db8dfe83d7bd31053259a241e7e13e7fa14341def"
+  },
+  "unchanged_upstream_file": {
+    "source_blob": "ec9d8092b8a22fe4d1cf163d6cc9d476bf0741e6",
+    "source_sha256": "5c89d4b863124993deb71263fac8a4f67ce0002b12a05d0f451c19d745478406",
+    "exact_cases": [
+      "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written",
+      "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths",
+      "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee",
+      "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path",
+      "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary",
+      "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails",
+      "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path",
+      "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter",
+      "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected",
+      "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected",
+      "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected",
+      "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path",
+      "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked",
+      "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths",
+      "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths",
+      "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths"
+    ],
+    "arm_results": {
+      "rust": {
+        "check": {
+          "exit": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.01s, check 0.02s, lower 0.01s)\n",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f3f375f1dd4983adc353f3c09760c3e69ac829f71a4addc540ce071dae017f53"
+        },
+        "test": {
+          "exit": 0,
+          "stdout": "running 16 tests\ntests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected ... ok 7ms\ntests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter ... ok 10ms\ntests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path ... ok 1ms\ntests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths ... ok 0ms\ntests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected ... ok 8ms\ntests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected ... ok 6ms\ntests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path ... ok 4ms\ntests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee ... ok 0ms\ntests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written ... ok 0ms\ntests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked ... ok 5ms\ntests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths ... ok 8ms\ntests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails ... ok 1ms\ntests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths ... ok 8ms\ntests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths ... ok 0ms\ntests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path ... ok 7ms\ntests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary ... ok 1ms\ntest result: ok. 16 passed; 0 failed; 0 skipped\n",
+          "stderr": "",
+          "stdout_sha256": "25e8d195ae7dbf9293faec4c6b6c7e9334c10ac9941557ad9f6756f157b4951b",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "cases": {
+          "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary": "passed"
+        },
+        "counts": {
+          "passed": 16
+        },
+        "missing": [],
+        "events_sha256": "21977d6d94f0e89ab502f1b3e534b993ec4452738d97e66e41b36563b83e762b"
+      },
+      "zig": {
+        "check": {
+          "exit": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "test": {
+          "exit": 1,
+          "stdout": "running 16 tests\ntests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected ... ok\ntests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter ... ok\ntests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path ... ok\ntests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths ... ok\ntests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected ... ok\ntests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected ... ok\ntests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path ... ok\ntests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee ... ok\ntests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written ... ok\ntests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked ... FAILED\ntests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths ... FAILED\ntests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails ... ok\ntests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths ... ok\ntests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths ... ok\ntests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path ... FAILED\ntests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary ... ok\n\nfailures:\n\n---- tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked ----\nAssertionError.Failed: assertion failed: \"every `RelPath` already fits the member `Path`\" in stderr: err[check.map-key-type]: Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration\n  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-9-test_rel_path_type_is_well_formed_only_where_it_can_be_checked/script.xsh-1:3:14\n  type Keyed = Map[RelPath, Int]\n               ^^^^^^^^^^^^^^^^^ Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration\n\nleft: \"every `RelPath` already fits the member `Path`\"\nright: \"err[check.map-key-type]: Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration\\n  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-9-test_rel_path_type_is_well_formed_only_where_it_can_be_checked/script.xsh-1:3:14\\n  \"…\ndiff:\n--- original\n+++ modified\n@@ -1 +1,4 @@\n-every `RelPath` already fits the member `Path`\n\\ No newline at end of file\n+err[check.map-key-type]: Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration\n+  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-9-test_rel_path_type_is_well_formed_only_where_it_can_be_checked/script.xsh-1:3:14\n+  type Keyed = Map[RelPath, Int]\n+               ^^^^^^^^^^^^^^^^^ Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration\n\n---- tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths ----\nerr[zxsh.unsupported]: this match subject is not supported by zxsh yet\n  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-10-test_stream_and_dynamic_call_read_rel_paths_as_paths/script.xsh-1:19:7\n  match dynamic.call(rels) {\n        ^^^^^^^^^^^^^^^^^^ unsupported\n\n---- tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path ----\nAssertionError.Failed: assertion failed: \"validate it with `.require(RelPath)?`\" in stderr: err[check.type-mismatch]: type mismatch\n  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:7:23\n  let direct: RelPath = computed\n                        ^^^^^^^^ expected RelPath, found Path\n\nerr[check.dynamic-boundary]: unchecked Any cannot establish RelPath; validate with `.require(Type)` or use a checked type pattern\n  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:9:26\n  let unchecked: RelPath = dynamic\n                           ^^^^^^^ unchecked Any cannot establish RelPath; validate with `.require(Type)` or use a checked type pattern\nhelp: validate the dynamic value as RelPath -> .require()?\n\nerr[check.type-mismatch]: type mismatch\n  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:11:27\n  let rels: List[RelPath] = paths\n                 …\nleft: \"validate it with `.require(RelPath)?`\"\nright: \"err[check.type-mismatch]: type mismatch\\n  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:7:23\\n  let direct: RelPath = computed\\n                        ^^^^^^^^ expec\"…\ndiff:\n--- original\n+++ modified\n@@ -1 +1,25 @@\n-validate it with `.require(RelPath)?`\n\\ No newline at end of file\n+err[check.type-mismatch]: type mismatch\n+  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:7:23\n+  let direct: RelPath = computed\n+                        ^^^^^^^^ expected RelPath, found Path\n+\n+err[check.dynamic-boundary]: unchecked Any cannot establish RelPath; validate with `.require(Type)` or use a checked type pattern\n+  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:9:26\n+  let unchecked: RelPath = dynamic\n+                           ^^^^^^^ unchecked Any cannot establish RelPath; validate with `.require(Type)` or use a checked type pattern\n+help: validate the dynamic value as RelPath -> .require()?\n+\n+err[check.type-mismatch]: type mismatch\n+  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:11:27\n+  let rels: List[RelPath] = paths\n+                            ^^^^^ expected List[RelPath], found List[Path]\n+\n+err[check.type-mismatch]: type mismatch\n+  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:13:8\n+  kept = computed\n+         ^^^^^^^^ expected RelPath, found Path\n+\n+err[check.type-mismatch]: type mismatch\n+  <arm-scratch>/tmp/xsh-test-67-1798519225806811516-14-test_unvalidated_path_never_fits_rel_path/script.xsh-1:14:22\n+  print ${beneath(\"/\", computed)} $direct $unchecked ${rels.len()} $kept\n+                       ^^^^^^^^ expected RelPath, found Path\n\ntest result: FAILED. 13 passed; 3 failed; 0 skipped\n",
+          "stderr": "",
+          "stdout_sha256": "171ab76e5221a2ba41bc2ab07dc7425f13ed176b3e34cacd2b3927369cf08d00",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "cases": {
+          "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked": "failed",
+          "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths": "failed",
+          "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths": "passed",
+          "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path": "failed",
+          "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary": "passed"
+        },
+        "counts": {
+          "passed": 13,
+          "failed": 3
+        },
+        "missing": [],
+        "events_sha256": "845c59c8e28b370fd89dc0f8c26fe5e0b7c36fa0ca6a81ebb8a3482b4231aa4a"
+      }
+    },
+    "scope": "unaltered original runtime fixture; private temp files and path values only, no hardware or broader qualification"
+  },
+  "remaining_original_native_cases": [
+    {
+      "case": "test_rel_path_type_is_well_formed_only_where_it_can_be_checked",
+      "scope": "checker diagnosis priority: malformed overlapping RelPath|Path expects validation overlap note, receives Map-key diagnostic"
+    },
+    {
+      "case": "test_stream_and_dynamic_call_read_rel_paths_as_paths",
+      "scope": "runtime/compiler lowering: dynamic.call(rels) Result match subject unsupported"
+    },
+    {
+      "case": "test_unvalidated_path_never_fits_rel_path",
+      "scope": "checker diagnostic fidelity: rejected unsafe conversions as expected but no exact .require(RelPath)? guidance"
+    }
+  ],
+  "qualification_boundary": "Matched c92 baseline actual27/67 and candidate67/67; exactly 40 recovered, all earlier negative controls preserved. Unchanged full native RelPath file check0 both (Rust16/16, candidate13/16); do not mark all native or close overall tickets. Direct runtime proof UID1000 CapEff=0, ordinary private filesystem fixtures and path strings. Source read only; only temporary scratch paths in local diagnostic outputs are redacted, raw byte SHA preserved. No change to original native file."
+}

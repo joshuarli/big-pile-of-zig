@@ -4455,6 +4455,8 @@ const Checker = struct {
         });
         const note: ?[]const u8 = if (view.desc(present) == .nonempty and view.desc(found) == .list)
             try self.nonEmptyNote(try self.typeName(present))
+        else if (expected == .rel_path and found == .path)
+            "a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected"
         else if (view.isUnion(found) and view.within(expected, found)) blk: {
             const member = try self.typeName(expected);
             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
@@ -6186,6 +6188,7 @@ const Checker = struct {
                 const pair: [2]Type = if ((member == .int and other == .uint) or (member == .uint and other == .int) or
                     (member_desc == .error_family and self.facts.table.desc(other) == .failure)) .{ member, other }
                 else if (member_desc == .failure and self.facts.table.desc(other) == .error_family) .{ other, member }
+                else if ((member == .rel_path and other == .path) or (member == .path and other == .rel_path)) .{ .rel_path, .path }
                 else if (member_desc == .nonempty and self.facts.table.desc(other) == .list and self.itemOf(member) == self.itemOf(other)) .{ member, other }
                 else if (member_desc == .list and self.facts.table.desc(other) == .nonempty and self.itemOf(member) == self.itemOf(other)) .{ other, member }
                 else continue;
@@ -22819,8 +22822,16 @@ const Checker = struct {
             } else false;
             return if (durable) call else null;
         }
-        if (receiver == .rel_path and std.mem.eql(u8, name, "ext_or")) return .path_ext_or;
-        if (receiver == .rel_path and std.mem.eql(u8, name, "components")) return .path_components;
+        if (receiver == .rel_path) {
+            // RelPath is already a validated Path value; these methods use
+            // exactly the Path receiver ABI. with_ext deliberately returns
+            // the ordinary Path, so modification does not preserve proof.
+            const call = host.find(.path_method, "Path", name) orelse return null;
+            return switch (call) {
+                .path_ext, .path_ext_or, .path_components, .path_with_ext => call,
+                else => null,
+            };
+        }
         return null;
     }
 
