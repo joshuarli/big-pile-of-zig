@@ -21,7 +21,9 @@ has the native `elf.inspect`, `system.uname` and `fs.statvfs` APIs.
 It has no host-libc confstr API independent of its own static libc.
 Use the actual gate executable and fixed native system ELF reporters;
 only an inspected absolute native glibc getconf matching the exact
-resolved loader is executed. Static/non-ELF system paths are not dynamic
+resolved loader is executed. The resolved executable must be exactly
+`/usr/bin/getconf` or `/bin/getconf` (including the usr-merge alias), not
+an unrelated ELF, nested path, or string-prefix look-alike. Static/non-ELF system paths are not dynamic
 witnesses. Actual dynamic conflicts, unresolvable native reporters or
 dynamic-loader environment overrides produce explicit unsupported
 direct-profile errors, not a Python or PATH fallback. This qualification
@@ -45,7 +47,7 @@ authenticated musl busybox shell launched using its exact musl loader in
 private scratch, invoking the host's existing glibc Python, reported
 glibc 2.41 again. Both initial legacy parent observations had ABI x86_64,
 kernel 6.18.64, block size 4096, available blocks 34490, status 0.
-In this latter invocation `/proc/$/exe` was the musl loader, not glibc:
+In this latter invocation `/proc/$$/exe` was the musl loader, not glibc:
 the shell alone cannot establish the host profile.
 
 The final resolver matches the original stable values for both parent
@@ -123,6 +125,52 @@ requires namespace/mount support and may install shims under
 /usr/local/bin if missing. The next actual direct native isolation gate
 requires a separately approved existing disposable namespace-capable
 environment, without new privilege expansion or host modification.
+## Corrected exact shell invocation and physical cache verification
+
+The initial isolated source at 8e33937d had the literal one-dollar
+`/proc/$/exe` in both shell callers. The actual old literal was replayed:
+exit 1, "missing actual gate executable /proc/$/exe". Both callers now
+expand the live parent PID; the CI script explicitly captures status
+and exits without a last-command shell replacement. The gate command
+substitution retains the parent until the post-command check.
+
+The exact corrected CI command block ran through the pinned Buildlib
+launcher on an initially absent scratch cache using the preseeded
+authenticated release asset under native Bash, then from the same
+warm cache without the preseed asset under native /bin/sh. Both
+returned 0, all maintained controls passed. The exact gate capability
+assignment returned 0 and the actual gate shell resolved
+`/usr/bin/dash` unchanged before and after the command substitution:
+
+```json
+{"abi":"x86_64","filesystem_available_blocks":26442,"filesystem_block_bytes":4096,"kernel":"6.18.64","libc":"glibc","libc_version":"2.41"}
+```
+
+The same stable fields were returned by the original runtime-and-script
+verification mode. Buildlib bootstrap SHA-256 remained
+`414f5b44ba6c546fa7b5490f00bda1b2198b6ea308f6e2005bf01531ba4fd3ad`;
+consumer lock SHA-256 before and after acquisition remained
+`a9d782daf26983fc5f0e0943ea8f48830d4e8004fcca6fea136f08d9ea63f2d3`.
+The cold and warm executable had the exact native XSH SHA above.
+The direct preflight now resolves the physical cache and explicitly
+fails if that resolution or checkout resolution fails. It reuses the
+original runtime identity checks (size, SHA-256, native ELF header and
+startup) in a new verify-only mode, before shim installation. The
+admitted OCI runtime-and-script and recipe checks are unchanged.
+
+The exact extracted direct preflight accepted the outside cached runtime
+and refused both the symlink to a cache inside source and a corrupt
+bootstrap before any installer or namespace execution. The verify-only
+operation also refused extra arguments, a symlink executable and a
+mutated lock digest. The unchanged Docker scratch recipe lock check
+returned 0. All checks were confined to private scratch; no actual
+direct isolation-positive run occurred.
+
+Additional maintained controls reject arbitrary getconf executable
+aliases, nested/prefix-look-alike paths, and a test runtime replacing
+the observed gate shell. The actual shell must still resolve to the
+same executable after test subprocesses.
+
 The admitted OCI path, already proved on both native architectures,
 has no changed runtime, source probe, package identity, or privilege
 envelope. Ordinary CI is still required.

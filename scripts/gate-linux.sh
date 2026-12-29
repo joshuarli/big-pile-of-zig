@@ -81,12 +81,16 @@ if [ "$qualification_admitted" -eq 0 ]; then
                 die 'direct-host XSH runtime is not a regular executable'
             # The same cache entry must remain accessible while source reads
             # are denied; reject even a symlinked cache directory below source.
-            runtime_parent=$(CDPATH='' cd -- "$(dirname -- "$qualification_xsh")" && pwd -P)
+            runtime_parent=$(CDPATH='' cd -- "$(dirname -- "$qualification_xsh")" && pwd -P) ||
+                die 'cannot resolve direct-host XSH cache directory'
             qualification_xsh="$runtime_parent/${qualification_xsh##*/}"
-            repo_physical=$(pwd -P)
+            repo_physical=$(pwd -P) || die 'cannot resolve checkout directory'
             case "$qualification_xsh" in
                 "$repo_physical/"*) die 'direct-host XSH cache must live outside the checkout' ;;
             esac
+            tests/gates/linux/qualification-runtime.sh verify \
+                tests/gates/linux/qualification.xsh-runtime.lock "$qualification_xsh" ||
+                die 'cannot verify resolved direct-host XSH runtime'
             unset XSH_MODULE_PATH
             ;;
     esac
@@ -418,7 +422,7 @@ run_profiles() {
         # package release string and never the static XSH executable's libc.
         capabilities=$("$qualification_xsh" tests/gates/linux/capabilities.xsh musl 1)
     else
-        capabilities=$("$qualification_xsh" tests/gates/linux/direct_host_capabilities.xsh "/proc/$/exe")
+        capabilities=$("$qualification_xsh" tests/gates/linux/direct_host_capabilities.xsh "/proc/$$/exe")
     fi
 
     record() {

@@ -77,18 +77,24 @@ export pure select(witnesses: List[Witness]) -> Result[Witness, Error] {
   Ok(first)
 }
 
+## An absolute system getconf may be a /bin -> /usr/bin alias, but never
+## another executable, nested directory, or string-prefix look-alike.
+export pure system_getconf(query: Path) -> Bool {
+  query in [p"/usr/bin/getconf", p"/bin/getconf"]
+}
+
 proc glibc_version(reporters: List[Witness], selected: Witness, machine: Str) -> Result[Str, Error] {
   let matches = [item for item in reporters if item.family == "glibc" and item.loader == selected.loader]
   guard ! matches.is_empty() else {
     return Err(invalid("glibc requires an absolute native system getconf linked to the observed loader"))
   }
   let query = matches[0].reporter
-  guard query.starts_with(p"/usr/bin") or query.starts_with(p"/bin") else {
+  guard system_getconf(query) else {
     return Err(invalid(f"getconf resolves outside the supported system binary directories: {query}"))
   }
   let current = inspect_donor(query, machine, p"/", true)?
   guard let verified = current else { return Err(invalid(f"getconf is not a dynamic native reporter: {query}")) }
-  guard verified.family == "glibc" and verified.loader == selected.loader else {
+  guard verified.reporter == query and verified.family == "glibc" and verified.loader == selected.loader else {
     return Err(invalid(f"getconf no longer matches the observed native loader: {query}"))
   }
   let result = run.capture --text $query GNU_LIBC_VERSION

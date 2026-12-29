@@ -22,6 +22,19 @@ proc check(arguments: List[Str]) {
   let runtime = p"/proc/self/exe".resolve()?
   let gate = fp"{arguments[0]}"
   let host = system.uname()?
+  let gate_before = gate.resolve()?
+  if gate.starts_with(p"/proc") {
+    require(gate_before != runtime, "gate shell was replaced with the static test runtime")
+  }
+
+  require(
+    host_libc.system_getconf(p"/usr/bin/getconf") and host_libc.system_getconf(p"/bin/getconf"),
+    "native system getconf aliases rejected",
+  )
+  for path in [p"/usr/bin-extra/getconf", p"/usr/bin/nested/getconf", p"/usr/bin/other", p"/tmp/getconf"] {
+    require(! host_libc.system_getconf(path), f"out-of-contract executable accepted: {path}")
+  }
+
   let observed = host_libc.observe(gate)?
   let static = host_libc.observe(runtime)?
   require(observed == static, "static parent did not select the same supported host reporters")
@@ -102,6 +115,7 @@ proc check(arguments: List[Str]) {
     process.command_argv(runtime, [runtime, probe, "--", root], env: {BPOZ_ISOLATED_PROBE: "1"}, stdout:, stderr:),
   )?
   require(visible.exited_with(1) and "denied source is visible" in stderr.read_text()?, "visible marker accepted")
+  require(gate.resolve()? == gate_before, "observed gate executable disappeared or changed")
   print "test-host-libc: supported actual host, static parent, mixed/absent/relative and loader guards, absolute reporter and probe refusal controls passed"
   Ok(())
 }
