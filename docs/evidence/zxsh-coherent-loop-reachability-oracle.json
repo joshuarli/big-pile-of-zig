@@ -1,0 +1,607 @@
+{
+  "schema": 1,
+  "state": "source-only reachability analysis proposal; not candidate qualified",
+  "reference_products": {
+    "b293": {
+      "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+    },
+    "current": {
+      "revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+      "xsht_sha256": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231"
+    }
+  },
+  "source": {
+    "parent": "a3d60b53ec097565583989b49cdc82098d3876d6",
+    "base_checker_blob": "d2e9b19f157f5ab9e7f2c1375844efcc38901c80",
+    "proposed_checker_blob": "d53a043dcb0634ee27ece784db57a63d8fe1e942",
+    "rust_flow_source_blob": "43a9186faf035f06232816cc98495dff4f3135bb"
+  },
+  "method": "checker-only; do not execute loop programs. env -i PATH=/usr/bin:/bin LC_ALL=C HOME=isolated fixture root; normalize fixture prefix only; raw timing summaries retained",
+  "counts": {
+    "cases": 34,
+    "rust_accepts": 17,
+    "rust_refuses": 17,
+    "status_agrees": 34
+  },
+  "rows": [
+    {
+      "id": "both-branches-continue",
+      "source": "proc spin(flag: Bool) [] { loop { if flag { continue } else { continue }; break } }\n",
+      "source_sha256": "85b1e3ea8047804bcba89e7b8d9774ac8fdc06eb3dd33310ae850d9c7de9c147",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/both-branches-continue.xsh:1:28\n  proc spin(flag: Bool) [] { loop { if flag { continue } else { continue }; break } }\n                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/both-branches-continue.xsh:1:28\n  proc spin(flag: Bool) [] { loop { if flag { continue } else { continue }; break } }\n                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.06s (thread time by stage: discover 0.01s, load 0.03s, check 0.02s)\n"
+        }
+      }
+    },
+    {
+      "id": "caught-explicit-propagation",
+      "source": "proc spin(value: Result[Int]) [] { loop { let _: Result[Int] = try { value? } } }\n",
+      "source_sha256": "378783aeea1485386d40d08fddef740842b03dbc87f393f912cb7fe1500d5cc9",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/caught-explicit-propagation.xsh:1:36\n  proc spin(value: Result[Int]) [] { loop { let _: Result[Int] = try { value? } } }\n                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/caught-explicit-propagation.xsh:1:36\n  proc spin(value: Result[Int]) [] { loop { let _: Result[Int] = try { value? } } }\n                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "defer-fallible",
+      "source": "proc fallible() [error] {}\nproc spin() [error] { loop { defer { fallible()? } } }\n",
+      "source_sha256": "f0de434e5397c8a37080137d039f07393611e7413c2086b908d64825e045f951",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.01s)\n"
+        }
+      }
+    },
+    {
+      "id": "defer-invalid-return",
+      "source": "proc spin() [] { loop { defer { return } } }\n",
+      "source_sha256": "875fe2752dbfccad3f2e7c4cc060f3856e1c182e955792b4d32a5df06a5062a8",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.defer-control-flow]: `return` cannot leave a deferred cleanup block\n  <FIXTURE>/defer-invalid-return.xsh:1:33\n  proc spin() [] { loop { defer { return } } }\n                                  ^^^^^^ `return` cannot leave a deferred cleanup block\n\nerr[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/defer-invalid-return.xsh:1:18\n  proc spin() [] { loop { defer { return } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.defer-control-flow]: `return` cannot leave a deferred cleanup block\n  <FIXTURE>/defer-invalid-return.xsh:1:33\n  proc spin() [] { loop { defer { return } } }\n                                  ^^^^^^ `return` cannot leave a deferred cleanup block\n\nerr[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/defer-invalid-return.xsh:1:18\n  proc spin() [] { loop { defer { return } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      }
+    },
+    {
+      "id": "defer-pure-empty",
+      "source": "proc spin() [] { loop { defer {} } }\n",
+      "source_sha256": "4a94a46929a2c8b4ec71f2d1095a20a7a732077a3f74a4e6af0be11437bd2dcd",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/defer-pure-empty.xsh:1:18\n  proc spin() [] { loop { defer {} } }\n                   ^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/defer-pure-empty.xsh:1:18\n  proc spin() [] { loop { defer {} } }\n                   ^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "defer-valid-break-after",
+      "source": "proc spin() [io] { loop { defer { print cleanup }; break } }\n",
+      "source_sha256": "f73386fefa1ed87cd0b62cecfc5354335d22763f7c0fb4de828eaca08ae4d43f",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "errdefer-only",
+      "source": "proc spin() [] { loop { errdefer {} } }\n",
+      "source_sha256": "e7cb4455b4bfdd68b45114800735d2ac79bac97ca899da2d7dc7202ab33edb70",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/errdefer-only.xsh:1:18\n  proc spin() [] { loop { errdefer {} } }\n                   ^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/errdefer-only.xsh:1:18\n  proc spin() [] { loop { errdefer {} } }\n                   ^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "false-and-break",
+      "source": "proc spin() [] { loop { if false and (if true { break } else { false }) {} } }\n",
+      "source_sha256": "ad12a45d5018536d8c0d4b1d170bf7505978a30bbaaab1b6b6a24b8d5e08aa56",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/false-and-break.xsh:1:18\n  proc spin() [] { loop { if false and (if true { break } else { false }) {} } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/false-and-break.xsh:1:18\n  proc spin() [] { loop { if false and (if true { break } else { false }) {} } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      }
+    },
+    {
+      "id": "false-guard-fallthrough-break",
+      "source": "proc spin(value: Int) [] { loop { match value { _ if false => {} else => { break } } } }\n",
+      "source_sha256": "594aa7172722dbbe167b7e34d20d0183833ece49a5435c2a56ad376b1ff59351",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "false-or-break",
+      "source": "proc spin() [] { loop { if false or (if true { break } else { false }) {} } }\n",
+      "source_sha256": "b92de30073bc4b49c091be213bdf01dded1a0027bed1413c481058ccc15dd707",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "impossible-arm-guard-unreachable",
+      "source": "proc spin() [] { loop { match 0 { 1 if (if true { break } else { false }) => {} else => {} } } }\n",
+      "source_sha256": "344e48920101f18cc2296ffb5f4b0977a0f97385cd52a5edd42827612fa47a3c",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/impossible-arm-guard-unreachable.xsh:1:18\n  proc spin() [] { loop { match 0 { 1 if (if true { break } else { false }) => {} else => {} } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/impossible-arm-guard-unreachable.xsh:1:18\n  proc spin() [] { loop { match 0 { 1 if (if true { break } else { false }) => {} else => {} } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      }
+    },
+    {
+      "id": "inner-while-false-return",
+      "source": "pure spin() -> Int { loop { while false { return 1 } } }\n",
+      "source_sha256": "8dde7bb1ed2d5a674fea6499039e25fc41fcd1c7e66f201055ffc50bb391d66e",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/inner-while-false-return.xsh:1:22\n  pure spin() -> Int { loop { while false { return 1 } } }\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/inner-while-false-return.xsh:1:22\n  pure spin() -> Int { loop { while false { return 1 } } }\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      }
+    },
+    {
+      "id": "inner-while-true-break",
+      "source": "proc spin() [] { loop { while true { break } } }\n",
+      "source_sha256": "6017fd1ceddaf2fe560b812b6b921110563fa68888c5f39a971a441f9b56326e",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/inner-while-true-break.xsh:1:18\n  proc spin() [] { loop { while true { break } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/inner-while-true-break.xsh:1:18\n  proc spin() [] { loop { while true { break } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "inner-while-true-return",
+      "source": "pure spin() -> Int { loop { while true { return 1 } } }\n",
+      "source_sha256": "4b3dcf82d1c8a0b578f01a071e6d14cd1884082318c3f3d2c9c62b5c3065370d",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "known-continue-then-break",
+      "source": "proc spin() [] { loop { if true { continue }; break } }\n",
+      "source_sha256": "36d32c8f3ec12bf7e8f27d8e11d56df414a2562d833e865867f11629c9a75e0d",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/known-continue-then-break.xsh:1:18\n  proc spin() [] { loop { if true { continue }; break } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/known-continue-then-break.xsh:1:18\n  proc spin() [] { loop { if true { continue }; break } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "known-literal-match-break",
+      "source": "proc spin() [] { loop { match 0 { 0 => { break } else => {} } } }\n",
+      "source_sha256": "448ab6e5f395f88b68fc253c65cd26b7478efd6c61327656b30fab899054ccb5",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "known-literal-match-no-break",
+      "source": "proc spin() [] { loop { match 0 { 0 => {} else => { break } } } }\n",
+      "source_sha256": "8255f121578469f261747f2afe0129989dff962942e4f24866db13acf04275bf",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/known-literal-match-no-break.xsh:1:18\n  proc spin() [] { loop { match 0 { 0 => {} else => { break } } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/known-literal-match-no-break.xsh:1:18\n  proc spin() [] { loop { match 0 { 0 => {} else => { break } } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "literal-bool-match",
+      "source": "proc spin() [] { loop { match true { false => { break } else => {} } } }\n",
+      "source_sha256": "c48755ee24e22aacd2205b9950794d8d4a471ea936fad03775e104c16327dfd2",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/literal-bool-match.xsh:1:18\n  proc spin() [] { loop { match true { false => { break } else => {} } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/literal-bool-match.xsh:1:18\n  proc spin() [] { loop { match true { false => { break } else => {} } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      }
+    },
+    {
+      "id": "literal-empty-list-splice",
+      "source": "pure spin() -> Int { loop { for _ in [@([])] { return 1 } } }\n",
+      "source_sha256": "b0afc024800f8c9c389b917af716a8761a9b4585690f3b1e0841c7c65d4298b9",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/literal-empty-list-splice.xsh:1:22\n  pure spin() -> Int { loop { for _ in [@([])] { return 1 } } }\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/literal-empty-list-splice.xsh:1:22\n  pure spin() -> Int { loop { for _ in [@([])] { return 1 } } }\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "literal-negative-match-break",
+      "source": "proc spin() [] { loop { match -1 { -1 => { break } else => {} } } }\n",
+      "source_sha256": "0d24e1b1aa39b69d3d42b085224ddbb317db98da0aa94f8d98f07fab6e45d3ae",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "literal-negative-match",
+      "source": "proc spin() [] { loop { match -1 { 1 => { break } else => {} } } }\n",
+      "source_sha256": "a69a98223cf0c154ed10c7d127dae868204fcd8f536c0ccf448927337e2b5861",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/literal-negative-match.xsh:1:18\n  proc spin() [] { loop { match -1 { 1 => { break } else => {} } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/literal-negative-match.xsh:1:18\n  proc spin() [] { loop { match -1 { 1 => { break } else => {} } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "literal-nonempty-splice",
+      "source": "pure spin() -> Int { loop { for _ in [@([1])] { return 1 } } }\n",
+      "source_sha256": "78f21550eb36fd144b37d062334bd5c70df39acd9d39271095ea76287cdf4434",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "nested-loop-consumes-break",
+      "source": "proc spin() [] { loop { loop { break } } }\n",
+      "source_sha256": "fa828dda768d26647076c2e591bd018896d5f678550a25d5c10417ec72787c6e",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/nested-loop-consumes-break.xsh:1:18\n  proc spin() [] { loop { loop { break } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/nested-loop-consumes-break.xsh:1:18\n  proc spin() [] { loop { loop { break } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "nested-loop-outer-break",
+      "source": "proc spin() [] { loop { loop { break }; break } }\n",
+      "source_sha256": "c565355c4820dd4d3b84fc05bbdc89f90d76f5067d36fdd1e0c3096e92734067",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "nested-loop-propagates-return",
+      "source": "pure spin() -> Int { loop { loop { return 1 } } }\n",
+      "source_sha256": "f0ac1bd8fd06474419f9a66164c7457e9fb3d4fec591984934558f4305dd2ae4",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "opaque-call-possible-escape",
+      "source": "proc f() [error] {}\nproc spin() [error] { loop { f() } }\n",
+      "source_sha256": "fd5a2e37854bfe113c55576a806df1ac72da8ad19a993681d7423a95ea5e8c8e",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "true-and-break",
+      "source": "proc spin() [] { loop { if true and (if true { break } else { false }) {} } }\n",
+      "source_sha256": "f02e809cb63025993379f104a11bfed80ed1ab1fc287fc05c424a3fff168c3db",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "true-guard-catches",
+      "source": "proc spin(value: Int) [] { loop { match value { _ if true => {} else => { break } } } }\n",
+      "source_sha256": "d6121e1b31f79f72fbc1efacb1112088250fc9cc6922a202b470f05622c21d55",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/true-guard-catches.xsh:1:28\n  proc spin(value: Int) [] { loop { match value { _ if true => {} else => { break } } } }\n                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/true-guard-catches.xsh:1:28\n  proc spin(value: Int) [] { loop { match value { _ if true => {} else => { break } } } }\n                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "true-or-break",
+      "source": "proc spin() [] { loop { if true or (if true { break } else { false }) {} } }\n",
+      "source_sha256": "466ace0795b89027bdfa8f862f257e6e42b839cd874546f9e489842d3dd88097",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/true-or-break.xsh:1:18\n  proc spin() [] { loop { if true or (if true { break } else { false }) {} } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` \u2014 will run forever\n  <FIXTURE>/true-or-break.xsh:1:18\n  proc spin() [] { loop { if true or (if true { break } else { false }) {} } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` \u2014 will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "uncaught-propagation",
+      "source": "proc spin(value: Result[Int]) [error] { loop { let _ = value? } }\n",
+      "source_sha256": "095cc4ab8a24e2222bd524312d18ccae98b47e8175d6d42087068c84cf29e684",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "unknown-and-break",
+      "source": "proc spin(flag: Bool) [] { loop { if flag and (if true { break } else { false }) {} } }\n",
+      "source_sha256": "459d38184bc1339027de26fe1da2b8330e8cd6701a2840a8854a8c688d88373e",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "unknown-continue-then-break",
+      "source": "proc spin(flag: Bool) [] { loop { if flag { continue }; break } }\n",
+      "source_sha256": "14c91279a8c58d7c30491a36fca389ba1c96c57f8ef435485cbf4bc171690a04",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "unknown-guard-possible-break",
+      "source": "proc spin(value: Int, flag: Bool) [] { loop { match value { _ if flag => { break } else => {} } } }\n",
+      "source_sha256": "3b6a727ddde507444b62890e8022ce78f0b1d6d7eafba236b5c09287423903bf",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "unknown-subject-possible-break",
+      "source": "proc spin(value: Int) [] { loop { match value { 1 => { break } else => {} } } }\n",
+      "source_sha256": "086cf0248629a32da5e4736913b69c8e9c17f1fa7312ac59ce9646c083a5384b",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    }
+  ]
+}
