@@ -25734,6 +25734,34 @@ const Machine = struct {
         return stopped;
     }
 
+    /// A plain entry-script block has no unwind work if both scopes are bare.
+    /// This is called after the ordinary instruction checkpoint. Keep the first
+    /// potentially allocating unwind and every observable cleanup on the old path.
+    fn leaveBareEntryScope(self: *Machine, leave: ScopeLeave) Error!bool {
+        if (leave.value != ir.none or leave.result != ir.none or leave.transfer or leave.returning or leave.failing) return false;
+        if (self.frames.items.len != 1 or !self.isScript(0) or self.unwinds.items.len != 0 or self.unwinds.capacity == 0) return false;
+        const frame = self.frames.items[0];
+        if (frame.cleanup_base != 0 or self.cleanups.items.len != 2 or self.labeled_scopes != 0 or self.owned_hosts != 0) return false;
+        if (frame.recovery != null or frame.left_recoveries != null or self.outer_recoveries.items.len != 0 or frame.stream != null or frame.stream_close_action != null) return false;
+        for (self.cleanups.items) |item| {
+            if (item != .scope or item.scope.label != null or item.scope.hosts != null) return false;
+        }
+        if (self.script != null or self.inline_caller != null or self.module_root != null or self.module_depth != 0 or self.initializing or self.delegation != null) return false;
+        if (self.parallel_worker != null or self.parallel_depth != 0 or self.beside_stage or self.hook_frame != null or self.hook_for != null or self.hook_ended != null or self.hook_error != null or self.hook_failure != null) return false;
+        for (self.signal_hooks) |hook| if (hook != null) return false;
+        if (self.host.trace != null or self.host.test_coverage != null or self.host.scripts != null or self.host.stats != null) return false;
+        if (self.deadlines.items.len != 0 or self.inherited_deadline != null or self.capture_return or self.returned != null or self.scope_failure != null or self.failure != null) return false;
+        if (self.live_handles.first != null or self.live_process_lines.first != null or self.locks.count() != 0 or self.files.count() != 0) return false;
+        if (self.shutdown_handled or self.shutdown_exit != null or self.stop_raised or self.stop_escalated or self.signal_due or self.signal_sent or self.wait_stopped or self.cut != null or self.item_failed or self.pipeline_cut or self.return_cut or self.outcome != .open or shutdown.requested()) return false;
+
+        // An unlabeled, host-free marker has nothing to release; the regular
+        // block unwind also writes an empty aggregate report before resuming.
+        const item = self.cleanups.pop().?;
+        self.notePoppedCleanup(item);
+        try self.host.err.writeAll("");
+        return true;
+    }
+
     fn driveLocal(self: *Machine) (Error || error{Failed})!?u8 {
         while (true) {
             if (self.beside_stage and self.hook_frame == null) return 0;
@@ -26281,8 +26309,10 @@ const Machine = struct {
             switch (event) {
                 .next => {},
                 .scope => |leave| {
-                    const frame = self.frames.items[self.frames.items.len - 1];
-                    try self.beginUnwind(.{ .scope = leave }, frame.cleanup_base);
+                    if (!try self.leaveBareEntryScope(leave)) {
+                        const frame = self.frames.items[self.frames.items.len - 1];
+                        try self.beginUnwind(.{ .scope = leave }, frame.cleanup_base);
+                    }
                 },
                 .returned => |value| {
                     var owned = true;
