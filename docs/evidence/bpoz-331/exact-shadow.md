@@ -91,3 +91,21 @@ fixture matrix ran. This closes the AMD64 actual caller/identity join; the
 original synthetic fixtures remain proved on their separately bound earlier
 build. ARM64 remains blocked on native isolation runner admission. No
 production callers or policy changed.
+
+ARM64 [admission-and-isolation job 162588020382](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52549557299/job/162588020382)
+passed the bounded initial checkout, a separate full non-shared clean clone
+of the exact same tree, the pinned bootstrap, immutable native image and
+original outer/fresh/relocated profile. Product archive 18155629958 and
+[raw receipt 18156897643](exact-isolation-arm64.zip) were independently
+verified for complete SHA-256, CRC, native static AArch64 ELF and all six
+positive logs, the four original refusal controls, one native structured
+result and an empty isolation checkout status. The rebuilt native binary is
+**byte-identical** to the earlier ARM64 full validator witness:
+`9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc`.
+The locked published Rust binary is also identical. Thus all earlier
+93/49/57 fixture and 23 actual caller controls (666 traced invocations) are
+already bound to the very same isolated ARM64 product. No duplicate caller
+replay or native rebuild is needed. The prior hosted checkout timeout is
+retained as actual historical infrastructure evidence, not a runtime
+failure. Native isolation and actual caller evidence now pass on both
+architectures; production caller activation is a distinct integration step.

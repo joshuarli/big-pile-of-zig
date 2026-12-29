@@ -230,7 +230,7 @@
   "isolation_only_reproof": {
     "run": 52538290673,
     "commit": "31ef1db6c00d75338e5cd58b33ae2a3c7e1cc7fc",
-    "state": "AMD64_PASS_ARM64_HOSTED_CHECKOUT_TIMEOUT",
+    "state": "BOTH_NATIVE_ARCHITECTURES_PASS",
     "amd64": {
       "job": 162549153841,
       "state": "PASS_REBUILT_PRODUCT_ONLY",
@@ -377,8 +377,87 @@
       "run_status": "PASS"
     },
     "arm64": {
-      "state": "wait_for_exact_isolation_product",
-      "nontriggering_template": "0dd485f892533228ad3596446b40838e58a070f6"
+      "state": "PASS_BYTE_IDENTICAL_PRIOR_FULL_VALIDATORS",
+      "prior_run": 52535537048,
+      "prior_job": 162539739189,
+      "prior_artifact": 18149679902,
+      "exact": 23,
+      "invocations": 666,
+      "native_sha256": "9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc"
     }
+  },
+  "isolation_admitted_arm64": {
+    "run": 52549557299,
+    "job": 162588020382,
+    "commit": "fae1e1e8978005304343029018f9a96502d9b402",
+    "state": "PASS_SAME_FULL_VALIDATOR_BINARY",
+    "product_artifact": 18155629958,
+    "product_archive_sha256": "9c8d8de3161b27465f5299dfb4895661b17153e3ae86efc9c8af7b199b00256e",
+    "receipt_artifact": 18156897643,
+    "receipt_archive_sha256": "cb63ca711f1fa4af215c4c60f32500d09a100d4e7fce920f195e7d40c1ea1e51",
+    "identity": "original=9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc\nrebuild=9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc\nbyte_identical=yes\n",
+    "products": {
+      "rust": {
+        "member": "bin/rust",
+        "size": 26042184,
+        "sha256": "28e7c77a40f9624ab31e4b15704c4dcc5939b017ff0166b2bc49d78f81fa449c",
+        "elf_machine": 183,
+        "static": true
+      },
+      "zig": {
+        "member": "bin/zig",
+        "size": 77502080,
+        "sha256": "9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc",
+        "elf_machine": 183,
+        "static": true
+      }
+    },
+    "positives": {
+      "isolation/linux-qualification/logs/shadow-outer-rust.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-fresh-rust.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-relocated-rust.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-outer-zig.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-fresh-zig.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-relocated-zig.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666"
+    },
+    "receipt_members": {
+      "build.txt": "f36db712792ef032b33f3958dee56fe332d2538971525229ccd1e237086ceecc",
+      "identity.txt": "73d38068ff68890d1fbd247812c10b6621e6ee78294be9c8d23d79df0fabfaa9",
+      "image.json": "94e72e238e3b33720bd1167fed9680130b6075e7e1f6ef7a463c12b988f7c7bc",
+      "candidate.version": "89a29349ceafc100d01d7274378e66878811b9224f580c8ddc5c568d0dd323c6",
+      "isolation/linux-qualification/logs/isolation.log": "ef0db3f6b6c95de745b72284a97fd0981c5f4dd5dd0dc5ef734c4ce858096553",
+      "isolation/linux-qualification/logs/outer-isolation.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-fresh-rust.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-fresh-zig.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-relocated-rust.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-isolation-relocated-zig.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-outer-rust.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-outer-rust.log.guard": "ee0cf062e50642b491081e6333c2d8b29472734e87c1dd23eb206fdb96adf713",
+      "isolation/linux-qualification/logs/shadow-outer-rust.log.optin": "a0375a452a86a946544dd05fdad944f2c8b4f887c7e8ce2eb83d0894dd6db79c",
+      "isolation/linux-qualification/logs/shadow-outer-zig.log": "f2c825a838032edd3d66177c5755862d7735e4853b3b03599f39ea6f2bf50666",
+      "isolation/linux-qualification/logs/shadow-outer-zig.log.guard": "ee0cf062e50642b491081e6333c2d8b29472734e87c1dd23eb206fdb96adf713",
+      "isolation/linux-qualification/logs/shadow-outer-zig.log.optin": "a0375a452a86a946544dd05fdad944f2c8b4f887c7e8ce2eb83d0894dd6db79c",
+      "isolation/linux-qualification/results.json": "c60003cc5313b5c83fd41c1ea79295a98a1f68909880cf59f83305b9fa29a25c",
+      "isolation-checkout-status.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "isolation.txt": "aeb5d985f3afb89d44987419c3f65da073ac7e8f73dd1ebb03d4cb9283977504",
+      "prebuild-load.txt": "93c1fc47be617eb33e1d5a9dc76a730d3ff0112228d8879f5af67841c8e86903",
+      "products.sha256": "63808619c395294419f0055a39929a6fe0f2118d9f5186b4429901ee741d002d",
+      "rust.elf": "fe31136c185432d082e548e5bb803830677758871d23dcbb665261d8c80bffb3",
+      "source-host.txt": "96f533f60f3b785ec6f4dbba64a035251c7756adb9c2e108429c714427f1d7b5",
+      "zig.elf": "90c60108b50b8fa292f528eeda22d26f34876acc209c90e7bdd75d39874c7e17"
+    },
+    "result_revision": "4a57c688bf8ed49a68a651fabcb4f5ffc5260000",
+    "counts": {
+      "native": 1,
+      "emulated": 0,
+      "cross_compiled": 0,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "unavailable": 0
+    },
+    "prior_native_validator_artifact": 18149679902,
+    "prior_actual_exact": 23,
+    "prior_invocations": 666
   }
 }
