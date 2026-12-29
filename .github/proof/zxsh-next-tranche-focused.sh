@@ -36,8 +36,10 @@ assert a.keys() <= b.keys()
 assert all(b[k]==v for k,v in a.items())
 new=[k for k in b if k not in a]
 prior=(p/'previous-new.ids').read_bytes().splitlines()
-assert len(a)==6042 and len(b)==6525 and len(new)==483
+assert len(a)==6042 and len(b)==6458 and len(new)==416
 assert len(prior)==len(set(prior))==367 and set(prior)<=set(new)
+extra=set(new)-set(prior)
+assert len(extra)==49 and not any(row.startswith(b"local/bpoz301-relpath-boundaries/") for row in new)
 (p/'new.ids').write_bytes(b'\n'.join(new)+b'\n')
 print(f'baseline={len(a)} candidate={len(b)} added={len(new)}')
 PY
@@ -67,8 +69,19 @@ cmp <(cd "$oracle"; git hash-object tests/xsh/ground-producer-contracts.xsh test
 633042ac65ecb63dab0c2fa6f713f65267fab7af
 a1abb121311b0cdfbb536d36918a859efcd3770a
 UPSTREAM
+# Rust's unchanged edit-cancellation tests explicitly ask for a sibling named
+# xsht. Provide only hardlinks to the verified candidate executables, never a
+# PATH fallback or source-dependent wrapper.
+alias_dir="$root/focused-candidate-alias"
+sudo install -d -m 0755 "$alias_dir"
+for spec in 'zxsh zxsh' 'zxsh xsh' 'zxsht zxsht' 'zxsht xsht' 'xsh-test-helper xsh-test-helper'; do
+    read -r from to <<<"$spec"
+    sudo ln "$bin/$from" "$alias_dir/$to"
+    cmp "$bin/$from" "$alias_dir/$to"
+    printf '%s  %s\n' "$(sha256sum "$alias_dir/$to" | cut -d' ' -f1)" "$to"
+done >"$proof/candidate-alias.sha256"
 for arm in rust zig; do
-    if [[ "$arm" == rust ]]; then tool="$rust/xsht"; else tool="$bin/zxsht"; fi
+    if [[ "$arm" == rust ]]; then tool="$rust/xsht"; else tool="$alias_dir/zxsht"; fi
     scratch="$root/focused-scratch/$arm"
     docker exec --user 1000:1000 "$fixture" mkdir -p "$scratch/original"
     gate "$arm-original-targets" docker exec --user 1000:1000 --workdir "$oracle" --env HOME=/home/compat --env XSH_PREPARED_CACHE=off --env "TMPDIR=$scratch/original" "$fixture" "$tool" test --jobs 1 --events-jsonl "$scratch/original/events.jsonl" \

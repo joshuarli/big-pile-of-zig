@@ -9813,8 +9813,27 @@ const Checker = struct {
             resolved_annotation = wanted;
             break :blk (std.mem.eql(u8, annotation.name, "Result") and (annotation.args.len == 1 or annotation.args.len == 2)) or self.isOptionalResultType(wanted);
         } else false;
-        const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
-            std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
+        const context_call = if (l.ty) |annotation| blk: {
+            const value = unparen(l.value);
+            if (value.kind != .call or annotation.module != null or
+                !std.mem.eql(u8, annotation.name, "List") or annotation.args.len != 1)
+            {
+                break :blk false;
+            }
+            const item = annotation.args[0];
+            if (item.optional) break :blk true;
+            if (item.module != null or !std.mem.eql(u8, item.name, "List")) break :blk false;
+            const wanted = resolved_annotation orelse try self.resolveType(annotation);
+            resolved_annotation = wanted;
+            if (self.facts.table.isOpen(wanted)) break :blk false;
+            for (value.kind.call.args) |arg| {
+                if (self.freshNullableListShape(arg, wanted, 0) == .nullable) break :blk true;
+            }
+            for (value.kind.call.named) |arg| {
+                if (self.freshNullableListShape(arg.value, wanted, 0) == .nullable) break :blk true;
+            }
+            break :blk false;
+        } else false;
         const pure_context = if (l.ty) |annotation| blk: {
             const value = unparen(l.value);
             if ((value.kind != .name and value.kind != .field) or self.callableAliasTarget(value) == null) break :blk false;

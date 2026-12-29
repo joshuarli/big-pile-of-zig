@@ -1,21 +1,21 @@
-# Focused replay of existing next-tranche work
+# Corrected next-tranche focused proof
 
-Source dccd239cf9223f74a1db29b2b92539b2ccb5253b (tree 11d81c510aba28b41e1821082d836ca6cb8bba64) is isolated from
-`4b885ddbf7ac9f9318550e5273f146de05db0b1e` / #198. Its reference pin
-is experimental. Do not merge this proof branch or use it as step 5
-reference promotion; #198 and #212's actual branches are unchanged.
+The original red run 52441225368 and its raw artifact 18110094460 remain
+immutable. The independently replayed 67 inherited RelPath rows (27
+matches and 40 real open differences) and their 53 original fixture
+sources are preserved at c9429f637225b0e4f7081290bc5b1da8718dc699 for
+BPOZ-287/BPOZ-289. Those rows were not present in either prior selection.
+No tracked ticket is closed or unsupported case waived.
 
-Previous actual focused result: 73ef7640, run 52247516047, artifact
-18031556190 SHA256 1f7f3862d6038a8b0cadb3c4388338847e8f916baaeb0bf71a06a0ec8dee1020.
-It had 365/367 new paired, 75/84 recorded native matches, 8 previously
-unsupported cases and one real Map-return mismatch. Preserve the older 367
-IDs and all 6,042 existing rows byte-for-byte; current focused selection has
-483 new IDs (6,525 total). The same 84-case raw native receipt must contain
-no differences, no new unsupported IDs and the exact declared-return Map
-case must pass. The exact Map test covers implicit Result wrapping, explicit
-return, nested/nullable values and a wrong declared Map type. Also run the
-original copied-nullable-list and edit cancellation tests on both actual tools.
+The exact c92bbc8834306fc29f84206ec98ddf6f81f612fa source (tree
+9ad385e7a73f939adcb098411cfdb8b71ba23822) retains all 6,042 original paired rows,
+the original 367 additional rows and the intended 49 extras only.
+It applies the narrowly scoped nested nullable copied-literal fix for the
+five genuine differences. The two literal xsh/xsht sibling names required
+by the original edit-cancellation fixtures are authentic hardlinks,
+previously proven on the old unchanged product with both tests passing.
 
-One actual source-built native x86_64-musl graph plus targeted replays.
-No new full matrix and no unsupported-case waivers or promotion.
-Independent sys storage branches are not part of this source.
+One graph build and focused replay only: 416 added paired cases, the same
+84 native cases with the recorded eight unsupported IDs, unchanged
+verifier corpus, and exact native Map/copy/edit wrappers on both actual
+products. No full compatibility matrix, canonical change or promotion.

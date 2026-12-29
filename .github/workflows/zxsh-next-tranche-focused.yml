@@ -14,8 +14,8 @@ defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: dccd239cf9223f74a1db29b2b92539b2ccb5253b
-  CANDIDATE_TREE: 11d81c510aba28b41e1821082d836ca6cb8bba64
+  CANDIDATE_REVISION: c92bbc8834306fc29f84206ec98ddf6f81f612fa
+  CANDIDATE_TREE: 9ad385e7a73f939adcb098411cfdb8b71ba23822
 jobs:
   build:
     runs-on: ubuntu-26.04
