@@ -6542,3 +6542,8 @@ local/bpoz301-relpath-boundaries/rel-nested-field-test/frames	local:cases/bpoz30
 local/bpoz301-relpath-boundaries/rel-optional-combined-test	local:cases/bpoz301/relpath-boundaries/rel-optional-combined-test.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz301-relpath-boundaries/rel-optional-field-combined-test	local:cases/bpoz301/relpath-boundaries/rel-optional-field-combined-test.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz301-relpath-boundaries/rel-any-test	local:cases/bpoz301/relpath-boundaries/rel-any-test.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-relpath-diagnostics/diag-overlap-relative-first	local:cases/bpoz301/relpath-diagnostics/diag-overlap-relative-first.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-relpath-diagnostics/diag-overlap-path-first	local:cases/bpoz301/relpath-diagnostics/diag-overlap-path-first.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-relpath-diagnostics/diag-path-needs-validation	local:cases/bpoz301/relpath-diagnostics/diag-path-needs-validation.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-relpath-diagnostics/diag-list-invariance	local:cases/bpoz301/relpath-diagnostics/diag-list-invariance.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-relpath-diagnostics/diag-nonoverlap	local:cases/bpoz301/relpath-diagnostics/diag-nonoverlap.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
