@@ -1,0 +1,48 @@
+name: Buildlib current trial against sealed ZXSH f95 package
+on:
+  push:
+    branches: [proof/buildlib-current-f95-trial]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: buildlib-current-f95-trial
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  compare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: laputa-systems/buildlib
+          persist-credentials: false
+          path: buildlib
+          ref: 03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: f95f0d4047e7d72aabe1813d836346b7701e498c
+          sparse-checkout: scripts
+      - name: Download sealed candidate package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18150893484/zip" > "$RUNNER_TEMP/candidate.zip"
+      - name: Run exact current Buildlib comparison and module graph controls
+        run: |
+          bash driver/.github/proof/buildlib-current-f95-trial.sh "$PWD/buildlib" "$PWD/candidate" "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/buildlib-current-f95-evidence"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: buildlib-current-f95-trial
+          path: ${{ runner.temp }}/buildlib-current-f95-evidence/
+          if-no-files-found: warn
