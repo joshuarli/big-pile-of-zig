@@ -1,0 +1,967 @@
+{
+  "schema": 1,
+  "rust_revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+  "xsh_sha256": "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65",
+  "xsht_sha256": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231",
+  "upstream_fixture_blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e",
+  "buildlib_revision": "03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc",
+  "normalization": "Only absolute fixture directory prefix becomes <FIXTURE> in argv and actual direct output; no other transformations. JSON is retained as bytes represented by text. Revision field must be compared to actual product identity, not hardcoded Rust revision for ZXSH.",
+  "direct": [
+    {
+      "name": "self-shadow",
+      "files": {
+        "main.xsh": "use foo.bar\nprint bar.value()\n",
+        "bar.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"root\" }\n",
+        "foo/bar.xsh": "##! A module of the fixture.\nuse bar as root\n## The value.\nexport pure value() -> Str { root.value() }\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"main.xsh\"],\"modules\":[{\"path\":\"bar.xsh\",\"imports\":[]},{\"path\":\"foo/bar.xsh\",\"imports\":[{\"name\":\"bar\",\"resolution\":\"file\",\"path\":\"bar.xsh\"}]},{\"path\":\"main.xsh\",\"imports\":[{\"name\":\"foo.bar\",\"resolution\":\"file\",\"path\":\"foo/bar.xsh\"}]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "order",
+      "files": {
+        "a.xsh": "use shared\nuse lib.b\ncli main() {}\n",
+        "shared.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"root\" }\n",
+        "lib/b.xsh": "##! A module of the fixture.\nuse fs\nuse shared\nuse stdlib.git\n## The value.\nexport pure value() -> Str { shared.value() }\n",
+        "lib/shared.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"beside\" }\n",
+        "unused.xsh": "use nothing.at.all\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=lib/b.xsh",
+        "--entry=a.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"lib/b.xsh\",\"a.xsh\"],\"modules\":[{\"path\":\"a.xsh\",\"imports\":[{\"name\":\"shared\",\"resolution\":\"file\",\"path\":\"shared.xsh\"},{\"name\":\"lib.b\",\"resolution\":\"file\",\"path\":\"lib/b.xsh\"}]},{\"path\":\"lib/b.xsh\",\"imports\":[{\"name\":\"fs\",\"resolution\":\"standard\"},{\"name\":\"shared\",\"resolution\":\"file\",\"path\":\"lib/shared.xsh\"},{\"name\":\"stdlib.git\",\"resolution\":\"library\",\"library\":\"git\"}]},{\"path\":\"lib/shared.xsh\",\"imports\":[]},{\"path\":\"shared.xsh\",\"imports\":[]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "hermetic",
+      "files": {
+        "project/xsht-config.ini": "module_path = roots\n",
+        "project/main.xsh": "use helper\nprint helper.value()\n",
+        "project/roots/helper.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"config\" }\n",
+        "elsewhere/helper.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"environment\" }\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>/project",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {
+        "XSH_MODULE_PATH": "<FIXTURE>/elsewhere"
+      },
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[check.unknown-module]: only standard modules can be imported\n  <FIXTURE>/project/main.xsh:1:1\n  use helper\n  ^^^^^^^^^^ unknown module\n  use helper\n  ---------- module search tried `<FIXTURE>/project/helper.xsh`\n"
+    },
+    {
+      "name": "missing",
+      "files": {
+        "main.xsh": "use lib.first\nuse absent.one\n",
+        "lib/first.xsh": "##! A module of the fixture.\nuse absent\n## The value.\nexport pure value() -> Str { \"first\" }\n",
+        "lib/unreadable.xsh/file": "",
+        "other.xsh": "use lib.unreadable\nuse lib.broken\n",
+        "lib/broken.xsh": "let = 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=main.xsh",
+        "--entry=other.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[check.unknown-module]: only standard modules can be imported\n  <FIXTURE>/main.xsh:2:1\n  use absent.one\n  ^^^^^^^^^^^^^^ unknown module\n  use absent.one\n  -------------- module search tried `<FIXTURE>/absent/one.xsh`\n\nerr[check.unknown-module]: only standard modules can be imported\n  <FIXTURE>/lib/first.xsh:2:1\n  use absent\n  ^^^^^^^^^^ unknown module\n  use absent\n  ---------- module search tried `<FIXTURE>/lib/absent.xsh`, `<FIXTURE>/absent.xsh`\n\nerr[parse.module-read]: failed to read module\n  <FIXTURE>/other.xsh:1:1\n  use lib.unreadable\n  ^^^^^^^^^^^^^^^^^^ `<FIXTURE>/lib/unreadable.xsh`: Is a directory (os error 21)\n\nerr[parse.module-load]: failed to load module\n  <FIXTURE>/other.xsh:2:1\n  use lib.broken\n  ^^^^^^^^^^^^^^ `<FIXTURE>/lib/broken.xsh` has parse errors\n\nerr[parse.expected-ident]: expected binding name\n  <FIXTURE>/lib/broken.xsh:1:5\n  let = 1\n      ^ expected binding name\n"
+    },
+    {
+      "name": "cycle",
+      "files": {
+        "main.xsh": "use a\nprint a.value()\n",
+        "a.xsh": "##! A module of the fixture.\nuse b\n## The value.\nexport pure value() -> Str { \"a\" }\n",
+        "b.xsh": "##! A module of the fixture.\nuse a\n## The value.\nexport pure value() -> Str { \"b\" }\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[parse.module-cycle]: cyclic module import\n  <FIXTURE>/b.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\nnote: `<FIXTURE>/a.xsh` imports `<FIXTURE>/b.xsh` imports `<FIXTURE>/a.xsh`\n"
+    },
+    {
+      "name": "library-conflict",
+      "files": {
+        "main.xsh": "use stdlib.git\n",
+        "stdlib/git.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"other\" }\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[parse.module-read]: failed to read module\n  <FIXTURE>/main.xsh:1:1\n  use stdlib.git\n  ^^^^^^^^^^^^^^ `stdlib.git` is `stdlib/git.xsh` inside this XSH executable, and `<FIXTURE>/stdlib/git.xsh` is another module of that name; rename the file\n"
+    },
+    {
+      "name": "entry-main",
+      "files": {
+        "main.xsh": "use tool\n",
+        "tool.xsh": "##! A program.\ncli main() {}\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=tool.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"tool.xsh\"],\"modules\":[{\"path\":\"tool.xsh\",\"imports\":[]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "imported-main",
+      "files": {
+        "main.xsh": "use tool\n",
+        "tool.xsh": "##! A program.\ncli main() {}\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=tool.xsh",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[check.cli-entry]: `cli main` is only permitted in the entry module\n  <FIXTURE>/tool.xsh:2:1\n  cli main() {}\n  ^^^^^^^^^^^^^ `cli main` is only permitted in the entry module\n"
+    },
+    {
+      "name": "outside",
+      "files": {
+        "outside/tool": "use beside\n",
+        "outside/beside.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"outside\" }\n",
+        "root/plain.xsh": "print 1\n"
+      },
+      "links": {
+        "root/tool.xsh": "../outside/tool"
+      },
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>/root",
+        "--entry=tool.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[parse.module-read]: module is outside the module root\n  <FIXTURE>/outside/tool:1:1\n  use beside\n  ^^^^^^^^^^ this names `<FIXTURE>/outside/beside.xsh`\n"
+    },
+    {
+      "name": "arguments-01",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--entry",
+        "main.xsh"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht module-graph` requires one `--root DIR`\n"
+    },
+    {
+      "name": "arguments-02",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        ".",
+        "--root",
+        "."
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht module-graph` requires one `--root DIR`\n"
+    },
+    {
+      "name": "arguments-03",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "."
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht module-graph` requires at least one `--entry MODULE`\n"
+    },
+    {
+      "name": "arguments-04",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        ".",
+        "--entry",
+        "main.xsh",
+        "--entry",
+        "main.xsh"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht module-graph --entry main.xsh` is given twice\n"
+    },
+    {
+      "name": "arguments-05",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        ".",
+        "main.xsh"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht module-graph` takes its modules from `--entry MODULE`\n"
+    },
+    {
+      "name": "arguments-06",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        ".",
+        "--entry",
+        "main.xsh",
+        "--format",
+        "text"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht module-graph --format` accepts json\n"
+    },
+    {
+      "name": "arguments-07",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        ".",
+        "--entry",
+        "./main.xsh"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: entry `./main.xsh` is not a plain slash path below the module root\n"
+    },
+    {
+      "name": "arguments-08",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        ".",
+        "--entry",
+        "none.xsh"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: cannot read entry `none.xsh`: No such file or directory (os error 2)\n"
+    },
+    {
+      "name": "arguments-09",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "none",
+        "--entry",
+        "main.xsh"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: cannot read module root `none`: No such file or directory (os error 2)\n"
+    },
+    {
+      "name": "arguments-10",
+      "files": {
+        "main.xsh": "print 1\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "main.xsh",
+        "--entry",
+        "main.xsh"
+      ],
+      "environment": {},
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: module root `main.xsh` is not a directory\n"
+    },
+    {
+      "name": "alias-order",
+      "files": {
+        "main.xsh": "use stdlib.git as git_alias\nuse lib.a as file_alias\nuse fs as fs_alias\nprint file_alias.value()\n",
+        "lib/a.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"ok\" }\n"
+      },
+      "links": {},
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"main.xsh\"],\"modules\":[{\"path\":\"lib/a.xsh\",\"imports\":[]},{\"path\":\"main.xsh\",\"imports\":[{\"name\":\"stdlib.git\",\"resolution\":\"library\",\"library\":\"git\"},{\"name\":\"lib.a\",\"resolution\":\"file\",\"path\":\"lib/a.xsh\"},{\"name\":\"fs\",\"resolution\":\"standard\"}]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "inside-link",
+      "files": {
+        "root/main.xsh": "use linked\nprint linked.value()\n",
+        "root/real.xsh": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"real\" }\n"
+      },
+      "links": {
+        "root/linked.xsh": "real.xsh"
+      },
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>/root",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"main.xsh\"],\"modules\":[{\"path\":\"linked.xsh\",\"imports\":[]},{\"path\":\"main.xsh\",\"imports\":[{\"name\":\"linked\",\"resolution\":\"file\",\"path\":\"linked.xsh\"}]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "outside-entry-no-imports",
+      "files": {
+        "outside/tool": "print 1\n",
+        "root/plain.xsh": "print 1\n"
+      },
+      "links": {
+        "root/tool.xsh": "../outside/tool"
+      },
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>/root",
+        "--entry=tool.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"tool.xsh\"],\"modules\":[{\"path\":\"tool.xsh\",\"imports\":[]}]}\n",
+      "stderr": ""
+    },
+    {
+      "name": "outside-dependency",
+      "files": {
+        "outside/side": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"external\" }\n",
+        "root/main.xsh": "use side\nprint side.value()\n"
+      },
+      "links": {
+        "root/side.xsh": "../outside/side"
+      },
+      "cwd": "<FIXTURE>",
+      "argv": [
+        "--root",
+        "<FIXTURE>/root",
+        "--entry=main.xsh",
+        "--format",
+        "json"
+      ],
+      "environment": {},
+      "exit": 0,
+      "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"main.xsh\"],\"modules\":[{\"path\":\"main.xsh\",\"imports\":[{\"name\":\"side\",\"resolution\":\"file\",\"path\":\"side.xsh\"}]},{\"path\":\"side.xsh\",\"imports\":[]}]}\n",
+      "stderr": ""
+    }
+  ],
+  "buildlib_graph": {
+    "argv": [
+      "--root",
+      "src/buildlib/xsh",
+      "--entry",
+      "tool_install.xsh",
+      "--format",
+      "json"
+    ],
+    "exit": 0,
+    "stdout": "{\"schema_version\":1,\"runtime_revision\":\"1e120b4f4ded33c6279bcdfa881cb00241e5298c\",\"entries\":[\"tool_install.xsh\"],\"modules\":[{\"path\":\"elf_file.xsh\",\"imports\":[{\"name\":\"image_bytes\",\"resolution\":\"file\",\"path\":\"image_bytes.xsh\"}]},{\"path\":\"http_status.xsh\",\"imports\":[]},{\"path\":\"image_bytes.xsh\",\"imports\":[]},{\"path\":\"lock_text.xsh\",\"imports\":[{\"name\":\"targets\",\"resolution\":\"file\",\"path\":\"targets.xsh\"}]},{\"path\":\"targets.xsh\",\"imports\":[]},{\"path\":\"tool_cache.xsh\",\"imports\":[{\"name\":\"lock_text\",\"resolution\":\"file\",\"path\":\"lock_text.xsh\"},{\"name\":\"targets\",\"resolution\":\"file\",\"path\":\"targets.xsh\"}]},{\"path\":\"tool_install.xsh\",\"imports\":[{\"name\":\"tool_cache\",\"resolution\":\"file\",\"path\":\"tool_cache.xsh\"},{\"name\":\"http_status\",\"resolution\":\"file\",\"path\":\"http_status.xsh\"},{\"name\":\"elf_file\",\"resolution\":\"file\",\"path\":\"elf_file.xsh\"},{\"name\":\"targets\",\"resolution\":\"file\",\"path\":\"targets.xsh\"}]}]}\n",
+    "stderr": ""
+  },
+  "scope": "Frozen oracle, not ZXSH qualification. No new compiler, production consumer switch, or full consumer matrix.",
+  "host": {
+    "os": "Linux",
+    "kernel": "6.18.64",
+    "machine": "x86_64",
+    "uid": 1000
+  },
+  "strict_escape_policy": {
+    "upstream_prescribed_outside": "exit 2 when outside entry imports an outside adjacent dependency",
+    "additional_counterexamples": [
+      "outside-entry-no-imports",
+      "outside-dependency"
+    ],
+    "candidate_expectation": "Intentionally refuse every resolved canonical-root escape, no stdout, exit 2; do not require reproducing unsafe oracle acceptance. Preserve lexical in-root links for package layer own validation. Record intentional difference."
+  },
+  "buildlib_source_tree": "5bdaa0fc49507c825e2fd1e22f2683c1d5987595",
+  "buildlib_package_test_blob": "df18da22cb63798b3ab5701d219bfc4491fe74cb",
+  "buildlib_bootstrap_test_blob": "ae9fac212901503545679ee186f26dff4a182e7c",
+  "native_runs": {
+    "upstream": {
+      "argv": [
+        "xsht",
+        "test",
+        "--events-jsonl",
+        "../upstream-events.jsonl",
+        "--jobs",
+        "1",
+        "module-graph"
+      ],
+      "events_sha256": "0d883e3dc7ffe68b669d11eee611dcb7f084702df1d751529ac2c77da2e10b5b",
+      "events": [
+        {
+          "event": "run_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "selected": [
+            "tests/xsh/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+            "tests/xsh/module-graph.xsh::a_link_out_of_the_root_is_refused",
+            "tests/xsh/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+            "tests/xsh/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+            "tests/xsh/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+            "tests/xsh/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+            "tests/xsh/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+            "tests/xsh/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+            "tests/xsh/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search"
+          ],
+          "workers": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 156077,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "duration_ns": 10389400,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 10653026,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "duration_ns": 6619934,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 17328881,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "duration_ns": 52525275,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 69953235,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "duration_ns": 21916305,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 91940487,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "duration_ns": 29939100,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 121981956,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "duration_ns": 18071349,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 140109415,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "duration_ns": 8146352,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 148356996,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "duration_ns": 11513555,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search",
+          "event": "case_started",
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "start_offset_ns": 159932135,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/xsh/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search",
+          "duration_ns": 12416960,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1
+        },
+        {
+          "completed": 9,
+          "counts": {
+            "passed": 9,
+            "failed": 0,
+            "skipped": 0,
+            "timed_out": 0,
+            "cancelled": 0,
+            "not_executed": 0
+          },
+          "duration_ns": 172744445,
+          "event": "run_finished",
+          "reason": null,
+          "run_id": "2-1798554621104516667",
+          "schema": 1,
+          "selected": 9,
+          "status": 0
+        }
+      ]
+    },
+    "buildlib_nested": {
+      "argv": [
+        "xsht",
+        "test",
+        "--jobs",
+        "1",
+        "--events-jsonl",
+        "<OUT>/buildlib-nested-events.jsonl",
+        "nested_package",
+        "nested_consumer"
+      ],
+      "events_sha256": "9e0ee06cdf404aad2379e4cc130dc517384b48d2a5d8e06dd730c8e6335ba732",
+      "events": [
+        {
+          "event": "run_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "selected": [
+            "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+            "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+            "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+            "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+            "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+            "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+            "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime",
+            "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+            "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+            "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths"
+          ],
+          "workers": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 277715,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "duration_ns": 771024521,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 771423171,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "duration_ns": 2041893820,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 2813450197,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+          "duration_ns": 1950170703,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 4763702903,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+          "duration_ns": 202653314,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 4966439801,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "duration_ns": 51876547,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 5018384454,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "duration_ns": 14175679,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 5032625448,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "duration_ns": 53680569,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 5086370600,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "duration_ns": 106202466,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 5192647133,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime",
+          "duration_ns": 38086433,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 5230804300,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "duration_ns": 14273443,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 5245171617,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "duration_ns": 21471140,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "event": "case_started",
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "start_offset_ns": 5266698360,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "duration_ns": 221645981,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1
+        },
+        {
+          "completed": 12,
+          "counts": {
+            "passed": 12,
+            "failed": 0,
+            "skipped": 0,
+            "timed_out": 0,
+            "cancelled": 0,
+            "not_executed": 0
+          },
+          "duration_ns": 5488512423,
+          "event": "run_finished",
+          "reason": null,
+          "run_id": "2-1798554718129159890",
+          "schema": 1,
+          "selected": 12,
+          "status": 0
+        }
+      ]
+    }
+  },
+  "direct_control_count": 23
+}
