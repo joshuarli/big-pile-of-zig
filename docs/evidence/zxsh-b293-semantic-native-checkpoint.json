@@ -251,11 +251,60 @@
       "unmodified_rust_controls": 12
     },
     "final_driver": {
-      "state": "staged, not triggered",
+      "state": "activated after root verification; awaiting exact hosted evidence",
       "revision": "bc7e4be6421131714d24190891cefe8cc7bc0379",
       "tree": "34d2c45d659cfec8e6a1bc9ee51ab1478ffdc897",
       "trigger": "proof/zxsh-b293-final-graph",
-      "expected_scope": "one static product, unchanged 28 original native IDs, 12 reference and 14 candidate direct controls including malformed and nonregular paths; wider successor qualification separately gated"
+      "expected_scope": "one static product, unchanged 28 original native IDs, 12 reference and 14 candidate direct controls including malformed and nonregular paths; wider successor qualification separately gated",
+      "run": 52547211112
     }
+  },
+  "old_product_consumer_and_frontier_proof": {
+    "scope": "Only ac04 old protected-failing runtime; not final source proof.",
+    "job": 162549611793,
+    "artifact": 18156370153,
+    "archive_sha256": "7c83264b1d87ed4f26466799f865e0e7d426d83238888c663d7bee99daaea8b2",
+    "tar_sha256": "1e740f9a845ace6ac32c33bd89e34ccab1d5bab84d613f3f8143aee51e86c97d",
+    "verified_manifest_members": 3875,
+    "raw_gates": {
+      "artifact-admission": 0,
+      "native": 1,
+      "frontier": 1,
+      "workflow-lint": 0,
+      "buildlib": 0,
+      "repomod": 0
+    },
+    "frontier": {
+      "receipt": "20261229T143422Z-frontier-259474",
+      "counts": {
+        "files": 1338,
+        "gaps": 551,
+        "failed_tests": 903
+      },
+      "check_clean": 1317,
+      "prior_check_clean": 1307,
+      "prior_gaps": 583,
+      "files_with_fewer_gaps": 19,
+      "files_with_more_gaps": [
+        "tests/xsh/lint-commands.xsh"
+      ]
+    },
+    "consumers": {
+      "buildlib_reference": "27b1edeac487e88a971552f7f458ea6c3d38c63a",
+      "buildlib_native": "579/579",
+      "buildlib_commands": "10/10",
+      "repomod_cases": "1396/1396"
+    }
+  },
+  "main_merge_reconciliation": {
+    "as_checked": "2026-12-29T15:00Z",
+    "common_ancestor": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+    "main_ahead_commits": 6,
+    "only_changed_paths": [
+      "TODO.md",
+      "docs/buildlib-current-f95-trial.md",
+      "docs/roadmap.md"
+    ],
+    "integration": "All three paths match the common ancestor in 6004364f (new docs trial absent on both); retain main's blobs via normal merge. Recheck at final review; no rebase or reused product hash for changed runtime."
   }
 }
