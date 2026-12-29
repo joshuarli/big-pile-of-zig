@@ -16716,23 +16716,64 @@ test "fold item shorthand reports its diagnostic once" {
     }
 }
 
-test "unsupported match forms remain refusals" {
+test "Result match dispatches block arms and literal payloads" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expect(result.diagnostics.len != 0);
-            for (result.diagnostics) |diagnostic| try testing.expectEqualStrings("zxsh.unsupported", diagnostic.code);
-        },
+    const arena = arena_state.allocator();
+    const arms = "\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n";
+    for ([_]struct { initializer: []const u8, status: u8, stdout: []const u8 }{
+        .{ .initializer = "Err(\"details\")", .status = 0, .stdout = "failure\n" },
+        .{ .initializer = "Ok(12)", .status = 0, .stdout = "12\n" },
+        .{ .initializer = "Err(\"other\")", .status = 3, .stdout = "" },
+    }) |case| {
+        const source = try std.mem.concat(arena, u8, &.{ "let value: Result[Int, Str] = ", case.initializer, arms });
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(case.status, ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        if (case.status == 0) {
+            try testing.expectEqualStrings("", ran.stderr);
+        } else {
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, "match did not match any arm") != null);
+        }
     }
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(is Timeout) => false, else => false }\n", .run)) {
+}
+
+test "Result match refuses ill-typed patterns and erased subjects" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_]struct { source: []const u8, code: []const u8 }{
+        .{
+            .source = "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(is Timeout) => false, else => false }\n",
+            .code = "check.pattern-type",
+        },
+        .{
+            .source = "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(17) => true, Ok(_) => false, else => false }\n",
+            .code = "check.type-mismatch",
+        },
+        .{
+            // An erased callable does not have a statically known Result payload.
+            .source =
+            \\pure worked() -> Result[Int] {
+            \\  Ok(11)
+            \\}
+            \\let dynamic: Pure = worked
+            \\match dynamic.call() {
+            \\  Ok(value) => print ${value.require(Int)?}
+            \\  Err(error) => print "err"
+            \\}
+            \\print "after"
+            \\
+            ,
+            .code = "zxsh.unsupported",
+        },
+    }) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| {
             try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
-            try testing.expectEqualStrings("check.pattern-type", result.diagnostics[0].code);
+            try testing.expectEqualStrings(case.code, result.diagnostics[0].code);
         },
-    }
+    };
 }
 
 test "typed Result callables refuse unrelated failure sources" {
