@@ -34,7 +34,7 @@ const accounts = @import("src/host_accounts.zig");
 const close = @import("src/close_matches.zig");
 const cpu = @import("src/host_cpu.zig");
 const elf = @import("src/host_elf.zig");
-const sys = @import("src/host_system.zig");
+const host_system_leaf = @import("src/host_system.zig");
 
 test "typed score and native feature bounds" {
     var state = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -68,7 +68,7 @@ test "native duration formatting and ordinary bad ELF identity" {
     for ([_]i64{ -1, 0, 59, 60, 61, 3599, 3600, 86399, 86400, std.math.maxInt(i64) }) |seconds| {
         const old = try old_sys.durationCompact(allocator, seconds);
         defer allocator.free(old);
-        const new = try sys.durationCompact(allocator, seconds);
+        const new = try host_system_leaf.durationCompact(allocator, seconds);
         defer allocator.free(new);
         try std.testing.expectEqualStrings(old, new);
     }
