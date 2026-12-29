@@ -2118,17 +2118,102 @@ test "scalar dispatch corridor splits hot scope events from the cold evaluator" 
     try machine.frames.append(memory, .{ .func = 0, .base = 0, .pc = 0, .ret_slot = ir.none, .call_span = ir.none, .cleanup_base = 0 });
     try machine.stack.append(memory, .{ .int = 40 });
     try machine.stack.append(memory, .{ .str = .{ .bytes = "label", .obj = null } });
-    try testing.expect(machine.scalarCorridorAllowed());
+    try testing.expect(machine.hotScopeAllowed());
+    // Every state excluded from skipping the general preamble must decline.
+    inline for (.{ "wait_stopped", "shutdown_handled", "stop_escalated", "stop_raised", "signal_due", "signal_sent", "return_cut", "pipeline_cut" }) |field| {
+        @field(machine, field) = true;
+        try testing.expect(!machine.hotScopeAllowed());
+        @field(machine, field) = false;
+    }
+    inline for (.{ "script", "inline_caller", "module_parent", "hook_for" }) |field| {
+        @field(machine, field) = &machine;
+        try testing.expect(!machine.hotScopeAllowed());
+        @field(machine, field) = null;
+    }
+    inline for (.{ "parallel_depth", "owned_hosts", "labeled_scopes" }) |field| {
+        @field(machine, field) = 1;
+        try testing.expect(!machine.hotScopeAllowed());
+        @field(machine, field) = 0;
+    }
+    machine.hook_frame = 1;
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.hook_frame = null;
+    machine.hook_ended = .inside;
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.hook_ended = null;
+    machine.cut = .{ .span = ir.none, .kind = .poll };
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.cut = null;
+    try machine.unwinds.append(memory, .{ .owner = 0, .base = 0, .mode = .{ .exit = 3 }, .active = true, .interrupted = 3 });
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.unwinds.clearRetainingCapacity();
+    const deadline = Machine.timeoutDeadline(testing.io, 0).?;
+    try machine.deadlines.append(memory, .{ .when = deadline, .scope = null });
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.deadlines.clearRetainingCapacity();
+    machine.inherited_deadline = deadline;
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.inherited_deadline = null;
+    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0, .outer = null, .signal_answered = true };
+    var worker: ParallelWorker = .{ .stage = &stage, .machine = machine, .arena = .init(memory), .environment = .{ .base = &env } };
+    defer worker.arena.deinit();
+    machine.parallel_worker = &worker;
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.parallel_worker = null;
+    var trace: RuntimeTrace = .{ .io = testing.io, .cwd = ".", .output = .init(memory), .limit = 1, .format = .jsonl, .raw = true };
+    machine.host.trace = &trace;
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.host.trace = null;
+    var clock = TestClock.init(testing.io, .fromMilliseconds(100));
+    machine.host.scripts = .{ .xsh_bin = "zxsh", .temp_root = ".", .deadline = .none, .clock = &clock };
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.host.scripts = null;
+    // A registered hook is harmless before a signal; the original stopPoint
+    // owns the very next instruction boundary when a signal is recorded.
+    machine.signal_hooks[0] = .{ .target = 0, .span = ir.none, .captures = &.{}, .pre_cancel_ms = 150 };
+    try testing.expect(machine.hotScopeAllowed());
+    {
+        defer shutdown.clear();
+        shutdown.record(@intFromEnum(std.posix.SIG.TERM));
+        try testing.expect(!machine.hotScopeAllowed());
+        shutdown.escalation.store(@intFromEnum(std.posix.SIG.TERM), .release);
+        shutdown.primary.store(0, .release);
+        try testing.expect(!machine.hotScopeAllowed());
+    }
+    machine.signal_hooks[0] = null;
+    machine.frames.items[0].pc = code.len;
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.frames.items[0].pc = 0;
+    machine.frames.items[0].func = 1;
+    try testing.expect(!machine.hotScopeAllowed());
+    machine.frames.items[0].func = 0;
+    try testing.expect(Machine.hotScopeInstruction(code[0]));
+    try testing.expect(Machine.hotScopeInstruction(code[2]));
+    for ([_]ir.Inst{
+        .{ .op = .scope_enter, .b = 1 },
+        .{ .op = .scope_enter, .c = ir.frame_scope },
+        .{ .op = .scope_enter, .d = 1 },
+        .{ .op = .scope_leave, .b = ir.scope_value },
+        .{ .op = .scope_leave, .c = ir.scope_transfer },
+        .{ .op = .scope_leave, .c = ir.scope_return },
+        .{ .op = .scope_leave, .d = 0 },
+        code[1],
+    }) |inst| try testing.expect(!Machine.hotScopeInstruction(inst));
+    try testing.expect(machine.hotScopeAllowed());
     try testing.expect((try machine.runInstructions()) == .next);
     try testing.expectEqual(@as(u32, 1), machine.frames.items[0].pc);
     try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+    // A registered defer is not an active interrupted action. The thin
+    // dispatcher leaves it entirely to driveLocal's ordinary cleanup.
+    try machine.cleanups.append(memory, .{ .action = 0 });
     const hot = try machine.runInstructions();
     try testing.expect(hot == .scope);
     try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
     try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
     // The hot dispatcher has not popped the cleanup: driveLocal still owns it.
-    try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+    try testing.expectEqual(@as(usize, 2), machine.cleanups.items.len);
     try testing.expect(machine.cleanups.items[0] == .scope);
+    try testing.expectEqual(@as(u32, 0), machine.cleanups.items[1].action);
 
     // The same unmodified scope transition through the ordinary dispatcher,
     // with coverage observing every original checkpoint.
@@ -2137,7 +2222,9 @@ test "scalar dispatch corridor splits hot scope events from the cold evaluator" 
     machine.stack.items[0] = .{ .int = 40 };
     var bits = [_]u8{0};
     machine.host.test_coverage = .{ .code = &code, .bits = &bits };
+    try testing.expect(!machine.hotScopeAllowed());
     try testing.expect((try machine.runInstructions()) == .next);
+    try machine.cleanups.append(memory, .{ .action = 0 });
     try testing.expect((try machine.runInstructions()) == .next);
     const cold = try machine.runInstructions();
     try testing.expect(cold == .scope);
@@ -2145,7 +2232,8 @@ test "scalar dispatch corridor splits hot scope events from the cold evaluator" 
     try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
     try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
     try testing.expectEqual(@as(u8, 0b111), bits[0]);
-    try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+    try testing.expectEqual(@as(usize, 2), machine.cleanups.items.len);
+    try testing.expectEqual(@as(u32, 0), machine.cleanups.items[1].action);
 
     // A labeled entry must not take the thin scope path. Its exact label and
     // normal cleanup record are preserved by the shared canonical handler.
@@ -2163,6 +2251,21 @@ test "scalar dispatch corridor splits hot scope events from the cold evaluator" 
     try testing.expectEqualDeep(hot.scope, labeled.scope);
     try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
     try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+
+    // Both dispatchers advance the canonical PC before the same scope
+    // allocator call. OOM must leave exactly the same advanced PC.
+    machine.cleanups = .empty;
+    machine.labeled_scopes = 0;
+    code[0].d = ir.none;
+    for ([_]bool{ false, true }) |observed| {
+        machine.frames.items[0].pc = 0;
+        machine.host.test_coverage = if (observed) .{ .code = &code, .bits = &bits } else null;
+        var failing = testing.FailingAllocator.init(memory, .{ .fail_index = 0 });
+        machine.heap = failing.allocator();
+        try testing.expectError(error.OutOfMemory, machine.runInstructions());
+        try testing.expectEqual(@as(u32, 1), machine.frames.items[0].pc);
+        try testing.expectEqual(@as(usize, 0), machine.cleanups.items.len);
+    }
 }
 
 test "command and status retain their runtime identities" {
@@ -27847,18 +27950,41 @@ const Machine = struct {
         }
     }
 
+    fn hotScopeAllowed(self: *const Machine) bool {
+        // The scalar corridor already excludes active unwinds, workers,
+        // foreign machines, observers, owned hosts, and deadlines. Also
+        // require a quiescent signal state and an ordinary, unlabeled scope.
+        if (!self.scalarCorridorAllowed() or self.hook_for != null or self.labeled_scopes != 0 or
+            self.shutdown_handled or self.stop_escalated or self.stop_raised or
+            self.signal_due or self.signal_sent or self.cut != null or
+            self.return_cut or self.pipeline_cut or shutdown.requested() or
+            shutdown.escalation.load(.acquire) != 0) return false;
+        if (self.frames.items.len == 0) return false;
+        const frame = self.frames.items[self.frames.items.len - 1];
+        return frame.func < self.p.functions.len and frame.pc < self.p.functions[frame.func].code.len;
+    }
+
+    fn hotScopeInstruction(inst: ir.Inst) bool {
+        return switch (inst.op) {
+            .scope_enter => inst.b == 0 and inst.d == ir.none and inst.c != ir.frame_scope,
+            .scope_leave => inst.b != ir.scope_value and inst.c == 0 and inst.d == ir.none,
+            else => false,
+        };
+    }
+
     // Keep the general evaluator's large cold stack frame out of repeated
     // scalar-loop entry. The ordinary driver must still observe the same
     // .next and .scope events, and perform the normal scope unwind itself.
     noinline fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
-        if (self.scalarCorridorAllowed() and self.hook_for == null and self.labeled_scopes == 0) {
+        if (self.hotScopeAllowed()) {
             self.runScalarCorridor();
-            if (!shutdown.requested()) {
+            // Recheck signals and the exact current frame/PC after the corridor.
+            if (self.hotScopeAllowed()) {
                 const frame = &self.frames.items[self.frames.items.len - 1];
                 const f = self.p.functions[frame.func];
                 const inst = self.p.code[f.code.start + frame.pc];
-                switch (inst.op) {
-                    .scope_enter => if (inst.b == 0 and inst.d == ir.none and inst.c != ir.frame_scope) {
+                if (hotScopeInstruction(inst)) switch (inst.op) {
+                    .scope_enter => {
                         // The original preamble checks within at scope entry,
                         // before advancing the PC. Admission excludes hooks,
                         // workers, observers, deadlines, and active unwinds.
@@ -27867,12 +27993,12 @@ const Machine = struct {
                         try self.enterInstructionScope(self.slotsOf(frame.*), inst);
                         return .next;
                     },
-                    .scope_leave => if (inst.b != ir.scope_value and inst.c == 0 and inst.d == ir.none) {
+                    .scope_leave => {
                         frame.pc += 1;
                         return leaveInstructionScope(self.slotsOf(frame.*), inst);
                     },
-                    else => {},
-                }
+                    else => unreachable,
+                };
             }
         }
         // A declined instruction has not advanced its PC or changed any
