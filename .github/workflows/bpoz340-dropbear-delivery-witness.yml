@@ -1,0 +1,52 @@
+name: bpoz340-dropbear-delivery-witness
+
+# Inert staging ref; one explicitly authorized diagnostic activation.
+on:
+  push:
+    branches: [dot/bpoz340-dropbear-witness-activate]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz340-dropbear-delivery-witness
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  disposable-dropbear-amd64:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 344ae5366323be9289794e86c7a4d0e6cd92a680
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: diagnostic
+          persist-credentials: false
+      - name: Require exact source and execute single bounded diagnostic witness
+        timeout-minutes: 22
+        run: |
+          result_dir="$RUNNER_TEMP/bpoz340-evidence"
+          mkdir -p "$result_dir"
+          test "$(git -C diagnostic rev-parse HEAD)" = "$GITHUB_SHA"
+          docker info >/dev/null
+          bash "$GITHUB_WORKSPACE/diagnostic/tests/peers/ssh/diagnostics/bpoz340/run-witness.sh" \
+            "$GITHUB_WORKSPACE/candidate" \
+            "$GITHUB_WORKSPACE/diagnostic/tests/peers/ssh/diagnostics/bpoz340" \
+            "$result_dir"
+      - name: Upload evidence including failed or refused native traces
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz340-dropbear-delivery-witness
+          path: ${{ runner.temp }}/bpoz340-evidence/
+          if-no-files-found: error
+          compression-level: 6
