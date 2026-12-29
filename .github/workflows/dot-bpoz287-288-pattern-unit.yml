@@ -1,0 +1,204 @@
+name: BPOZ-287/288 structural pattern unit proof
+
+# This exact driver is inert until the coordinator creates the reviewed ref.
+# This is one native in-process test executable, not a shipping product graph.
+on:
+  push:
+    branches: [dot/run-bpoz287-288-pattern-unit]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  unit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      SOURCE_REVISION: b060a1916a30d72736348baddd2cfabe22db045f
+      SOURCE_TREE: ae003f3bad3263ccce796e829a9f55aff64ddcf5
+      CANDIDATE_REVISION: 1ed390a3bbf047d608e65332b66313c1c5df66f9
+      ARCHIVE_SHA256: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+      COMPILER_SHA256: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+      RECEIPT: ${{ github.workspace }}/bpoz287-288-pattern-unit-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Initialize exact receipt and frozen selection
+        run: |
+          mkdir -p "$RECEIPT"
+          printf '%s\n' "$SOURCE_REVISION" > "$RECEIPT/source.expected"
+          printf '%s\n' "$SOURCE_TREE" > "$RECEIPT/tree.expected"
+          printf '%s\n' "$CANDIDATE_REVISION" > "$RECEIPT/candidate.expected"
+          printf '%s\n' 'not-run' > "$RECEIPT/build.status"
+          printf '%s\n' 'not-admitted' > "$RECEIPT/unit.status"
+          cat > "$RECEIPT/filters.expected" <<'FILTERS'
+          nested list record patterns and alternatives publish only matched values
+          closed and dynamic list pattern aliases and typed predicates preserve matches
+          structural final arms and record rest obey complete match and capture contracts
+          verifier rejects forged dynamic list and typed element projections
+          structural no-match terminal protects a value result's initialization
+          list pattern aliases are not silently matched as plain syntax
+          unsupported structured list elements cannot be equal by tag alone
+          list match reachability counts only unguarded length coverage
+          grep preserves order and shape in grouped pattern tests
+          a list pattern's element may have several values
+          pattern tests do not introduce bindings
+          pattern tests reject alternation and misplaced list rests with Rust's codes
+          list patterns around codec error variants remain unsupported
+          alternative enum patterns bind the same payload name
+          guarded wildcard match remains subject to exhaustiveness
+          FILTERS
+          cat > "$RECEIPT/named.expected" <<'NAMED'
+          apps/zxsh/src/tests.zig:8299:test "nested list record patterns and alternatives publish only matched values" {
+          apps/zxsh/src/tests.zig:33957:test "closed and dynamic list pattern aliases and typed predicates preserve matches" {
+          apps/zxsh/src/tests.zig:33993:test "structural final arms and record rest obey complete match and capture contracts" {
+          apps/zxsh/src/tests.zig:34041:test "verifier rejects forged dynamic list and typed element projections" {
+          apps/zxsh/src/tests.zig:34061:test "structural no-match terminal protects a value result's initialization" {
+          apps/zxsh/src/xsht_grep_match.zig:525:test "list pattern aliases are not silently matched as plain syntax" {
+          apps/zxsh/src/xsht_grep_match.zig:535:test "unsupported structured list elements cannot be equal by tag alone" {
+          apps/zxsh/src/tests.zig:1574:test "list match reachability counts only unguarded length coverage" {
+          apps/zxsh/src/tests.zig:1800:test "grep preserves order and shape in grouped pattern tests" {
+          apps/zxsh/src/tests.zig:8265:test "a list pattern's element may have several values" {
+          apps/zxsh/src/tests.zig:11083:test "pattern tests do not introduce bindings" {
+          apps/zxsh/src/tests.zig:24443:test "pattern tests reject alternation and misplaced list rests with Rust's codes" {
+          apps/zxsh/src/tests.zig:24714:test "list patterns around codec error variants remain unsupported" {
+          apps/zxsh/src/tests.zig:22551:test "alternative enum patterns bind the same payload name" {
+          apps/zxsh/src/tests.zig:11588:test "guarded wildcard match remains subject to exhaustiveness" {
+          NAMED
+          cat > "$RECEIPT/anonymous.expected" <<'ANON'
+          apps/zxsh/src/tests.zig:2321:test {
+          apps/zxsh/src/zxsh.zig:19:test {
+          ANON
+          cat > "$RECEIPT/source.expected.sha256" <<'SOURCE_HASHES'
+          abfe081deb6c3c29e3e558e2fbf76426c39282cf9f55e76113f47b4797a28044  zig
+          e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454  toolchain/SHA256SUMS
+          e27536ea7b6bae5bd52aa75f211b77fdb0419af35dc6f9abfb72456f098c00c5  apps/zxsh/build.zig
+          c770077b72281b50e8a618cb50f31548dc77dabc0505c8c33b29e3cdf86acd79  apps/zxsh/src/ast.zig
+          6efc9bd196d64fa67c920c34d12e3e4aecd2c72c7028d363540cc06ef506ba2a  apps/zxsh/src/check.zig
+          c3bcb53ff84568c7404a73b39a4fd67e4e3dbd52a344b0902ba2031628774cd2  apps/zxsh/src/eval.zig
+          fa73172d03d5b5f987e0783ca31b6391239557ea83d847240c8356e4585ba5ce  apps/zxsh/src/ir.zig
+          12d48be602845b138072bcb5106fef131fbf4d826d4cf2182b1f54b0503d74cb  apps/zxsh/src/lower.zig
+          4470f629c1d1d2ad9c8d689f95e3438a923d99cfa3dcf47e8046df785d36061c  apps/zxsh/src/parser.zig
+          ff2c5bd400da1f6f2ecf3cecaaf3d7e843ca2488dacdd87348e9078f30e43f69  apps/zxsh/src/tests.zig
+          1b10b2710824e6890d249f1393216ee85312ce1a33a5da5e1680f2099499dccf  apps/zxsh/src/types.zig
+          eab97d324e59e25c6c5409250e02568d9980c290c6588573920ad2709ed0837e  apps/zxsh/src/verify.zig
+          49277ee5ff5f9b9ff12631d3e2f142dfc068a432e1a6847678c903c4b2ab0622  apps/zxsh/src/xsht_grep_match.zig
+          3766b4370801799da63976d70280acfabd8de8f38d4f55175d6e61e66797fc60  apps/zxsh/src/zxsh.zig
+          SOURCE_HASHES
+          test "$(wc -l < "$RECEIPT/filters.expected")" -eq 15
+          test "$(LC_ALL=C sort -u "$RECEIPT/filters.expected" | wc -l)" -eq 15
+          test "$(wc -l < "$RECEIPT/named.expected")" -eq 15
+          test "$(wc -l < "$RECEIPT/anonymous.expected")" -eq 2
+          printf '%s\n' '15 named + 2 anonymous = 17 expected; pinned Zig 0.17.1' > "$RECEIPT/count.expected"
+
+      - uses: actions/checkout@v7.0.1
+        timeout-minutes: 6
+        with:
+          ref: b060a1916a30d72736348baddd2cfabe22db045f
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /.zig-version
+            /zig
+            /apps/zxsh/
+            /libs/
+            /vendor/
+            /build/
+            /tests/xsh-contract/
+            /toolchain/SHA256SUMS
+            /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+
+      - name: Authenticate native source, compiler, and named declarations
+        timeout-minutes: 5
+        working-directory: source
+        run: |
+          exec > >(tee "$RECEIPT/preflight.log") 2>&1
+          git rev-parse HEAD | tee "$RECEIPT/source.actual"
+          git rev-parse 'HEAD^{tree}' | tee "$RECEIPT/tree.actual"
+          git cat-file -p HEAD | sed -n 's/^parent //p' | tee "$RECEIPT/candidate.actual"
+          cmp "$RECEIPT/source.expected" "$RECEIPT/source.actual"
+          cmp "$RECEIPT/tree.expected" "$RECEIPT/tree.actual"
+          cmp "$RECEIPT/candidate.expected" "$RECEIPT/candidate.actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          uname -srm | tee "$RECEIPT/host.txt"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          sha256sum -c "$RECEIPT/source.expected.sha256"
+          while IFS= read -r row; do sha256sum "${row#*  }"; done < "$RECEIPT/source.expected.sha256" > "$RECEIPT/source.sha256"
+          cmp "$RECEIPT/source.expected.sha256" "$RECEIPT/source.sha256"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c -
+          ./zig version | tee "$RECEIPT/zig.version"
+          test "$(cat "$RECEIPT/zig.version")" = 0.17.1
+          compiler="$PWD/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+          printf '%s  %s\n' "$COMPILER_SHA256" "$compiler" | sha256sum -c -
+          sha256sum "$compiler" > "$RECEIPT/compiler.sha256"
+          # All declarations actually visible in the app and its checked-out dependencies.
+          git grep -n -E '^[[:space:]]*test[[:space:]]+"' -- apps/zxsh/src libs vendor > "$RUNNER_TEMP/bpoz-pattern-names.txt"
+          : > "$RECEIPT/named.actual"
+          while IFS= read -r filter; do
+            grep -F -- "$filter" "$RUNNER_TEMP/bpoz-pattern-names.txt" > "$RUNNER_TEMP/bpoz-pattern-filter.txt"
+            test "$(wc -l < "$RUNNER_TEMP/bpoz-pattern-filter.txt")" -eq 1
+            cat "$RUNNER_TEMP/bpoz-pattern-filter.txt" >> "$RECEIPT/named.actual"
+          done < "$RECEIPT/filters.expected"
+          cmp "$RECEIPT/named.expected" "$RECEIPT/named.actual"
+          git grep -n -E '^[[:space:]]*test[[:space:]]*\{' -- apps/zxsh/src > "$RECEIPT/anonymous.actual"
+          cmp "$RECEIPT/anonymous.expected" "$RECEIPT/anonymous.actual"
+          grep -F 'const zxsh = @import("zxsh.zig");' apps/zxsh/src/tests.zig
+          grep -F '_ = @import("xsht_grep_match.zig");' apps/zxsh/src/tests.zig
+          grep -F 'else return error.NoMatchingZxshTests;' apps/zxsh/src/tests.zig
+          grep -F '_ = prepared_cache;' apps/zxsh/src/zxsh.zig
+          printf '%s\n' 'authenticated' > "$RECEIPT/preflight.status"
+
+      - name: Run only selected in-process native units
+        timeout-minutes: 22
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/bpoz-pattern-zig-global"
+          export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/bpoz-pattern-zig-local"
+          printf '%s\n' '../../zig build test-pattern-cohort-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -j1 --summary all --color off --verbose' > "$RECEIPT/argv.txt"
+          set +e
+          timeout --signal=TERM --kill-after=30s 20m ../../zig build test-pattern-cohort-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -j1 --summary all --color off --verbose 2>&1 | tee "$RECEIPT/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/build.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/tee.status"
+          test "${statuses[0]}" -eq 0
+          test "${statuses[1]}" -eq 0
+          # Verify the actual compiler command, not mere mentions in summary logs.
+          grep -E '^info\(verbose\): .*/bin/zig test ' "$RECEIPT/build.log" > "$RECEIPT/compiler.argv"
+          test "$(wc -l < "$RECEIPT/compiler.argv")" -eq 1
+          grep -F -- ' -Mroot=src/tests.zig ' "$RECEIPT/compiler.argv"
+          grep -F -- '/source/.work/toolchain/linux-x86_64-'"$ARCHIVE_SHA256"'/bin/zig test -Osafe -target x86_64-linux-musl ' "$RECEIPT/compiler.argv"
+          test "$(grep -o -- '--test-filter' "$RECEIPT/compiler.argv" | wc -l)" -eq 15
+          grep -oE -- '--test-filter "[^"]+"' "$RECEIPT/compiler.argv" | sed -E 's/^--test-filter "(.*)"$/\1/' > "$RECEIPT/filters.actual"
+          cmp "$RECEIPT/filters.expected" "$RECEIPT/filters.actual"
+          if grep -Eq -- ' -Mtest_paths=| --dep test_paths( |$)' "$RECEIPT/compiler.argv"; then
+            echo 'Refusing test_paths dependency' >&2
+            exit 1
+          fi
+          if grep -Eq 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|^info\(verbose\): .*/bin/zig build-exe .*--name (zxsh|zxsht|xsh-test-helper)( |$)' "$RECEIPT/build.log"; then
+            echo 'Refusing shipping product prerequisite in unit-only proof' >&2
+            exit 1
+          fi
+          grep -E '^info\(verbose\): .*/test --cache-dir=.* --seed=0x[0-9a-f]+ --listen=-$' "$RECEIPT/build.log" > "$RECEIPT/native.argv"
+          test "$(wc -l < "$RECEIPT/native.argv")" -eq 1
+          grep -F 'test-pattern-cohort-unit success' "$RECEIPT/build.log"
+          grep -E '^Build Summary: ([0-9]+)/\1 steps succeeded; 17/17 tests passed$' "$RECEIPT/build.log" > "$RECEIPT/summary.actual"
+          test "$(wc -l < "$RECEIPT/summary.actual")" -eq 1
+          grep -F 'run test 17 pass (17 total)' "$RECEIPT/build.log" > "$RECEIPT/native.count.actual"
+          test "$(wc -l < "$RECEIPT/native.count.actual")" -eq 1
+          test "$(grep -c 'run test ' "$RECEIPT/build.log")" -eq 1
+          printf '%s\n' '15 exact named + 2 anonymous; actual 17 pass, zero skip/fail; one native unit executable' > "$RECEIPT/unit.status"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz287-288-pattern-native-unit
+          path: ${{ github.workspace }}/bpoz287-288-pattern-unit-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
