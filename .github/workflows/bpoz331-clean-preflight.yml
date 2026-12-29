@@ -1,0 +1,68 @@
+name: BPOZ-331 clean qualification preflight
+on:
+  push:
+    branches: [proof/bpoz331-clean-preflight]
+    paths: [.github/workflows/bpoz331-clean-preflight.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  clean-check:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+          path: dirty
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+          path: clean
+          persist-credentials: false
+      - name: Prove original caller residue and unchanged clean-check refusal
+        shell: bash -euo pipefail {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          proof="$RUNNER_TEMP/clean-preflight"
+          mkdir -p "$proof/out"
+          for checkout in clean dirty; do
+            [ "$(git -C "$checkout" rev-parse HEAD)" = 4a57c688bf8ed49a68a651fabcb4f5ffc5260000 ]
+            [ "$(git -C "$checkout" rev-parse HEAD^{tree})" = 8a0f99c402ee9c59f519e948c1a66b12e919cea4 ]
+            [ -z "$(git -C "$checkout" status --porcelain)" ]
+          done
+          gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/18025862894/zip > "$proof/native.zip"
+          printf '%s  %s\n' 67a35d4385120ac27a68bea8d92d9fd9b54a24e70f59d322ec8b6ddc53c28773 "$proof/native.zip" | sha256sum -c -
+          unzip -tq "$proof/native.zip"
+          unzip -q "$proof/native.zip" -d "$proof/native"
+          unset PYTHONDONTWRITEBYTECODE PYTHONPYCACHEPREFIX
+          EXPECTED_REVISION=a2b426bd479c844732cbd0cea6003295b67cc973 QUALIFICATION_ARCH=amd64 \
+            python3 dirty/tests/gates/linux/check_sharded_record.py "$proof/native/qualification-shards-amd64" | tee "$proof/out/legacy-caller.txt"
+          git -C dirty status --porcelain --untracked-files=all > "$proof/out/dirty-files.txt"
+          cat "$proof/out/dirty-files.txt"
+          [ "$(wc -l < "$proof/out/dirty-files.txt")" -eq 1 ]
+          grep -Eq '^\?\? tests/gates/linux/__pycache__/check_record\.cpython-[0-9]+\.pyc$' "$proof/out/dirty-files.txt"
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" clean-check-reached-docker >&2' 'exit 74' > "$proof/docker-stub"
+          chmod 0700 "$proof/docker-stub"
+          set +e
+          DOCKER="$proof/docker-stub" sh dirty/scripts/verify-linux-container.sh arm64 native "$GITHUB_WORKSPACE/dirty" "$proof/dirty-out" qualify > "$proof/out/dirty-refusal.txt" 2>&1
+          dirty_rc=$?
+          DOCKER="$proof/docker-stub" sh clean/scripts/verify-linux-container.sh arm64 native "$GITHUB_WORKSPACE/clean" "$proof/clean-out" qualify > "$proof/out/clean-admission.txt" 2>&1
+          clean_rc=$?
+          set -e
+          printf 'dirty_rc=%s\nclean_rc=%s\n' "$dirty_rc" "$clean_rc" | tee "$proof/out/status.txt"
+          [ "$dirty_rc" -eq 1 ] && [ ! -e "$proof/dirty-out" ]
+          grep -Fq 'is not clean; verify records HEAD' "$proof/out/dirty-refusal.txt"
+          ! grep -Fq clean-check-reached-docker "$proof/out/dirty-refusal.txt"
+          [ "$clean_rc" -eq 74 ] && [ -d "$proof/clean-out" ]
+          grep -Fxq clean-check-reached-docker "$proof/out/clean-admission.txt"
+          [ -z "$(git -C clean status --porcelain)" ]
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-clean-preflight
+          path: ${{ runner.temp }}/clean-preflight/out/
+          if-no-files-found: error
+          retention-days: 14
