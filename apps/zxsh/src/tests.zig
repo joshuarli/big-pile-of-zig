@@ -5814,8 +5814,8 @@ fn routedCli(arena: std.mem.Allocator, source: []const u8, args: []const []const
     var stdout: std.Io.Writer.Allocating = .init(arena);
     var stderr: std.Io.Writer.Allocating = .init(arena);
     return switch (try cli.route(arena, p.cli.?, p.cli_entries, p.cli_description, "tool.xsh", args, &stdout.writer, &stderr.writer)) {
-        .selected => |selected| try arena.print( "entry {d} with {d} values", .{ selected.index, if (selected.values.len != 0 and selected.values[0] == .list) selected.values[0].list.len else 0 }),
-        .status => |status| try arena.print( "{d} {s}{s}", .{ status, stdout.written(), stderr.written() }),
+        .selected => |selected| try arena.print("entry {d} with {d} values", .{ selected.index, if (selected.values.len != 0 and selected.values[0] == .list) selected.values[0].list.len else 0 }),
+        .status => |status| try arena.print("{d} {s}{s}", .{ status, stdout.written(), stderr.written() }),
     };
 }
 
