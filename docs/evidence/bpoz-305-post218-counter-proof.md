@@ -19,3 +19,59 @@ The earlier exact counter proof failed; preserve the [actual negative and partia
 Retain both actual native overlay products, raw hot-symbol byte identities and unnormalized GNU objdump disassembly against the exact baseline. No claim of equivalence when any symbol differs or is unavailable. The observation step retains its failure on whole .text mismatch even if all behavior controls pass. Uploads and disassembly run after failed observation, subject to successful exact builds; these products are diagnostic, never release artifacts.
 
 Distinct one-job activation `dot/bpoz305-counter-corrected-activate`; no main/ref/pin update, no timing. The separate uninstrumented optimization source is not part of this build.
+
+## Corrected run 52439429593: coverage fixed, OFF code equivalence rejected
+
+Actual two native overlay builds, static ABI, all 17 behavior cases and 63
+arm outcomes completed. The old coverage case refuses identically in all
+three products (exit 2, exact stderr), while the isolated admitted test
+exits 0 with identical actual coverage and nonzero ON path (7) and mark (3)
+counts. No additional semantic hold. Independently verified all outcome
+ledger entries against raw streams, source and input hashes, and the three
+actual product ELF bytes against their recorded product/section digests.
+The job still fails the deliberately retained strict OFF .text gate.
+
+Artifacts independently authenticated:
+- Compact receipts and raw disassembly #18110193896, 1,527,002 bytes,
+  SHA-256 `b15742452f4efd0e33afaf1ad6a21233206516b4681f29c606dba8740e5069e1`.
+- Actual immutable OFF/ON native products #18111123037, 107,083,713 bytes,
+  SHA-256 `34f7347f688395b87157b420184ba19d01a717b8ed28fdb0ebf5ebbc252e674e`.
+- Original baseline archive #18027959571 independently verified again.
+
+The OFF .text hashes and sizes reproduce the prior failed run exactly.
+Across all defined STT_FUNC names in .text, the sole name whose function
+size changes is `eval.Machine.runInstructions` in both products:
+
+| Symbol | ZXSH bytes baseline → OFF | ZXSHT bytes baseline → OFF |
+| --- | --- | --- |
+| Whole .text | 14,677,465 → 14,677,449 | 17,293,641 → 17,293,625 |
+| runInstructions | 155,055 → 155,036 | 154,680 → 154,658 |
+| release | 7,500 → 7,500 | 7,500 → 7,500 |
+| share | 402 → 402 | 402 → 402 |
+| checkWorkerStopAt | 1,168 → 1,168 | 1,168 → 1,168 |
+| checkWithin | 183 → 183 | 183 → 183 |
+| transferOutward | 308 → 308 | 308 → 308 |
+| transferToGlobal | 110 → 110 | 110 → 110 |
+
+The dispatcher is genuinely different machine code, not just differing
+debug data or relocated addresses. GNU objdump counts 29,641 → 29,639
+instructions (ZXSH), 29,579 → 29,577 (ZXSHT). For example the baseline
+ZXSH block following 0x194000e starts `cmp $0x135,%ebx`; OFF at 0x1940013
+starts `cmp $0x60,%ebx`, and the latter comparison block occurs in
+baseline at 0x19401fe. Actual code block layout and register choices are
+perturbed. The same-size zxsht eval.run also has a `cmpb $0x1` / `jne`
+vs `testb $0x1` / `je` pair in otherwise similar instruction sequences.
+Raw disassembly is preserved; do not claim CFG equivalence based on
+addresses or aggregate size. `checkWithin` raw bytes match.
+`share`, `transferOutward`, `transferToGlobal`, and
+`checkWorkerStopAt` have equal instruction text after provisionally
+removing explicit symbolic target addresses; that is not a broad binary
+equivalence proof. Release has the same size and instruction count but
+a renamed anonymous constant reference. Helper .text is exactly equal,
+though its full OFF binary changed in this independent build.
+
+No further graph rebuild to chase compiler layout absent a concrete
+fix. Keep this experimental counter source separate from the product.
+Do not claim zero-overhead OFF or use ON for speed comparisons. The
+separate Int-store experiment uses exact uninstrumented baseline and
+independently built source variant, not these counter products.
