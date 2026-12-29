@@ -132,6 +132,26 @@ pub fn build(b: *std.Build) void {
     tests.root_module.addOptions("test_paths", test_paths);
     b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
 
+    // Proof-only target: no shipping product/prerequisite build.
+    const checked_leaf_units = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        }),
+        .filters = &.{
+            "checked leaf cache misses, actual hits, identity and trace",
+            "checked leaf cache bounded and rejects preexisting trace",
+            "checked leaf publication cleans up allocations on every failure",
+            "checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+            "checked imports trace matches the original W9 assertions with native observation",
+            "W9 trace preflight follows the parser boundary and preserves existing paths",
+            "prepared module cache admission stays with the ordinary root host",
+        },
+    });
+    b.step("test-w9-leaf-units", "Run bounded checked leaf controls").dependOn(&b.addRunArtifact(checked_leaf_units).step);
+
     const focused = b.step("test-focused", "Run zxsh tests matching -Dtest-filter");
     const filter = b.option([]const u8, "test-filter", "Test name substring for test-focused") orelse "";
     if (filter.len == 0) {
