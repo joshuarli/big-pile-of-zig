@@ -5,6 +5,7 @@ REC=pathlib.Path(sys.argv[1]); PRODS=pathlib.Path(sys.argv[2])
 sys.path.insert(0,sys.argv[3])
 from zxsh_native import require_musl,require_static_linux
 ROOT=REC/"int-store"; ROOT.mkdir(); WORK=ROOT/"scripts"; WORK.mkdir()
+EXEC=ROOT/"executable"/"zxsh"; EXEC.parent.mkdir()
 for arm in ("baseline","opt"):
     for name in ("zxsh","zxsht","xsh-test-helper"):
         (require_static_linux if name=="xsh-test-helper" else require_musl)(PRODS/arm/"bin"/name)
@@ -38,10 +39,13 @@ def sample(c,arm,label,timed,strict=True):
     name,script,data,out,status,diag=c;home=ROOT/label;home.mkdir()
     temp=home/"tmp";temp.mkdir()
     env={"PATH":"/usr/bin:/bin","HOME":str(home),"TMPDIR":str(temp),"XDG_CACHE_HOME":str(home/"cache"),"LC_ALL":"C.UTF-8","TZ":"UTC","XSH_PREPARED_CACHE":"off"}
+    # Same actual executable pathname, same filesystem. Hardlink setup is outside timing.
+    EXEC.unlink(missing_ok=True)
+    os.link(PRODS/arm/"bin"/"zxsh", EXEC)
     with tempfile.TemporaryFile() as fin,tempfile.TemporaryFile() as fout,tempfile.TemporaryFile() as ferr:
         fin.write(data);fin.seek(0)
         tick=time.perf_counter_ns() if timed else 0
-        proc=subprocess.Popen([str(PRODS/arm/"bin"/"zxsh"),str(script)],cwd=home,env=env,stdin=fin,stdout=fout,stderr=ferr,start_new_session=True)
+        proc=subprocess.Popen([str(EXEC),str(script)],cwd=home,env=env,stdin=fin,stdout=fout,stderr=ferr,start_new_session=True)
         try:
             fd=os.pidfd_open(proc.pid)
             try:
