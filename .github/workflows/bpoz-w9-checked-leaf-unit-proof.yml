@@ -1,0 +1,153 @@
+name: ZXSH checked leaf focused units
+on:
+  push:
+    branches: [proof/bpoz-w9-checked-leaf-unit-run]
+    paths: [.github/workflows/bpoz-w9-checked-leaf-unit-proof.yml]
+permissions:
+  contents: read
+concurrency:
+  group: bpoz-w9-checked-leaf-unit-run
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  REVISION: 9ec961a42af1fc1affb178ed18081555b80dd99e
+  TREE: 7d9fcf706e3bce3a0469f5bffad769fcbd45d756
+  CANDIDATE: 00062af01c1f857e81ee9cd81bc32cf42c31c9a2
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  PROOF: ${{ github.workspace }}/w9-leaf-proof
+  ZIG_ARCHIVE_SHA: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_BINARY_SHA: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+jobs:
+  native-leaf-units:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - name: initialize proof
+        run: |
+          mkdir -p "$PROOF/evidence" "$PROOF/cache"
+          uname -a > "$PROOF/evidence/host"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: source
+          fetch-depth: 2
+      - name: admit exact source and native toolchain
+        working-directory: source
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD:apps/zxsh/build.zig)" = 28eec9d982b3c1d5552e9e335fa912d09d4d0336
+          test "$(git rev-parse HEAD:apps/zxsh/src/eval.zig)" = 20a6061308d2d45afb1e2ee9ef68024220c9bab0
+          test "$(git rev-parse HEAD:apps/zxsh/src/prepared_cache.zig)" = 965f099341397dc8121586befde34646fdff77a6
+          test "$(git rev-parse HEAD:apps/zxsh/src/zxsh.zig)" = dbd8aa831772af49efa02308853db3c367cdf028
+          test "$(git rev-parse HEAD:apps/zxsh/src/check.zig)" = f1c479f563164319cc90019effb2ed6917f3fd49
+          test "$(git rev-parse HEAD:apps/zxsh/src/checked_leaf_cache.zig)" = ba88265515521bdcc7a524c42488193dcb413575
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = apps/zxsh/build.zig
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' HEAD:apps/zxsh/build.zig HEAD:apps/zxsh/src/eval.zig HEAD:apps/zxsh/src/prepared_cache.zig HEAD:apps/zxsh/src/zxsh.zig HEAD:apps/zxsh/src/check.zig HEAD:apps/zxsh/src/checked_leaf_cache.zig > "$PROOF/evidence/source-identities"
+          jq -er .target apps/zxsh/compat/pins.json > "$PROOF/evidence/xsh-pin"
+          archive="toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz"
+          printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" "$archive" | sha256sum --check
+          sha256sum "$archive" > "$PROOF/evidence/toolchain-archive"
+          ./zig version > "$PROOF/evidence/zig-version"
+          test "$(cat "$PROOF/evidence/zig-version")" = 0.17.1
+          compiler=".work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA/bin/zig"
+          printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
+          sha256sum "$compiler" > "$PROOF/evidence/toolchain-binary"
+      - name: run only the seven source-bound native unit controls
+        timeout-minutes: 22
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/global"
+          cat > "$PROOF/evidence/filters" <<'EOF'
+          checked leaf cache misses, actual hits, identity and trace
+          checked leaf cache bounded and rejects preexisting trace
+          checked leaf publication cleans up allocations on every failure
+          checked leaf facts preserve fresh closure indices and invalidate on source or domain change
+          checked imports trace matches the original W9 assertions with native observation
+          W9 trace preflight follows the parser boundary and preserves existing paths
+          prepared module cache admission stays with the ordinary root host
+          EOF
+          status=0
+          cmd=(../../zig build test-w9-leaf-units -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false "-Dsource-revision=$CANDIDATE" -j1 --summary all --verbose)
+          printf '%q ' "${cmd[@]}" > "$PROOF/evidence/command"
+          printf '\n' >> "$PROOF/evidence/command"
+          "${cmd[@]}" |& tee "$PROOF/evidence/unit.log" || status=$?
+          printf '%s\n' "$status" > "$PROOF/evidence/unit.status"
+          test "$status" = 0
+          # Retain the real verbose compiler argv and verify the exact
+          # ordered filter declarations, not guesses about number selected.
+          grep -F 'info(verbose): ' "$PROOF/evidence/unit.log" | grep -F '/bin/zig test ' > "$PROOF/evidence/compiler-argv"
+          test "$(wc -l < "$PROOF/evidence/compiler-argv")" = 1
+          grep -oE -- '--test-filter "[^"]+"' "$PROOF/evidence/compiler-argv" | sed -E 's/^--test-filter "(.*)"$/\1/' > "$PROOF/evidence/compiled-filters"
+          cmp "$PROOF/evidence/filters" "$PROOF/evidence/compiled-filters"
+          # The standard build runner reports an aggregate, including two
+          # anonymous imports. Require all actually selected tests passed.
+          awk '/Build Summary:.*tests passed/ {
+            for (i=1;i<=NF;i++) if ($i=="tests" && $(i+1)=="passed") {
+              split($(i-1), count, "/"); if (count[1]>=7 && count[1]==count[2]) { ++matched; print count[1] }
+            }
+          } END { exit matched!=1 }' "$PROOF/evidence/unit.log" > "$PROOF/evidence/build-test-count"
+          # Reexecute exactly the produced test binary (no compiler rebuild)
+          # using its emitted cache path and seed, without the build protocol,
+          # so every real named and anonymous outcome is preserved.
+          mapfile -t runners < <(sed -nE 's/^info\(verbose\): (.*\/test) (--cache-dir=[^ ]+) (--seed=[^ ]+) --listen=-$/\1 \2 \3/p' "$PROOF/evidence/unit.log")
+          test "${#runners[@]}" = 1
+          read -r exe cache seed extra <<< "${runners[0]}"
+          test -z "$extra"
+          case "$exe" in "$PROOF"/cache/local/*/o/*/test) ;; *) exit 1;; esac
+          test -f "$exe" && test -x "$exe"
+          sha256sum "$exe" > "$PROOF/evidence/unit-binary"
+          printf '%q ' "$exe" "$cache" "$seed" > "$PROOF/evidence/direct-command"
+          printf '\n' >> "$PROOF/evidence/direct-command"
+          direct_status=0
+          "$exe" "$cache" "$seed" |& tee "$PROOF/evidence/direct.log" || direct_status=$?
+          printf '%s\n' "$direct_status" > "$PROOF/evidence/direct.status"
+          test "$direct_status" = 0
+          while IFS= read -r filter; do
+            test "$(grep -Fc -- ".test.$filter...OK" "$PROOF/evidence/direct.log")" = 1
+          done < "$PROOF/evidence/filters"
+          sed -nE 's/^All ([0-9]+) tests passed\.$/\1/p' "$PROOF/evidence/direct.log" > "$PROOF/evidence/direct-test-count"
+          cmp "$PROOF/evidence/build-test-count" "$PROOF/evidence/direct-test-count"
+          ! grep -E '^[0-9]+/[0-9]+ .*\.{3}(SKIP|FAIL)' "$PROOF/evidence/direct.log"
+          # The only anonymous declaration sources are tests.zig and zxsh.zig;
+          # record their locations and exact source identities alongside the
+          # actual runner output. Never infer a fabricated named outcome.
+          grep -n '^test {$' src/tests.zig src/zxsh.zig > "$PROOF/evidence/anonymous-declarations"
+          test "$(wc -l < "$PROOF/evidence/anonymous-declarations")" = 2
+          expected=$(( $(wc -l < "$PROOF/evidence/filters") + $(wc -l < "$PROOF/evidence/anonymous-declarations") ))
+          test "$(cat "$PROOF/evidence/direct-test-count")" -eq "$expected"
+          git rev-parse HEAD:apps/zxsh/src/tests.zig HEAD:apps/zxsh/src/zxsh.zig > "$PROOF/evidence/anonymous-source-identities"
+          # Ordinary test-focused used to pull all three shipping products
+          # through test_paths. This isolated build is required not to.
+          ! grep -E 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|--name (zxsh|zxsht|xsh-test-helper)( |$)' "$PROOF/evidence/unit.log"
+      - name: retain all actual focused proof or failure evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz-w9-checked-leaf-focused-units-00062af
+          path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
+ "$PROOF/evidence/direct.log"
+          ! grep -E 'SKIP|FAIL|skipped|failed' "$PROOF/evidence/direct.log"
+          # Ordinary test-focused used to pull all three shipping products
+          # through test_paths. This isolated build is required not to.
+          ! grep -E 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|--name (zxsh|zxsht|xsh-test-helper)( |$)' "$PROOF/evidence/unit.log"
+      - name: retain all actual focused proof or failure evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz-w9-checked-leaf-focused-units-00062af
+          path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
