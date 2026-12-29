@@ -39,7 +39,7 @@ const DeviceName = struct { controller: u64, namespace: ?u64 };
 fn nvmeName(name: []const u8) ?DeviceName {
     if (!std.mem.startsWith(u8, name, "nvme")) return null;
     const tail = name[4..];
-    const split = std.mem.indexOfScalar(u8, tail, 'n') orelse tail.len;
+    const split = std.mem.findScalar(u8, tail, 'n') orelse tail.len;
     if (split == 0 or !std.ascii.isDigit(tail[0])) return null;
     const controller = parseUnsigned(u64, tail[0..split]) orelse return null;
     if (split == tail.len) return .{ .controller = controller, .namespace = null };
@@ -59,7 +59,7 @@ fn scsiName(name: []const u8) bool {
 pub fn list(scratch: std.mem.Allocator, io: std.Io, sys_root: []const u8, dev_root: []const u8) ![]Candidate {
     var found: std.ArrayList(Candidate) = .empty;
     for ([_][]const u8{ "block", "class/nvme" }, 0..) |branch, branch_index| {
-        const sys_path = try std.fs.path.join(scratch, &.{ sys_root, branch });
+        const sys_path = try std.Io.Dir.path.join(scratch, &.{ sys_root, branch });
         var dir = std.Io.Dir.cwd().openDir(io, sys_path, .{ .iterate = true }) catch |err| switch (err) {
             error.FileNotFound => continue,
             else => return err,
@@ -75,10 +75,10 @@ pub fn list(scratch: std.mem.Allocator, io: std.Io, sys_root: []const u8, dev_ro
             else
                 continue;
             const name = try scratch.dupe(u8, entry.name);
-            const directory = try std.fs.path.join(scratch, &.{ sys_path, name });
-            const attributes = if (kind == .nvme_controller) directory else try std.fs.path.join(scratch, &.{ directory, "device" });
+            const directory = try std.Io.Dir.path.join(scratch, &.{ sys_path, name });
+            const attributes = if (kind == .nvme_controller) directory else try std.Io.Dir.path.join(scratch, &.{ directory, "device" });
             const controller = if (kind == .nvme_namespace)
-                try std.fs.path.join(scratch, &.{ dev_root, try std.fmt.allocPrint(scratch, "nvme{d}", .{nvme.?.controller}) })
+                try std.Io.Dir.path.join(scratch, &.{ dev_root, try scratch.print("nvme{d}", .{nvme.?.controller}) })
             else
                 null;
             const sectors = if (kind != .nvme_controller) try number(scratch, io, directory, "size") else null;
@@ -86,7 +86,7 @@ pub fn list(scratch: std.mem.Allocator, io: std.Io, sys_root: []const u8, dev_ro
             const rotational = if (kind != .nvme_controller) try number(scratch, io, directory, "queue/rotational") else null;
             try found.append(scratch, .{
                 .name = name,
-                .path = try std.fs.path.join(scratch, &.{ dev_root, name }),
+                .path = try std.Io.Dir.path.join(scratch, &.{ dev_root, name }),
                 .kind = kind,
                 .controller = controller,
                 .model = try attribute(scratch, io, attributes, "model"),
@@ -105,7 +105,7 @@ pub fn list(scratch: std.mem.Allocator, io: std.Io, sys_root: []const u8, dev_ro
 }
 
 fn attribute(scratch: std.mem.Allocator, io: std.Io, sys_dir: []const u8, name: []const u8) error{ OutOfMemory, Canceled }!?[]const u8 {
-    const path = try std.fs.path.join(scratch, &.{ sys_dir, name });
+    const path = try std.Io.Dir.path.join(scratch, &.{ sys_dir, name });
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, scratch, .limited(64 * 1024)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Canceled => return error.Canceled,

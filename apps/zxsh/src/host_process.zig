@@ -121,7 +121,7 @@ test "Linux real-time signals use their canonical names by number" {
     try std.testing.expectEqualStrings("RTMAX", (try parseSignal("sigrtmax")).name);
     try std.testing.expectEqual(min + 1, (try parseSignal("RTMIN+1")).number);
     try std.testing.expectEqual(max - 1, (try parseSignal("RTMAX-1")).number);
-    const digits = try std.fmt.allocPrint(std.testing.allocator, "{d}", .{min + 1});
+    const digits = try std.testing.allocator.print("{d}", .{min + 1});
     defer std.testing.allocator.free(digits);
     try std.testing.expectEqualStrings("RTMIN+1", (try parseSignal(digits)).name);
     try std.testing.expectError(error.Unknown, parseSignal("RTMIN-1"));
@@ -170,7 +170,7 @@ fn userName(arena: std.mem.Allocator, uid: u32) error{OutOfMemory}![]const u8 {
     var buffer: [4096]u8 = undefined;
     var found: ?*std.c.passwd = null;
     if (std.c.getpwuid_r(uid, &entry, &buffer, buffer.len, &found) == 0) if (found) |record| if (record.name) |name| return arena.dupe(u8, std.mem.span(name));
-    return std.fmt.allocPrint(arena, "{d}", .{uid});
+    return arena.print("{d}", .{uid});
 }
 
 fn darwinStatus(status: u32) []const u8 {
@@ -255,7 +255,7 @@ fn darwinList(arena: std.mem.Allocator) error{ OutOfMemory, Unexpected }![]Row {
                 row.argv = words.argv;
             }
         }
-        if (row.argv0.len != 0) row.command = std.fs.path.basename(row.argv0);
+        if (row.argv0.len != 0) row.command = std.Io.Dir.path.basename(row.argv0);
         try rows.append(arena, row);
     }
     std.sort.pdq(Row, rows.items, {}, struct {
@@ -275,7 +275,7 @@ fn darwinArguments(arena: std.mem.Allocator, raw: []const u8) error{OutOfMemory}
     var argv0: []const u8 = "";
     var index: c_int = 0;
     while (index < argc and at < raw.len) : (index += 1) {
-        const end = std.mem.indexOfScalarPos(u8, raw, at, 0) orelse raw.len;
+        const end = std.mem.findScalarPos(u8, raw, at, 0) orelse raw.len;
         if (index == 0) argv0 = try arena.dupe(u8, raw[at..end]);
         try joined.append(arena, ' ');
         try joined.appendSlice(arena, raw[at..end]);
@@ -337,16 +337,16 @@ const StatParse = union(enum) { exited, malformed, stat: LinuxStat };
 
 fn decodeLinuxStat(stat: []const u8, page_size: i64, ticks: i64) StatParse {
     if (!std.unicode.utf8ValidateSlice(stat)) return .malformed;
-    const close = std.mem.lastIndexOf(u8, stat, ") ") orelse return .malformed;
-    if (std.mem.indexOfScalar(u8, stat[0..close], '(') == null) return .malformed;
+    const close = std.mem.findLast(u8, stat, ") ") orelse return .malformed;
+    if (std.mem.findScalar(u8, stat[0..close], '(') == null) return .malformed;
     var words = std.mem.tokenizeAny(u8, stat[close + 2 ..], " \t\n");
     if (std.mem.eql(u8, words.next() orelse return .malformed, "X")) return .exited;
     return .{ .stat = parseLinuxStat(stat, page_size, ticks) orelse return .malformed };
 }
 
 fn parseLinuxStat(stat: []const u8, page_size: i64, ticks: i64) ?LinuxStat {
-    const open = std.mem.indexOfScalar(u8, stat, '(') orelse return null;
-    const close = std.mem.lastIndexOf(u8, stat, ") ") orelse return null;
+    const open = std.mem.findScalar(u8, stat, '(') orelse return null;
+    const close = std.mem.findLast(u8, stat, ") ") orelse return null;
     if (close <= open) return null;
     var words = std.mem.tokenizeAny(u8, stat[close + 2 ..], " \t\n");
     var fields: [37][]const u8 = undefined;
@@ -379,10 +379,10 @@ fn linuxTtyName(arena: std.mem.Allocator, number: i64) error{OutOfMemory}![]cons
     const device: u32 = @truncate(@as(u64, @bitCast(number)));
     const major = (device >> 8) & 0xfff;
     const minor = (device & 0xff) | ((device >> 12) & 0xfff00);
-    if (major == 4) return if (minor < 64) std.fmt.allocPrint(arena, "tty{d}", .{minor}) else std.fmt.allocPrint(arena, "ttyS{d}", .{minor - 64});
-    if (major >= 136 and major <= 143) return std.fmt.allocPrint(arena, "pts/{d}", .{(major - 136) * 256 + minor});
+    if (major == 4) return if (minor < 64) arena.print("tty{d}", .{minor}) else arena.print("ttyS{d}", .{minor - 64});
+    if (major >= 136 and major <= 143) return arena.print("pts/{d}", .{(major - 136) * 256 + minor});
     if (major == 5 and minor <= 2) return ([_][]const u8{ "tty", "console", "ptmx" })[minor];
-    return std.fmt.allocPrint(arena, "{d}:{d}", .{ major, minor });
+    return arena.print("{d}:{d}", .{ major, minor });
 }
 
 pub const SampleFailure = union(enum) { errno: std.posix.E, malformed_pid: i64, oversized_stat, bad_utf8 };
@@ -406,7 +406,7 @@ pub fn linuxRows(arena: std.mem.Allocator, io: std.Io, root: []const u8, boot: ?
     while (try entries.next(io)) |entry| {
         const pid = std.fmt.parseInt(i64, entry.name, 10) catch continue;
         var buffer: [64]u8 = undefined;
-        const stat_path = std.fmt.bufPrint(&buffer, "{s}/stat", .{entry.name}) catch continue;
+        const stat_path = std.mem.print(&buffer, "{s}/stat", .{entry.name}) catch continue;
         const stat_text = switch (try readProcFile(arena, dir.handle, stat_path, 1 << 16)) {
             .text => |text| text,
             .errno => |code| {
@@ -440,7 +440,7 @@ pub fn linuxRows(arena: std.mem.Allocator, io: std.Io, root: []const u8, boot: ?
                 continue;
             },
         };
-        const name = std.fmt.bufPrintSentinel(&buffer, "{s}", .{entry.name}, 0) catch continue;
+        const name = std.mem.printSentinel(&buffer, "{s}", .{entry.name}, 0) catch continue;
         var meta: std.os.linux.Statx = undefined;
         const stat_code = std.posix.errno(std.c.statx(dir.handle, name, 0, .{ .UID = true }, &meta));
         if (failure) |detail| if (stat_code != .SUCCESS) {
@@ -463,7 +463,7 @@ pub fn linuxRows(arena: std.mem.Allocator, io: std.Io, root: []const u8, boot: ?
 fn linuxRowFromStat(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, name: []const u8, pid: i64, uid: u32, stat: LinuxStat, boot_time_ms: i64, ticks: i64) error{OutOfMemory}!Row {
     var buffer: [128]u8 = undefined;
     var row: Row = .{ .pid = pid, .parent_pid = stat.parent_pid, .uid = uid, .command = stat.command, .argv0 = "", .argv = "", .user = try userName(arena, uid), .status = stat.status, .start_time_ms = boot_time_ms +| @divTrunc(stat.counters[3] *| 1000, ticks), .sampling = .{ .counters = stat.counters, .tty = try linuxTtyName(arena, stat.counters[9]) } };
-    const cmdline_path = std.fmt.bufPrint(&buffer, "{s}/cmdline", .{name}) catch unreachable;
+    const cmdline_path = std.mem.print(&buffer, "{s}/cmdline", .{name}) catch unreachable;
     const kernel_thread = std.mem.startsWith(u8, stat.command, "[") and std.mem.endsWith(u8, stat.command, "]");
     const cmdline = if (kernel_thread) "" else switch (try readProcFile(arena, dir_fd, cmdline_path, 1 << 20)) {
         .text => |text| text,
@@ -476,7 +476,7 @@ fn linuxRowFromStat(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, name: []co
         if (joined.items.len == 0) row.argv0 = word else try joined.append(arena, ' ');
         try joined.appendSlice(arena, word);
     }
-    if (row.command.len == 0) row.command = std.fs.path.basename(row.argv0);
+    if (row.command.len == 0) row.command = std.Io.Dir.path.basename(row.argv0);
     if (joined.items.len == 0) row.argv0 = row.command;
     row.argv = if (joined.items.len == 0) row.command else joined.items;
     return row;
@@ -499,7 +499,7 @@ pub const Threads = struct {
 
     fn ownerInfo(pid: i32) Owner {
         var buf: [24]u8 = undefined;
-        const name = std.fmt.bufPrintSentinel(&buf, "/proc/{d}", .{pid}, 0) catch unreachable;
+        const name = std.mem.printSentinel(&buf, "/proc/{d}", .{pid}, 0) catch unreachable;
         var meta: std.os.linux.Statx = undefined;
         const code = std.posix.errno(std.c.statx(std.posix.AT.FDCWD, name, 0, .{ .UID = true }, &meta));
         // XSH uses zero for missing metadata. This observation is never an
@@ -579,7 +579,7 @@ pub const Threads = struct {
         if (self.tasks.len != 0) {
             const id = self.tasks[0];
             self.tasks = self.tasks[1..];
-            const path = std.fmt.bufPrint(&buf, "/proc/{d}/task/{d}/stat", .{ self.owner.pid, id }) catch unreachable;
+            const path = std.mem.print(&buf, "/proc/{d}/task/{d}/stat", .{ self.owner.pid, id }) catch unreachable;
             const stat = try self.readStat(scratch, path) orelse return null;
             return .{ .owner = self.owner, .id = id, .status = stat.status, .name = stat.command };
         }
@@ -587,11 +587,11 @@ pub const Threads = struct {
         self.index += 1;
         _ = self.local.reset(.free_all);
         const arena = self.local.allocator();
-        const path = std.fmt.bufPrint(&buf, "/proc/{d}/stat", .{owner.pid}) catch unreachable;
+        const path = std.mem.print(&buf, "/proc/{d}/stat", .{owner.pid}) catch unreachable;
         const stat = try self.readStat(arena, path) orelse return null;
         const base = path[0 .. path.len - "/stat".len];
         self.owner = try linuxRowFromStat(arena, std.posix.AT.FDCWD, base, owner.pid, owner.uid, stat, self.boot_ms, self.ticks);
-        const task_path = std.fmt.bufPrint(&buf, "/proc/{d}/task", .{owner.pid}) catch unreachable;
+        const task_path = std.mem.print(&buf, "/proc/{d}/task", .{owner.pid}) catch unreachable;
         var dir = std.Io.Dir.cwd().openDir(io, task_path, .{ .iterate = true }) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
             else => return null,
@@ -611,7 +611,7 @@ pub const MemoryUse = struct { rss_kb: i64 = -1, vsz_kb: i64 = -1 };
 
 pub fn linuxMemoryUse(arena: std.mem.Allocator, pid: i32) error{ OutOfMemory, BadCount, ProcessMissing }!MemoryUse {
     var buffer: [32]u8 = undefined;
-    const path = std.fmt.bufPrint(&buffer, "/proc/{d}/statm", .{pid}) catch unreachable;
+    const path = std.mem.print(&buffer, "/proc/{d}/statm", .{pid}) catch unreachable;
     const text = switch (try readProcFile(arena, std.posix.AT.FDCWD, path, 4096)) {
         .text => |text| text,
         // A missing statm means a missing process only while procfs itself
@@ -637,7 +637,7 @@ fn parseMemoryUse(text: []const u8, page_kb: i64) error{BadCount}!MemoryUse {
 
 fn procEntry(path: []const u8) std.posix.E {
     var buffer: [32]u8 = undefined;
-    const name = std.fmt.bufPrintSentinel(&buffer, "{s}", .{path}, 0) catch unreachable;
+    const name = std.mem.printSentinel(&buffer, "{s}", .{path}, 0) catch unreachable;
     var meta: std.os.linux.Statx = undefined;
     return std.posix.errno(std.c.statx(std.posix.AT.FDCWD, name, 0, .{ .TYPE = true }, &meta));
 }
@@ -680,7 +680,7 @@ fn socketMessage(err: SocketError) error{OutOfMemory}![]const u8 {
 }
 
 fn parseSocketEndpoint(arena: std.mem.Allocator, text: []const u8, v6: bool) SocketError!struct { []const u8, u16 } {
-    const colon = std.mem.indexOfScalar(u8, text, ':') orelse return error.MalformedAddress;
+    const colon = std.mem.findScalar(u8, text, ':') orelse return error.MalformedAddress;
     const port = std.fmt.parseInt(u16, text[colon + 1 ..], 16) catch return error.InvalidPort;
     const digits = text[0..colon];
     // Each 32-bit word is printed as a host integer, so its bytes are swapped
@@ -694,9 +694,9 @@ fn parseSocketEndpoint(arena: std.mem.Allocator, text: []const u8, v6: bool) Soc
         std.mem.writeInt(u32, bytes[word * 4 ..][0..4], raw, .little);
     }
     const address = if (v6)
-        try std.fmt.allocPrint(arena, "{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = bytes, .interface_name = null }})
+        try arena.print("{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = bytes, .interface_name = null }})
     else
-        try std.fmt.allocPrint(arena, "{d}.{d}.{d}.{d}", .{ bytes[0], bytes[1], bytes[2], bytes[3] });
+        try arena.print("{d}.{d}.{d}.{d}", .{ bytes[0], bytes[1], bytes[2], bytes[3] });
     return .{ address, port };
 }
 
@@ -731,7 +731,7 @@ pub fn linuxPortRows(arena: std.mem.Allocator, io: std.Io, port: ?u16, pid: ?i32
     var sockets: std.ArrayList(Socket) = .empty;
     for ([_][]const u8{ "tcp", "tcp6", "udp", "udp6" }) |protocol| {
         var buffer: [16]u8 = undefined;
-        const path = std.fmt.bufPrint(&buffer, "/proc/net/{s}", .{protocol}) catch unreachable;
+        const path = std.mem.print(&buffer, "/proc/net/{s}", .{protocol}) catch unreachable;
         const text = switch (try readProcFile(arena, std.posix.AT.FDCWD, path, 64 << 20)) {
             .text => |text| text,
             .errno => |code| if (code == .NOENT) continue else return .{ .errno = code },
@@ -774,7 +774,7 @@ pub fn linuxPortRows(arena: std.mem.Allocator, io: std.Io, port: ?u16, pid: ?i32
     var holders: std.ArrayList(Holder) = .empty;
     for (pids.items) |id| {
         var buffer: [32]u8 = undefined;
-        const path = std.fmt.bufPrint(&buffer, "/proc/{d}/fd", .{id}) catch unreachable;
+        const path = std.mem.print(&buffer, "/proc/{d}/fd", .{id}) catch unreachable;
         var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
             else => continue,
@@ -816,7 +816,7 @@ pub fn linuxPortRows(arena: std.mem.Allocator, io: std.Io, port: ?u16, pid: ?i32
 
 fn ownerRow(arena: std.mem.Allocator, pid: i32, boot_ms: i64, ticks: i64) error{OutOfMemory}!?Row {
     var buffer: [64]u8 = undefined;
-    const path = std.fmt.bufPrint(&buffer, "/proc/{d}/stat", .{pid}) catch unreachable;
+    const path = std.mem.print(&buffer, "/proc/{d}/stat", .{pid}) catch unreachable;
     const text = switch (try readProcFile(arena, std.posix.AT.FDCWD, path, 1 << 16)) {
         .text => |text| text,
         else => return null,
@@ -831,7 +831,7 @@ fn ownerRow(arena: std.mem.Allocator, pid: i32, boot_ms: i64, ticks: i64) error{
 
 fn socketInode(dir: std.posix.fd_t, fd: i32) ?u64 {
     var name_buffer: [16]u8 = undefined;
-    const name = std.fmt.bufPrintSentinel(&name_buffer, "{d}", .{fd}, 0) catch unreachable;
+    const name = std.mem.printSentinel(&name_buffer, "{d}", .{fd}, 0) catch unreachable;
     var target: [64]u8 = undefined;
     const len = std.c.readlinkat(dir, name, &target, target.len);
     if (len <= 0) return null;

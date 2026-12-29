@@ -12,7 +12,7 @@ pub const not_live_kind = "net-job-not-live";
 
 /// The message XSH gives for a job that was already consumed.
 pub fn notLiveMessage(arena: std.mem.Allocator, id: u64) error{OutOfMemory}![]const u8 {
-    return std.fmt.allocPrint(arena, "NetJob {d} is no longer live", .{id});
+    return arena.print("NetJob {d} is no longer live", .{id});
 }
 
 /// The live jobs of one evaluator. `Value` is the evaluator's value type

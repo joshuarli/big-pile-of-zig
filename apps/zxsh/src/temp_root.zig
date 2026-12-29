@@ -46,8 +46,8 @@ pub fn removeNamed(gpa: Allocator, parent_fd: posix.fd_t, name: [*:0]const u8, r
 /// Retry removal of a private native test directory after ordinary tree
 /// removal failed. Grant access only through no-follow directory handles.
 pub fn removeTestRoot(gpa: Allocator, path: []const u8) !void {
-    const parent_path = try posix.toPosixPath(std.fs.path.dirname(path) orelse ".");
-    const name = try posix.toPosixPath(std.fs.path.basename(path));
+    const parent_path = try posix.toPosixPath(std.Io.Dir.path.dirname(path) orelse ".");
+    const name = try posix.toPosixPath(std.Io.Dir.path.basename(path));
     var failure: Failure = .{};
     const parent = try failure.open(c.AT.FDCWD, &parent_path);
     defer _ = c.close(parent);
@@ -149,8 +149,8 @@ const Failure = struct {
     }
 
     fn removeDirectory(self: *Failure, gpa: Allocator, root: posix.fd_t, path: []const u8) Error!Removal {
-        const parent_path = posix.toPosixPath(std.fs.path.dirname(path) orelse ".") catch return self.set(.NAMETOOLONG);
-        const name = posix.toPosixPath(std.fs.path.basename(path)) catch return self.set(.NAMETOOLONG);
+        const parent_path = posix.toPosixPath(std.Io.Dir.path.dirname(path) orelse ".") catch return self.set(.NAMETOOLONG);
+        const name = posix.toPosixPath(std.Io.Dir.path.basename(path)) catch return self.set(.NAMETOOLONG);
         const parent = try self.namedParent(root, &parent_path, &name) orelse
             return if (try self.unlinked(root)) .removed else .replaced;
         defer _ = c.close(parent);
@@ -178,7 +178,7 @@ const Failure = struct {
     fn unlinked(self: *Failure, root: posix.fd_t) error{Os}!bool {
         if (builtin.os.tag == .linux) return (try self.describe(root)).links == 0;
         if (!builtin.os.tag.isDarwin()) return false;
-        var path: [std.fs.max_path_bytes + 1]u8 = @splat(0);
+        var path: [std.Io.Dir.max_path_bytes + 1]u8 = @splat(0);
         try self.check(c.fcntl(root, c.F.GETPATH, &path));
         path[path.len - 1] = 0;
         return switch (observeAt(c.AT.FDCWD, @ptrCast(&path), true)) {
@@ -286,7 +286,7 @@ const Failure = struct {
             defer _ = c.close(pinned);
             const identity = try self.describe(pinned);
             var buffer: [32]u8 = undefined;
-            const proc_path = std.fmt.bufPrintSentinel(&buffer, "/proc/self/fd/{d}", .{pinned}, 0) catch return self.set(.NAMETOOLONG);
+            const proc_path = std.mem.printSentinel(&buffer, "/proc/self/fd/{d}", .{pinned}, 0) catch return self.set(.NAMETOOLONG);
             try self.check(c.chmod(proc_path, @intCast(identity.mode & 0o7777 | owner_access)));
             return identity;
         }

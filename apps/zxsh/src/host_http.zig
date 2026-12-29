@@ -308,14 +308,14 @@ pub const Url = struct {
 
     /// The authority as XSH writes it: the port only when it is not the default.
     pub fn authority(self: Url, arena: Allocator) Error![]const u8 {
-        const bracket = std.mem.indexOfScalar(u8, self.host, ':') != null and !std.mem.startsWith(u8, self.host, "[");
-        const host = if (bracket) try std.fmt.allocPrint(arena, "[{s}]", .{self.host}) else self.host;
+        const bracket = std.mem.findScalar(u8, self.host, ':') != null and !std.mem.startsWith(u8, self.host, "[");
+        const host = if (bracket) try arena.print("[{s}]", .{self.host}) else self.host;
         if (self.port == self.defaultPort()) return host;
-        return std.fmt.allocPrint(arena, "{s}:{d}", .{ host, self.port });
+        return arena.print("{s}:{d}", .{ host, self.port });
     }
 
     pub fn absolute(self: Url, arena: Allocator) Error![]const u8 {
-        return std.fmt.allocPrint(arena, "{s}://{s}{s}", .{ if (self.https) "https" else "http", try self.authority(arena), self.path });
+        return arena.print("{s}://{s}{s}", .{ if (self.https) "https" else "http", try self.authority(arena), self.path });
     }
 
     fn sameOrigin(self: Url, other: Url) bool {
@@ -348,19 +348,19 @@ fn parsePort(text: []const u8) union(enum) { port: u16, message: []const u8 } {
 }
 
 pub fn parseUrl(text: []const u8) ParsedUrl {
-    const separator = std.mem.indexOf(u8, text, "://") orelse return urlFailure("URL must include a scheme");
+    const separator = std.mem.find(u8, text, "://") orelse return urlFailure("URL must include a scheme");
     const scheme = text[0..separator];
     const https = std.mem.eql(u8, scheme, "https");
     if (!https and !std.mem.eql(u8, scheme, "http"))
         return .{ .failure = .{ .kind = "net-scheme", .message = "URL scheme must be http or https" } };
     const rest = text[separator + 3 ..];
-    const end = std.mem.indexOfAny(u8, rest, "/?#") orelse rest.len;
+    const end = std.mem.findAny(u8, rest, "/?#") orelse rest.len;
     const authority_text = rest[0..end];
     const path = if (end == rest.len) "/" else rest[end..];
     if (authority_text.len == 0) return urlFailure("URL must include a host");
     const default_port: u16 = if (https) 443 else 80;
     if (authority_text[0] == '[') {
-        const close = std.mem.indexOfScalar(u8, authority_text, ']') orelse return urlFailure("invalid IPv6 host");
+        const close = std.mem.findScalar(u8, authority_text, ']') orelse return urlFailure("invalid IPv6 host");
         const host = authority_text[1..close];
         const after = authority_text[close + 1 ..];
         const port: u16 = if (after.len == 0) default_port else if (after[0] == ':') switch (parsePort(after[1..])) {
@@ -371,8 +371,8 @@ pub fn parseUrl(text: []const u8) ParsedUrl {
     }
     var host = authority_text;
     var port = default_port;
-    if (std.mem.lastIndexOfScalar(u8, authority_text, ':')) |colon| {
-        if (std.mem.indexOfScalar(u8, authority_text[0..colon], ':') == null) {
+    if (std.mem.findScalarLast(u8, authority_text, ':')) |colon| {
+        if (std.mem.findScalar(u8, authority_text[0..colon], ':') == null) {
             host = authority_text[0..colon];
             port = switch (parsePort(authority_text[colon + 1 ..])) {
                 .port => |value| value,
@@ -473,7 +473,7 @@ fn wireHeaders(arena: Allocator, headers: []const Header, body_len: usize, autho
     var list: std.ArrayList(Header) = .empty;
     for (headers) |header| try appendGrouped(arena, &list, .{ .name = try titleCase(arena, header.name), .value = header.value });
     if (body_len != 0 and !containsName(list.items, "content-length"))
-        try list.append(arena, .{ .name = "Content-Length", .value = try std.fmt.allocPrint(arena, "{d}", .{body_len}) });
+        try list.append(arena, .{ .name = "Content-Length", .value = try arena.print("{d}", .{body_len}) });
     if (!containsName(list.items, "user-agent")) try list.append(arena, .{ .name = "User-Agent", .value = user_agent });
     if (!containsName(list.items, "host")) try list.append(arena, .{ .name = "Host", .value = authority });
     return list.items;
@@ -547,7 +547,7 @@ extern "c" fn gai_strerror(code: c_int) [*:0]const u8;
 
 fn osMessage(arena: Allocator, code: std.posix.E) Error![]const u8 {
     const number = @intFromEnum(code);
-    return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
+    return arena.print("{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
 
 const FileRead = union(enum) { bytes: []u8, failure: std.posix.E, irregular };
@@ -600,11 +600,11 @@ pub fn trustFailure(arena: Allocator, options: CallOptions, bundleRejection: *co
     const path = options.ca_certificate orelse return null;
     const bytes = switch (try readFile(arena, path, false)) {
         .bytes => |bytes| bytes,
-        .failure => |code| return trustStore(try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, code) })),
+        .failure => |code| return trustStore(try arena.print("{s}: {s}", .{ path, try osMessage(arena, code) })),
         .irregular => unreachable,
     };
     const rejection = try bundleRejection(arena, bytes) orelse return null;
-    return trustStore(try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, rejection }));
+    return trustStore(try arena.print("{s}: {s}", .{ path, rejection }));
 }
 
 fn nowNs() u64 {
@@ -697,7 +697,7 @@ pub const Client = struct {
         var index: usize = 0;
         while (index < self.agents.items.len) {
             const agent = self.agents.items[index];
-            const pool = agent.key[0..std.mem.indexOfScalar(u8, agent.key, 0).?];
+            const pool = agent.key[0..std.mem.findScalar(u8, agent.key, 0).?];
             if (name != null and !std.mem.eql(u8, pool, name.?)) {
                 index += 1;
                 continue;
@@ -713,7 +713,7 @@ pub const Client = struct {
     }
 
     fn agentFor(self: *Client, arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!*Agent {
-        const key = try std.fmt.allocPrint(self.gpa, "{s}\x00{}\x00{s}\x00{s}\x00{s}", .{ options.pool, options.tls_verify, options.ca_certificate orelse "", options.cert_file orelse "", options.cert_dir orelse "" });
+        const key = try self.gpa.print("{s}\x00{}\x00{s}\x00{s}\x00{s}", .{ options.pool, options.tls_verify, options.ca_certificate orelse "", options.cert_file orelse "", options.cert_dir orelse "" });
         errdefer self.gpa.free(key);
         for (self.agents.items) |agent| if (std.mem.eql(u8, agent.key, key)) {
             self.gpa.free(key);
@@ -749,7 +749,7 @@ pub const Client = struct {
         } else {
             agent.roots.rescan(self.gpa, self.threaded.io(), Io.Clock.real.now(self.threaded.io())) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => agent.trust_failure = try std.fmt.allocPrint(self.gpa, "platform trust store: {t}", .{err}),
+                else => agent.trust_failure = try self.gpa.print("platform trust store: {t}", .{err}),
             };
             config.trust = .{ .bundle = &agent.roots };
         }
@@ -838,11 +838,11 @@ test "HTTPS policy rejects blocked peer and portable anchor keys" {
     defer tmp.cleanup();
     const path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
     defer testing.allocator.free(path);
-    const file = try std.fs.path.join(testing.allocator, &.{ path, "policy" });
+    const file = try std.Io.Dir.path.join(testing.allocator, &.{ path, "policy" });
     defer testing.allocator.free(file);
     const cert = "\x30\x0f\x30\x0d\x02\x01\x01\x30\x00\x30\x00\x30\x00\x30\x00\x30\x00";
     const blocked = try trust.spki.digest(cert);
-    const bytes = try std.fmt.allocPrint(testing.allocator, "laputa-trust-policy-v1\ngeneration 1\nblocked-spki-sha256 {s}\n", .{std.fmt.bytesToHex(blocked, .lower)});
+    const bytes = try testing.allocator.print("laputa-trust-policy-v1\ngeneration 1\nblocked-spki-sha256 {s}\n", .{std.fmt.bytesToHex(blocked, .lower)});
     defer testing.allocator.free(bytes);
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "policy", .data = bytes });
     var policy: TrustPolicy = .{
@@ -861,7 +861,7 @@ test "HTTPS policy keeps the first snapshot and refuses disabled verification" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fs.path.join(testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "policy" });
+    const path = try std.Io.Dir.path.join(testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "policy" });
     defer testing.allocator.free(path);
     const installed = "laputa-trust-policy-v1\ngeneration 1\n";
     var policy: TrustPolicy = .{
@@ -964,15 +964,15 @@ fn systemRoots(arena: Allocator, options: CallOptions, bundleRejection: *const f
     while (if (options.cert_dir != null) directories.next() else null) |directory| {
         var paths: std.ArrayList([]const u8) = .empty;
         const c_directory = try arena.dupeSentinel(u8, directory, 0);
-        const handle = std.c.opendir(c_directory) orelse return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ directory, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
+        const handle = std.c.opendir(c_directory) orelse return .{ .failure = try arena.print("{s}: {s}", .{ directory, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
         defer _ = std.c.closedir(handle);
         while (std.c.readdir(handle)) |entry| {
             const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
             if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
-            const path = try std.fs.path.join(arena, &.{ directory, name });
+            const path = try std.Io.Dir.path.join(arena, &.{ directory, name });
             const info = switch (host_stat.at(std.c.AT.FDCWD, try arena.dupeSentinel(u8, path, 0), true)) {
                 .stat => |info| info,
-                .errno => |code| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, code) }) },
+                .errno => |code| return .{ .failure = try arena.print("{s}: {s}", .{ path, try osMessage(arena, code) }) },
             };
             if (std.posix.S.ISREG(info.mode)) try paths.append(arena, path);
         }
@@ -993,10 +993,10 @@ fn systemRoots(arena: Allocator, options: CallOptions, bundleRejection: *const f
 fn rootFile(arena: Allocator, path: []const u8, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!SystemRoots {
     const bytes = switch (try readFile(arena, path, false)) {
         .bytes => |bytes| bytes,
-        .failure => |code| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, code) }) },
+        .failure => |code| return .{ .failure = try arena.print("{s}: {s}", .{ path, try osMessage(arena, code) }) },
         .irregular => unreachable,
     };
-    if (try bundleRejection(arena, bytes)) |rejection| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, rejection }) };
+    if (try bundleRejection(arena, bytes)) |rejection| return .{ .failure = try arena.print("{s}: {s}", .{ path, rejection }) };
     return .{ .pem = bytes };
 }
 
@@ -1044,7 +1044,7 @@ fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Er
     switch (err) {
         error.UnknownHostName, error.InvalidHost, error.NameServerFailure => {
             const status: std.c.EAI = if (err == error.NameServerFailure) .AGAIN else .NONAME;
-            return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(status)))}));
+            return refuse("dns-lookup", try exchange.arena.print("failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(status)))}));
         },
         error.TimedOut => if (dial_deadline) |deadline| if (nowNs() +| poll_slack_ns >= deadline) {
             if (exchange.timeouts.connect == null) return refuse("net-dns-timeout", "DNS resolution timed out");
@@ -1088,7 +1088,7 @@ fn readChunk(exchange: *const Exchange, response: *http.client.Response, buffer:
 }
 
 fn bodyLimit(exchange: *const Exchange, limit: u64) Error!Failure {
-    return refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit}));
+    return refuse("net-body-limit", try exchange.arena.print("response body exceeds {d} bytes", .{limit}));
 }
 
 /// A handshake failure: `NetError.Certificate` when the peer's certificate
@@ -1225,12 +1225,12 @@ fn isRedirect(status: u16) bool {
 /// URL replaces it, a path replaces its path, and anything else replaces the
 /// last segment.
 fn redirectUrl(arena: Allocator, base: Url, location: []const u8) Error!ParsedUrl {
-    if (std.mem.indexOf(u8, location, "://") != null) return parseUrl(location);
+    if (std.mem.find(u8, location, "://") != null) return parseUrl(location);
     const path = if (std.mem.startsWith(u8, location, "/"))
         location
     else
-        try std.fmt.allocPrint(arena, "{s}/{s}", .{ if (std.mem.lastIndexOfScalar(u8, base.path, '/')) |slash| base.path[0..slash] else "", location });
-    return parseUrl(try std.fmt.allocPrint(arena, "{s}://{s}{s}", .{ if (base.https) "https" else "http", try base.authority(arena), path }));
+        try arena.print("{s}/{s}", .{ if (std.mem.findScalarLast(u8, base.path, '/')) |slash| base.path[0..slash] else "", location });
+    return parseUrl(try arena.print("{s}://{s}{s}", .{ if (base.https) "https" else "http", try base.authority(arena), path }));
 }
 
 fn withoutNames(arena: Allocator, headers: []const Header, names: []const []const u8) Error![]const Header {
@@ -1310,7 +1310,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             if (!hasName(headers, "content-length")) {
                 const extended = try arena.alloc(Header, headers.len + 1);
                 @memcpy(extended[0..headers.len], headers);
-                extended[headers.len] = .{ .name = "Content-Length", .value = try std.fmt.allocPrint(arena, "{d}", .{body.len}) };
+                extended[headers.len] = .{ .name = "Content-Length", .value = try arena.print("{d}", .{body.len}) };
                 headers = extended;
             }
         },
@@ -1424,9 +1424,9 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
 
 fn statusFailure(arena: Allocator, status: u16, reason: []const u8) Error!Failure {
     const message = if (reason.len == 0)
-        try std.fmt.allocPrint(arena, "HTTP status {d}", .{status})
+        try arena.print("HTTP status {d}", .{status})
     else
-        try std.fmt.allocPrint(arena, "HTTP status {d} {s}", .{ status, reason });
+        try arena.print("HTTP status {d} {s}", .{ status, reason });
     return .{ .kind = "net-status", .message = message, .status = status };
 }
 
@@ -1595,7 +1595,7 @@ fn createDirAll(arena: Allocator, path: []const u8) Error!?std.posix.E {
     switch (std.posix.errno(std.c.mkdir(c_path, 0o777))) {
         .SUCCESS => return null,
         .NOENT => {
-            if (std.fs.path.dirname(path)) |parent| if (try createDirAll(arena, parent)) |code| return code;
+            if (std.Io.Dir.path.dirname(path)) |parent| if (try createDirAll(arena, parent)) |code| return code;
             switch (std.posix.errno(std.c.mkdir(c_path, 0o777))) {
                 .SUCCESS => return null,
                 else => |code| return if (isDirectory(c_path)) null else code,
@@ -1613,7 +1613,7 @@ test "cancellation prevents staging and publishing a completed download" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const path = try std.fs.path.joinZ(arena, &.{ root, "artifact" });
+    const path = try std.Io.Dir.path.joinZ(arena, &.{ root, "artifact" });
     const download: Download = .{ .dest = path, .atomic = true, .overwrite = true };
     var client = Client.init(testing.allocator);
     defer client.deinit();
@@ -1646,15 +1646,15 @@ test "cancellation prevents staging and publishing a completed download" {
 fn prepareDestination(client: *Client, arena: Allocator, download: Download, progress: ?Progress) Error!union(enum) { output: Output, failure: Failure } {
     const dest = try arena.dupeSentinel(u8, download.dest, 0);
     if (!download.overwrite and exists(dest)) return .{ .failure = refuse("net-dest", "destination exists") };
-    if (std.fs.path.dirname(download.dest)) |parent| {
+    if (std.Io.Dir.path.dirname(download.dest)) |parent| {
         if (try createDirAll(arena, parent)) |code| return .{ .failure = try osFailure(arena, "net-dest", code) };
     }
     if (!download.atomic) return .{ .output = .{ .path = dest, .fd = null, .removable = false } };
-    const name = std.fs.path.basename(download.dest);
+    const name = std.Io.Dir.path.basename(download.dest);
     const directory = download.dest[0 .. download.dest.len - name.len];
     while (true) {
         if (progress) |hook| if (!hook.run(.transfer)) return .{ .failure = refuse("net-write", "download canceled") };
-        const path = try std.fmt.allocPrintSentinel(arena, "{s}{s}.tmp.{d}.{d}", .{ directory, if (name.len == 0) "download" else name, std.c.getpid(), client.next_download.fetchAdd(1, .monotonic) }, 0);
+        const path = try arena.printSentinel("{s}{s}.tmp.{d}.{d}", .{ directory, if (name.len == 0) "download" else name, std.c.getpid(), client.next_download.fetchAdd(1, .monotonic) }, 0);
         const flags: std.posix.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true };
         const opened = std.posix.system.open(path, flags, @as(std.posix.mode_t, 0o666));
         switch (std.posix.errno(opened)) {
@@ -1675,7 +1675,7 @@ test "system roots add every directory SSL_CERT_DIR lists" {
     defer tmp.cleanup();
     for ([_][]const u8{ "first", "second" }) |name| {
         try tmp.dir.createDir(testing.io, name, .default_dir);
-        try tmp.dir.writeFile(testing.io, .{ .sub_path = try std.fs.path.join(arena, &.{ name, "root.pem" }), .data = try std.fmt.allocPrint(arena, "<{s}>", .{name}) });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = try std.Io.Dir.path.join(arena, &.{ name, "root.pem" }), .data = try arena.print("<{s}>", .{name}) });
     }
     const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const accept = struct {
@@ -1683,13 +1683,13 @@ test "system roots add every directory SSL_CERT_DIR lists" {
             return null;
         }
     }.any;
-    const listed = try std.fmt.allocPrint(arena, "{s}/first:{s}/second", .{ directory, directory });
+    const listed = try arena.print("{s}/first:{s}/second", .{ directory, directory });
     const alone = (try systemRoots(arena, .{ .cert_dir = listed }, accept)).?;
     try testing.expect(std.mem.endsWith(u8, alone.pem, "<first><second>"));
-    const file = try std.fs.path.join(arena, &.{ directory, "first", "root.pem" });
+    const file = try std.Io.Dir.path.join(arena, &.{ directory, "first", "root.pem" });
     const both = (try systemRoots(arena, .{ .cert_file = file, .cert_dir = listed }, accept)).?;
     try testing.expectEqualStrings("<first><first><second>", both.pem);
-    const missing = try std.fmt.allocPrint(arena, "{s}/first:{s}/third", .{ directory, directory });
-    try testing.expect(std.mem.indexOf(u8, (try systemRoots(arena, .{ .cert_dir = missing }, accept)).?.failure, "third: No such file") != null);
+    const missing = try arena.print("{s}/first:{s}/third", .{ directory, directory });
+    try testing.expect(std.mem.find(u8, (try systemRoots(arena, .{ .cert_dir = missing }, accept)).?.failure, "third: No such file") != null);
     try testing.expectEqual(@as(?SystemRoots, null), try systemRoots(arena, .{}, accept));
 }
