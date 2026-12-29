@@ -91,7 +91,6 @@ jobs:
       SOURCE_SHA: 47148b52fcd4c4e34150871bdd57378ce55ea3cf
       IMAGE_INPUT_REVISION: 7ec953cf5a9b95266318bf4b1534c1fd266b77a6
       QUALIFICATION_IMAGE: bpoz-linux-qualification:amd64
-      RESULT_DIR: ${{ runner.temp }}/linux-closure-receipts
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -116,7 +115,11 @@ jobs:
 
       - name: Scoped native x86-64 musl sparse replay and registry
         working-directory: source
-        run: bash ../proof/.github/proof/linux-closure-peer.sh sparse
+        env:
+          RESULT_DIR: ${{ runner.temp }}/linux-closure-receipts
+        run: |
+          printf 'RESULT_DIR=%s\n' "$RESULT_DIR" >> "$GITHUB_ENV"
+          bash ../proof/.github/proof/linux-closure-peer.sh sparse
 
       - name: Restore locked qualification image
         id: qualification-cache
