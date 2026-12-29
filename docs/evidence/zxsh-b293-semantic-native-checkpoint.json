@@ -693,7 +693,7 @@
     }
   },
   "final_raw_qualification": {
-    "state": "activated by root after exact review; raw execution pending; no promotion or exception",
+    "state": "both runners admitted; complete native comparisons in progress; no acceptance",
     "driver_revision": "e837efd67495b41efd9a959725db3af5b990e16c",
     "driver_tree": "622aede41cb78ace137396a5e7a080c00179697c",
     "trigger": "proof/zxsh-b293-final-qualify",
@@ -702,6 +702,24 @@
     "artifact": 18159263094,
     "artifact_sha256": "c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
     "design": "Reuse identical first/second raw proof and immutable final graph product; all strict gate failures and raw receipts remain visible, no comparator or protection edits, no candidate graph rebuild, bounded exact checkout only. The strict agreement can fail; owner acceptance policy remains separate and inactive.",
-    "run": 52557248060
+    "run": 52557248060,
+    "independent_admissions": {
+      "first": {
+        "id": 18161170146,
+        "zip_sha256": "f838827e8f0b511c38f1e83e366de8c6c0e01699c51dd7078c0af526163ddd7f",
+        "members": 21,
+        "runner": "GitHub Actions 1000074608",
+        "fixture_id": "1073c1a52d2a2cb44b5d74244abee68145310a2211ec133a05c7e468b32144ff",
+        "reference_archive_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5"
+      },
+      "second": {
+        "id": 18160081891,
+        "zip_sha256": "21ef6dafa4e6189d392fbcae3ca096d234891d78950cd7a96d2083ef84f55e13",
+        "members": 21,
+        "runner": "GitHub Actions 1000074603",
+        "fixture_id": "dc92ae9a79d2f1ea3c126f2472133ca178c8ea261fd6fc739ccb477a4cbfb6eb",
+        "reference_archive_sha256": "07b94450ef87c6b143ec04d696c772ac580420223a00113c1df58467af32f754"
+      }
+    }
   }
 }
