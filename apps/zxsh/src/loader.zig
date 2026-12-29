@@ -684,12 +684,12 @@ pub fn graphRelative(root: []const u8, path: []const u8) ?[]const u8 {
     return relative;
 }
 
-fn readError(failure: anyerror) []const u8 {
+pub fn readError(failure: anyerror) []const u8 {
     return switch (failure) {
         error.FileNotFound => "No such file or directory (os error 2)",
         error.NotDir => "Not a directory (os error 20)",
         error.IsDir => "Is a directory (os error 21)",
-        error.AccessDenied => "Permission denied (os error 13)",
+        error.AccessDenied, error.PermissionDenied => "Permission denied (os error 13)",
         else => @errorName(failure),
     };
 }

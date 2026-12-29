@@ -108,7 +108,7 @@ fn diagLess(_: void, a: diag.Diagnostic, b: diag.Diagnostic) bool {
     return a.span.start < b.span.start;
 }
 
-const cli_import = "an imported module cannot declare a CLI entry";
+const cli_import = "`cli main` is only permitted in the entry module";
 
 fn diagnostics(arena: std.mem.Allocator, loaded: loader.Loaded) !diag.List {
     var result: diag.List = .{ .arena = arena };
@@ -238,8 +238,8 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, err: *std.
         if (!plainPath(entry)) return graphError(err, "entry `{s}` is not a plain slash path below the module root\n", .{entry});
     }
     const operand = roots.items[0];
-    const root = std.Io.Dir.cwd().realPathFileAlloc(io, operand, arena) catch |failure| return graphError(err, "cannot read module root `{s}`: {s}\n", .{ operand, @errorName(failure) });
-    const stat = std.Io.Dir.cwd().statFile(io, root, .{}) catch |failure| return graphError(err, "cannot read module root `{s}`: {s}\n", .{ operand, @errorName(failure) });
+    const root = std.Io.Dir.cwd().realPathFileAlloc(io, operand, arena) catch |failure| return graphError(err, "cannot read module root `{s}`: {s}\n", .{ operand, loader.readError(failure) });
+    const stat = std.Io.Dir.cwd().statFile(io, root, .{}) catch |failure| return graphError(err, "cannot read module root `{s}`: {s}\n", .{ operand, loader.readError(failure) });
     if (stat.kind != .directory) return graphError(err, "module root `{s}` is not a directory\n", .{operand});
     const graph = try loader.loadRootGraph(arena, io, root, entries.items);
     return switch (graph) {
