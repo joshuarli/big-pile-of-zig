@@ -2,8 +2,48 @@
 
 Measured December 26, 2026 on native Linux x86-64. This is a proposal: the pin in
 `apps/zxsh/compat/pins.json`, its inventory and its ratchet stay at `6aa5a740` until the owner approves
-the move in step 5 below. The Buildlib trial stays at ZXSH `d319a678`. Steps 1 to 4 are done: see
-[the qualification](#qualification-of-b2930301-step-4).
+the move in step 5 below. The Buildlib trial stays at ZXSH `d319a678`. The
+[historical step 4 qualification](#qualification-of-b2930301-step-4) is
+revision-specific; it is not evidence that a newer integration product or
+the old reference gate passes.
+
+## Steps 2–4 review branch and atomic step 5 hold
+
+The reconciled source candidate `4b885ddb` retains the exact worker-retirement
+and curl fixture repairs. Its fresh qualification uses the isolated b293 pin.
+The mechanically prepared review branch restores the canonical 6aa pin and
+incorporates the current structured owner decision from #222, without
+changing the qualifying source paths, action lock, or either ratchet. The
+12 unrelated existing repository caches inherited unchanged from main are out
+of scope; the stale `scripts/__pycache__/zxsh-inventory.cpython-313.pyc`
+introduced by the old #198 branch is absent.
+
+**Do not merge the review branch alone.** The current canonical gate cannot
+hold with the new contract implementation. For example, the exact previously
+protected `tests/xsh/api-tool.xsh::test_api_core_explains_redundant_parentheses`
+from `6aa5a740` (file blob `aab0507ac7c531463570a1cb0f3487884398a2e9`,
+ratchet blob `311b2cde0a4e3335fe857589c47cc95063021231`) was actually rerun
+on the verified 4b885ddb archived graph product
+([run 52438179033](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52438179033),
+artifact 18110411735, ZIP SHA-256 `42f46bcb505df7e692ff9861df5903b86a6a2f380330d87ede56fc5ea007edc2`,
+zxsht SHA-256 `228976ce88e49f69a5a386ecfd263146e548de1da7744b0aa9acc4a8610407ae`).
+It failed at exit 1, zero passed, one failed, missing `check.redundant-parens`;
+the actual `xsht api language:core.parentheses` command exited 0 and documented
+`lint.redundant-parens` instead, as intended by the b293 implementation.
+Its raw event SHA-256 is `29d9348927bfff45a25e1b601f2a30bbaffc9891d5aa9a7634233e3a5f11e852`. This is one real old
+protected failure, not a measurement of all 60 historical changed outcomes.
+The embedded help, API, grammar, lint metadata and implementation must not
+misrepresent the same product as an old contract.
+
+After independent complete qualification and owner review of the exact
+promotion PR, make the separate step 5 commit change only the target in
+`pins.json` to b293, thereby selecting the already recorded candidate
+inventory and 17,774-ID ratchet (no hand-edited protection), retaining the
+old inventory and ratchet. Land that commit **atomically with the reviewed
+steps 2–4 runtime implementation**, not as an intermediate main revision
+with a false canonical claim. Keep consumers and production Rust unchanged
+until their separate revision-bound trial gate. No compatibility modes,
+relaxed old protection, or premature source/consumer release are authorized.
 
 ## Candidate
 
