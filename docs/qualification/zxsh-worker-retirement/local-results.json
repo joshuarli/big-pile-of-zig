@@ -312,5 +312,26 @@
         "elapsed_ns": 519038487
       }
     ]
+  },
+  "live_worker_static_musl_control": {
+    "tests_passed": 2,
+    "live_worker_identified_in_procfs": true,
+    "close_on_exec": true,
+    "joined_descriptor_is_EBADF": true
+  },
+  "host_glibc_mechanism_controls": {
+    "libc": "glibc 2.41",
+    "join_only_paired_tgkill": {
+      "batches": 5000,
+      "residual_before": 66,
+      "residual_after": 0
+    },
+    "exact_tid_inode_scan": {
+      "batches": 5000,
+      "matching_residual_before": 64,
+      "residual_after": 0,
+      "max_measured_fence_ns": 1025383,
+      "note": "Observed on local Linux 6.18.64 only; not a retirement bound for static musl, a different host, or kernel behavior in general."
+    }
   }
 }
