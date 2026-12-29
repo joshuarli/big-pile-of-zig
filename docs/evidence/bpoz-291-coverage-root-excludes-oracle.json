@@ -1,0 +1,352 @@
+{
+  "schema": 1,
+  "scope": "source-only root coverage exclusion correction; no native candidate build, no closure of ENOENT or counted child",
+  "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "base_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+  "oracle": {
+    "revision": "b29303014",
+    "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "source_files": {
+      "coverage": "7e8c57d4bc82f8fced13c648d85901f80feacc29",
+      "runner": "191a122ad46092b9a3e93e09200856fb17fc3eeb",
+      "discovery": "d639dc9e8845a40398c7b1d6991af10df3093592"
+    },
+    "invoke": "xsht test --exact tests/main.xsh::test_pass --cov-json REPORT",
+    "tempdir": "outside disposable project",
+    "inputs": {
+      "tests/main.xsh": "test test_pass {\n  assert true\n}\n",
+      "tests/unselected.xsh": "test test_unused {\n  assert false\n}\n",
+      "lib/kept.xsh": "pure kept() -> Int {\n  return 1\n}\n",
+      "nested/retained.xsh": "pure retained() -> Int {\n  return 2\n}\n",
+      "excluded/invalid.xsh": "this is invalid XSH syntax !\n",
+      "nested/xsht-config.ini": "[coverage]\nexclude = retained.xsh\n"
+    },
+    "changes": {
+      "selected-excluded": {
+        "xsht-config.ini": "[coverage]\nexclude = excluded/**\n  tests/main.xsh\n"
+      },
+      "unselected-excluded": {
+        "xsht-config.ini": "[coverage]\nexclude = excluded/**\n  tests/unselected.xsh\n"
+      },
+      "late-added": {
+        "nested/late.xsh": "pure late() -> Int {\n  return 3\n}\n"
+      },
+      "missing-include": {
+        "xsht-config.ini": "include = missing_required\n[coverage]\nexclude = **\n"
+      }
+    },
+    "controls": {
+      "selected-excluded": {
+        "status": 0,
+        "raw_report": "{\n  \"source_coverage\": [\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2,\n        3\n      ],\n      \"executable_lines\": 2,\n      \"file\": \"lib/kept.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    },\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2,\n        3\n      ],\n      \"executable_lines\": 2,\n      \"file\": \"nested/retained.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    },\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2\n      ],\n      \"executable_lines\": 1,\n      \"file\": \"tests/unselected.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    }\n  ],\n  \"source_scope\": {\n    \"files\": 3,\n    \"observed_files\": 0\n  },\n  \"source_totals_by_basis\": {\n    \"ast\": {\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"executable_lines\": 5,\n      \"fused_branch_points\": 0,\n      \"total_procs\": 3\n    },\n    \"lines\": {\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"executable_lines\": 0,\n      \"fused_branch_points\": 0,\n      \"total_procs\": 0\n    }\n  },\n  \"test_collection\": {\n    \"tests/main.xsh::test_pass\": \"complete\"\n  },\n  \"unavailable_sources\": [],\n  \"unobserved_children_possible\": true\n}\n",
+        "report": {
+          "source_coverage": [
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2,
+                3
+              ],
+              "executable_lines": 2,
+              "file": "lib/kept.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            },
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2,
+                3
+              ],
+              "executable_lines": 2,
+              "file": "nested/retained.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            },
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2
+              ],
+              "executable_lines": 1,
+              "file": "tests/unselected.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            }
+          ],
+          "source_scope": {
+            "files": 3,
+            "observed_files": 0
+          },
+          "source_totals_by_basis": {
+            "ast": {
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "executable_lines": 5,
+              "fused_branch_points": 0,
+              "total_procs": 3
+            },
+            "lines": {
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "executable_lines": 0,
+              "fused_branch_points": 0,
+              "total_procs": 0
+            }
+          },
+          "test_collection": {
+            "tests/main.xsh::test_pass": "complete"
+          },
+          "unavailable_sources": [],
+          "unobserved_children_possible": true
+        }
+      },
+      "unselected-excluded": {
+        "status": 0,
+        "raw_report": "{\n  \"source_coverage\": [\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2,\n        3\n      ],\n      \"executable_lines\": 2,\n      \"file\": \"lib/kept.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    },\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2,\n        3\n      ],\n      \"executable_lines\": 2,\n      \"file\": \"nested/retained.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    },\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 1,\n      \"covered_procs\": 1,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2\n      ],\n      \"executable_lines\": 1,\n      \"file\": \"tests/main.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {\n        \"2\": [\n          \"tests/main.xsh::test_pass\"\n        ]\n      },\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    }\n  ],\n  \"source_scope\": {\n    \"files\": 3,\n    \"observed_files\": 1\n  },\n  \"source_totals_by_basis\": {\n    \"ast\": {\n      \"covered_lines\": 1,\n      \"covered_procs\": 1,\n      \"executable_lines\": 5,\n      \"fused_branch_points\": 0,\n      \"total_procs\": 3\n    },\n    \"lines\": {\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"executable_lines\": 0,\n      \"fused_branch_points\": 0,\n      \"total_procs\": 0\n    }\n  },\n  \"test_collection\": {\n    \"tests/main.xsh::test_pass\": \"complete\"\n  },\n  \"unavailable_sources\": [],\n  \"unobserved_children_possible\": true\n}\n",
+        "report": {
+          "source_coverage": [
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2,
+                3
+              ],
+              "executable_lines": 2,
+              "file": "lib/kept.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            },
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2,
+                3
+              ],
+              "executable_lines": 2,
+              "file": "nested/retained.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            },
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 1,
+              "covered_procs": 1,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2
+              ],
+              "executable_lines": 1,
+              "file": "tests/main.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {
+                "2": [
+                  "tests/main.xsh::test_pass"
+                ]
+              },
+              "total_branch_arms": 0,
+              "total_procs": 1
+            }
+          ],
+          "source_scope": {
+            "files": 3,
+            "observed_files": 1
+          },
+          "source_totals_by_basis": {
+            "ast": {
+              "covered_lines": 1,
+              "covered_procs": 1,
+              "executable_lines": 5,
+              "fused_branch_points": 0,
+              "total_procs": 3
+            },
+            "lines": {
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "executable_lines": 0,
+              "fused_branch_points": 0,
+              "total_procs": 0
+            }
+          },
+          "test_collection": {
+            "tests/main.xsh::test_pass": "complete"
+          },
+          "unavailable_sources": [],
+          "unobserved_children_possible": true
+        }
+      },
+      "late-added": {
+        "status": 0,
+        "raw_report": "{\n  \"source_coverage\": [\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2,\n        3\n      ],\n      \"executable_lines\": 2,\n      \"file\": \"lib/kept.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    },\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2,\n        3\n      ],\n      \"executable_lines\": 2,\n      \"file\": \"nested/late.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    },\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2,\n        3\n      ],\n      \"executable_lines\": 2,\n      \"file\": \"nested/retained.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {},\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    },\n    {\n      \"branches\": [],\n      \"category\": \"root\",\n      \"covered_branch_arms\": 0,\n      \"covered_lines\": 1,\n      \"covered_procs\": 1,\n      \"denominator_basis\": \"ast\",\n      \"executable_line_numbers\": [\n        2\n      ],\n      \"executable_lines\": 1,\n      \"file\": \"tests/main.xsh\",\n      \"fused_branch_points\": 0,\n      \"line_tests\": {\n        \"2\": [\n          \"tests/main.xsh::test_pass\"\n        ]\n      },\n      \"total_branch_arms\": 0,\n      \"total_procs\": 1\n    }\n  ],\n  \"source_scope\": {\n    \"files\": 4,\n    \"observed_files\": 1\n  },\n  \"source_totals_by_basis\": {\n    \"ast\": {\n      \"covered_lines\": 1,\n      \"covered_procs\": 1,\n      \"executable_lines\": 7,\n      \"fused_branch_points\": 0,\n      \"total_procs\": 4\n    },\n    \"lines\": {\n      \"covered_lines\": 0,\n      \"covered_procs\": 0,\n      \"executable_lines\": 0,\n      \"fused_branch_points\": 0,\n      \"total_procs\": 0\n    }\n  },\n  \"test_collection\": {\n    \"tests/main.xsh::test_pass\": \"complete\"\n  },\n  \"unavailable_sources\": [],\n  \"unobserved_children_possible\": true\n}\n",
+        "report": {
+          "source_coverage": [
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2,
+                3
+              ],
+              "executable_lines": 2,
+              "file": "lib/kept.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            },
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2,
+                3
+              ],
+              "executable_lines": 2,
+              "file": "nested/late.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            },
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2,
+                3
+              ],
+              "executable_lines": 2,
+              "file": "nested/retained.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {},
+              "total_branch_arms": 0,
+              "total_procs": 1
+            },
+            {
+              "branches": [],
+              "category": "root",
+              "covered_branch_arms": 0,
+              "covered_lines": 1,
+              "covered_procs": 1,
+              "denominator_basis": "ast",
+              "executable_line_numbers": [
+                2
+              ],
+              "executable_lines": 1,
+              "file": "tests/main.xsh",
+              "fused_branch_points": 0,
+              "line_tests": {
+                "2": [
+                  "tests/main.xsh::test_pass"
+                ]
+              },
+              "total_branch_arms": 0,
+              "total_procs": 1
+            }
+          ],
+          "source_scope": {
+            "files": 4,
+            "observed_files": 1
+          },
+          "source_totals_by_basis": {
+            "ast": {
+              "covered_lines": 1,
+              "covered_procs": 1,
+              "executable_lines": 7,
+              "fused_branch_points": 0,
+              "total_procs": 4
+            },
+            "lines": {
+              "covered_lines": 0,
+              "covered_procs": 0,
+              "executable_lines": 0,
+              "fused_branch_points": 0,
+              "total_procs": 0
+            }
+          },
+          "test_collection": {
+            "tests/main.xsh::test_pass": "complete"
+          },
+          "unavailable_sources": [],
+          "unobserved_children_possible": true
+        }
+      },
+      "missing-include": {
+        "status": 2,
+        "stderr": "xsht: configured include './missing_required' does not exist\n",
+        "report_created": false
+      }
+    }
+  },
+  "candidate": {
+    "source_hashes": {
+      "apps/zxsh/src/Coverage.zig": "26085c0ef1c771be5957ed2b70d174707449e8338ac0781ad1f43169e5e659be",
+      "apps/zxsh/src/xsht_discovery.zig": "509dbfd5ab2d92532182ce66d9b9dc6528621742f94ecbc32cbaea6d71879691"
+    },
+    "zig": {
+      "version": "0.17.1",
+      "executable_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+      "fmt_check_status": 0
+    },
+    "unit_control": "synthetic renderer observation control, not execution; unrun",
+    "scope": "ordinary discovery unchanged, skip excluded metadata, selected excluded still strict source/site plan and real observation; root-only report filtering",
+    "remaining": [
+      "no runner scratch owner context or directory pruning",
+      "no generalized source AST/line fallback",
+      "excluded direct child source not admitted unless available under existing validated contract",
+      "no API or counted-wire changes",
+      "no new native qualification; this is independent bounded source candidate"
+    ]
+  },
+  "disposition": "HOLD_SOURCE_ONLY"
+}

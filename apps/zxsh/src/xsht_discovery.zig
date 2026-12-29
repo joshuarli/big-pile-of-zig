@@ -225,6 +225,15 @@ pub const Discovery = struct {
         }
     }
 
+    /// Coverage is report scope, not a discovery exclusion. Only the config
+    /// at the invocation root supplies these patterns; nested configs still
+    /// participate in normal source discovery.
+    pub fn coverageExcludes(self: *Discovery) ![]const u8 {
+        const doc = (try self.config(self.cwd)) orelse return "";
+        const coverage = doc.section("coverage") orelse return "";
+        return iniText(coverage.fields.get("exclude")) orelse "";
+    }
+
     pub fn scripts(self: *Discovery, paths: []const []const u8, purpose: Purpose) ![]const []const u8 {
         var files: std.ArrayList([]const u8) = .empty;
         if (paths.len == 0) {
@@ -712,7 +721,12 @@ fn iniText(value: ?ini.Value) ?[]const u8 {
 }
 
 fn matchesExcludes(value: ?ini.Value, path: []const u8) bool {
-    var matches = std.mem.splitScalar(u8, iniText(value) orelse return false, '\n');
+    return matchesExclusionPatterns(iniText(value) orelse return false, path);
+}
+
+pub fn matchesExclusionPatterns(patterns: []const u8, path: []const u8) bool {
+    if (patterns.len == 0) return false;
+    var matches = std.mem.splitScalar(u8, patterns, '\n');
     while (matches.next()) |pattern| {
         if (matchPath(pattern, path)) return true;
     }
