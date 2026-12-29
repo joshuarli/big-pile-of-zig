@@ -29894,7 +29894,10 @@ const Machine = struct {
                         if (inst.op == .list_get) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
                         const message = try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{index});
                         return self.fail(.{ .propagated = .{
-                            .kind = .{ .runtime = "index-out-of-bounds" },
+                            .kind = if (inst.d == ir.list_get_try_result_body)
+                                .{ .ordinary = .index_out_of_bounds }
+                            else
+                                .{ .runtime = "index-out-of-bounds" },
                             .message = message,
                             .span = inst.span,
                             .result_call_span = self.resultFailureCallSpan(),

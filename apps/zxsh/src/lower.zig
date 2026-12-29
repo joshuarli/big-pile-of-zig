@@ -7129,7 +7129,18 @@ const Lowerer = struct {
                         const snapshot = try self.temp(self.slots.items[receiver]);
                         try self.copyInto(snapshot, receiver);
                         const index = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
-                        try self.emit(.{ .op = .list_get_try, .a = dst, .b = try self.listMethodReceiver(snapshot, inner.span), .c = index, .span = spans });
+                        // The surrounding function is not the owner of an
+                        // omitted default, nor of a synthetic callback frame.
+                        // Only a real ordinary Result body may expose this
+                        // fused failure to its caller as an ordinary Err.
+                        const real_result_function = if (self.instance) |instance| body: {
+                            const kind = self.facts.funcs[instance.func].decl.kind;
+                            break :body kind == .proc or kind == .pure;
+                        } else false;
+                        const result_body = real_result_function and self.default_depth == 0 and
+                            self.frame_captures == null and self.parallel_captures == null and
+                            self.facts.table.desc(self.current_return) == .result;
+                        try self.emit(.{ .op = .list_get_try, .a = dst, .b = try self.listMethodReceiver(snapshot, inner.span), .c = index, .d = if (result_body) ir.list_get_try_result_body else ir.none, .span = spans });
                     },
                     .path_read_text, .path_read_bytes, .path_read_lines, .path_exists, .path_is_dir => |builtin| {
                         const receiver = try self.expr(m.receiver);

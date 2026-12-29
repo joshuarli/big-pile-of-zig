@@ -33917,3 +33917,127 @@ test "a unit branch completes a result constructor and a relayed stream keeps it
         try testing.expectEqualStrings(program[1], ran.stdout);
     }
 }
+
+test "fused list get preserves ordinary Result observers" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct {
+        source: []const u8,
+        status: u8,
+        stdout: []const u8,
+        stderr: []const u8,
+    }{
+        .{
+            .source = "proc read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nlet _ = read([])?\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err: index-out-of-bounds: list index 0 is out of bounds\nexecutable: zxsh\nat t.xsh:1:46-1:56\ncall path:\n  1. proc read at t.xsh:2:9-2:17\n",
+        },
+        .{
+            .source = "proc read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nlet found = read([])\nassert found is Err(_)\nprint \"caught\"\n",
+            .status = 0,
+            .stdout = "caught\n",
+            .stderr = "",
+        },
+        .{
+            .source = "proc read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nlet found = read([])\nlet _ = found?\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err: index-out-of-bounds: list index 0 is out of bounds\nexecutable: zxsh\nat t.xsh:3:9-3:15\n",
+        },
+        .{
+            .source = "proc read(xs: List[Int]) -> Result[Int] { ctx \"reading item\" { Ok(xs.get(0)?) } }\nlet found = read([])\nif let Err(problem) = found { print $problem.message } else { assert false }\n",
+            .status = 0,
+            .stdout = "list index 0 is out of bounds (ctx: reading item)\n",
+            .stderr = "",
+        },
+        .{
+            .source = "proc read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nprint ${read([7])?}\n",
+            .status = 0,
+            .stdout = "7\n",
+            .stderr = "",
+        },
+        .{
+            .source = "proc read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nlet found = try { read([])? }\nassert found is Err(_)\nprint \"caught try\"\n",
+            .status = 0,
+            .stdout = "caught try\n",
+            .stderr = "",
+        },
+        .{
+            .source = "proc read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nproc outer() -> Result[Int] { Ok(read([])?) }\nlet _ = outer()?\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err: index-out-of-bounds: list index 0 is out of bounds\nexecutable: zxsh\nat t.xsh:1:46-1:56\ncall path:\n  1. proc outer at t.xsh:3:9-3:16\n  2. proc read at t.xsh:2:34-2:42\n",
+        },
+        .{
+            .source = "proc read(xs: List[Int]) -> Int { xs.get(0)? }\nproc outer() -> Result[Int] { Ok(read([])) }\nlet found = outer()\nassert found is Err(_)\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: list index 0 is out of bounds\n  t.xsh:2:34\n  proc outer() -> Result[Int] { Ok(read([])) }\n                                   ^^^^^^^^\nerr: index-out-of-bounds: list index 0 is out of bounds\nexecutable: zxsh\nat t.xsh:1:35-1:45\ncall path:\n  1. proc outer at t.xsh:3:13-3:20\n  2. proc read at t.xsh:2:34-2:42\n",
+        },
+        .{
+            .source = "error Trouble = Bad(text: Str)\nproc issue() [error] -> Result[Int, Trouble] { Err(Trouble.Bad(\"payload\")) }\nproc forward() [error] -> Result[Int, Trouble] { return issue()? }\nmatch forward() {\n  Ok(value) => print $value\n  Err(Trouble.Bad {text}) => print $text\n}\n",
+            .status = 0,
+            .stdout = "payload\n",
+            .stderr = "",
+        },
+        .{
+            .source = "pure read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nlet found = read([])\nassert found is Err(_)\nprint \"caught pure\"\n",
+            .status = 0,
+            .stdout = "caught pure\n",
+            .stderr = "",
+        },
+        .{
+            .source = "proc read() -> Result[Int] { Ok(\"bad\".parse_int()?) }\nlet found = read()\nassert found is Err(_)\nprint \"caught\"\n",
+            .status = 0,
+            .stdout = "caught\n",
+            .stderr = "",
+        },
+        .{
+            .source = "proc read() -> Result[Int] { Ok(\"bad\".parse_int()?) }\nlet found = read()\nlet _ = found?\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err: parse-int: invalid integer `bad`\nexecutable: zxsh\nat t.xsh:3:9-3:15\n",
+        },
+    };
+    for (cases) |case| {
+        const ran = try runCounted(arena, case.source, &.{});
+        try testing.expectEqual(case.status, ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings(case.stderr, ran.stderr);
+    }
+}
+
+fn listGetTryIndex(p: ir.Program) !usize {
+    for (p.code, 0..) |inst, i| {
+        if (inst.op == .list_get_try) return i;
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "fused Result body list get mode is explicitly verified" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const result_body = try prepared(arena, "proc read(xs: List[Int]) -> Result[Int] { Ok(xs.get(0)?) }\nlet _ = read([])?\n");
+    const result_at = try listGetTryIndex(result_body);
+    try testing.expectEqual(ir.list_get_try_result_body, result_body.code[result_at].d);
+
+    const default_body = try prepared(arena, "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet _ = read()?\n");
+    for (default_body.code) |inst| {
+        if (inst.op == .list_get_try) try testing.expectEqual(ir.none, inst.d);
+    }
+    _ = try listGetTryIndex(default_body);
+    const plain_body = try prepared(arena, "proc read(xs: List[Int]) -> Int { xs.get(0)? }\nlet _ = read([])\n");
+    const plain_at = try listGetTryIndex(plain_body);
+    try testing.expectEqual(ir.none, plain_body.code[plain_at].d);
+
+    const invalid_mode = try Mutable.init(arena, result_body);
+    invalid_mode.code[result_at].d = 2;
+    try expectRejected(arena, invalid_mode.program(), "bad list_get_try mode");
+
+    const invalid_owner = try Mutable.init(arena, plain_body);
+    invalid_owner.code[plain_at].d = ir.list_get_try_result_body;
+    try expectRejected(arena, invalid_owner.program(), "ordinary list_get_try mode requires a Result body");
+}
