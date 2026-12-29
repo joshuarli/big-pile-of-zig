@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "scope": "Pinned native x86_64-musl in-process focused units, no shipping products or combined graph",
+  "disposition": "PASS_FOCUSED_UNIT_ONLY",
+  "source": {
+    "revision": "7ccd276574d235cb7cc86631169ff1e487eed05b",
+    "tree": "61d13c6b516ae7469863e261ebdc6690c3b1eb6c",
+    "check_blob": "91f5e34f9b45f84e9b709532c630104ffa6a4da5",
+    "driver": "9a1613acf0115fabb20636e805463bbede220e2b",
+    "driver_tree": "c9dc79d799500ae73737d6f8037cfd3de60ae3e8",
+    "build_blob": "28eec9d982b3c1d5552e9e335fa912d09d4d0336",
+    "workflow": "22787ca9d3abf7f662672474335341002848de6a",
+    "workflow_tree": "5ca15ff0beee4351dc1516821e2a178377267916",
+    "workflow_blob": "eda1d2161e65290ff7867efebded99b6d3ea31dc",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34"
+  },
+  "run": 52590680183,
+  "job": 162731076669,
+  "artifact": {
+    "id": 18175421110,
+    "bytes": 10213,
+    "sha256": "ca00ddb7a5a07377a330d30e6d35e4959c530fef3a324ac3d79d7d691f4dd81f",
+    "member_count": 23,
+    "all_crc_verified": true,
+    "members": {
+      "anonymous-declarations": {
+        "bytes": 49,
+        "crc32": "6a9014d5",
+        "sha256": "fcb684af685b64b2e1151a757273b2d100b7fd3085e125b7bd002468db369147"
+      },
+      "anonymous-source-identities": {
+        "bytes": 82,
+        "crc32": "3a9e94b3",
+        "sha256": "8d9966ab827710fab8cbdc3e2ff308415689e18517c18aac1d3c7535ff7234d2"
+      },
+      "anonymous-outcomes": {
+        "bytes": 43,
+        "crc32": "aa1a54f1",
+        "sha256": "e325ec8f078a26c7634361be0f8f312a43289c182c1aac91d9f8f90ac4f008f2"
+      },
+      "build-test-count": {
+        "bytes": 2,
+        "crc32": "af88765b",
+        "sha256": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a"
+      },
+      "command": {
+        "bytes": 194,
+        "crc32": "aa338879",
+        "sha256": "03466a4074463a6a7821ea15552062eb63c8bbed054dd8ad55e191f3e31177ce"
+      },
+      "compiled-filters": {
+        "bytes": 495,
+        "crc32": "f9bf7566",
+        "sha256": "2a2650a37415c6dd8d9924eda93060600e50c97bdd81689d4aa4bb7fbcbe7b89"
+      },
+      "compiler-argv": {
+        "bytes": 11665,
+        "crc32": "9f1fbdf3",
+        "sha256": "18a098a05c25e9e9b7f2ee017cde5851ac695d4ece8e86d4bdbc904ab5d92927"
+      },
+      "direct-command": {
+        "bytes": 353,
+        "crc32": "87aa3c49",
+        "sha256": "f4cc46c4857d449496fc9a25e3174fd507b6eb7d0f97744e030016e1253f0a8b"
+      },
+      "direct-test-count": {
+        "bytes": 2,
+        "crc32": "af88765b",
+        "sha256": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a"
+      },
+      "direct.log": {
+        "bytes": 733,
+        "crc32": "6b2bc6fb",
+        "sha256": "ddf24a48095c700730b76f3fd9cac18bc5ff4c93ae313874ef7e311dc705e543"
+      },
+      "direct.status": {
+        "bytes": 2,
+        "crc32": "7e4acd12",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "filters": {
+        "bytes": 495,
+        "crc32": "f9bf7566",
+        "sha256": "2a2650a37415c6dd8d9924eda93060600e50c97bdd81689d4aa4bb7fbcbe7b89"
+      },
+      "host": {
+        "bytes": 106,
+        "crc32": "36a3a4f6",
+        "sha256": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a"
+      },
+      "implementation-revision": {
+        "bytes": 41,
+        "crc32": "9e1aa442",
+        "sha256": "8d281ddfdc4a1ddcaf92e8f83ca4b22bcfcaa3204b2c7ce5a3b9d898229c6f37"
+      },
+      "proof-driver-revision": {
+        "bytes": 41,
+        "crc32": "bf225d2b",
+        "sha256": "c70791558b02086ffc0036b82a1848c59afb050d002152252e6a6aa85916b80b"
+      },
+      "source-identities": {
+        "bytes": 369,
+        "crc32": "acc3ae41",
+        "sha256": "0a879bfab9fb1e07e0210be0743a07a16fb86a374a908430d845dadc9cc1fca7"
+      },
+      "toolchain-archive": {
+        "bytes": 120,
+        "crc32": "69b502db",
+        "sha256": "538c6d14f8a483767602ee87bccad16f65444466678e02508000119410e6befd"
+      },
+      "toolchain-binary": {
+        "bytes": 168,
+        "crc32": "1d311361",
+        "sha256": "b4a876d88953150e115dcbeb49038b270b5cdd1be14b080f17f42a76c9f95276"
+      },
+      "unit-binary": {
+        "bytes": 247,
+        "crc32": "216728b5",
+        "sha256": "5488aa776f03882404ff9e35f8461b4dfe5467ada2ab33b1c361797950c1399e"
+      },
+      "unit.log": {
+        "bytes": 20636,
+        "crc32": "84cbfaca",
+        "sha256": "57d16204b2d5782fe19a6ad3fa3d3bf6b0a241e0252ab2ad1bf0a5781facc643"
+      },
+      "unit.status": {
+        "bytes": 2,
+        "crc32": "7e4acd12",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "xsh-pin": {
+        "bytes": 41,
+        "crc32": "5be042d7",
+        "sha256": "e0a1ae3126086fce2ca1c73f66d963baf5d68a2908c65f55891c98a180d041ef"
+      },
+      "zig-version": {
+        "bytes": 7,
+        "crc32": "ed4fca02",
+        "sha256": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+      }
+    }
+  },
+  "host": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux",
+  "toolchain": {
+    "version": "0.17.1",
+    "archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+    "binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35"
+  },
+  "compiled_test": {
+    "binary_sha256_host_receipt": "828c148494a7b9198cab2e46b13346cc5e0e1361ce71d08a42a2d06bf14a30d9",
+    "bytes_in_zip": false,
+    "verified_exact_emitted_path_cache_seed_in_same_binary_direct_rerun": true,
+    "status": 0,
+    "build_summary": "16/16 steps succeeded; 9/9 tests passed",
+    "filters": [
+      "checked leaf cache misses, actual hits, identity and trace",
+      "checked leaf cache bounded and rejects preexisting trace",
+      "checked leaf publication cleans up allocations on every failure",
+      "checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+      "checked imports trace matches the original W9 assertions with native observation",
+      "W9 trace preflight follows the parser boundary and preserves existing paths",
+      "prepared module cache admission stays with the ordinary root host"
+    ],
+    "actual_results": [
+      "1/9 tests.test_0...OK",
+      "2/9 eval.test.prepared module cache admission stays with the ordinary root host...OK",
+      "3/9 zxsh.test_0...OK",
+      "4/9 zxsh.test.checked leaf facts preserve fresh closure indices and invalidate on source or domain change...OK",
+      "5/9 zxsh.test.checked imports trace matches the original W9 assertions with native observation...OK",
+      "6/9 zxsh.test.W9 trace preflight follows the parser boundary and preserves existing paths...OK",
+      "7/9 checked_leaf_cache.test.checked leaf cache misses, actual hits, identity and trace...OK",
+      "8/9 checked_leaf_cache.test.checked leaf cache bounded and rejects preexisting trace...OK",
+      "9/9 checked_leaf_cache.test.checked leaf publication cleans up allocations on every failure...OK",
+      "All 9 tests passed."
+    ],
+    "skips": 0,
+    "failures": 0,
+    "proof": "Actual checked import reuse original W9 semantics in-process via runScript, observed and unobserved, real shared leaf trace checked1+check_hit4; IR and diagnostics equal under different closures, source/domain changes, negatives, 33-row fallback; trace preflight; ordinary/persistent admission and allocator cleanup."
+  },
+  "prior_red": {
+    "run": 52589139531,
+    "job": 162725740869,
+    "artifact": 18173598971,
+    "zip_sha256": "63b1b5bee25369b9824081e4e34c1bebcaaf04298508796690201a430b39f56f",
+    "cause": "Two lexical parameter-shadow errors; zero unit tests executed",
+    "correction": "Only 7 tokens renamed in two function scopes, no semantic delta"
+  },
+  "combined_source": {
+    "revision": "8a535ee5fe08b045a84d6b8a999ce2c0fdceb519",
+    "tree": "6353c5978e379b8794eca718a73598ce910bb556",
+    "disposition": "HOLD_UNBUILT_COMBINED_PRODUCT"
+  },
+  "limitations": [
+    "Host-produced compiled unit binary hash is independently checked as authentic receipt and path/cache/seed, binary itself not archived and cannot independently rehash bytes.",
+    "No native shipping triplet or end-to-end protected ratchet/selection/consumers proved; exact combined core requires focused product preflight then full source-bound independent native qualification."
+  ]
+}
