@@ -140,4 +140,33 @@ pub fn build(b: *std.Build) void {
         const selected = b.addTest(.{ .root_module = tests.root_module, .filters = &.{filter} });
         focused.dependOn(&b.addRunArtifact(selected).step);
     }
+
+    // Independent in-process proof of the exact pattern cohort. No shipping
+    // interpreter, xsht, helper, or synthetic test_paths dependency.
+    const pattern_cohort = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        }),
+        .filters = &.{
+            "nested list record patterns and alternatives publish only matched values",
+            "closed and dynamic list pattern aliases and typed predicates preserve matches",
+            "structural final arms and record rest obey complete match and capture contracts",
+            "verifier rejects forged dynamic list and typed element projections",
+            "structural no-match terminal protects a value result's initialization",
+            "list pattern aliases are not silently matched as plain syntax",
+            "unsupported structured list elements cannot be equal by tag alone",
+            "list match reachability counts only unguarded length coverage",
+            "grep preserves order and shape in grouped pattern tests",
+            "a list pattern's element may have several values",
+            "pattern tests do not introduce bindings",
+            "pattern tests reject alternation and misplaced list rests with Rust's codes",
+            "list patterns around codec error variants remain unsupported",
+            "alternative enum patterns bind the same payload name",
+            "guarded wildcard match remains subject to exhaustiveness",
+        },
+    });
+    b.step("test-pattern-cohort-unit", "Run the in-process structural pattern cohort").dependOn(&b.addRunArtifact(pattern_cohort).step);
 }
