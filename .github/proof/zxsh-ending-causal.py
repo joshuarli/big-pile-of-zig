@@ -195,7 +195,7 @@ def main():
     workers = min(24, 4 * (os.cpu_count() or 1))
     plan = {
         "source": "acf287828320630b8c121a94069d80538362580b", "original_sha256": ORIGINAL_SHA,
-        "diagnostic_source": "0681cad1b4b239ee8e086d2f9605ccd38fd71b3b",
+        "diagnostic_source": "b9469d57cfbd8aeb95905f7d9b4b55c2362e9789",
         "products": hashes, "samples_per_arm": PER_ARM, "arms": ARMS, "workers": workers,
         "no_retries": True, "no_artificial_delay": True,
         "policy": "Always release HOLD. A diagnostic failure describes this distinct build, not archive qualification.",
