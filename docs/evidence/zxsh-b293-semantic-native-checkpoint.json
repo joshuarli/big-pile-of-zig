@@ -720,6 +720,474 @@
         "fixture_id": "dc92ae9a79d2f1ea3c126f2472133ca178c8ea261fd6fc739ccb477a4cbfb6eb",
         "reference_archive_sha256": "07b94450ef87c6b143ec04d696c772ac580420223a00113c1df58467af32f754"
       }
+    },
+    "native_checkpoints": {
+      "scope": "Exact 600, raw status only; no promotion. Both full independent outcomes equal.",
+      "cases": {
+        "first": {
+          "id": 18160933269,
+          "zip_sha256": "ff8db8cef8b110ee6a60cdd8fabb507ab5bd1e30c24a1720af2edeed83c0e599",
+          "tar_sha256": "0bc9c76385cae95cac0e11300c08530d75a4c4749dd2b47beba07812a836c01d",
+          "members": 238,
+          "native_receipt": "20261229T155554Z-native-67",
+          "ids": 18939,
+          "raw_status": 1,
+          "ratchet": "new",
+          "counts": {
+            "passed": 17577,
+            "skipped": 354,
+            "unsupported": 934,
+            "differ": 69,
+            "needs_environment": 1,
+            "spurious": 4
+          },
+          "protected": 17774,
+          "protected_lost": 0,
+          "lost_ids": [],
+          "new_or_changed_gaps": 8,
+          "new_ids": [
+            [
+              "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+              "unsupported",
+              "differ"
+            ],
+            [
+              "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts",
+              "spurious",
+              "differ"
+            ],
+            [
+              "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+              "differ",
+              "unsupported"
+            ]
+          ],
+          "removed_or_changed_gaps": 164,
+          "resolved_ids": [
+            [
+              "core/tests/test-cmp.xsh::test_cmp_byte_difference_status",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_chunk_boundary_and_zero_limit_missing_file",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_directory_operand_is_a_read_error",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_eof_is_difference_and_io_errors_are_trouble",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_preserves_raw_operand_names_and_status",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_recorded_cases_match_gnu_cmp",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_stdin_offsets_and_listing",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_unreadable_file_is_trouble_unless_silent",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_dangling_entries_report_the_first_name_only",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_directories_without_recursion_lists_entries_and_common_subdirectories",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_directory_against_file_compares_the_same_named_entry",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_exclude_patterns_and_exclude_file_skip_entries_by_name",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_blank_lines_brief_and_single_line",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_blank_lines_drops_only_blank_changes",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_space_change_at_end_of_file",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_space_change_compares_whitespace_runs",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_space_change_takes_context_from_old_file",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_insert_delete_labels_and_binary",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_missing_file_and_option_conflicts_fail",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_new_file_compares_absent_entries_as_empty",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_case_distinct_directories",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_color",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_devices",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_directories_and_operands",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_errors_and_exit_statuses",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_function_headings",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_hunk_grouping_and_tab_comparison",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_ignore_options",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_labels_binary_and_brief",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_merged_output",
+              "unsupported",
+              "passed"
+            ]
+          ],
+          "outcome_sha256": "6ead4bc4c446badb2d9f579f6468442d57cd5161602fad594d208f0e05fc6c06"
+        },
+        "second": {
+          "id": 18162302390,
+          "zip_sha256": "a1f9fedb049bfff729607a68f9b36d695cf876dfb426876b12ef7004cdc701fb",
+          "tar_sha256": "802480832907cdea23935635a8df566e94301dbe6a6b309b9067218b97be2c6e",
+          "members": 234,
+          "native_receipt": "20261229T155536Z-native-55",
+          "ids": 18939,
+          "raw_status": 1,
+          "ratchet": "new",
+          "counts": {
+            "passed": 17577,
+            "skipped": 354,
+            "unsupported": 934,
+            "differ": 69,
+            "needs_environment": 1,
+            "spurious": 4
+          },
+          "protected": 17774,
+          "protected_lost": 0,
+          "lost_ids": [],
+          "new_or_changed_gaps": 8,
+          "new_ids": [
+            [
+              "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+              "unsupported",
+              "differ"
+            ],
+            [
+              "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts",
+              "spurious",
+              "differ"
+            ],
+            [
+              "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+              "differ",
+              "unsupported"
+            ],
+            [
+              "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+              "differ",
+              "unsupported"
+            ]
+          ],
+          "removed_or_changed_gaps": 164,
+          "resolved_ids": [
+            [
+              "core/tests/test-cmp.xsh::test_cmp_byte_difference_status",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_chunk_boundary_and_zero_limit_missing_file",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_directory_operand_is_a_read_error",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_eof_is_difference_and_io_errors_are_trouble",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_preserves_raw_operand_names_and_status",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_recorded_cases_match_gnu_cmp",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_stdin_offsets_and_listing",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-cmp.xsh::test_cmp_unreadable_file_is_trouble_unless_silent",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_dangling_entries_report_the_first_name_only",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_directories_without_recursion_lists_entries_and_common_subdirectories",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_directory_against_file_compares_the_same_named_entry",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_exclude_patterns_and_exclude_file_skip_entries_by_name",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_blank_lines_brief_and_single_line",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_blank_lines_drops_only_blank_changes",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_space_change_at_end_of_file",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_space_change_compares_whitespace_runs",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_ignore_space_change_takes_context_from_old_file",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_insert_delete_labels_and_binary",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_missing_file_and_option_conflicts_fail",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_new_file_compares_absent_entries_as_empty",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_case_distinct_directories",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_color",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_devices",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_directories_and_operands",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_errors_and_exit_statuses",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_function_headings",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_hunk_grouping_and_tab_comparison",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_ignore_options",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_labels_binary_and_brief",
+              "unsupported",
+              "passed"
+            ],
+            [
+              "core/tests/test-diff.xsh::test_diff_recorded_merged_output",
+              "unsupported",
+              "passed"
+            ]
+          ],
+          "outcome_sha256": "6ead4bc4c446badb2d9f579f6468442d57cd5161602fad594d208f0e05fc6c06"
+        }
+      },
+      "pair_diff": 0,
+      "complete_outcome_map": {
+        "path": "docs/evidence/zxsh-b293-semantic-native-outcomes.json",
+        "blob": "320cec9afe2fc60ee9fa00e741837ea45b8b950f",
+        "sha256": "6ead4bc4c446badb2d9f579f6468442d57cd5161602fad594d208f0e05fc6c06",
+        "size": 1730951,
+        "ids": 18939
+      },
+      "prospective_only": {
+        "protected": 17774,
+        "matched": 17931,
+        "matched_failures": [],
+        "unmeasured": [
+          "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home"
+        ],
+        "prospective_count": 17931,
+        "prospective_gain": 157,
+        "prospective_sorted_id_set_sha256": "c4a9720479cce062d404a31a324e1a16bd6152cfbfe08e41d5c1fb3873b20d89",
+        "new_candidate_id_set_sha256": "21e962fd2bb3ede85db13da51aac4c9209963cc82e087dd1d4e86cb6d3e81c9c"
+      },
+      "new_coverage_transition": {
+        "id": "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+        "before": "unsupported",
+        "after": "differ",
+        "protected": false,
+        "actual": "Both native reports assert ran.status.exited_with(0), then xsht reports ENOENT on a sibling test scratch path ./tmp/xsh-test-…-0-test_process_output. Concurrency mechanism not yet proven. Not masked."
+      }
     }
   }
 }
