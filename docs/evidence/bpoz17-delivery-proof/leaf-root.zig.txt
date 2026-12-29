@@ -1,0 +1,121 @@
+const std = @import("std");
+
+comptime {
+    _ = @import("posix-regex");
+    _ = @import("src/archive_codec.zig");
+    _ = @import("src/archive_create.zig");
+    _ = @import("src/base_encoding.zig");
+    _ = @import("src/compression.zig");
+    _ = @import("src/host_accounts.zig");
+    _ = @import("src/host_dns.zig");
+    _ = @import("src/host_elf.zig");
+    _ = @import("src/host_identity.zig");
+    _ = @import("src/host_linux_modinfo.zig");
+    _ = @import("src/host_mime.zig");
+    _ = @import("src/host_stat.zig");
+    _ = @import("src/host_system.zig");
+    _ = @import("src/net_job.zig");
+    _ = @import("src/regex_literal.zig");
+    _ = @import("src/temp_root.zig");
+    _ = @import("src/close_matches.zig");
+    _ = @import("src/host_cpu.zig");
+    _ = @import("src/host_csv.zig");
+    _ = @import("src/host_scalar.zig");
+    _ = @import("src/host_tui.zig");
+    _ = @import("src/host_user_dirs.zig");
+    _ = @import("src/table.zig");
+    _ = @import("src/archive_extract.zig");
+    _ = @import("src/host_http.zig");
+    _ = @import("src/host_process.zig");
+    _ = @import("src/linux_storage_candidates.zig");
+ }
+
+const accounts = @import("src/host_accounts.zig");
+const close = @import("src/close_matches.zig");
+const cpu = @import("src/host_cpu.zig");
+const elf = @import("src/host_elf.zig");
+const sys = @import("src/host_system.zig");
+
+test "typed score and native feature bounds" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var matcher = try close.Matcher.init(arena, "abc", 0.0);
+    try matcher.consider(arena, "abc");
+    const scores: []const close.Scored = matcher.best(1);
+    try std.testing.expectEqual(@as(usize, 1), scores.len);
+    try std.testing.expectEqualStrings("abc", scores[0].text);
+    var features: [6][]const u8 = undefined;
+    const live = cpu.features(&features);
+    try std.testing.expect(live.len <= features.len);
+    for (live, 0..) |name, i| for (live[0..i]) |earlier| {
+        try std.testing.expect(!std.mem.eql(u8, name, earlier));
+    };
+}
+
+test "synthetic account delimiters and exact shadow field" {
+    try std.testing.expect(accounts.validField("ordinary"));
+    for ([_][]const u8{ "a:b", "a\nb", "a\rb", "a\x00b" }) |bad| {
+        try std.testing.expect(!accounts.validField(bad));
+    }
+    try std.testing.expect(accounts.hasShadowEntry("alice:x:1\nalicia:x:2\n", "alice"));
+    try std.testing.expect(!accounts.hasShadowEntry("alicia:x:2\n", "alice"));
+}
+
+test "native duration formatting and ordinary bad ELF identity" {
+    const allocator = std.testing.allocator;
+    const old_sys = @import("src/bpoz17-original-host-system.zig");
+    for ([_]i64{ -1, 0, 59, 60, 61, 3599, 3600, 86399, 86400, std.math.maxInt(i64) }) |seconds| {
+        const old = try old_sys.durationCompact(allocator, seconds);
+        defer allocator.free(old);
+        const new = try sys.durationCompact(allocator, seconds);
+        defer allocator.free(new);
+        try std.testing.expectEqualStrings(old, new);
+    }
+    try std.testing.expectEqualStrings("not-elf", (try elf.inspect(allocator, "not an elf")).info.kind);
+    try std.testing.expectEqualStrings("truncated ELF ident", (try elf.inspect(allocator, "\x7fELF")).malformed);
+    var state = std.heap.ArenaAllocator.init(allocator);
+    defer state.deinit();
+    var header: [64]u8 = @splat(0);
+    header[0..4].* = "\x7fELF".*;
+    header[4] = 2;
+    header[5] = 1;
+    header[16] = 2;
+    header[18] = 62;
+    header[48] = 1;
+    const info = (try elf.inspect(state.allocator(), &header)).info;
+    try std.testing.expectEqualStrings("x86_64", info.machine);
+    try std.testing.expectEqualStrings("e_flags=0x1", info.flags.items[0]);
+}
+
+const candidates = @import("src/linux_storage_candidates.zig");
+
+test "private synthetic storage names, paths, and capacities" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{ "sys/block/sda/queue", "sys/block/sdaa", "sys/block/nvme2n3/device", "sys/block/nvmeX", "sys/class/nvme/nvme2", "dev" }) |dir| {
+        try tmp.dir.createDirPath(testing.io, dir);
+    }
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "sys/block/sda/size", "4\n" },
+        .{ "sys/block/sda/queue/rotational", "1\n" },
+        .{ "sys/block/nvme2n3/device/model", "test nvme\n" },
+    }) |file| try tmp.dir.writeFile(testing.io, .{ .sub_path = file[0], .data = file[1] });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", scratch);
+    const sys = try std.Io.Dir.path.join(scratch, &.{ root, "sys" });
+    const dev = try std.Io.Dir.path.join(scratch, &.{ root, "dev" });
+    const result = try candidates.list(scratch, testing.io, sys, dev);
+    try testing.expectEqual(@as(usize, 4), result.len);
+    try testing.expectEqualStrings("sda", result[0].name);
+    try testing.expectEqualStrings("sdaa", result[1].name);
+    try testing.expectEqualStrings("nvme2", result[2].name);
+    try testing.expectEqualStrings("nvme2n3", result[3].name);
+    try testing.expectEqual(@as(?i64, 2048), result[0].size_bytes);
+    try testing.expectEqual(@as(?bool, true), result[0].rotational);
+    try testing.expectEqualStrings("test nvme", result[3].model.?);
+    try testing.expectEqualStrings(try std.Io.Dir.path.join(scratch, &.{ dev, "nvme2" }), result[3].controller.?);
+}

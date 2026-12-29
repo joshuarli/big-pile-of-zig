@@ -1,0 +1,162 @@
+"""Inert BPOZ17 source-bound leaf proof admission, not production tooling."""
+from collections import Counter
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+repo = Path(os.environ["CHECKOUT"]).resolve()
+proof = Path(os.environ["PROOF"]).resolve()
+evidence = proof / "evidence"
+base = os.environ["BASE"]
+source = os.environ["SOURCE"]
+driver = os.environ["DRIVER"]
+receipt_rel = "docs/evidence/bpoz-17-zxsh-qualified-leaf-delivery.json"
+receipt = json.loads((repo / receipt_rel).read_text())
+sha = lambda data: hashlib.sha256(data).hexdigest()
+canon = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":")).encode()
+
+def git(*args):
+    return subprocess.check_output(["git", "-C", str(repo), *args]).decode()
+
+def put(name, value):
+    (evidence / name).write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+
+def preflight():
+    assert git("rev-parse", "HEAD").strip() == driver
+    assert git("rev-parse", "HEAD^{tree}").strip() == os.environ["DRIVER_TREE"]
+    assert git("rev-parse", source + "^{tree}").strip() == receipt["candidate_tree"]
+    assert git("rev-parse", base + "^{tree}").strip() == receipt["base_tree"]
+    assert git("rev-parse", source + "^").strip() == base
+    assert receipt["candidate"] == source and receipt["base"] == base
+    assert git("rev-parse", "HEAD:" + receipt_rel).strip() == "3d598301166e19c31e94fe703ef08cc649f49bae"
+    assert not git("status", "--porcelain", "--untracked-files=all")
+    rows = receipt["source_identity"]
+    paths = [row["path"] for row in rows]
+    assert len(paths) == len(set(paths)) == 26
+    assert set(git("diff", "--name-only", base, source).splitlines()) == set(paths)
+    for row in rows:
+        assert git("rev-parse", base + ":" + row["path"]).strip() == row["base_blob"]
+        assert git("rev-parse", source + ":" + row["path"]).strip() == row["qualified_blob"]
+        assert git("rev-parse", "HEAD:" + row["path"]).strip() == row["qualified_blob"]
+        assert git("hash-object", row["path"]).strip() == row["qualified_blob"]
+    for row in receipt["scope"]["reserved"]:
+        assert git("rev-parse", "HEAD:" + row["path"]).strip() == row["unchanged_blob"]
+    assert not git("diff", "--name-only", source, "HEAD", "--", "apps/zxsh/src")
+    roots = ["tools/ziglint", "libs/stdx", "libs/cli", "apps/zxsh/build.zig", "apps/zxsh/build.zig.zon", "zig", "toolchain/SHA256SUMS"]
+    identities = {p: git("rev-parse", "HEAD:" + p).strip() for p in roots}
+    for p in roots:
+        assert identities[p] == git("rev-parse", base + ":" + p).strip()
+    put("source-admission.json", {"base":base, "source":source, "driver":driver,
+        "source_tree":receipt["candidate_tree"], "driver_tree":os.environ["DRIVER_TREE"],
+        "paths":rows,"reserved":receipt["scope"]["reserved"],"tool_inputs":identities})
+    (evidence / "paths.txt").write_text("\n".join(paths) + "\n")
+
+def diagnostics(name):
+    assert (evidence / (name + ".status")).read_text() == "1\n0\n", "lint result or tee failed"
+    text = (evidence / (name + ".log")).read_text()
+    assert len(re.findall(r"^Total time:", text, re.M)) == 1
+    assert text.startswith("┌─ src (121 files)\n"), "app source inventory changed"
+    out = Counter()
+    for line in text.splitlines():
+        if not re.match(r"^Z[0-9]+:", line):
+            continue
+        m = re.fullmatch(r"(Z\d+): (src/[^:]+):\d+: (.*)", line)
+        assert m, "unparsed native lint finding"
+        out[(m[2],m[1],m[3])] += 1
+    assert out
+    return out
+
+def rows(c):
+    return [[*k, v] for k, v in sorted(c.items())]
+
+def lint():
+    old = diagnostics("baseline-lint")
+    new = diagnostics("candidate-lint")
+    removed = old - new
+    added = new - old
+    expected_by_file = {r["path"].removeprefix("apps/zxsh/"):r["historical_removed"] for r in receipt["source_identity"]}
+    by = Counter()
+    rules = Counter()
+    for (path, rule, msg), n in removed.items():
+        by[path] += n
+        rules[rule] += n
+    put("lint-normalized-baseline.json", rows(old))
+    put("lint-normalized-candidate.json", rows(new))
+    put("lint-normalized-removed.json", rows(removed))
+    put("lint-normalized-added.json", rows(added))
+    result = {"baseline":old.total(), "candidate":new.total(),
+        "removed":removed.total(), "added":added.total(), "by_file":dict(by),
+        "by_rule":dict(rules),
+        "baseline_sha256":sha(canon(rows(old))), "candidate_sha256":sha(canon(rows(new))),
+        "removed_sha256":sha(canon(rows(removed)))}
+    put("lint-result.json", result)
+    print(json.dumps(result, indent=2))
+    assert not added and dict(by) == expected_by_file
+    assert dict(rules) == {"Z011":224,"Z039":4,"Z012":1}
+    assert (old.total(),new.total(),removed.total()) == (2463,2234,229)
+    # Exact historical counters reconstructed for this selected 26-file subset.
+    assert result["baseline_sha256"] == "804f4e3b09fd336207c440ff1e390978ac0a97c16896c4c4ac105f152455f7b5"
+    assert result["candidate_sha256"] == "e7ec5521c5130d1f23bb59e7dd1079527a725019f50c4a70a1a25112413b9da1"
+    assert result["removed_sha256"] == "52a78351796d90fa0c09fe7e1b55dba1463efe18149fc16afbdac2924b7ef2db"
+
+def locate():
+    assert (evidence / "native-build.status").read_text() == "0\n0\n"
+    log = (evidence / "native-build.log").read_text().splitlines()
+    compiles = [l for l in log if l.startswith("info(verbose): ") and "/bin/zig test " in l]
+    assert len(compiles)==1, "expected one native compiler test invocation"
+    argv = shlex.split(compiles[0].removeprefix("info(verbose): "))
+    assert argv[0].endswith("/linux-x86_64-"+os.environ["ZIG_ARCHIVE_SHA"]+"/bin/zig")
+    assert argv[1]=="test" and "-Mroot=bpoz17-delivery-leaf.zig" in argv
+    assert argv[argv.index("-target")+1]=="x86_64-linux-musl"
+    assert argv[argv.index("-mcpu")+1]=="x86_64_v3+adx+aes+pclmul"
+    assert all(arg=="-ODebug" for arg in argv if arg.startswith("-O"))
+    assert not any("test_paths" in x for x in argv)
+    actual_filters = [argv[i+1] for i,x in enumerate(argv[:-1]) if x=="--test-filter"]
+    expected_filters = ["bpoz17-delivery-leaf.test."] + [
+        "src." + Path(r["path"]).stem + ".test." for r in receipt["source_identity"]]
+    assert actual_filters==expected_filters
+    assert not any(re.search(r"compile exe (?:zxsh|zxsht|xsh-test-helper)(?: |$)|--name (?:zxsh|zxsht|xsh-test-helper)(?: |$)",l) for l in log)
+    run = [l for l in log if re.search(r"^info\(verbose\): .+/o/[0-9a-f]+/test --cache-dir=.+ --seed=0x[0-9a-f]+ --listen=-$",l)]
+    assert len(run)==1, "one actual build test run"
+    actual_path=Path(shlex.split(run[0].removeprefix("info(verbose): "))[0])
+    assert actual_path.is_absolute() and not actual_path.is_symlink()
+    assert actual_path.resolve().is_relative_to((proof/"cache"/"leaf-local").resolve())
+    assert actual_path.is_file()
+    put("native-invocation.json", {"compiler_filters":actual_filters,"compile_argv":argv,"actual_run":shlex.split(run[0].removeprefix("info(verbose): "))})
+    print(actual_path)
+
+def native():
+    assert (evidence/"native-replay.status").read_text()=="0\n0\n"
+    raw = (evidence/"native-replay.log").read_text()
+    parsed = []
+    for line in raw.splitlines():
+        if not re.match(r"^\d+/\d+ ",line):
+            continue
+        m = re.fullmatch(r"(\d+)/(\d+) (.+)\.\.\.OK",line)
+        assert m, "actual native replay failure, skip or incomplete row"
+        parsed.append((int(m[1]),int(m[2]),m[3]))
+    assert parsed and all(i==n and total==len(parsed) for n,(i,total,_) in enumerate(parsed,1))
+    actual = [n for _,_,n in parsed]
+    assert len(actual)==len(set(actual))
+    wanted = [n.replace("bpoz17-six-leaf.test.","bpoz17-delivery-leaf.test.").replace("bpoz17-leaf.test.","bpoz17-delivery-leaf.test.") for box in ("first","second") for n in receipt["prior_native"][box]["retained_actual_test_names"]]
+    assert len(wanted)==len(set(wanted))==61
+    assert set(wanted).issubset(actual)
+    anonymous = set(actual)-set(wanted)
+    # The known imported zxsh root contains one anonymous prepared-cache
+    # import test; allow it only if actually named by the runner, not a
+    # missing named test. Any other additional row is not admitted.
+    assert anonymous.issubset({"src.zxsh.test_0"}), f"unexpected test rows {anonymous}"
+    assert f"All {len(actual)} tests passed." in raw.splitlines()
+    build = (evidence/"native-build.log").read_text()
+    assert re.search(rf"^Build Summary: \d+/\d+ steps succeeded; {len(actual)}/{len(actual)} tests passed$",build,re.M)
+    assert re.search(rf"run test {len(actual)} pass \({len(actual)} total\)",build)
+    put("native-result.json", {"named_pass":61,"anonymous_pass":sorted(anonymous),"pass":len(actual),"fail":0,"skip":0,"actual_names":actual})
+    print("All 61 intended named leaves passed; documented anonymous imports:", sorted(anonymous))
+
+if __name__ == "__main__":
+    {"preflight":preflight,"lint":lint,"locate":locate,"native":native}[sys.argv[1]]()

@@ -1,0 +1,41 @@
+    const test_mod = b.createModule(.{
+        .root_source_file = b.path("bpoz17-delivery-leaf.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = imports,
+        .link_libc = true,
+    });
+    const leaf = b.addTest(.{
+        .root_module = test_mod,
+        .filters = &.{
+            "bpoz17-delivery-leaf.test.",
+            "src.archive_codec.test.",
+            "src.archive_create.test.",
+            "src.archive_extract.test.",
+            "src.base_encoding.test.",
+            "src.close_matches.test.",
+            "src.compression.test.",
+            "src.host_accounts.test.",
+            "src.host_cpu.test.",
+            "src.host_csv.test.",
+            "src.host_dns.test.",
+            "src.host_elf.test.",
+            "src.host_http.test.",
+            "src.host_identity.test.",
+            "src.host_linux_modinfo.test.",
+            "src.host_mime.test.",
+            "src.host_process.test.",
+            "src.host_scalar.test.",
+            "src.host_stat.test.",
+            "src.host_system.test.",
+            "src.host_tui.test.",
+            "src.host_user_dirs.test.",
+            "src.linux_storage_candidates.test.",
+            "src.net_job.test.",
+            "src.regex_literal.test.",
+            "src.table.test.",
+            "src.temp_root.test.",
+        },
+    });
+    b.step("test", "Run isolated 26 lint leaf suites").dependOn(&b.addRunArtifact(leaf).step);
+}
