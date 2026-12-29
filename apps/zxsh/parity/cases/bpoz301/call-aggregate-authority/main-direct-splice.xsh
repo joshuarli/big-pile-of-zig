@@ -1,0 +1,4 @@
+proc main(name: Str = "none") { print $name }
+let start = main
+let names = ["a"]
+main(@names)

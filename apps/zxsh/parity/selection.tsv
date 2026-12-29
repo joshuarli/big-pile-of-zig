@@ -6058,3 +6058,420 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+local/bpoz301-worker-temp	local:cases/bpoz301/worker-temp.xsh	["--jobs","1","tests/worker-temp.xsh"]	{"XSH_PREPARED_CACHE":"off"}	xsht-test
+local/bpoz301-optional-result/alias	local:cases/bpoz301/optional-result/alias.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/branch-wrong	local:cases/bpoz301/optional-result/branch-wrong.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/broad-err	local:cases/bpoz301/optional-result/broad-err.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/direct	local:cases/bpoz301/optional-result/direct.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/if	local:cases/bpoz301/optional-result/if.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/iflet	local:cases/bpoz301/optional-result/iflet.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/literal-err-family	local:cases/bpoz301/optional-result/literal-err-family.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/match	local:cases/bpoz301/optional-result/match.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/optional-plain	local:cases/bpoz301/optional-result/optional-plain.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/pretyped	local:cases/bpoz301/optional-result/pretyped.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/required	local:cases/bpoz301/optional-result/required.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/return	local:cases/bpoz301/optional-result/return.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/scalar	local:cases/bpoz301/optional-result/scalar.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/storage	local:cases/bpoz301/optional-result/storage.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/typed	local:cases/bpoz301/optional-result/typed.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/typed-wrong-payload	local:cases/bpoz301/optional-result/typed-wrong-payload.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/unit	local:cases/bpoz301/optional-result/unit.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/wrapped-list	local:cases/bpoz301/optional-result/wrapped-list.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/wrong-failure	local:cases/bpoz301/optional-result/wrong-failure.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/wrong-payload	local:cases/bpoz301/optional-result/wrong-payload.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-optional-result/wrong-pretyped	local:cases/bpoz301/optional-result/wrong-pretyped.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/bound/import	local:cases/bpoz301/module-completion/bound/unused.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-module-completion/bound/call	local:cases/bpoz301/module-completion/bound/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/bound/frames	local:cases/bpoz301/module-completion/bound/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/discarded/import	local:cases/bpoz301/module-completion/discarded/unused.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-module-completion/discarded/call	local:cases/bpoz301/module-completion/discarded/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/discarded/frames	local:cases/bpoz301/module-completion/discarded/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/return/call	local:cases/bpoz301/module-completion/return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/return/frames	local:cases/bpoz301/module-completion/return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/payload-free/import	local:cases/bpoz301/module-completion/payload-free/unused.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-module-completion/payload-free/call	local:cases/bpoz301/module-completion/payload-free/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/payload-free/frames	local:cases/bpoz301/module-completion/payload-free/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/value-match/call	local:cases/bpoz301/module-completion/value-match/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/value-match/frames	local:cases/bpoz301/module-completion/value-match/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/value-nested/import	local:cases/bpoz301/module-completion/value-nested/unused.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-module-completion/value-nested/call	local:cases/bpoz301/module-completion/value-nested/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/value-nested/frames	local:cases/bpoz301/module-completion/value-nested/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/loop-continue-first/call	local:cases/bpoz301/module-completion/loop-continue-first/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/loop-continue-first/frames	local:cases/bpoz301/module-completion/loop-continue-first/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/lower/call	local:cases/bpoz301/module-completion/lower/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/lower/frames	local:cases/bpoz301/module-completion/lower/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/generic-stage/call	local:cases/bpoz301/module-completion/generic-stage/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/generic-stage/frames	local:cases/bpoz301/module-completion/generic-stage/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/loop-continue/call	local:cases/bpoz301/module-completion/loop-continue/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/loop-continue/frames	local:cases/bpoz301/module-completion/loop-continue/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/loop-break/call	local:cases/bpoz301/module-completion/loop-break/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/loop-break/frames	local:cases/bpoz301/module-completion/loop-break/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/loop-control/call	local:cases/bpoz301/module-completion/loop-control/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/loop-control/frames	local:cases/bpoz301/module-completion/loop-control/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-completion/local	local:cases/bpoz301/module-completion/local.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/explicit	local:cases/bpoz301/module-completion/explicit.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/mismatch	local:cases/bpoz301/module-completion/mismatch.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/capture	local:cases/bpoz301/module-completion/capture.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/bound-local	local:cases/bpoz301/module-completion/bound-local.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/assign	local:cases/bpoz301/module-completion/assign.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/ifvalue	local:cases/bpoz301/module-completion/ifvalue.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/pure	local:cases/bpoz301/module-completion/pure.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-completion/nested-if	local:cases/bpoz301/module-completion/nested-if.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/any-eq	local:cases/bpoz301/list-context/any-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/block	local:cases/bpoz301/list-context/block.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/checked-literal-eq	local:cases/bpoz301/list-context/checked-literal-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/defer-rhs	local:cases/bpoz301/list-context/defer-rhs.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/direct-eq	local:cases/bpoz301/list-context/direct-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/empty-eq	local:cases/bpoz301/list-context/empty-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/empty-splice-eq	local:cases/bpoz301/list-context/empty-splice-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/iflet	local:cases/bpoz301/list-context/iflet.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/index	local:cases/bpoz301/list-context/index.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/int-append-control	local:cases/bpoz301/list-context/int-append-control.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/late-rhs	local:cases/bpoz301/list-context/late-rhs.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/list-any	local:cases/bpoz301/list-context/list-any.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/literal-eq	local:cases/bpoz301/list-context/literal-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/match-local	local:cases/bpoz301/list-context/match-local.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/match	local:cases/bpoz301/list-context/match.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/mixed-empty	local:cases/bpoz301/list-context/mixed-empty.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/mixed-nested-uint	local:cases/bpoz301/list-context/mixed-nested-uint.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/multi	local:cases/bpoz301/list-context/multi.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/negative-eq	local:cases/bpoz301/list-context/negative-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/nested-empty	local:cases/bpoz301/list-context/nested-empty.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/nested-eq	local:cases/bpoz301/list-context/nested-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/optional-eq	local:cases/bpoz301/list-context/optional-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/optional-int	local:cases/bpoz301/list-context/optional-int.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/optional-null-eq	local:cases/bpoz301/list-context/optional-null-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/path-list	local:cases/bpoz301/list-context/path-list.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/path-typed	local:cases/bpoz301/list-context/path-typed.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/plain	local:cases/bpoz301/list-context/plain.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/record-list	local:cases/bpoz301/list-context/record-list.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/reverse-eq	local:cases/bpoz301/list-context/reverse-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/scalar-eq	local:cases/bpoz301/list-context/scalar-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/single	local:cases/bpoz301/list-context/single.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-append-failure/single	local:cases/bpoz301/list-context/uint-append-failure.xsh	["single"]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-append-failure/multi	local:cases/bpoz301/list-context/uint-append-failure.xsh	["multi"]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-append-failure/frames-single	local:cases/bpoz301/list-context/uint-append-failure.xsh	["single"]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-list-context/uint-append-failure/frames-multi	local:cases/bpoz301/list-context/uint-append-failure.xsh	["multi"]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-list-context/uint-append	local:cases/bpoz301/list-context/uint-append.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-append/frames	local:cases/bpoz301/list-context/uint-append.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-list-context/uint-basic	local:cases/bpoz301/list-context/uint-basic.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-equality-type-mismatch	local:cases/bpoz301/list-context/uint-equality-type-mismatch.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-no-list-equal	local:cases/bpoz301/list-context/uint-no-list-equal.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-self-alias	local:cases/bpoz301/list-context/uint-self-alias.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-spread	local:cases/bpoz301/list-context/uint-spread.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/uint-typed-spread	local:cases/bpoz301/list-context/uint-typed-spread.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/var-branch	local:cases/bpoz301/list-context/var-branch.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/var-eq	local:cases/bpoz301/list-context/var-eq.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/variable	local:cases/bpoz301/list-context/variable.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/result-match-append	local:cases/bpoz301/list-context/result-match-append.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-list-context/nested-empty-uint	local:cases/bpoz301/list-context/nested-empty-uint.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/original	local:cases/bpoz301/closed-call/original.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/original/frames	local:cases/bpoz301/closed-call/original.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/local	local:cases/bpoz301/closed-call/local.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/neg	local:cases/bpoz301/closed-call/neg.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/named	local:cases/bpoz301/closed-call/named.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/named-neg	local:cases/bpoz301/closed-call/named-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/record	local:cases/bpoz301/closed-call/record.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/list	local:cases/bpoz301/closed-call/list.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/optional	local:cases/bpoz301/closed-call/optional.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/optional-neg	local:cases/bpoz301/closed-call/optional-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/effects	local:cases/bpoz301/closed-call/effects.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/effects/frames	local:cases/bpoz301/closed-call/effects.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/spread	local:cases/bpoz301/closed-call/spread.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/spread/frames	local:cases/bpoz301/closed-call/spread.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/contra	local:cases/bpoz301/closed-call/contra.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/str	local:cases/bpoz301/closed-call/str.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/optional-held	local:cases/bpoz301/closed-call/optional-held.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/direct-neg	local:cases/bpoz301/closed-call/direct-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/nominal-width	local:cases/bpoz301/closed-call/nominal-width.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/nominal-width/frames	local:cases/bpoz301/closed-call/nominal-width.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/mutated-first	local:cases/bpoz301/closed-call/mutated-first.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/record-neg	local:cases/bpoz301/closed-call/record-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/record-neg/frames	local:cases/bpoz301/closed-call/record-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/list-neg	local:cases/bpoz301/closed-call/list-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/list-neg/frames	local:cases/bpoz301/closed-call/list-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/optional-callback	local:cases/bpoz301/closed-call/optional-callback.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/optional-callback/frames	local:cases/bpoz301/closed-call/optional-callback.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/uint-proc	local:cases/bpoz301/closed-call/uint-proc.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/uint-proc-neg	local:cases/bpoz301/closed-call/uint-proc-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/uint-proc-neg/frames	local:cases/bpoz301/closed-call/uint-proc-neg.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/positive-named-order	local:cases/bpoz301/closed-call/positive-named-order.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/typed-control	local:cases/bpoz301/closed-call/typed-control.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/receiver-snapshot	local:cases/bpoz301/closed-call/receiver-snapshot.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/receiver-snapshot/frames	local:cases/bpoz301/closed-call/receiver-snapshot.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/local-mutation	local:cases/bpoz301/closed-call/local-mutation.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/local-mutation/frames	local:cases/bpoz301/closed-call/local-mutation.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-closed-call/optional-callback-none	local:cases/bpoz301/closed-call/optional-callback-none.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-closed-call/uint-signed-first-fault	local:cases/bpoz301/closed-call/uint-signed-first-fault.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-return	local:cases/bpoz301/module-collections/map-return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-param	local:cases/bpoz301/module-collections/map-param/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/set-return	local:cases/bpoz301/module-collections/set-return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/set-param	local:cases/bpoz301/module-collections/set-param/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/nested-map	local:cases/bpoz301/module-collections/nested-map/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/nested-map/frames	local:cases/bpoz301/module-collections/nested-map/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/wrong-map-value	local:cases/bpoz301/module-collections/wrong-map-value/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/wrong-map-key	local:cases/bpoz301/module-collections/wrong-map-key/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/wrong-map-return	local:cases/bpoz301/module-collections/wrong-map-return/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/wrong-set	local:cases/bpoz301/module-collections/wrong-set/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-return-width	local:cases/bpoz301/module-collections/map-return-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-return-width/frames	local:cases/bpoz301/module-collections/map-return-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-param-width	local:cases/bpoz301/module-collections/map-param-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-param-width/frames	local:cases/bpoz301/module-collections/map-param-width/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-uint-param	local:cases/bpoz301/module-collections/map-uint-param/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-result	local:cases/bpoz301/module-collections/map-result/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-result/frames	local:cases/bpoz301/module-collections/map-result/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-error	local:cases/bpoz301/module-collections/map-error/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-error/frames	local:cases/bpoz301/module-collections/map-error/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-mutation	local:cases/bpoz301/module-collections/map-mutation/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-collections/map-mutation/frames	local:cases/bpoz301/module-collections/map-mutation/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-collections/map-optionals	local:cases/bpoz301/module-collections/map-optionals/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/private-positive	local:cases/bpoz301/module-material-alias/private-positive/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/private-positive/frames	local:cases/bpoz301/module-material-alias/private-positive/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/private-missing	local:cases/bpoz301/module-material-alias/private-missing/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/private-missing/frames	local:cases/bpoz301/module-material-alias/private-missing/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/private-contract	local:cases/bpoz301/module-material-alias/private-contract/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/reuse-imports	local:cases/bpoz301/module-material-alias/reuse-imports/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/alias-chain	local:cases/bpoz301/module-material-alias/alias-chain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/alias-chain/frames	local:cases/bpoz301/module-material-alias/alias-chain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/alias-private-float	local:cases/bpoz301/module-material-alias/alias-private-float/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/alias-private-bytes	local:cases/bpoz301/module-material-alias/alias-private-bytes/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-visible	local:cases/bpoz301/module-material-alias/raw-visible/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-visible/frames	local:cases/bpoz301/module-material-alias/raw-visible/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/raw-missing	local:cases/bpoz301/module-material-alias/raw-missing/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-unknown	local:cases/bpoz301/module-material-alias/raw-unknown/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-guard-validation	local:cases/bpoz301/module-material-alias/raw-guard-validation/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-plain-null	local:cases/bpoz301/module-material-alias/raw-plain-null/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-optional-null	local:cases/bpoz301/module-material-alias/raw-optional-null/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-retain	local:cases/bpoz301/module-material-alias/raw-retain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-retain/frames	local:cases/bpoz301/module-material-alias/raw-retain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-module-material-alias/direct-chain	local:cases/bpoz301/module-material-alias/direct-chain/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-direct-borrow	local:cases/bpoz301/module-material-alias/raw-direct-borrow/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-module-material-alias/raw-direct-borrow/frames	local:cases/bpoz301/module-material-alias/raw-direct-borrow/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz291-source-coverage-text	local:cases/bpoz291/source-coverage.xsh	["--cov","--jobs","1","tests/source-coverage.xsh"]	{}	xsht-test
+local/bpoz291-source-coverage-text-json	local:cases/bpoz291/source-coverage.xsh	["--cov","--cov-json","report.json","--jobs","1","tests/source-coverage.xsh"]	{}	xsht-test
+local/bpoz291-source-coverage-text-one	local:cases/bpoz291/source-coverage.xsh	["--cov","--jobs","1","--exact-id","tests/source-coverage.xsh::test_measured"]	{}	xsht-test
+local/bpoz291-implicit-tail-coverage	local:cases/bpoz291/source-coverage-implicit-tail.xsh	["--cov","--jobs","1","tests/source-coverage-implicit-tail.xsh"]	{}	xsht-test
+local/bpoz291-static-module-coverage	local:cases/bpoz291/module/driver	["test","--cov","--jobs","1","tests/module-coverage.xsh"]	{}	xsht-cli
+local/bpoz291-coverage-edges	local:cases/bpoz291/coverage-edges.xsh	["--cov","--cov-json","report.json","--jobs","1","tests/coverage-edges.xsh"]	{}	xsht-test
+local/bpoz291-source-coverage-text-api-without-cov	local:cases/bpoz291/source-coverage.xsh	["--api","--jobs","1","tests/source-coverage.xsh"]	{}	xsht-test
+local/bpoz291-direct-child-coverage	local:cases/bpoz291/child-run/driver	["test","--cov","--cov-json","report.json","--jobs","1","tests/child-coverage.xsh"]	{}	xsht-cli
+local/bpoz291-direct-child-uninstrumented	local:cases/bpoz291/child-run/driver	["test","--jobs","1","tests/child-coverage.xsh"]	{}	xsht-cli
+local/bpoz291-branch-coverage-both	local:cases/bpoz291/branch-coverage.xsh	["--cov","--cov-json","full.json","--jobs","1","tests/branch-coverage.xsh"]	{}	xsht-test
+local/bpoz291-branch-coverage-one	local:cases/bpoz291/branch-coverage.xsh	["--cov","--cov-json","one.json","--jobs","1","--exact-id","tests/branch-coverage.xsh::test_true"]	{}	xsht-test
+local/bpoz291-branch-coverage-repeat	local:cases/bpoz291/branch-repeat-coverage.xsh	["--cov","--cov-json","repeat.json","--jobs","1","tests/branch-repeat-coverage.xsh"]	{}	xsht-test
+local/bpoz291-profile-unqualified	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-unqualified.json","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-badformat	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","bad-format.json"]	{}	xsht-cli
+local/bpoz291-profile-missing	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","no-such-file.json"]	{}	xsht-cli
+local/bpoz291-profile-negative-threshold	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold=-1"]	{}	xsht-cli
+local/bpoz291-profile-regressed	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold","10","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-clean	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-base.json","--threshold","10","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-large-threshold	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold","130","--json","report.json"]	{}	xsht-cli
+local/bpoz302-compare-reorder	local:cases/bpoz302-compare/reorder/driver	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-infer	local:cases/bpoz302-compare/infer/driver	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-missing	local:cases/bpoz302-compare/missing/driver	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-extra	local:cases/bpoz302-compare/extra/driver	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-visibility	local:cases/bpoz302-compare/visibility/driver	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-format-conflict	local:cases/bpoz302-compare/reorder/driver	["check","--compare-with","original","--candidate-root","candidate","--format","json","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-valid-check	local:cases/bpoz302-command-signature/valid/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-valid-lint	local:cases/bpoz302-command-signature/valid/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-valid-lint-fix	local:cases/bpoz302-command-signature/valid/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-complete-typo-check	local:cases/bpoz302-command-signature/complete-typo/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-complete-typo-lint	local:cases/bpoz302-command-signature/complete-typo/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-complete-typo-lint-fix	local:cases/bpoz302-command-signature/complete-typo/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-partial-check	local:cases/bpoz302-command-signature/partial/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-partial-lint	local:cases/bpoz302-command-signature/partial/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-partial-lint-fix	local:cases/bpoz302-command-signature/partial/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-version-drift-check	local:cases/bpoz302-command-signature/version-drift/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-version-drift-lint	local:cases/bpoz302-command-signature/version-drift/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-version-drift-lint-fix	local:cases/bpoz302-command-signature/version-drift/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-absent-tool-check	local:cases/bpoz302-command-signature/absent-tool/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-absent-tool-lint	local:cases/bpoz302-command-signature/absent-tool/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-absent-tool-lint-fix	local:cases/bpoz302-command-signature/absent-tool/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-no-config-check	local:cases/bpoz302-command-signature/no-config/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-no-config-lint	local:cases/bpoz302-command-signature/no-config/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-no-config-lint-fix	local:cases/bpoz302-command-signature/no-config/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-dynamic-check	local:cases/bpoz302-command-signature/dynamic/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-dynamic-lint	local:cases/bpoz302-command-signature/dynamic/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-dynamic-lint-fix	local:cases/bpoz302-command-signature/dynamic/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-value-flags-check	local:cases/bpoz302-command-signature/value-flags/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-value-flags-lint	local:cases/bpoz302-command-signature/value-flags/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-value-flags-lint-fix	local:cases/bpoz302-command-signature/value-flags/driver	["lint","--fix","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-missing-reviewed-check	local:cases/bpoz302-command-signature/extra-missing-reviewed/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-missing-reviewed-lint	local:cases/bpoz302-command-signature/extra-missing-reviewed/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-bad-complete-check	local:cases/bpoz302-command-signature/extra-bad-complete/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-bad-complete-lint	local:cases/bpoz302-command-signature/extra-bad-complete/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-unknown-key-check	local:cases/bpoz302-command-signature/extra-unknown-key/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-unknown-key-lint	local:cases/bpoz302-command-signature/extra-unknown-key/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-global-key-check	local:cases/bpoz302-command-signature/extra-global-key/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-global-key-lint	local:cases/bpoz302-command-signature/extra-global-key/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-applet-conflict-check	local:cases/bpoz302-command-signature/extra-applet-conflict/driver	["check","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-applet-conflict-lint	local:cases/bpoz302-command-signature/extra-applet-conflict/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-quoted-lint	local:cases/bpoz302-command-signature/extra-quoted/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-raw-quoted-lint	local:cases/bpoz302-command-signature/extra-raw-quoted/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-mixed-argument-lint	local:cases/bpoz302-command-signature/extra-mixed-argument/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-mixed-head-lint	local:cases/bpoz302-command-signature/extra-mixed-head/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-after-positional-cluster-lint	local:cases/bpoz302-command-signature/extra-after-positional-cluster/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-attached-bad-lint	local:cases/bpoz302-command-signature/extra-attached-bad/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-attached-good-lint	local:cases/bpoz302-command-signature/extra-attached-good/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-value-terminator-lint	local:cases/bpoz302-command-signature/extra-value-terminator/driver	["lint","--only","lint.command-signature,lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-default-opt-in-lint	local:cases/bpoz302-command-signature/extra-default-opt-in/driver	["lint","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-default-opt-in-lint-advisory	local:cases/bpoz302-command-signature/extra-default-opt-in/driver	["lint","--only","lint.command-signature-advisory","command.xsh"]	{}	xsht-cli
+local/bpoz302-command-signature-extra-default-opt-in-lint-hard	local:cases/bpoz302-command-signature/extra-default-opt-in/driver	["lint","--only","lint.command-signature","command.xsh"]	{}	xsht-cli
+local/bpoz301-match-arm-separators/block-inline-else	local:cases/bpoz301/match-arm-separators/block-inline-else.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/block-newline-else	local:cases/bpoz301/match-arm-separators/block-newline-else.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/statement-block-inline	local:cases/bpoz301/match-arm-separators/statement-block-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/block-inline-result	local:cases/bpoz301/match-arm-separators/block-inline-result.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/block-newline-result	local:cases/bpoz301/match-arm-separators/block-newline-result.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/block-inline-guard	local:cases/bpoz301/match-arm-separators/block-inline-guard.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/block-statement-result-match	local:cases/bpoz301/match-arm-separators/block-statement-result-match.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-record-comma	local:cases/bpoz301/match-arm-separators/stmt-record-comma.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-if-inline	local:cases/bpoz301/match-arm-separators/stmt-if-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-if-else-arm	local:cases/bpoz301/match-arm-separators/stmt-if-else-arm.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-for-inline	local:cases/bpoz301/match-arm-separators/stmt-for-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-while-inline	local:cases/bpoz301/match-arm-separators/stmt-while-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-match-inline	local:cases/bpoz301/match-arm-separators/stmt-match-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-result-block-inline	local:cases/bpoz301/match-arm-separators/stmt-result-block-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/stmt-empty-block-inline	local:cases/bpoz301/match-arm-separators/stmt-empty-block-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/loop-inline	local:cases/bpoz301/match-arm-separators/loop-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/guard-inline	local:cases/bpoz301/match-arm-separators/guard-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/if-live	local:cases/bpoz301/match-arm-separators/if-live.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/for-live	local:cases/bpoz301/match-arm-separators/for-live.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/while-live	local:cases/bpoz301/match-arm-separators/while-live.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/nested-live	local:cases/bpoz301/match-arm-separators/nested-live.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/expr-block-allowed-separator	local:cases/bpoz301/match-arm-separators/expr-block-allowed-separator.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-match-arm-separators/statement-block-inline/frames	local:cases/bpoz301/match-arm-separators/statement-block-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-match-arm-separators/block-inline-result/frames	local:cases/bpoz301/match-arm-separators/block-inline-result.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-match-arm-separators/guard-inline/frames	local:cases/bpoz301/match-arm-separators/guard-inline.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-match-arm-separators/nested-live/frames	local:cases/bpoz301/match-arm-separators/nested-live.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-verifier-corpus/empty-direct	local:cases/bpoz301/verifier-corpus/empty-direct.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/empty-direct/frames	local:cases/bpoz301/verifier-corpus/empty-direct.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-verifier-corpus/empty-used-only	local:cases/bpoz301/verifier-corpus/empty-used-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/empty-binding-equality	local:cases/bpoz301/verifier-corpus/empty-binding-equality.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/empty-typed-left	local:cases/bpoz301/verifier-corpus/empty-typed-left.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/empty-typed-right	local:cases/bpoz301/verifier-corpus/empty-typed-right.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/empty-material-mismatch	local:cases/bpoz301/verifier-corpus/empty-material-mismatch.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-str	local:cases/bpoz301/verifier-corpus/err-str.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-plain	local:cases/bpoz301/verifier-corpus/err-plain.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-handler	local:cases/bpoz301/verifier-corpus/err-handler.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-handler/frames	local:cases/bpoz301/verifier-corpus/err-handler.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-verifier-corpus/err-null	local:cases/bpoz301/verifier-corpus/err-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-parentheses	local:cases/bpoz301/verifier-corpus/err-parentheses.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-annot	local:cases/bpoz301/verifier-corpus/err-annot.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-positive	local:cases/bpoz301/verifier-corpus/err-positive.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-typed-unit-wrong	local:cases/bpoz301/verifier-corpus/err-typed-unit-wrong.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-side-effects	local:cases/bpoz301/verifier-corpus/err-side-effects.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-side-effects/frames	local:cases/bpoz301/verifier-corpus/err-side-effects.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-verifier-corpus/err-direct-strplain	local:cases/bpoz301/verifier-corpus/err-direct-strplain.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-declared-proc	local:cases/bpoz301/verifier-corpus/err-declared-proc.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-declared-proc/frames	local:cases/bpoz301/verifier-corpus/err-declared-proc.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-verifier-corpus/err-declared-pure	local:cases/bpoz301/verifier-corpus/err-declared-pure.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-stored	local:cases/bpoz301/verifier-corpus/err-stored.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-typed-str-visible	local:cases/bpoz301/verifier-corpus/err-typed-str-visible.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-unit-handler	local:cases/bpoz301/verifier-corpus/err-unit-handler.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/test-empty-binding	local:cases/bpoz301/verifier-corpus/test-empty-binding.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-verifier-corpus/test-empty-splice	local:cases/bpoz301/verifier-corpus/test-empty-splice.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-verifier-corpus/test-empty-splice-no-read	local:cases/bpoz301/verifier-corpus/test-empty-splice-no-read.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-verifier-corpus/test-empty-splice-nested	local:cases/bpoz301/verifier-corpus/test-empty-splice-nested.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-verifier-corpus/test-int-ro	local:cases/bpoz301/verifier-corpus/test-int-ro.xsh	[]	{"XSH_PREPARED_CACHE":"off"}	xsht-check
+local/bpoz301-verifier-corpus/original-two	local:cases/bpoz301/verifier-corpus/original-two.xsh	["--jobs","1","tests/original-two.xsh"]	{"XSH_PREPARED_CACHE":"off"}	xsht-test
+local/bpoz301-verifier-corpus/original-two/frames	local:cases/bpoz301/verifier-corpus/original-two.xsh	["--jobs","1","tests/original-two.xsh"]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}	xsht-test
+local/bpoz301-verifier-corpus/err-family-handler	local:cases/bpoz301/verifier-corpus/err-family-handler.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-family-plain	local:cases/bpoz301/verifier-corpus/err-family-plain.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-list	local:cases/bpoz301/verifier-corpus/err-list.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-nested-result	local:cases/bpoz301/verifier-corpus/err-nested-result.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-bound-fault	local:cases/bpoz301/verifier-corpus/err-bound-fault.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-verifier-corpus/err-explicit-null	local:cases/bpoz301/verifier-corpus/err-explicit-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-splice-name	local:cases/bpoz301/call-aggregate-authority/main-splice-name.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-splice-name/frames	local:cases/bpoz301/call-aggregate-authority/main-splice-name.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/main-splice-call	local:cases/bpoz301/call-aggregate-authority/main-splice-call.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-splice-call/frames	local:cases/bpoz301/call-aggregate-authority/main-splice-call.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/main-splice-inner	local:cases/bpoz301/call-aggregate-authority/main-splice-inner.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-splice-known	local:cases/bpoz301/call-aggregate-authority/main-splice-known.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-splice-known/frames	local:cases/bpoz301/call-aggregate-authority/main-splice-known.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/main-direct-splice	local:cases/bpoz301/call-aggregate-authority/main-direct-splice.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-direct-splice/frames	local:cases/bpoz301/call-aggregate-authority/main-direct-splice.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/ground-invalid	local:cases/bpoz301/call-aggregate-authority/ground-invalid.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/ground-invalid/frames	local:cases/bpoz301/call-aggregate-authority/ground-invalid.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/main-alias-rest-only	local:cases/bpoz301/call-aggregate-authority/main-alias-rest-only.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-alias-rest-only/frames	local:cases/bpoz301/call-aggregate-authority/main-alias-rest-only.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/main-alias-fixed-rest	local:cases/bpoz301/call-aggregate-authority/main-alias-fixed-rest.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-alias-fixed-before-rest	local:cases/bpoz301/call-aggregate-authority/main-alias-fixed-before-rest.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-alias-fixed-before-rest/frames	local:cases/bpoz301/call-aggregate-authority/main-alias-fixed-before-rest.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/main-direct-fixed-rest	local:cases/bpoz301/call-aggregate-authority/main-direct-fixed-rest.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-alias-known-empty	local:cases/bpoz301/call-aggregate-authority/main-alias-known-empty.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-alias-known-two	local:cases/bpoz301/call-aggregate-authority/main-alias-known-two.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-alias-known-two/frames	local:cases/bpoz301/call-aggregate-authority/main-alias-known-two.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/main-alias-known-nested	local:cases/bpoz301/call-aggregate-authority/main-alias-known-nested.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-alias-dynamic-two-hops	local:cases/bpoz301/call-aggregate-authority/main-alias-dynamic-two-hops.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/ordinary-unknown-spread	local:cases/bpoz301/call-aggregate-authority/ordinary-unknown-spread.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/main-direct-cli-source	local:cases/bpoz301/call-aggregate-authority/main-direct-cli-source.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-same-any	local:cases/bpoz301/call-aggregate-authority/record-same-any.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-any-real	local:cases/bpoz301/call-aggregate-authority/record-any-real.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-map-any-real	local:cases/bpoz301/call-aggregate-authority/record-map-any-real.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-any-field-unused	local:cases/bpoz301/call-aggregate-authority/record-any-field-unused.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-any-diff-fields	local:cases/bpoz301/call-aggregate-authority/record-any-diff-fields.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/list-record-same-any	local:cases/bpoz301/call-aggregate-authority/list-record-same-any.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/list-record-any-real	local:cases/bpoz301/call-aggregate-authority/list-record-any-real.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-any-ok	local:cases/bpoz301/call-aggregate-authority/record-any-ok.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-any-ok/frames	local:cases/bpoz301/call-aggregate-authority/record-any-ok.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-call-aggregate-authority/record-nested-same	local:cases/bpoz301/call-aggregate-authority/record-nested-same.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-nested-real	local:cases/bpoz301/call-aggregate-authority/record-nested-real.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-optional-any-real	local:cases/bpoz301/call-aggregate-authority/record-optional-any-real.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-list-optional-any	local:cases/bpoz301/call-aggregate-authority/record-list-optional-any.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-result-any-real	local:cases/bpoz301/call-aggregate-authority/record-result-any-real.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/record-map-any-union-real	local:cases/bpoz301/call-aggregate-authority/record-map-any-union-real.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/qualified-main-unknown	local:cases/bpoz301/call-aggregate-authority/qualified-main-unknown/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/qualified-main-known	local:cases/bpoz301/call-aggregate-authority/qualified-main-known/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/qualified-main-alias	local:cases/bpoz301/call-aggregate-authority/qualified-main-alias/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/qualified-main-rest	local:cases/bpoz301/call-aggregate-authority/qualified-main-rest/caller.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-call-aggregate-authority/ordinary-nested-spread	local:cases/bpoz301/call-aggregate-authority/ordinary-nested-spread.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+# Recovered checked compatibility repairs (#212), exact paired witnesses.
+local/command-question-words	local:cases/command-question-words.xsh	[]
+local/status-equality	local:cases/status-equality.xsh	[]
+local/bpoz212-cli-dash	local:cases/bpoz212/cli-options.xsh	["--max-items=4","--run-n=5"]
+local/bpoz212-cli-underscore	local:cases/bpoz212/cli-options.xsh	["--max_items=4","--run_n=5"]
+local/bpoz212-cli-short	local:cases/bpoz212/cli-options.xsh	["-n4"]
+local/bpoz212-cli-unknown	local:cases/bpoz212/cli-options.xsh	["--run=4"]
+local/bpoz212-cli-help	local:cases/bpoz212/cli-options.xsh	["--help"]
+local/bpoz212-cli-fallback-arg	local:cases/bpoz212/cli-route.xsh	["todo","--nosuch"]
+local/bpoz212-cli-fallback-word	local:cases/bpoz212/cli-route.xsh	["todo"]
+local/bpoz212-cli-subcommand	local:cases/bpoz212/cli-route.xsh	["todo","sync"]
+local/bpoz212-cli-empty	local:cases/bpoz212/cli-route.xsh	[]
+local/bpoz212-cli-subcommand-help	local:cases/bpoz212/cli-route.xsh	["todo","--help"]
+local/bpoz301-copied-nullable-list/original	local:cases/bpoz301/copied-nullable-list/original.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/original/frames	local:cases/bpoz301/copied-nullable-list/original.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-copied-nullable-list/original-empty	local:cases/bpoz301/copied-nullable-list/original-empty.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/original-null	local:cases/bpoz301/copied-nullable-list/original-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/original-null/frames	local:cases/bpoz301/copied-nullable-list/original-null.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-copied-nullable-list/positional-empty	local:cases/bpoz301/copied-nullable-list/positional-empty.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/positional-null	local:cases/bpoz301/copied-nullable-list/positional-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-typed-null	local:cases/bpoz301/copied-nullable-list/named-typed-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-typed-empty	local:cases/bpoz301/copied-nullable-list/named-typed-empty.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-nonempty	local:cases/bpoz301/copied-nullable-list/named-nonempty.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/two-args-flip	local:cases/bpoz301/copied-nullable-list/two-args-flip.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/typed-callee	local:cases/bpoz301/copied-nullable-list/typed-callee.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-unknown	local:cases/bpoz301/copied-nullable-list/named-unknown.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-no-context-null	local:cases/bpoz301/copied-nullable-list/named-no-context-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/nested-null	local:cases/bpoz301/copied-nullable-list/nested-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/nested-null/frames	local:cases/bpoz301/copied-nullable-list/nested-null.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-copied-nullable-list/named-mixed	local:cases/bpoz301/copied-nullable-list/named-mixed.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-mixed/frames	local:cases/bpoz301/copied-nullable-list/named-mixed.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-copied-nullable-list/positional-mixed	local:cases/bpoz301/copied-nullable-list/positional-mixed.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/positional-nested-null	local:cases/bpoz301/copied-nullable-list/positional-nested-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/positional-mixed-typed	local:cases/bpoz301/copied-nullable-list/positional-mixed-typed.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-posmixed-flag	local:cases/bpoz301/copied-nullable-list/named-posmixed-flag.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-optional-default	local:cases/bpoz301/copied-nullable-list/named-optional-default.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-optional-default-positional	local:cases/bpoz301/copied-nullable-list/named-optional-default-positional.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-optional-default-positional/frames	local:cases/bpoz301/copied-nullable-list/named-optional-default-positional.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-copied-nullable-list/named-identity-local	local:cases/bpoz301/copied-nullable-list/named-identity-local.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-double-null	local:cases/bpoz301/copied-nullable-list/named-double-null.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-mixed-int	local:cases/bpoz301/copied-nullable-list/named-mixed-int.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-mixed-bool	local:cases/bpoz301/copied-nullable-list/named-mixed-bool.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-nested-mixed	local:cases/bpoz301/copied-nullable-list/named-nested-mixed.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-nested-mixed/frames	local:cases/bpoz301/copied-nullable-list/named-nested-mixed.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-copied-nullable-list/named-nested-ordinary	local:cases/bpoz301/copied-nullable-list/named-nested-ordinary.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-duplicate	local:cases/bpoz301/copied-nullable-list/named-duplicate.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-mutable-input	local:cases/bpoz301/copied-nullable-list/named-mutable-input.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-mutable-input/frames	local:cases/bpoz301/copied-nullable-list/named-mutable-input.xsh	[]	{"XSH_PREPARED_CACHE":"off","XSH_INTERNAL_TEST_FORCE_FRAMES":"1"}
+local/bpoz301-copied-nullable-list/named-splice-control	local:cases/bpoz301/copied-nullable-list/named-splice-control.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz301-copied-nullable-list/named-wrong-literal-target	local:cases/bpoz301/copied-nullable-list/named-wrong-literal-target.xsh	[]	{"XSH_PREPARED_CACHE":"off"}

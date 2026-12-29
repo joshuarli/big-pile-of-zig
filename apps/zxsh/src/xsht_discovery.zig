@@ -4,6 +4,7 @@ const rootfs = @import("rootfs");
 const walk = @import("walk").xsh;
 const zxsh = @import("zxsh.zig");
 const xsht_reference = @import("xsht_reference.zig");
+const signature_policy = @import("command_signature.zig");
 
 const config_name = "xsht-config.ini";
 
@@ -29,6 +30,7 @@ pub const KeyedRules = struct {
     tempdir_scope: bool = false,
     line_width: usize = 120,
     test_file: bool = false,
+    command_signatures: []const signature_policy.Signature = &.{},
 };
 pub const Purpose = enum { scripts, formatting };
 
@@ -38,6 +40,7 @@ pub const Discovery = struct {
     err: *std.Io.Writer,
     cwd: []const u8,
     configs: std.StringHashMapUnmanaged(?ini.Document) = .empty,
+    signature_configs: std.StringHashMapUnmanaged([]const signature_policy.Signature) = .empty,
     graph: ?zxsh.loader.Graph = null,
 
     pub fn init(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer) !Discovery {
@@ -76,8 +79,73 @@ pub const Discovery = struct {
                 return error.DiscoveryFailed;
             },
         };
+        const signatures = try self.parseCommandSignatures(doc);
+        if (signatures.len != 0) try self.signature_configs.put(self.arena, directory, signatures);
         try self.configs.put(self.arena, directory, doc);
         return doc;
+    }
+
+    /// Parse the external-command signature grammar with the existing INI
+    /// decoder. Both check and lint must refuse malformed signature tables,
+    /// not silently treat them as an absence of configured rules.
+    fn parseCommandSignatures(self: *Discovery, doc: ini.Document) ![]const signature_policy.Signature {
+        const prefix = "command-signature.";
+        var names: std.ArrayList([]const u8) = .empty;
+        for (doc.globals.keys()) |name| if (std.mem.startsWith(u8, name, prefix)) try names.append(self.arena, name);
+        for (doc.sections.keys()) |name| if (std.mem.startsWith(u8, name, prefix)) try names.append(self.arena, name);
+        std.mem.sort([]const u8, names.items, {}, struct {
+            fn before(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.lessThan(u8, a, b);
+            }
+        }.before);
+        var signatures: std.ArrayList(signature_policy.Signature) = .empty;
+        for (names.items) |section_name| {
+            const section = doc.section(section_name) orelse {
+                try self.err.print("xsht: xsht-config.ini [{s}] must be a section\n", .{section_name});
+                return error.DiscoveryFailed;
+            };
+            const fields = try self.arena.alloc(signature_policy.Field, section.fields.count());
+            for (section.fields.keys(), section.fields.values(), fields) |name, value, *field|
+                field.* = .{ .name = name, .value = iniText(value) };
+            switch (signature_policy.decode(section_name[prefix.len..], fields)) {
+                .signature => |signature| try signatures.append(self.arena, signature),
+                .problem => |problem| {
+                    switch (problem) {
+                        .missing => |key| try self.err.print("xsht: xsht-config.ini [{s}] requires '{s}'\n", .{ section_name, key }),
+                        .invalid_complete => try self.err.print("xsht: xsht-config.ini [{s}] 'complete' must be true or false\n", .{section_name}),
+                        .unknown_key => |key| try self.err.print("xsht: invalid xsht-config.ini [{s}] key '{s}'\n", .{ section_name, key }),
+                        .applet_conflict => try self.err.print("xsht: xsht-config.ini [{s}] 'applet' replaces 'flags' and 'value-flags'\n", .{section_name}),
+                    }
+                    return error.DiscoveryFailed;
+                },
+            }
+        }
+        return signatures.items;
+    }
+
+    /// Explicit file checks need the same signature validation as discovery
+    /// through a directory. Loading this config is also cached for lint.
+    pub fn validateCommandSignatureConfig(self: *Discovery, path: []const u8) !void {
+        const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        _ = try self.configForAbsolute(absolute);
+    }
+
+    fn commandSignatures(self: *Discovery, path: []const u8, only: []const []const u8) ![]const signature_policy.Signature {
+        const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        const located = (try self.configForAbsolute(absolute)) orelse return &.{};
+        const signatures = self.signature_configs.get(located.dir) orelse return &.{};
+        for (signatures) |signature| {
+            const selected = only.len == 0 or for (only) |rule| {
+                if (std.mem.eql(u8, rule, signature.code())) break true;
+            } else false;
+            if (selected and signature.shape == .applet) {
+                // This flag-only tranche cannot judge a checked applet's
+                // argument-shape contract. Do not imply that it passed.
+                try self.err.print("xsht: [command-signature.{s}] applet: zxsh.unsupported: checked applet command signatures are not yet supported\n", .{signature.name});
+                return error.DiscoveryFailed;
+            }
+        }
+        return signatures;
     }
 
     fn display(self: Discovery, path: []const u8) []const u8 {
@@ -363,6 +431,8 @@ pub const Discovery = struct {
             (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-returns", false));
         rules.line_width = try self.lineWidth(path);
         rules.test_file = (try self.exportOptions(path)).test_file;
+        if (only.len == 0 or selected(only, "lint.command-signature") or selected(only, "lint.command-signature-advisory"))
+            rules.command_signatures = try self.commandSignatures(path, only);
         return rules;
     }
 
