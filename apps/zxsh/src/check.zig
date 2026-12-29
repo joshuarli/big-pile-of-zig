@@ -1495,6 +1495,9 @@ const Binding = struct {
     exported: bool = false,
     unproduced_pipeline_list: bool = false,
     nonempty_list: bool = false,
+    /// An immutable local whose initializer has a proven empty iteration value.
+    /// Store the proof when its names are resolved, never re-resolve an alias.
+    empty_iteration: bool = false,
     nonempty_from_mutable: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
@@ -1858,6 +1861,7 @@ const Checker = struct {
     /// program that declares a constant.
     variant_defaults: std.ArrayList(*const ast.Expr) = .empty,
     unknown_expressions: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    loop_iteration_proofs: LoopIterationProofs = .empty,
     source: Source,
     diags: *diag.List,
     facts: Facts,
@@ -8698,7 +8702,8 @@ const Checker = struct {
             defer self.ctx.uninterrupted_for_depth = previous_depth;
             try self.checkListedStmt(stmt, if (!last) .command else if (declared_unit) .unit_tail else .tail);
             const returns_on_first_item = if (iteration) |loop|
-                self.ctx.uninterrupted_for_depth != null and self.nonemptyIteration(loop.iterable) and
+                self.ctx.uninterrupted_for_depth != null and
+                    (self.nonemptyIteration(loop.iterable) or (self.loop_iteration_proofs.get(stmt) orelse LoopIterationProof{}).first_item) and
                     divergesWithTargets(loop.body, .{ .loop = false })
             else
                 false;
@@ -9330,7 +9335,7 @@ const Checker = struct {
                 self.ctx.value_loop = null;
                 defer self.ctx.value_loop = saved_loop;
                 try self.checkBlockAssuming(w.body, w.cond, true, .other);
-                if (w.unconditional and !loopMayExit(w.body, false)) {
+                if (w.unconditional and !loopMayExit(w.body, false, &self.loop_iteration_proofs)) {
                     const message = "`loop` has no `break` — will run forever";
                     try self.err("check.loop-no-break", message, stmt.span, message);
                 }
@@ -9351,6 +9356,16 @@ const Checker = struct {
                     _ = try self.checkExpr(f.iterable);
                     break :blk inferred;
                 } else try self.forItemType(stmt, null, f.iterable);
+                // Resolve the iteration source before its own loop binding can
+                // shadow a name. Retain no stale proof on a subsequent check.
+                const reach = if (item == .poison or f.pipeline or f.comprehension != null)
+                    LoopIterationProof{}
+                else
+                    self.checkedIterationProof(stmt, f.iterable);
+                if (reach.cardinality != .unknown or reach.first_item)
+                    try self.loop_iteration_proofs.put(self.arena, stmt, reach)
+                else
+                    _ = self.loop_iteration_proofs.remove(stmt);
                 if (self.script_lists.pass == .report and self.ctx.func == null and self.holdsUntypedList(item)) try self.fixScriptLists(item);
                 try self.pushScope();
                 defer self.popScope();
@@ -10075,6 +10090,8 @@ const Checker = struct {
         if (ty == .null and (l.mutable or l.fields != null)) try self.unsupported(l.value.span, "a binding whose only value is `null`");
         if (l.name) |name| {
             const nonempty_list = !l.mutable and self.isList(ty) and self.knownNonemptyList(l.value);
+            const empty_iteration = !l.mutable and (ty == .str or ty == .bytes or self.isList(ty)) and
+                !self.facts.table.isOpen(ty) and self.checkedLoopCardinality(l.value) == .empty;
             var proofs: std.ArrayList(Narrowing) = .empty;
             var false_proofs: std.ArrayList(Narrowing) = .empty;
             if (!l.mutable and ty == .bool) {
@@ -10134,6 +10151,7 @@ const Checker = struct {
             binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
             binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
             binding.nonempty_list = nonempty_list;
+            binding.empty_iteration = ref == .local and empty_iteration;
             if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
                 if (self.lookup(unparen(l.value).kind.name)) |source| binding.nonempty_from_mutable = source.mutable or source.nonempty_from_mutable;
             }
@@ -18353,6 +18371,58 @@ const Checker = struct {
             },
             else => false,
         };
+    }
+
+    /// Only carry emptiness through immutable local values. A name known to
+    /// be nonempty is not a checked product proof for first-item lowering.
+    fn checkedLoopCardinality(self: *Checker, value: *const ast.Expr) LoopCardinality {
+        const expression = unparen(value);
+        return switch (expression.kind) {
+            .name => |name| blk: {
+                const binding = self.lookup(name) orelse break :blk .unknown;
+                break :blk if (!binding.mutable and binding.ref == .local and binding.empty_iteration) .empty else .unknown;
+            },
+            .list => |items| blk: {
+                var unknown = false;
+                for (items) |item| {
+                    const element = unparen(item);
+                    if (element.kind != .spread) break :blk .nonempty;
+                    switch (self.checkedLoopCardinality(element.kind.spread)) {
+                        .nonempty => break :blk .nonempty,
+                        .unknown => unknown = true,
+                        .empty => {},
+                    }
+                }
+                break :blk if (unknown) .unknown else .empty;
+            },
+            else => loopCardinality(expression),
+        };
+    }
+
+    fn checkedIterationProof(self: *Checker, stmt: *const ast.Stmt, iterable: *const ast.Expr) LoopIterationProof {
+        const expression = unparen(iterable);
+        if (expression.kind == .call and self.builtinRange(expression.kind.call.callee)) {
+            if (self.facts.for_ranges.get(stmt)) |range| {
+                // Checked builtin identity and exact literal bounds only.
+                // Do not fold names/computed bounds or assume ascending order.
+                const start: i64 = if (range.start) |bound| (ast.integerLiteral(bound) orelse return .{}) else 0;
+                const end = ast.integerLiteral(range.end) orelse return .{};
+                if (start == end) return .{ .cardinality = .empty, .literal_empty_range = true };
+                // The bounds check may still fail; that ends the function, not
+                // a successful empty iteration. Keep ordinary range reach
+                // conservative except for the provably empty equal bounds.
+                return .{ .first_item = true };
+            }
+        }
+        // Existing syntax-only proofs need no extra map entry. Add only the
+        // immutable-local empty case and a literal first-item admission.
+        const cardinality = self.checkedLoopCardinality(expression);
+        const new_empty = cardinality == .empty and loopCardinality(expression) == .unknown;
+        const literal_first_item = switch (expression.kind) {
+            .string, .bytes => |literal| literal.len != 0,
+            else => false,
+        };
+        return .{ .cardinality = if (new_empty) .empty else .unknown, .first_item = literal_first_item };
     }
 
     fn knownNonemptyList(self: *Checker, expression: *const ast.Expr) bool {
@@ -35341,7 +35411,7 @@ const LoopReach = struct {
         };
     }
 
-    fn ofBlock(block: *const ast.Block) LoopReach {
+    fn ofBlock(block: *const ast.Block, proofs: ?*const LoopIterationProofs) LoopReach {
         var flow = normal;
         var deferred_propagation = false;
         for (block.stmts) |stmt| {
@@ -35349,8 +35419,8 @@ const LoopReach = struct {
             if (stmt.kind == .deferred) {
                 // Deferred actions cannot transfer loop control or return.
                 // The checker independently validates their bodies.
-                if (!stmt.kind.deferred.on_error) deferred_propagation = deferred_propagation or ofBlock(stmt.kind.deferred.body).propagates;
-            } else flow = flow.then(ofStmt(stmt));
+                if (!stmt.kind.deferred.on_error) deferred_propagation = deferred_propagation or ofBlock(stmt.kind.deferred.body, proofs).propagates;
+            } else flow = flow.then(ofStmt(stmt, proofs));
         }
         if (deferred_propagation and (flow.completes or flow.breaks_target or flow.continues_target or flow.exits or flow.propagates)) {
             flow.propagates = true;
@@ -35358,30 +35428,30 @@ const LoopReach = struct {
         return flow;
     }
 
-    fn branch(cond: *const ast.Expr, yes: LoopReach, no: LoopReach) LoopReach {
+    fn branch(cond: *const ast.Expr, yes: LoopReach, no: LoopReach, proofs: ?*const LoopIterationProofs) LoopReach {
         const paths = if (loopLiteralBool(cond)) |known| if (known) yes else no else yes.either(no);
-        return ofExpr(cond).then(paths);
+        return ofExpr(cond, proofs).then(paths);
     }
 
-    fn ofStmt(stmt: *const ast.Stmt) LoopReach {
+    fn ofStmt(stmt: *const ast.Stmt, proofs: ?*const LoopIterationProofs) LoopReach {
         return switch (stmt.kind) {
-            .let => |binding| ofExpr(binding.value),
-            .expr => |value| ofExpr(value),
-            .@"return" => |value| (if (value) |expr| ofExpr(expr) else normal).then(.{ .exits = true }),
-            .exit => |value| ofExpr(value).then(.{ .exits = true }),
-            .@"fail" => |value| ofExpr(value).then(.{ .propagates = true }),
+            .let => |binding| ofExpr(binding.value, proofs),
+            .expr => |value| ofExpr(value, proofs),
+            .@"return" => |value| (if (value) |expr| ofExpr(expr, proofs) else normal).then(.{ .exits = true }),
+            .exit => |value| ofExpr(value, proofs).then(.{ .exits = true }),
+            .@"fail" => |value| ofExpr(value, proofs).then(.{ .propagates = true }),
             .@"break" => .{ .breaks_target = true },
-            .break_value => |value| ofExpr(value).then(.{ .breaks_target = true }),
+            .break_value => |value| ofExpr(value, proofs).then(.{ .breaks_target = true }),
             .@"continue" => .{ .continues_target = true },
-            .result_match => |m| ofExpr(m.value).then(ofStmt(m.success).either(ofStmt(m.failure))),
-            .@"if" => |choice| branch(choice.cond, ofBlock(choice.then), if (choice.otherwise) |other| switch (other) {
-                .block => |block| ofBlock(block),
-                .@"if" => |nested| ofStmt(nested),
-            } else normal),
+            .result_match => |m| ofExpr(m.value, proofs).then(ofStmt(m.success, proofs).either(ofStmt(m.failure, proofs))),
+            .@"if" => |choice| branch(choice.cond, ofBlock(choice.then, proofs), if (choice.otherwise) |other| switch (other) {
+                .block => |block| ofBlock(block, proofs),
+                .@"if" => |nested| ofStmt(nested, proofs),
+            } else normal, proofs),
             .@"while" => |loop| blk: {
-                const condition = ofExpr(loop.cond);
+                const condition = ofExpr(loop.cond, proofs);
                 const known = loopLiteralBool(loop.cond);
-                const body: LoopReach = if (known == false) .{} else ofBlock(loop.body);
+                const body: LoopReach = if (known == false) .{} else ofBlock(loop.body, proofs);
                 break :blk .{
                     .breaks_target = condition.breaks_target,
                     .continues_target = condition.continues_target,
@@ -35392,9 +35462,10 @@ const LoopReach = struct {
             },
             .@"for" => |loop| blk: {
                 if (loop.pipeline or loop.comprehension != null) break :blk opaque_flow;
-                const source = ofExpr(loop.iterable);
-                const cardinality = loopCardinality(loop.iterable);
-                const body: LoopReach = if (cardinality == .empty) .{} else ofBlock(loop.body);
+                const checked = if (proofs) |known| known.get(stmt) orelse LoopIterationProof{} else LoopIterationProof{};
+                const source = if (checked.literal_empty_range) normal else ofExpr(loop.iterable, proofs);
+                const cardinality = if (checked.cardinality != .unknown) checked.cardinality else loopCardinality(loop.iterable);
+                const body: LoopReach = if (cardinality == .empty) .{} else ofBlock(loop.body, proofs);
                 break :blk .{
                     .breaks_target = source.breaks_target,
                     .continues_target = source.continues_target,
@@ -35405,51 +35476,51 @@ const LoopReach = struct {
                     .completes = source.completes and (cardinality != .nonempty or body.completes or body.breaks_target or body.continues_target),
                 };
             },
-            .deferred => |deferred| .{ .completes = true, .propagates = !deferred.on_error and ofBlock(deferred.body).propagates },
+            .deferred => |deferred| .{ .completes = true, .propagates = !deferred.on_error and ofBlock(deferred.body, proofs).propagates },
             else => opaque_flow,
         };
     }
 
-    fn ofExpr(value: *const ast.Expr) LoopReach {
+    fn ofExpr(value: *const ast.Expr, proofs: ?*const LoopIterationProofs) LoopReach {
         const expression = unparen(value);
         return switch (expression.kind) {
             .name, .int, .uint, .boolean, .float, .null, .string, .bytes, .duration => normal,
-            .block => |block| ofBlock(block),
+            .block => |block| ofBlock(block, proofs),
             .recovery => |block| blk: {
-                var flow = ofBlock(block);
+                var flow = ofBlock(block, proofs);
                 flow.completes = flow.completes or flow.propagates;
                 flow.propagates = false;
                 break :blk flow;
             },
             .@"try" => |operand| blk: {
-                var flow = ofExpr(operand);
+                var flow = ofExpr(operand, proofs);
                 flow.propagates = flow.propagates or flow.completes;
                 break :blk flow;
             },
-            .unary => |unary| if (unary.op == .not) ofExpr(unary.operand) else if (ast.integerLiteral(expression) != null) normal else opaque_flow,
+            .unary => |unary| if (unary.op == .not) ofExpr(unary.operand, proofs) else if (ast.integerLiteral(expression) != null) normal else opaque_flow,
             .binary => |binary| blk: {
                 if (binary.op != .@"and" and binary.op != .@"or") break :blk opaque_flow;
-                const left = ofExpr(binary.lhs);
+                const left = ofExpr(binary.lhs, proofs);
                 const known = loopLiteralBool(binary.lhs);
                 if (known) |literal| {
                     const short = if (binary.op == .@"and") !literal else literal;
-                    break :blk if (short) left else left.then(ofExpr(binary.rhs));
+                    break :blk if (short) left else left.then(ofExpr(binary.rhs, proofs));
                 }
-                break :blk left.then(normal.either(ofExpr(binary.rhs)));
+                break :blk left.then(normal.either(ofExpr(binary.rhs, proofs)));
             },
-            .if_expr => |choice| branch(choice.cond, ofBlock(choice.then), ofBlock(choice.otherwise)),
+            .if_expr => |choice| branch(choice.cond, ofBlock(choice.then, proofs), ofBlock(choice.otherwise, proofs), proofs),
             .list => |items| blk: {
                 var flow = normal;
                 for (items) |item| {
                     if (!flow.completes) break;
-                    flow = flow.then(ofExpr(item));
+                    flow = flow.then(ofExpr(item, proofs));
                 }
                 break :blk flow;
             },
-            .spread => |operand| ofExpr(operand),
+            .spread => |operand| ofExpr(operand, proofs),
             .scalar_match => |m| blk: {
                 if (m.pattern_condition or m.pattern_test) break :blk opaque_flow;
-                const subject = ofExpr(m.subject);
+                const subject = ofExpr(m.subject, proofs);
                 if (!subject.completes) break :blk subject;
                 var remaining = normal;
                 var outcomes: LoopReach = .{};
@@ -35457,10 +35528,10 @@ const LoopReach = struct {
                     if (!remaining.completes) break;
                     const matches = loopArmMatches(m.subject, arm);
                     if (matches == false) continue;
-                    const guard = if (arm.guard) |condition| ofExpr(condition) else normal;
+                    const guard = if (arm.guard) |condition| ofExpr(condition, proofs) else normal;
                     const truth: ?bool = if (arm.guard) |condition| loopLiteralBool(condition) else true;
                     const evaluated = remaining.then(guard);
-                    if (truth != false) outcomes = outcomes.either(evaluated.then(ofExpr(arm.value)));
+                    if (truth != false) outcomes = outcomes.either(evaluated.then(ofExpr(arm.value, proofs)));
                     // Failure to match bypasses the guard; a matching arm with
                     // a false guard continues after evaluating that guard.
                     const fallthrough: LoopReach = if (truth != true) evaluated else .{
@@ -35523,6 +35594,12 @@ fn loopArmMatches(subject: *const ast.Expr, arm: ast.ScalarMatchArm) ?bool {
 }
 
 const LoopCardinality = enum { empty, nonempty, unknown };
+const LoopIterationProof = struct {
+    cardinality: LoopCardinality = .unknown,
+    literal_empty_range: bool = false,
+    first_item: bool = false,
+};
+const LoopIterationProofs = std.AutoHashMapUnmanaged(*const ast.Stmt, LoopIterationProof);
 
 fn loopCardinality(value: *const ast.Expr) LoopCardinality {
     return switch (unparen(value).kind) {
@@ -35544,8 +35621,8 @@ fn loopCardinality(value: *const ast.Expr) LoopCardinality {
     };
 }
 
-fn loopMayExit(body: *const ast.Block, captured: bool) bool {
-    const flow = LoopReach.ofBlock(body);
+fn loopMayExit(body: *const ast.Block, captured: bool, proofs: *const LoopIterationProofs) bool {
+    const flow = LoopReach.ofBlock(body, proofs);
     return flow.breaks_target or flow.exits or (!captured and flow.propagates);
 }
 
@@ -35567,7 +35644,7 @@ fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool
         .@"return", .@"fail" => targets.callable,
         .exit => true,
         .@"while" => |loop| loop.neverFallsThrough() or
-            (loopLiteralBool(loop.cond) == true and !LoopReach.ofBlock(loop.body).breaks_target),
+            (loopLiteralBool(loop.cond) == true and !LoopReach.ofBlock(loop.body, null).breaks_target),
         .let => |binding| withExpressionDivergesWithTargets(binding.value, targets),
         .expr => |e| switch (e.kind) {
             .scope, .@"try" => withExpressionDivergesWithTargets(e, targets),

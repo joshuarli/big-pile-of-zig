@@ -33917,3 +33917,110 @@ test "a unit branch completes a result constructor and a relayed stream keeps it
         try testing.expectEqualStrings(program[1], ran.stdout);
     }
 }
+
+test "checked empty iteration reachability and literal first-item admission" {
+    const cases = [_]struct {
+        source: []const u8,
+        expected: ?[]const u8,
+    }{
+        .{ .source = "const xs = \"\"\npure f() -> Int { loop { for _ in xs { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { loop { for _ in range(1, 0) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; let ys = xs; loop { for _ in ys { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs = \"\"; let ys = xs; loop { for _ in ys { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs = b\"\"; loop { for _ in xs { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f(flag: Bool) -> Int { let xs = if flag { \"\" } else { \"\" }; loop { for _ in xs { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; loop { for _ in xs { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(9223372036854775807, 9223372036854775807) { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "let xs = \"\"\npure f() -> Int { loop { for _ in xs { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { let xs = \"\"; let ys = xs; loop { let xs = \"x\"; for _ in ys { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs = \"x\"; loop { let xs = \"\"; for _ in xs { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs = \"\"; loop { let xs = \"x\"; for _ in xs { return 1 } } }\n", .expected = null },
+        .{ .source = "pure never_returns() -> Int { let text = \"\"; loop { for _ in text { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { let xs = \"\"; loop { for _ in xs { return 1 }; break }; 2 }\n", .expected = null },
+        .{ .source = "pure f() -> Int { let xs: List[Int] = []; let ys: List[Int] = [@xs]; loop { for _ in ys { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(1) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { var xs = \"\"; let ys = xs; xs = \"x\"; loop { for _ in ys { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { var xs = \"\"; loop { for _ in xs { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { var xs = \"\"; xs = \"x\"; loop { for _ in xs { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { loop { for _ in range(-1, -1) { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(-1) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { for _ in b\"\" { return 1 } }\n", .expected = "check.missing-return" },
+        .{ .source = "pure choose() -> Int { for _ in \"x\" { return 1 } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { for _ in \"x\" { break; return 1 } }\n", .expected = "check.missing-return" },
+        .{ .source = "pure f() -> Int { for _ in b\"x\" { return 1 } }\n", .expected = null },
+        .{ .source = "pure f(ok: Bool) -> Int { for _ in \"x\" { if ok { return 1 } } }\n", .expected = "check.missing-return" },
+        .{ .source = "pure f() -> Int { for _ in \"x\" { continue; return 1 } }\n", .expected = "check.missing-return" },
+        .{ .source = "pure f() -> Int { for _ in range(1, 0) { return 1 } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { for _ in range(-1, -1) { return 1 } }\n", .expected = "check.missing-return" },
+        .{ .source = "pure f() -> Int { for _ in range(9000000000000000000) { return 1 } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { for _ in range(1) { return 1 } }\n", .expected = null },
+        .{ .source = "pure f(n: Int) -> Int { for _ in range(n) { return 1 } }\n", .expected = "check.missing-return" },
+        .{ .source = "pure f() -> Int { for _ in range(0) { return 1 } }\n", .expected = "check.missing-return" },
+        .{ .source = "pure f() -> Str { for x in \"é\" { return x } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { loop { for _ in range({ return 7; 0 }) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { loop { for _ in range(9000000000000000000) { let _ = 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { loop { for _ in range(1) { let _ = 1 } } }\n", .expected = null },
+        .{ .source = "pure count() -> Int { 0 }\npure f() -> Int { loop { for _ in range(count()) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { loop { for _ in range(0) { break } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure range(n: Int) -> List[Int] { [n] }\npure f() -> Int { loop { for _ in range(0) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f(xs: Str) -> Int { loop { for _ in xs { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f(n: Int) -> Int { loop { for _ in range(n) { let _ = 1 } } }\n", .expected = null },
+        .{ .source = "pure f(n: Int) -> Int { loop { for _ in range(n) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { let n = 0; let m = n; loop { for _ in range(m) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { let n = 0; loop { for _ in range(n) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure f() -> Int { loop { for _ in range(0 + 0) { return 1 } } }\n", .expected = null },
+        .{ .source = "pure never_returns() -> Int { loop { for _ in range(0) { return 1 } } }\n", .expected = "check.loop-no-break" },
+        .{ .source = "pure f() -> Int { loop { for _ in range(4, 4) { return 1 } } }\n", .expected = "check.loop-no-break" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "t.xsh", case.source, .check);
+        if (case.expected) |code| {
+            try testing.expect(result == .rejected);
+            try testing.expect(result.rejected.diagnostics.len != 0);
+            try testing.expectEqualStrings(code, result.rejected.diagnostics[0].code);
+        } else {
+            if (result == .rejected) for (result.rejected.diagnostics) |finding| {
+                std.debug.print("unexpected diagnostic {s}: {s}\n", .{ finding.code, finding.message });
+            };
+            try testing.expect(result == .program);
+        }
+    }
+}
+
+test "literal first-item return preserves actual initial values" {
+    const cases = [_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source = "pure f() -> Int { for x in b\"x\" { return x } }\nprint f()\n", .stdout = "120\n" },
+        .{ .source = "pure f() -> Int { for x in range(1, 0) { return x } }\nprint f()\n", .stdout = "1\n" },
+        .{ .source = "pure f() -> Int { for x in range(-1, -2) { return x } }\nprint f()\n", .stdout = "-1\n" },
+        .{ .source = "pure f() -> Int { for x in range(-1) { return x } }\nprint f()\n", .stdout = "0\n" },
+        .{ .source = "pure f() -> Str { for x in \"é\" { return x } }\nprint f()\n", .stdout = "é\n" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+    }
+}
+
+fn prepareIterationProofUnderAllocator(gpa: std.mem.Allocator, source: []const u8, rejects: bool) !void {
+    var state: std.heap.ArenaAllocator = .init(gpa);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "t.xsh", source, .check);
+    if (rejects) try testing.expect(result == .rejected) else try testing.expect(result == .program);
+}
+
+test "checked iteration proof allocation failure leaves no arena allocation" {
+    try testing.checkAllAllocationFailures(testing.allocator, prepareIterationProofUnderAllocator, .{
+        "pure f() -> Int { let xs = \"\"; loop { for _ in xs { return 1 } } }\n",
+        true,
+    });
+    try testing.checkAllAllocationFailures(testing.allocator, prepareIterationProofUnderAllocator, .{
+        "pure f() -> Int { for x in range(1, 0) { return x } }\n",
+        false,
+    });
+}

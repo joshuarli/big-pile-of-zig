@@ -1,0 +1,1464 @@
+{
+  "schema": 1,
+  "base": "a6b4388daae7dfbbd68d01954a335761041780db",
+  "base_tree": "3a21224e7c8a27647ef7d3e92b3ac0a94bc7dd51",
+  "base_checker_blob": "d53a043dcb0634ee27ece784db57a63d8fe1e942",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "base_product_artifact": 18170566581,
+  "base_product_zip_sha256": "915d18e926a8c644e1e6272d917ff4f236a58402ee55462145c99661e1b6e9c0",
+  "base_zxsht_sha256": "b6fbbdb0ef91071a08a6a097faf3ec363a785f24fa937f8cfb09ef641f615930",
+  "prior_104_receipt": "a833dde1266c0ff41aadb8cd4a050ddf8b82a4f1 docs/evidence/zxsh-coherent-checker-focus-a6b4388d.{json,zip}",
+  "prior_104_zip_sha256": "13d6fe445ff8e0f75bc22fca44aed8db466c28df8e68c9bc72f122b909238ab7",
+  "normalization": "xsht timing footer excluded; original stdout/stderr SHA and remaining diagnostics preserved; source filenames used relative to disposable fixture workspace.",
+  "check_only_controls": [
+    {
+      "id": "const-empty-binding",
+      "source": "const xs = \"\"\npure f() -> Int { loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "71cf77335a4a48ce995e637dd8dd6c5dc2a07e51fc53bf4e17860529bf17b04c",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "descending-range",
+      "source": "pure f() -> Int { loop { for _ in range(1, 0) { return 1 } } }\n",
+      "source_sha256": "2eeb451b7e5ec4693e61ca40a88b9abe681338b675bb6180a56dd483fe3c8cb0",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "3dadf6fa0c01ee13b091c797027dda56ff5e687937e91c1ef6a0c442ac123605"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "empty-alias-local-list",
+      "source": "pure f() -> Int { let xs: List[Int] = []; let ys = xs; loop { for _ in ys { return 1 } } }\n",
+      "source_sha256": "74398f48e1726ddb16cdb624106d3e6db799dd93236eda605843fade3fffd136",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  empty-alias-local-list.xsh:1:56\n  pure f() -> Int { let xs: List[Int] = []; let ys = xs; loop { for _ in ys { return 1 } } }\n                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "cbae046c16afc2d48ea1f5b27d22359acda646a2cc72d525c546de796e70e6e2"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "empty-alias",
+      "source": "pure f() -> Int { let xs = \"\"; let ys = xs; loop { for _ in ys { return 1 } } }\n",
+      "source_sha256": "ad275d787f54f8760dbed75834db6f8cf7fc8236dc927c75d9cb294ba29f9442",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  empty-alias.xsh:1:45\n  pure f() -> Int { let xs = \"\"; let ys = xs; loop { for _ in ys { return 1 } } }\n                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "b9c6e0c9ca849731f954d2ea1762c880e7994d17bd3ab5c23cba2f47eab0e43d"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "empty-bytes-binding",
+      "source": "pure f() -> Int { let xs = b\"\"; loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "7bfefe701c60a540f8547473b91e2852fb749f66bcf9256dc2f26329c0e514c9",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  empty-bytes-binding.xsh:1:33\n  pure f() -> Int { let xs = b\"\"; loop { for _ in xs { return 1 } } }\n                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "e3468cb688370b7c59e8b31b9733948e63fba6a37b28459fcf7d1eecf7193040"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "empty-if-binding",
+      "source": "pure f(flag: Bool) -> Int { let xs = if flag { \"\" } else { \"\" }; loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "be6349e4d38c02bc38857116c94d76b45847b50ab9d6d3201d16fb1ff4eecb0c",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "empty-list-binding",
+      "source": "pure f() -> Int { let xs: List[Int] = []; loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "736c618d32c2ace139bf6e0a2fe95f9c7ded28f5c0fbce207179844f48cc61b8",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  empty-list-binding.xsh:1:43\n  pure f() -> Int { let xs: List[Int] = []; loop { for _ in xs { return 1 } } }\n                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "d56b8bfd1e4b563186497b71bd1fe66b52aaba4cce65230f8ef3487682d17aa1"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "equal-max-range",
+      "source": "pure f() -> Int { loop { for _ in range(9223372036854775807, 9223372036854775807) { return 1 } } }\n",
+      "source_sha256": "363f7db257d1b023d6dc9bf36d66dab5d9625d2700c3af9ed1f82f1bce25c97d",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  equal-max-range.xsh:1:19\n  pure f() -> Int { loop { for _ in range(9223372036854775807, 9223372036854775807) { return 1 } } }\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "3fe2a4c604455766a8425daa77169a69016b15770c9cb7ab6ddaea86bd567c51"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "equal-min-range",
+      "source": "pure f() -> Int { loop { for _ in range(-9223372036854775808, -9223372036854775808) { return 1 } } }\n",
+      "source_sha256": "9cd29bf2bc34e298ebbf7a8dc67a660360730c8f09d8a92f5fdd72f16c155ac8",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.int-literal",
+            "check.int-literal"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.int-literal]: integer literal is outside the 64-bit signed range\n  equal-min-range.xsh:1:42\n  pure f() -> Int { loop { for _ in range(-9223372036854775808, -9223372036854775808) { return 1 } } }\n                                           ^^^^^^^^^^^^^^^^^^^ integer literal is outside the 64-bit signed range\n\nerr[check.int-literal]: integer literal is outside the 64-bit signed range\n  equal-min-range.xsh:1:64\n  pure f() -> Int { loop { for _ in range(-9223372036854775808, -9223372036854775808) { return 1 } } }\n                                                                 ^^^^^^^^^^^^^^^^^^^ integer literal is outside the 64-bit signed range\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "fc5fd969811d8b46b05e63965b721aa69d4f91d596d9bc405a109629b0d5793a"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "zxsh.unsupported"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[zxsh.unsupported]: this integer literal is not supported by zxsh yet\n  equal-min-range.xsh:1:42\n  pure f() -> Int { loop { for _ in range(-9223372036854775808, -9223372036854775808) { return 1 } } }\n                                           ^^^^^^^^^^^^^^^^^^^ unsupported\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "55b2172fb51a35392cbbc2600d9b633bd04915d5577593ed496cbecb39ccc0a9"
+        }
+      },
+      "disposition": "held unrelated; preserve a6b status"
+    },
+    {
+      "id": "global-empty-binding",
+      "source": "let xs = \"\"\npure f() -> Int { loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "7b841fed5a3850a86f7486eaa29f017bd37210b2471d76e3cb80e987330180f2",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "inner-shadow-alias",
+      "source": "pure f() -> Int { let xs = \"\"; let ys = xs; loop { let xs = \"x\"; for _ in ys { return 1 } } }\n",
+      "source_sha256": "41f923e5f6b1655dc4255ed7e7173897a76a3b86807fdaf1639477cf6136fd36",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  inner-shadow-alias.xsh:1:45\n  pure f() -> Int { let xs = \"\"; let ys = xs; loop { let xs = \"x\"; for _ in ys { return 1 } } }\n                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "4fb4b2d2f862cf1de298d8950e9e4785eb0f42df6c4bc921f1b57fef55cfba2f"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "inner-shadow-empty",
+      "source": "pure f() -> Int { let xs = \"x\"; loop { let xs = \"\"; for _ in xs { return 1 } } }\n",
+      "source_sha256": "36e07b60e36737df828ff2fa58563d49a38e85af2105d60ba02cd2aa97412cc5",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  inner-shadow-empty.xsh:1:33\n  pure f() -> Int { let xs = \"x\"; loop { let xs = \"\"; for _ in xs { return 1 } } }\n                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "ea2f5d684173a3dd8c58a2ebc515d90657c9a8bc780d6de1d35c01feb20be7a8"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "inner-shadow-nonempty",
+      "source": "pure f() -> Int { let xs = \"\"; loop { let xs = \"x\"; for _ in xs { return 1 } } }\n",
+      "source_sha256": "a42826107afb075f3dc30a895403630f94a0374ccdc63369551feb8ddbd86b01",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "known-empty-binding",
+      "source": "pure never_returns() -> Int { let text = \"\"; loop { for _ in text { return 1 } } }\n",
+      "source_sha256": "5a4f7ec65e67f5a8f81efb5fa6175beaa969be325e830a3bdb22af88e2298209",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  known-empty-binding.xsh:1:46\n  pure never_returns() -> Int { let text = \"\"; loop { for _ in text { return 1 } } }\n                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "c7e0356d738f9ac84c626a8ebf125dd738352620038c6fb1b207563178ff3f67"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "known-empty-outer-break",
+      "source": "pure f() -> Int { let xs = \"\"; loop { for _ in xs { return 1 }; break }; 2 }\n",
+      "source_sha256": "5aceac445fbb3d63268b8a52cc810b25cf7bd9caa5029172c3934611c0fe6328",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "let-empty-spread",
+      "source": "pure f() -> Int { let xs: List[Int] = []; let ys: List[Int] = [@xs]; loop { for _ in ys { return 1 } } }\n",
+      "source_sha256": "45c04b8205ccaf1080faecfc55e7c797bc785bc823724d840cfa48d567a101f7",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  let-empty-spread.xsh:1:70\n  pure f() -> Int { let xs: List[Int] = []; let ys: List[Int] = [@xs]; loop { for _ in ys { return 1 } } }\n                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "f6e6a4833160931067bd5c514e4b838bba01c8b75964017f651b40bc71a93a70"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "literal-range-positive",
+      "source": "pure f() -> Int { loop { for _ in range(1) { return 1 } } }\n",
+      "source_sha256": "08d47be8f7a8a42442e853fcc1360f76c3799b3f19a1d30a3389e5b76d091b66",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "3dadf6fa0c01ee13b091c797027dda56ff5e687937e91c1ef6a0c442ac123605"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "mutable-alias",
+      "source": "pure f() -> Int { var xs = \"\"; let ys = xs; xs = \"x\"; loop { for _ in ys { return 1 } } }\n",
+      "source_sha256": "86aa64060a554174710dc641dd5e5495e5cfdaed857c8ea9db8024a4673eac85",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "mutable-empty",
+      "source": "pure f() -> Int { var xs = \"\"; loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "07793f9bb19660f19544ea62462377005e0a317bd35a1e5170b3b5fc65ce01da",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "810b2f5b44b8dc962558c3494ba494402f429e02a49c140cdec094aea15af8b1"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "mutable-mutated",
+      "source": "pure f() -> Int { var xs = \"\"; xs = \"x\"; loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "e7a612b7d74a104dda178ecc291070da46fee9e6ac1893fe4d471c4a976efa94",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "3252283f6faad633ec7bcaa6842d08455a541532d9b6b997b851659d4d54f1d9"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "negative-equal-range",
+      "source": "pure f() -> Int { loop { for _ in range(-1, -1) { return 1 } } }\n",
+      "source_sha256": "ba3c61d7db4adc71b603a2b6224098a1d9d9d2a6c7d5bfa302a886c0bb1e69ac",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  negative-equal-range.xsh:1:19\n  pure f() -> Int { loop { for _ in range(-1, -1) { return 1 } } }\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "02803d60c62861f3a7db776ac23d59d3ac5812a157e6dc434f7fef2eadab8d0a"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "baebe1b405c8de99945393f7bddf38338b70619a24fb3cea6e34cfe3a75cef1f"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "negative-one-range",
+      "source": "pure f() -> Int { loop { for _ in range(-1) { return 1 } } }\n",
+      "source_sha256": "9dceb57974b7b31214ef282424d73bac8023c4fdeeb6384f3437bc1b07b67b93",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-literal-empty-bytes",
+      "source": "pure f() -> Int { for _ in b\"\" { return 1 } }\n",
+      "source_sha256": "d5f40b96d39a0ed968c9ecefdac86af34a2293be01eeed1f6ed5170e8d38c93b",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-literal-empty-bytes.xsh:1:17\n  pure f() -> Int { for _ in b\"\" { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "e258f9608a8dcedacf1432eb4dece8f28b9e4701ff17a7c8ea4b440880154fc4"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-literal-empty-bytes.xsh:1:17\n  pure f() -> Int { for _ in b\"\" { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "36bf85d60a7b6d365d66e92b92fe39bf71a7979e6a3a18ec590cb462ed79f997"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-loop-nonempty-for-return",
+      "source": "pure choose() -> Int { for _ in \"x\" { return 1 } }\n",
+      "source_sha256": "4c86638cd6a4fbb759b766f01f8bd1e0ee9b49320de8a529cc1fef5671979ce2",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "42daeb1026e6d9862c0f3879c392dd68852cde25fbbd2475f57c9a5ea4e05761"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-loop-nonempty-for-return.xsh:1:22\n  pure choose() -> Int { for _ in \"x\" { return 1 } }\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "982107079e4fada4a22a9d6b7d002a6b778714616f2fd809aeea40c54c2dda6b"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-max-min-range",
+      "source": "pure f() -> Int { for _ in range(9223372036854775807, -9223372036854775808) { return 1 } }\n",
+      "source_sha256": "336d7105daf8b010e2ad7e843cde9a4ac0323bf16138e6eb346bc2fe4dacb30a",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.int-literal",
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.int-literal]: integer literal is outside the 64-bit signed range\n  outside-max-min-range.xsh:1:56\n  pure f() -> Int { for _ in range(9223372036854775807, -9223372036854775808) { return 1 } }\n                                                         ^^^^^^^^^^^^^^^^^^^ integer literal is outside the 64-bit signed range\n\nerr[check.missing-return]: function can fall through without returning its declared type\n  outside-max-min-range.xsh:1:17\n  pure f() -> Int { for _ in range(9223372036854775807, -9223372036854775808) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "871e2c3368c451f7fef1798ad928107ccde310056fcb4557010f6aad95e3135e"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "zxsh.unsupported"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[zxsh.unsupported]: this integer literal is not supported by zxsh yet\n  outside-max-min-range.xsh:1:56\n  pure f() -> Int { for _ in range(9223372036854775807, -9223372036854775808) { return 1 } }\n                                                         ^^^^^^^^^^^^^^^^^^^ unsupported\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "d77e01f2deaeda401f3b9d5330eddcbc769dd272db4a5e425708f641d6a2530a"
+        }
+      },
+      "disposition": "held unrelated; preserve a6b status"
+    },
+    {
+      "id": "outside-nonempty-binding",
+      "source": "pure f() -> Int { let xs = \"x\"; for _ in xs { return 1 } }\n",
+      "source_sha256": "2ac741622239ac225b942f427200f4a37b7303b3d864c2278e191f0f2374792c",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "compact.indexed-build"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: function 0 body does not terminate with a return\n  outside-nonempty-binding.xsh:1:1\n  pure f() -> Int { let xs = \"x\"; for _ in xs { return 1 } }\n  ^ indexed IR could not encode `full_ir_verification`: function 0 body does not terminate with a return\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "0aa15aaf8d2a59854466f3b6aae8054dd0ca66f7a9d05c84105a19dacc3f8f73"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-binding.xsh:1:17\n  pure f() -> Int { let xs = \"x\"; for _ in xs { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "c6cc4845ec31f8d2e6c122cf96d405124fd98ad5f640a40b918e9442e72f69a0"
+        }
+      },
+      "disposition": "held unrelated; preserve a6b status"
+    },
+    {
+      "id": "outside-nonempty-break",
+      "source": "pure f() -> Int { for _ in \"x\" { break; return 1 } }\n",
+      "source_sha256": "9cd6ca3572578c876452a629f73afcbc289221365946904b67dfcc8e73ec6c27",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-break.xsh:1:17\n  pure f() -> Int { for _ in \"x\" { break; return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "f44a84a1ef969fd01ed689df3803987469719ffa2b5e89b1d02d77f956848782"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-break.xsh:1:17\n  pure f() -> Int { for _ in \"x\" { break; return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "24573ae20f128dc9801e35bcfc4b0e9753a7ae50054b56e4dcea8ed240b6f4ea"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-nonempty-bytes",
+      "source": "pure f() -> Int { for _ in b\"x\" { return 1 } }\n",
+      "source_sha256": "fcc4196e4fb2e4fda11c8f6ad7c72a3a5f40279282051a0b41f1ce3f939052a4",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "31639b6e4aa5e8a68e5015d4a49062815180c9e996347edaf89287b4080f8258"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-bytes.xsh:1:17\n  pure f() -> Int { for _ in b\"x\" { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "bacabf7ff4bfc4c9bc7f6ed44de41b9f44fc52d8a06bc8d2ea4482506580363e"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-nonempty-conditional",
+      "source": "pure f(ok: Bool) -> Int { for _ in \"x\" { if ok { return 1 } } }\n",
+      "source_sha256": "2b710c4c7d4c35e58a5f972316f067abd46c0ed0a8330364939a18b432f1e8ea",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-conditional.xsh:1:25\n  pure f(ok: Bool) -> Int { for _ in \"x\" { if ok { return 1 } } }\n                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "1520d225da829a39bb1110c7931e7caac83c28138458b16c2f9c6554dda0dbee"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-conditional.xsh:1:25\n  pure f(ok: Bool) -> Int { for _ in \"x\" { if ok { return 1 } } }\n                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "fd8b585d4dcdb710a67a44d37c1de1d2b49f9eb7ab078a08e75bf9f4afdcd50a"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-nonempty-continue",
+      "source": "pure f() -> Int { for _ in \"x\" { continue; return 1 } }\n",
+      "source_sha256": "f50aa1441b0522548353ba084ac314e91a47361f0a0fc3e60aebee875262dc85",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-continue.xsh:1:17\n  pure f() -> Int { for _ in \"x\" { continue; return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "0cac8102df16d6753cb73751792f8330d3d3e790c1f842baf3492e6f5a30fd18"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-nonempty-continue.xsh:1:17\n  pure f() -> Int { for _ in \"x\" { continue; return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "2542f978f37ea50f0c14823ae5058fae0d0c9e5d99def6597a95643b640d6e03"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-range-descending",
+      "source": "pure f() -> Int { for _ in range(1, 0) { return 1 } }\n",
+      "source_sha256": "793097e7e9fa916e0b0f3fd205e06a15459c8e6bffba2be3be3d6f4dccf91ff2",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-descending.xsh:1:17\n  pure f() -> Int { for _ in range(1, 0) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "e95a9711c284a0c9dde03c63852b1194cec15198049bd3a11064a0fb85214343"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-range-equal-negative",
+      "source": "pure f() -> Int { for _ in range(-1, -1) { return 1 } }\n",
+      "source_sha256": "f3b337fcdf8523b9c19ab6e360353cbb99444f2945856397fe4c60ca166db878",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-equal-negative.xsh:1:17\n  pure f() -> Int { for _ in range(-1, -1) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "ca54003bc60633b29e4078d6832149c3d617c351316bc6cfae2d15350e37f77a"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-equal-negative.xsh:1:17\n  pure f() -> Int { for _ in range(-1, -1) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "a0aace144bcbe014fafde77fd82023f6fea767b7e1ecfd23f90e751513a7228c"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-range-huge",
+      "source": "pure f() -> Int { for _ in range(9000000000000000000) { return 1 } }\n",
+      "source_sha256": "1f0aaa2e982c53c818383b0f8ba6e609ce7be57fef7b93cfa01c5e5946d64109",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-huge.xsh:1:17\n  pure f() -> Int { for _ in range(9000000000000000000) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "868249304eb380af66b1158fc1157ec0fcc769a697d0e6de6a796fe654c0447a"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-range-positive",
+      "source": "pure f() -> Int { for _ in range(1) { return 1 } }\n",
+      "source_sha256": "8d4d18afe02e5273c83d6711949a3951428246667d4ec0fe1263fde08302f26d",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "3dadf6fa0c01ee13b091c797027dda56ff5e687937e91c1ef6a0c442ac123605"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-positive.xsh:1:17\n  pure f() -> Int { for _ in range(1) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "0911c1c8861d7c7b5cf7070d318047721aa2d032dae7c7ba21520230c77029ef"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-range-unknown",
+      "source": "pure f(n: Int) -> Int { for _ in range(n) { return 1 } }\n",
+      "source_sha256": "bbf4f2a2b5bbbd0964022712c540068df3020e6013b2ee6c34149aea6de8f7c4",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-unknown.xsh:1:23\n  pure f(n: Int) -> Int { for _ in range(n) { return 1 } }\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "c84c599ba9c0c9ec828096470fcd67046e59c77fa594c1fcf94b17be6e952eac"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-unknown.xsh:1:23\n  pure f(n: Int) -> Int { for _ in range(n) { return 1 } }\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "46ab1223306b2feda70d1b2892bf9db0816c3187750c96340323286724997613"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-range-zero",
+      "source": "pure f() -> Int { for _ in range(0) { return 1 } }\n",
+      "source_sha256": "b3753b5b941fd53eba2587bd1533f7710a58c3c37a2be39a0bb4a4b6249d80a7",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-zero.xsh:1:17\n  pure f() -> Int { for _ in range(0) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "70c4031fab5622a903b764313df8e129376f74f812cfe416d10a26c50ec3b7d0"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-range-zero.xsh:1:17\n  pure f() -> Int { for _ in range(0) { return 1 } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "df56593b7d34182cb96e94597a3d89f35f6405f319fa6526c026c7211befa4dd"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "outside-unicode-text",
+      "source": "pure f() -> Str { for x in \"é\" { return x } }\n",
+      "source_sha256": "59da0713de711d3fde12e20dbbc4a074fcbc09e69811e568cc994a125fdcd8df",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.missing-return"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.missing-return]: function can fall through without returning its declared type\n  outside-unicode-text.xsh:1:17\n  pure f() -> Str { for x in \"é\" { return x } }\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function can fall through without returning its declared type\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "61fac9343e5cd3601018b4efc025d5bc09875a87df7ebab41af496a507f29ed5"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "range-argument-return",
+      "source": "pure f() -> Int { loop { for _ in range({ return 7; 0 }) { return 1 } } }\n",
+      "source_sha256": "34d61c4690067333eff12ce8a625153bf2423b6595842c6345c44715c5ca4aa1",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "3252283f6faad633ec7bcaa6842d08455a541532d9b6b997b851659d4d54f1d9"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "range-huge-no-exit",
+      "source": "pure f() -> Int { loop { for _ in range(9000000000000000000) { let _ = 1 } } }\n",
+      "source_sha256": "6ea505c3fc93e37cbee02bca8b1d8524a9afbf73f7daa2a14ae4b01846bb9e09",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "range-nonempty-no-exit",
+      "source": "pure f() -> Int { loop { for _ in range(1) { let _ = 1 } } }\n",
+      "source_sha256": "ec0c3ce0bb6bd48bfdb0dc6507f79edceeff701c87aed9f1214e9266e456e05b",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "range-unknown-call",
+      "source": "pure count() -> Int { 0 }\npure f() -> Int { loop { for _ in range(count()) { return 1 } } }\n",
+      "source_sha256": "168ad3061fd534f32ae469826cebe3ef04e6b8861cd9770ef2bd6c87191d314d",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "range-unreachable-break",
+      "source": "pure f() -> Int { loop { for _ in range(0) { break } } }\n",
+      "source_sha256": "783f7dac75fcd914d8b0d81117e3728bd1c8874186995fd57a2a86fb4eac61f8",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  range-unreachable-break.xsh:1:19\n  pure f() -> Int { loop { for _ in range(0) { break } } }\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "ccc86304df98ee1fb043bbc8beb0363f047d871dfcde56f4a4f05e60be4bbd09"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "shadow-alias",
+      "source": "pure f() -> Int { let xs = \"\"; let ys = xs; { let xs = \"x\"; loop { for _ in ys { return 1 } } } }\n",
+      "source_sha256": "c7a3ec40dd20cf88f7cae11f8a93a4312811edd14e5aecd70ee7d3e9febcc501",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  shadow-alias.xsh:1:61\n  pure f() -> Int { let xs = \"\"; let ys = xs; { let xs = \"x\"; loop { for _ in ys { return 1 } } } }\n                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "542902741a96cebb9b00b4b5f25485ce89e4ad478e14ba8e1d78eb3a04ea01e8"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.type-mismatch"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.type-mismatch]: type mismatch\n  shadow-alias.xsh:1:45\n  pure f() -> Int { let xs = \"\"; let ys = xs; { let xs = \"x\"; loop { for _ in ys { return 1 } } } }\n                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Unit\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "2954a04b78763b6ba060c55c1b65cea6733aa417a366112fd9d622a41486c88d"
+        }
+      },
+      "disposition": "held unrelated; preserve a6b status"
+    },
+    {
+      "id": "shadow-nonempty",
+      "source": "pure f() -> Int { let xs = \"\"; { let xs = \"x\"; loop { for _ in xs { return 1 } } } }\n",
+      "source_sha256": "f23b5cff0dbf5dd9296159f637c6c0d5fdd7d35818ce6a2d9923a6f16d82602b",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc"
+        },
+        "a6b": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.type-mismatch"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.type-mismatch]: type mismatch\n  shadow-nonempty.xsh:1:32\n  pure f() -> Int { let xs = \"\"; { let xs = \"x\"; loop { for _ in xs { return 1 } } } }\n                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Unit\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "5df02fe1cb0ee20e65b3de05b1ca8fcdb51b2a53ae434ec78369d466a8626fef"
+        }
+      },
+      "disposition": "held unrelated; preserve a6b status"
+    },
+    {
+      "id": "shadow-range",
+      "source": "pure range(n: Int) -> List[Int] { [n] }\npure f() -> Int { loop { for _ in range(0) { return 1 } } }\n",
+      "source_sha256": "6e22f7d9dabbd4aaa943b6ebd5ff41cb9bb9c66c2c33b16249939c6ebcf2ec07",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "810b2f5b44b8dc962558c3494ba494402f429e02a49c140cdec094aea15af8b1"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "unknown-parameter",
+      "source": "pure f(xs: Str) -> Int { loop { for _ in xs { return 1 } } }\n",
+      "source_sha256": "8a15deee8b29eba6906deeff6336fe7317eb494e9e8c4ef4d83a1c21ff4501e9",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "unknown-range-no-exit",
+      "source": "pure f(n: Int) -> Int { loop { for _ in range(n) { let _ = 1 } } }\n",
+      "source_sha256": "530c2792bbd3b1e1cbfc4119b3520a70e8d2418fa978daecc554918f2ebee76c",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "unknown-range",
+      "source": "pure f(n: Int) -> Int { loop { for _ in range(n) { return 1 } } }\n",
+      "source_sha256": "a2c1efb73c14f6141647c9b69ea6db87fc52b525a27c2e3fde0e2d6fcb798232",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "zero-range-alias",
+      "source": "pure f() -> Int { let n = 0; let m = n; loop { for _ in range(m) { return 1 } } }\n",
+      "source_sha256": "225fd717f70916c622ca1c17d082a76d67078c460ca15a25d3b1b222c63d9e38",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "zero-range-binding",
+      "source": "pure f() -> Int { let n = 0; loop { for _ in range(n) { return 1 } } }\n",
+      "source_sha256": "2e9563657c0d3946448544d1e0612143895a31b434cf363bc8872e0d1611d2da",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "083176fed2b9cf08d9205c14835b257e828c238420acc84def7edb5637c7f420"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "zero-range-computed",
+      "source": "pure f() -> Int { loop { for _ in range(0 + 0) { return 1 } } }\n",
+      "source_sha256": "7f5d4d8a4f820dff9005c342dc8fac12b8ba54b6da08f55efa5d6b1e8f468b66",
+      "actual": {
+        "rust": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "3dadf6fa0c01ee13b091c797027dda56ff5e687937e91c1ef6a0c442ac123605"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "7a153b45b878de337f6bca555ed072aee446241f68c207d219a4804dbf9d9c1a"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "zero-range-return",
+      "source": "pure never_returns() -> Int { loop { for _ in range(0) { return 1 } } }\n",
+      "source_sha256": "64230c5fd9237b4ed4ecd12f711e176e9899ca80c384f2142812d7a17994baaa",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  zero-range-return.xsh:1:31\n  pure never_returns() -> Int { loop { for _ in range(0) { return 1 } } }\n                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "837aba8e67d5198da9e11bfd00ad36fa257b8a08f59f7c01a9aa8c577aab7f86"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2"
+        }
+      },
+      "disposition": "target or regression control"
+    },
+    {
+      "id": "zero-two-range",
+      "source": "pure f() -> Int { loop { for _ in range(4, 4) { return 1 } } }\n",
+      "source_sha256": "c1032a01ec1f905d0732f9bf7e82b55e33cee1979d144503000269adfba02638",
+      "actual": {
+        "rust": {
+          "status": 2,
+          "diagnostic_codes": [
+            "check.loop-no-break"
+          ],
+          "stdout": "",
+          "stderr_without_timing": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  zero-two-range.xsh:1:19\n  pure f() -> Int { loop { for _ in range(4, 4) { return 1 } } }\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "b5ad4996ab11f57fd8f5ed9d9b622872f749c29099a79e99b85a38f97752b709"
+        },
+        "a6b": {
+          "status": 0,
+          "diagnostic_codes": [],
+          "stdout": "",
+          "stderr_without_timing": "",
+          "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "raw_stderr_sha256": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26"
+        }
+      },
+      "disposition": "target or regression control"
+    }
+  ],
+  "finite_rust_reference_controls": [
+    {
+      "id": "bytes",
+      "source": "pure f() -> Int { for x in b\"x\" { return x } }\nprint f()\n",
+      "source_sha256": "51a87f11bc7219cecf8b958be95e541701dc5edfe10b17f19a3deb2f7d82b645",
+      "rust_status": 0,
+      "rust_stdout": "120\n",
+      "rust_stderr": "",
+      "raw_stdout_sha256": "97b912eb4a61df5f806ca6239dde3e1a4f51ad20aced1642cbb83dc510a5fa6b",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "descending",
+      "source": "pure f() -> Int { for x in range(1, 0) { return x } }\nprint f()\n",
+      "source_sha256": "a0e1cfbd4cdd479488263e1650cef26bddf3751cf4c52ed65541cd3965c86d84",
+      "rust_status": 0,
+      "rust_stdout": "1\n",
+      "rust_stderr": "",
+      "raw_stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "negative-descending",
+      "source": "pure f() -> Int { for x in range(-1, -2) { return x } }\nprint f()\n",
+      "source_sha256": "f94cf2121a41e5f2a26d509f1864b8cb9db7c82c9cd09ca5532028a4bbf61c6e",
+      "rust_status": 0,
+      "rust_stdout": "-1\n",
+      "rust_stderr": "",
+      "raw_stdout_sha256": "ee3aa64bb94a50845d5024cd4bd20202a4567aed5cd5328c0d97e9920775fc28",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "one-negative",
+      "source": "pure f() -> Int { for x in range(-1) { return x } }\nprint f()\n",
+      "source_sha256": "982528e4729b59733d237a696f4f4ec2b772cc01ab55ab87666c3ae978148239",
+      "rust_status": 0,
+      "rust_stdout": "0\n",
+      "rust_stderr": "",
+      "raw_stdout_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "text",
+      "source": "pure f() -> Str { for x in \"é\" { return x } }\nprint f()\n",
+      "source_sha256": "b25d521b92c1c73122d9bf0f6a77467273bb4eb39f36b14bd1d19c510c7b4604",
+      "rust_status": 0,
+      "rust_stdout": "é\n",
+      "rust_stderr": "",
+      "raw_stdout_sha256": "edd3a863872a04239eb29ad4bc12fc892b3d4ae57cc7e786a3697816f8e141c2",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "candidate_tests": {
+    "check_only": 48,
+    "finite": 5,
+    "targeted_existing_status_mismatches": [
+      "empty-alias-local-list",
+      "empty-alias",
+      "empty-bytes-binding",
+      "empty-list-binding",
+      "equal-max-range",
+      "inner-shadow-alias",
+      "inner-shadow-empty",
+      "known-empty-binding",
+      "let-empty-spread",
+      "negative-equal-range",
+      "outside-loop-nonempty-for-return",
+      "outside-nonempty-bytes",
+      "outside-range-descending",
+      "outside-range-huge",
+      "outside-range-positive",
+      "outside-unicode-text",
+      "range-unreachable-break",
+      "zero-range-return",
+      "zero-two-range"
+    ],
+    "held_unrelated": [
+      "equal-min-range",
+      "outside-max-min-range",
+      "outside-nonempty-binding",
+      "shadow-alias",
+      "shadow-nonempty"
+    ],
+    "allocation_failure_cases": [
+      "known-empty local rejected",
+      "descending literal first-item accepted"
+    ]
+  },
+  "native_candidate_status": "not built or run, no promotion"
+}
