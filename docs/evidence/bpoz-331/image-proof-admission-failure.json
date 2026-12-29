@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "workflow_run": 52562396255,
+  "run_attempt": 1,
+  "head": "7eba00330a3e7ba49751692b37f67d5a568033fd",
+  "tree": "a87b64763f49fe63781c68751895f0b3673980df",
+  "workflow_blob": "c34a5034731eb71a6faaecc3f1e4013b7f7994cb",
+  "source_candidate": "9d0eada4916bbaf97c898003d4e975b00973db73",
+  "source_tree": "6dcdf7a6e0f36c64a5f2aab2b205b5599a93132a",
+  "status": "completed",
+  "conclusion": "failure",
+  "jobs": 0,
+  "artifacts": 0,
+  "created_at": "2026-12-29T16:20:22Z",
+  "updated_at": "2026-12-29T16:20:22Z",
+  "public_run": "https://github.com/joshuarli/big-pile-of-zig/actions/runs/52562396255",
+  "actual_annotation": "Invalid workflow file: (Line: 43, Col: 18): Unrecognized named-value: 'runner'. Located at position 1 within expression: runner.temp, (Line: 44, Col: 32): Unrecognized named-value: 'runner'. Located at position 1 within expression: runner.temp",
+  "disposition": "GitHub rejected driver at admission; no native host or Docker job, no execution, no cold/warm product proof. Root approved correcting exactly two unavailable job-level context expressions before the first actual matrix execution.",
+  "context_reference": "https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability"
+}
