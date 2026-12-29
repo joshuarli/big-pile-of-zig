@@ -77,8 +77,9 @@ def main():
                if actual[identity] != prior and actual[identity] != "passed"}
     counted = Counter(actual.values())
     counts = report["counts"]
-    require(counts["files"] == 11 and counts["tests"] == 170 and counts["ratchet"] == "held",
-            "wrong native denominator/ratchet")
+    expected_ratchet = "new" if removed else "held"
+    require(counts["files"] == 11 and counts["tests"] == 170 and counts["ratchet"] == expected_ratchet,
+            "wrong native denominator/ratchet for actual matched IDs")
     for status in ("passed","unsupported","differ","skipped","rejected","missing","extra","spurious","needs_environment",
                    "upstream_race","not_ratcheted","slow_in_reference"):
         require(counts[status] == counted.get(status,0), "count disagreement: " + status)
@@ -106,7 +107,7 @@ def main():
     (evidence / "native-focus-admission.json").write_text(json.dumps(admission,indent=2)+"\n")
     require(not changed and set(counted) <= {"passed","unsupported","differ"}, "new/changed gap or protected loss")
     require(raw_diffs == expected_diffs, "raw discrepancy ledger disagrees with actual native IDs")
-    require(raw_rc == (1 if counted["differ"] else 0), "unexplained raw gate status")
+    require(raw_rc == (1 if counted["differ"] or removed else 0), "unexplained raw gate status")
     print(f"strict scope admitted: 170 IDs, 145 protected held, {len(removed)} former gaps passed; raw status {raw_rc}")
 if __name__ == "__main__":
     main()
