@@ -1,6 +1,15 @@
 #!/bin/sh
 set -eu
 
+# The immutable donor identity is checked before any isolation probe runs.
+BPOZ_QUALIFICATION_XSH=/opt/laputa/bpoz-qualification-xsh
+unset XSH_MODULE_PATH
+/src-ro/tests/gates/linux/qualification-runtime.sh runtime \
+    /src-ro/tests/gates/linux/qualification.xsh-runtime.lock "$BPOZ_QUALIFICATION_XSH" \
+    /src-ro/tests/gates/linux/qualification_identity.xsh
+export BPOZ_QUALIFICATION_XSH
+
+# CPython remains the independent TLS and drift-test fixture, not a fallback.
 ln -s "$TLS_INTEROP_PYTHON" /usr/bin/python3
 
 probe_dir=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-outer-probe.XXXXXX")
@@ -25,7 +34,7 @@ touch "$probe_dir/hidden/marker"
 mkdir -p /out/linux-qualification/logs
 if ! timeout 30 /src-ro/tests/gates/linux/sandbox-exec \
     -p "(deny file-read* (subpath \"$probe_dir/hidden\"))" \
-    python3 /src-ro/tests/gates/linux/probe.py "$probe_dir/hidden" \
+    env BPOZ_ISOLATED_PROBE=1 "$BPOZ_QUALIFICATION_XSH" /src-ro/tests/gates/linux/probe.xsh "$probe_dir/hidden" \
     > /out/linux-qualification/logs/outer-isolation.log 2>&1; then
     cat /out/linux-qualification/logs/outer-isolation.log >&2
     printf '%s\n' 'gate-linux: outer container cannot enforce the inner isolation profile' >&2

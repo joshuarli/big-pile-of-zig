@@ -1258,10 +1258,13 @@ subcommands gate.sh needs for that local peer. The gate itself, its success
 lines, sentinel tools, fresh caches and relocation checks are unchanged.
 
 `./scripts/gate-linux.sh isolation` builds `tests/gates/linux/src/main.zig` and
-runs it with `tests/gates/linux/probe.py` inside that isolation, in fresh and
-relocated workspaces. The Zig consumer checks that a child's nonzero exit is
-observed and that original-source reads fail; the Python probe checks loopback
-TCP and `AF_UNIX` and requires external TCP to be unreachable.
+runs it with the isolation probe in fresh and relocated workspaces. The Zig
+consumer checks that a child's nonzero exit is observed and that original-source
+reads fail. Container qualification uses the exact locked XSH `probe.xsh`
+inside the same sandbox, with guarded loopback TCP and named `AF_UNIX` streams
+and external TCP refusal. A direct host invocation without container admission
+continues to use the independent Python host oracle; a failed selected XSH
+probe never falls back to it.
 
 `./scripts/gate-linux.sh offline` replays the committed tree's `check`, `stdx`
 unit, component and graph lanes in fresh and relocated checkouts with isolated
@@ -1301,8 +1304,14 @@ Qualify mode adds `SYS_ADMIN` and `NET_ADMIN` and disables Docker's default
 AppArmor profile for that container, which otherwise denies the mounts used by
 the inner sandbox. Before running the profiles it checks that the sandbox hides
 a directory, preserves the outer mount, permits local sockets and denies
-external TCP. A failed check stops qualification. The default `verify` mode is
-unchanged.
+external TCP. The qualification image includes a checksum-pinned native
+Linux XSH bootstrap from the existing consumer runtime lock. Before executing
+it, qualify verifies the exact lock, byte size, ELF target and SHA-256; before
+isolation it verifies the installed package closure and actual immutable
+CPython and musl donor files. The selected XSH capability report preserves
+the qualified legacy `musl` / `1` marker. A failed check stops qualification;
+no Python fallback is selected. The default `verify` mode's execution and
+container privilege envelope are unchanged.
 On an Apple Silicon host, asking for `linux/amd64 native` is reclassified as
 emulated and reported unavailable rather than passed. See
 `docs/linux-qualification.md` for the recorded evidence and the workflow shape.

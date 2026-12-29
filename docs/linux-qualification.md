@@ -155,18 +155,29 @@ this check and all unchanged native qualification profiles on each architecture.
 The previous cold-image logs did not retain package inventories, so this
 metadata-only comparison is not a claim of bit-identical historical images.
 Each shard log records the loaded image ID; different image content is not
-interchangeable.
+interchangeable. BPOZ-331's container route additionally checks an immutable
+normalized package identity and four donor-file digests before the XSH
+isolation and capability consumers run. The package identity is independent
+of build timestamps/config IDs, but is not a claim of bit-identical full
+rootfs images. See [the receipt](evidence/bpoz-331/image-identity.json) and
+[scope and gate](evidence/bpoz-331/image-caller-activation.md). The native
+XSH bootstrap scratch-stage URL and checksum are checked against the same
+Buildlib consumer runtime lock used by the host-side validators. Image
+load/save use the qualified host XSH helper; a direct generic
+`gate-linux.sh` invocation without admitted container context remains a
+separate legacy host oracle, not an error fallback.
 
-`tests/gates/linux/check_record.py` requires each shard record's revision to
+`tests/gates/linux/check_record.xsh` requires each shard record's revision to
 equal `${{ github.sha }}`, its compiler to be 0.17.1, and at least one profile
 to have executed. The shard uploads `qualification-out/linux-qualification/` as
 `qualification-linux-<arch>-<shard>-<sha>`. A downstream `linux-evidence`
 job downloads both architectures' shard artifacts and runs
-`tests/gates/linux/check_sharded_record.py` for each architecture. That check
+`tests/gates/linux/check_sharded_record.xsh` for each architecture. That check
 requires every shard record to be native, passing, and targeted at the matrix
 architecture; the union to contain the required profile set without duplicates;
-and the build summaries to show every required module unit step and fixed test
-step succeeded in exactly one shard with a nested test execution. The shard
+and the structured execution receipts to show every required module unit
+step and fixed test step succeeded in exactly one shard with a native test
+execution. The shard
 count is deliberately not part of the contract; the union is. It uploads both
 shard record directory trees together as `qualification-linux-<sha>`.
 

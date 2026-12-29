@@ -165,13 +165,13 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
-          key: linux-qualification-image-${{ matrix.arch }}-${{ hashFiles('tests/peers/ssh/Dockerfile.openssh', 'tests/peers/ssh/entry-openssh.sh', 'tests/peers/ssh/licenses/**') }}
+          key: linux-qualification-image-${{ matrix.arch }}-${{ hashFiles('tests/peers/ssh/Dockerfile.openssh', 'tests/peers/ssh/entry-openssh.sh', 'tests/peers/ssh/licenses/**', 'tests/gates/linux/qualification.xsh-runtime.lock') }}
 
       - name: Load qualification image
         if: steps.qualification-image.outputs.cache-hit == 'true'
         env:
           QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
-        run: python3 tests/gates/linux/qualification_image.py load
+        run: scripts/qualification-xsh.sh tests/gates/linux/qualification_image.xsh load
 
       - name: Restore lint compiler cache
         if: matrix.arch == 'arm64' && matrix.shard == 'm3'
@@ -202,7 +202,7 @@ jobs:
         env:
           QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
           BPOZ_LINUX_QUALIFICATION_IMAGE: ${{ env.QUALIFICATION_IMAGE }}
-        run: python3 tests/gates/linux/qualification_image.py save
+        run: scripts/qualification-xsh.sh tests/gates/linux/qualification_image.xsh save
 
       - name: Check recorded revision and compiler
         env:

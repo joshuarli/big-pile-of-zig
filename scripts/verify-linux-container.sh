@@ -54,6 +54,12 @@ if [ "$mode" = qualify ]; then
     fi
 fi
 
+# The Buildlib consumer lock is authoritative for the checksum-pinned
+# Docker scratch-stage inputs, including when a cached image is selected.
+"$source/tests/gates/linux/qualification-runtime.sh" recipe \
+    "$source/tests/gates/linux/qualification.xsh-runtime.lock" \
+    "$source/tests/peers/ssh/Dockerfile.openssh" || die 'qualification runtime recipe does not match its lock'
+
 image_tag=${BPOZ_LINUX_QUALIFICATION_IMAGE:-}
 if [ -n "$image_tag" ] && "$docker" image inspect "$image_tag" >/dev/null 2>&1; then
     image=$image_tag

@@ -1,0 +1,1286 @@
+{
+  "schema": 1,
+  "source_main": "74ac47a0be48a0c847465beb4cf7a8009f14a722",
+  "prior_dockerfile_blob": "5b1d125c106688faec861091af4b16d1de122b05",
+  "prior_cold_run": 52233025324,
+  "prior_artifacts": [
+    {
+      "arch": "amd64",
+      "id": 18025021719,
+      "sha256": "4c0adcce0cb1ec88883e89cc03fc0de5967c690c8a0104ff106bda3ea4918d95",
+      "bytes": 214027,
+      "members_crc_verified": 27
+    },
+    {
+      "arch": "arm64",
+      "id": 18025411448,
+      "sha256": "163987e581c9628273aae715ee7d84b06ad0b1f366f3c9dceb7fd70adfe9890e",
+      "bytes": 225401,
+      "members_crc_verified": 27
+    }
+  ],
+  "immutable_oci_manifests": [
+    {
+      "manifest": {
+        "manifests": [
+          {
+            "digest": "sha256:86feb33181ae5039b3c7ac006002538dec1903de00931dddf1340f470c542bf2",
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "platform": {
+              "architecture": "amd64",
+              "os": "linux"
+            },
+            "size": 669
+          },
+          {
+            "digest": "sha256:753349961c3a5f8d25f5fb6711bb257ba3d945242d08a1542c46c70c27c958c7",
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "platform": {
+              "architecture": "arm64",
+              "os": "linux"
+            },
+            "size": 669
+          }
+        ],
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "schemaVersion": 2
+      },
+      "repository": "fleet/alpine",
+      "sha256": "2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4",
+      "size": 491
+    },
+    {
+      "manifest": {
+        "config": {
+          "digest": "sha256:0231292fd713908d945269e1b78f0a10d8192d5809b3693648a22ddeed50f9b3",
+          "mediaType": "application/vnd.oci.image.config.v1+json",
+          "size": 445
+        },
+        "layers": [
+          {
+            "digest": "sha256:2a4d3855a04e8cc18237b0288b29bdf25f0ef8e446d5763a6dc2f6e67183f428",
+            "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size": 230377393
+          }
+        ],
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "schemaVersion": 2
+      },
+      "repository": "owned-tools",
+      "sha256": "c28db747202445bc8c2146b3b07b47522fe3037c7cdff6cd67d5832ba8dcd117",
+      "size": 482
+    },
+    {
+      "manifest": {
+        "config": {
+          "digest": "sha256:f293971762645ed227dcfdecc0515857e34fd8ca4fec72d102b81793f5a822ff",
+          "mediaType": "application/vnd.oci.image.config.v1+json",
+          "size": 893
+        },
+        "layers": [
+          {
+            "digest": "sha256:018ba5f933f53baaa8e74d633095eceb5f1cf01b6e215f2f17bb3f9c1c3cf37c",
+            "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size": 816
+          },
+          {
+            "digest": "sha256:2dc4ba30d7757ee0b35c9225dd381903c41e1ac56030af7b68bae53748c0b616",
+            "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size": 19623826
+          }
+        ],
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "schemaVersion": 2
+      },
+      "repository": "fleet/alpine",
+      "sha256": "86feb33181ae5039b3c7ac006002538dec1903de00931dddf1340f470c542bf2",
+      "size": 669
+    },
+    {
+      "manifest": {
+        "manifests": [
+          {
+            "digest": "sha256:c28db747202445bc8c2146b3b07b47522fe3037c7cdff6cd67d5832ba8dcd117",
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "platform": {
+              "architecture": "amd64",
+              "os": "linux"
+            },
+            "size": 482
+          },
+          {
+            "digest": "sha256:96753e45922d1d951e65e6b13986c4d0a8c072b80815327135c54d83c545e32e",
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "platform": {
+              "architecture": "arm64",
+              "os": "linux"
+            },
+            "size": 482
+          }
+        ],
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "schemaVersion": 2
+      },
+      "repository": "owned-tools",
+      "sha256": "be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021",
+      "size": 645
+    },
+    {
+      "manifest": {
+        "config": {
+          "digest": "sha256:3792546083e0a32137f2c45d0492f76a2179a9fc09c90706424905dff2754e4f",
+          "mediaType": "application/vnd.oci.image.config.v1+json",
+          "size": 893
+        },
+        "layers": [
+          {
+            "digest": "sha256:2e9731bfd4f8c6652ac90518b2ba352f8bd390b54006560c805dc832002c5b73",
+            "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size": 815
+          },
+          {
+            "digest": "sha256:2673a49c6a959909f9aa8c31e514206c62852db1ac8fe8509a71d56baff92056",
+            "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size": 19437635
+          }
+        ],
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "schemaVersion": 2
+      },
+      "repository": "fleet/alpine",
+      "sha256": "753349961c3a5f8d25f5fb6711bb257ba3d945242d08a1542c46c70c27c958c7",
+      "size": 669
+    },
+    {
+      "manifest": {
+        "config": {
+          "digest": "sha256:67ce008e443b2759bc4045ae8bb29dcdbf9d0d6c54394bd80c58d0649257ca2d",
+          "mediaType": "application/vnd.oci.image.config.v1+json",
+          "size": 445
+        },
+        "layers": [
+          {
+            "digest": "sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856",
+            "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size": 231481915
+          }
+        ],
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "schemaVersion": 2
+      },
+      "repository": "owned-tools",
+      "sha256": "96753e45922d1d951e65e6b13986c4d0a8c072b80815327135c54d83c545e32e",
+      "size": 482
+    }
+  ],
+  "verified_target_layers": [
+    {
+      "kind": "base",
+      "architecture": "amd64",
+      "compressed_size": 19623826,
+      "compressed_sha256": "2dc4ba30d7757ee0b35c9225dd381903c41e1ac56030af7b68bae53748c0b616",
+      "selected_files": [
+        {
+          "link": "",
+          "path": "etc/apk/world",
+          "sha256": "7d20993ec61d5cdb2229694de19a4a77294bb489b7a66e791bed7cef1d4ce254",
+          "size": 125,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "lib/apk/db/installed",
+          "sha256": "fdbb9ef12caa50a9476614723e95c0faa0a9c8b66c2f2f41c0d3379f396b1152",
+          "size": 26276,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "lib/ld-musl-x86_64.so.1",
+          "sha256": "38d022ce7425ff105ccfb53598f606e6e5f5f0a34bfbc793d65e6f34c9d72806",
+          "size": 670312,
+          "type": "0"
+        },
+        {
+          "link": "ld-musl-x86_64.so.1",
+          "path": "lib/libc.musl-x86_64.so.1",
+          "size": 0,
+          "type": "2"
+        }
+      ]
+    },
+    {
+      "kind": "base",
+      "architecture": "arm64",
+      "compressed_size": 19437635,
+      "compressed_sha256": "2673a49c6a959909f9aa8c31e514206c62852db1ac8fe8509a71d56baff92056",
+      "selected_files": [
+        {
+          "link": "",
+          "path": "etc/apk/world",
+          "sha256": "7d20993ec61d5cdb2229694de19a4a77294bb489b7a66e791bed7cef1d4ce254",
+          "size": 125,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "lib/apk/db/installed",
+          "sha256": "188f74dfbeeed2724459c6bd83639b45dc615a4ab21694198f7442b732c537e4",
+          "size": 26245,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "lib/ld-musl-aarch64.so.1",
+          "sha256": "32377e6d71725bb019e9ff6d5e9f16b4d5156d6f2c36504191c2d6a7c4d4a44d",
+          "size": 723480,
+          "type": "0"
+        },
+        {
+          "link": "ld-musl-aarch64.so.1",
+          "path": "lib/libc.musl-aarch64.so.1",
+          "size": 0,
+          "type": "2"
+        }
+      ]
+    },
+    {
+      "kind": "owned",
+      "architecture": "amd64",
+      "compressed_size": 230377393,
+      "compressed_sha256": "2a4d3855a04e8cc18237b0288b29bdf25f0ef8e446d5763a6dc2f6e67183f428",
+      "selected_files": [
+        {
+          "link": "python3.15",
+          "path": "opt/laputa/cpython/bin/python3",
+          "size": 0,
+          "type": "2"
+        },
+        {
+          "link": "python3.15-config",
+          "path": "opt/laputa/cpython/bin/python3-config",
+          "size": 0,
+          "type": "2"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/bin/python3.15",
+          "sha256": "73c65e32f9e09e9d749eef30ca708b48ebc8d19ff50db89735894f3c48e1ffa4",
+          "size": 6768,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/bin/python3.15-config",
+          "sha256": "2a26c74fc82ee106434bf03bcb2f70c22ad562c6314624626cadd081a483e1fe",
+          "size": 3470,
+          "type": "0"
+        },
+        {
+          "link": "libpython3.15.so.1.0",
+          "path": "opt/laputa/cpython/lib/libpython3.15.so",
+          "size": 0,
+          "type": "2"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/lib/libpython3.15.so.1.0",
+          "sha256": "2aadaa41a70ebe0534dffd367055753575c2f6cc9cb7d5f2fd636609771ce99a",
+          "size": 7303824,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/lib/libpython3.so",
+          "sha256": "ae32c2968fe400106d1c3230dd499dfcd00d6d2e1eac331b4cc27a09c766ab72",
+          "size": 6560,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/lib/python3.15/platform.py",
+          "sha256": "b18cd88f248c2b0aeb9a68a9274ebf287aa3087d1b4a70db36a15a5e7fefb52a",
+          "size": 46963,
+          "type": "0"
+        }
+      ]
+    },
+    {
+      "kind": "owned",
+      "architecture": "arm64",
+      "compressed_size": 231481915,
+      "compressed_sha256": "c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856",
+      "selected_files": [
+        {
+          "link": "python3.15",
+          "path": "opt/laputa/cpython/bin/python3",
+          "size": 0,
+          "type": "2"
+        },
+        {
+          "link": "python3.15-config",
+          "path": "opt/laputa/cpython/bin/python3-config",
+          "size": 0,
+          "type": "2"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/bin/python3.15",
+          "sha256": "884c7abdb43581e7187d5a39a68165d4f1318db18e3e9843095b76c9f3b13baf",
+          "size": 68208,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/bin/python3.15-config",
+          "sha256": "bd561d6d4587f5d68ede735cb0b48e3c0e0a5cbaae77a7c52e41ad162953c1ce",
+          "size": 3477,
+          "type": "0"
+        },
+        {
+          "link": "libpython3.15.so.1.0",
+          "path": "opt/laputa/cpython/lib/libpython3.15.so",
+          "size": 0,
+          "type": "2"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/lib/libpython3.15.so.1.0",
+          "sha256": "2a21a1220d683be52d4133329efa02a69641a88cc7529fdd9a694486f7115dfd",
+          "size": 7185040,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/lib/libpython3.so",
+          "sha256": "06e294a72ef36cf3cd506f2eb4b6d60f286a97d445f2cadd983bbad5a483064b",
+          "size": 68000,
+          "type": "0"
+        },
+        {
+          "link": "",
+          "path": "opt/laputa/cpython/lib/python3.15/platform.py",
+          "sha256": "b18cd88f248c2b0aeb9a68a9274ebf287aa3087d1b4a70db36a15a5e7fefb52a",
+          "size": 46963,
+          "type": "0"
+        }
+      ]
+    }
+  ],
+  "package_identity": {
+    "canonical_format": "sort unique package names; each record P<TAB>V<TAB>A<TAB>C<LF>; 70 records",
+    "archives": [
+      {
+        "arch": "amd64",
+        "artifact_sha256": "4c0adcce0cb1ec88883e89cc03fc0de5967c690c8a0104ff106bda3ea4918d95",
+        "base": {
+          "db_sha256": "fdbb9ef12caa50a9476614723e95c0faa0a9c8b66c2f2f41c0d3379f396b1152",
+          "count": 29,
+          "canonical_sha256": "a2ac99e5f0f1c85b1327b1e9538c57343cfc22186ab4134f0bf03aca75b4eec4"
+        },
+        "qualification": {
+          "db_sha256": "0c708dadc96a6a6ad5053331adebf8dd29ff8f1866b3bf9d9ca8d3c2d3b80fc1",
+          "count": 70,
+          "rows": [
+            [
+              "acl-libs",
+              "2.3.2-r1",
+              "x86_64",
+              "Q1jKUveSw3nvWaCR9eprC8phV8aqA="
+            ],
+            [
+              "agetty",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1LzaNgj1dLbhBm2ysEbA8Jq5iFjM="
+            ],
+            [
+              "alpine-baselayout",
+              "3.7.2-r1",
+              "x86_64",
+              "Q18Pz9wvTaBYr2RzvEXE6rYpFiJbI="
+            ],
+            [
+              "alpine-baselayout-data",
+              "3.7.2-r1",
+              "x86_64",
+              "Q1xvm97RfYRLbxsLtXZtLDXA1chQg="
+            ],
+            [
+              "alpine-keys",
+              "2.6-r0",
+              "x86_64",
+              "Q12Na4DlPAWad+SRXaeLqWTz/+okA="
+            ],
+            [
+              "alpine-release",
+              "3.24.2-r0",
+              "x86_64",
+              "Q1b9G+RpyiNenGLxtz+j5b/6/etrU="
+            ],
+            [
+              "blkid",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1hu2ER6/iRwUMpI+ANarl84wSNo0="
+            ],
+            [
+              "brotli-libs",
+              "1.2.1-r0",
+              "x86_64",
+              "Q19ILQ4/bsNv1JEDWEcsa0i+Y4hYQ="
+            ],
+            [
+              "busybox",
+              "1.37.0-r31",
+              "x86_64",
+              "Q1tUBevAL33YvpW2JlxUskPVRWq48="
+            ],
+            [
+              "busybox-binsh",
+              "1.37.0-r31",
+              "x86_64",
+              "Q1XL0UrMbxgExbrGx33CxJLwELD8c="
+            ],
+            [
+              "c-ares",
+              "1.34.9-r0",
+              "x86_64",
+              "Q17RXrqEwqOyT57+GUGh3XDItYJdI="
+            ],
+            [
+              "ca-certificates-bundle",
+              "20261020-r0",
+              "x86_64",
+              "Q1fG5jX4aq+0bLOwFdhQWzpfYRVr0="
+            ],
+            [
+              "cfdisk",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1HsU7HJV3rf4RWLGxFTwh3h8dVA0="
+            ],
+            [
+              "coreutils-env",
+              "9.11-r0",
+              "x86_64",
+              "Q1KgvmcVwMUS67bCUfJWykZ0tz8k0="
+            ],
+            [
+              "coreutils-fmt",
+              "9.11-r0",
+              "x86_64",
+              "Q1rBTYl0SjGdTYD+WOwkTGXb/uuZI="
+            ],
+            [
+              "dmesg",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1g5++GSGgTo6vo1clm6N2bfx83CU="
+            ],
+            [
+              "findmnt",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1zfc8OZ8WvWra7kmKa6cK22WszvA="
+            ],
+            [
+              "flock",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1yRtvkBAPtsBZ1gPrecJ5S8mMddM="
+            ],
+            [
+              "fstrim",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1YlmtZLIDtshEUhbMF38BnCJG6lU="
+            ],
+            [
+              "hexdump",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1rIKp6jyx43MPfATHbHZ3wOXnWxQ="
+            ],
+            [
+              "laputa-apk-tools",
+              "3.0.8-r0",
+              "x86_64",
+              "Q1lXWgY0mo0A3+VipcPfFGu9/4iBU="
+            ],
+            [
+              "laputa-coreutils",
+              "9.11-r0",
+              "x86_64",
+              "Q1/tpRuTdX/m/3sLBnhHZNkaCsYvc="
+            ],
+            [
+              "laputa-libcurl",
+              "8.23.0-r0",
+              "x86_64",
+              "Q1fkCoEjkFI4nLnZav0R9HtAf4x5c="
+            ],
+            [
+              "laputa-wget",
+              "1.25.0-r3",
+              "x86_64",
+              "Q1T2nw7VoAL9dICCBTSB0QVvvVLCs="
+            ],
+            [
+              "libattr",
+              "2.5.2-r2",
+              "x86_64",
+              "Q19MadSfxcJ6uKX1+x44zSMi5de1c="
+            ],
+            [
+              "libblkid",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1B0eyM6avTem7+AUq2YfRl/hqcrQ="
+            ],
+            [
+              "libcap-ng",
+              "0.8.5-r2",
+              "x86_64",
+              "Q1P2Qf9SCQ39rUJZv0U0SL3EXvlLY="
+            ],
+            [
+              "libeconf",
+              "0.8.3-r0",
+              "x86_64",
+              "Q1M57ga4q1Zc6sMwKtO44cuhd6S2g="
+            ],
+            [
+              "libfdisk",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1eY6S4kG5y3QdaDSPUK/TZo+/Pl8="
+            ],
+            [
+              "libidn2",
+              "2.3.8-r0",
+              "x86_64",
+              "Q1WADRTOieFhSPTMwt90I1znrt+AA="
+            ],
+            [
+              "libmount",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1wo9h/WfRT1pMKoyHQWQgQ4Jxykw="
+            ],
+            [
+              "libncursesw",
+              "6.6_p20260516-r0",
+              "x86_64",
+              "Q1nzGObjJNaCcnSCkZTPasavut7RI="
+            ],
+            [
+              "libpsl",
+              "0.21.5-r3",
+              "x86_64",
+              "Q1pVHd1dbLORPhofR7AvIa4Gi16Qo="
+            ],
+            [
+              "libsmartcols",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1vy7Lg4fQMzlT6b+YBpJU2+NLcYM="
+            ],
+            [
+              "libsodium",
+              "1.0.22-r0",
+              "x86_64",
+              "Q15b+nuMfgY59E1X1KqsJiHkZSOq0="
+            ],
+            [
+              "libunistring",
+              "1.4.2-r0",
+              "x86_64",
+              "Q19QnIAdBw+OqfdADVCTyIj/H+4C4="
+            ],
+            [
+              "libuuid",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1jwQe9jetdfOBzAwDTyr7uwMDJk4="
+            ],
+            [
+              "linux-pam",
+              "1.7.1-r2",
+              "x86_64",
+              "Q14CamClLTOrqb3liJtyHUfNplfUg="
+            ],
+            [
+              "logger",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1D6o2L9bTWjlVUd4pB8x6MQtMddM="
+            ],
+            [
+              "losetup",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1OocVq2Nh/rVBugCETJ01OJRzhFw="
+            ],
+            [
+              "lsblk",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1F4fZiKcdHgfpFcR4ZqvbFSA6lk0="
+            ],
+            [
+              "lscpu",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1huLKp0kp3cw/D+Bociwo0wCvIiw="
+            ],
+            [
+              "mcookie",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1aipauLuAAoMvK5tJAw7R95uIi6g="
+            ],
+            [
+              "minisign",
+              "0.12-r2",
+              "x86_64",
+              "Q1rG1z1bDKJMMPI26twOs72YX6s3o="
+            ],
+            [
+              "mount",
+              "2.42.3-r1",
+              "x86_64",
+              "Q18FRWtncVHIIO4S86x5K2G58ATUc="
+            ],
+            [
+              "musl",
+              "1.2.6-r2",
+              "x86_64",
+              "Q1D35YJ+ThpzYxvtont4QxqLokDgU="
+            ],
+            [
+              "musl-utils",
+              "1.2.6-r2",
+              "x86_64",
+              "Q1da2jxI1j7F2HxC/fk0o/3REpjcU="
+            ],
+            [
+              "ncurses-terminfo-base",
+              "6.6_p20260516-r0",
+              "noarch",
+              "Q1nVUdgo6cjuUsWAHB1gRoKOvxV1I="
+            ],
+            [
+              "nghttp2-libs",
+              "1.70.0-r0",
+              "x86_64",
+              "Q1Y70xm5rxw9PHMMlrBKiJlkaW82c="
+            ],
+            [
+              "partx",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1BLu9XrCzbXZg0dQME1DVRiRdWiU="
+            ],
+            [
+              "pcre2",
+              "10.49-r0",
+              "x86_64",
+              "Q17JkrALr3G7od2eIXlhP5IzrzXI0="
+            ],
+            [
+              "pkgconf",
+              "2.5.1-r0",
+              "x86_64",
+              "Q1B0VN8FiPJzB3eATqTdiQ3m4d/d4="
+            ],
+            [
+              "runuser",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1sl8Qe6aPiYACEg/ITsxNgki6HGI="
+            ],
+            [
+              "scanelf",
+              "1.3.9-r1",
+              "x86_64",
+              "Q1AT+QPQuiGWc6673QT3S7XtgrAfA="
+            ],
+            [
+              "setarch",
+              "2.42.3-r1",
+              "x86_64",
+              "Q17CrajbOwtKxlFbliCDyZOmAKjT8="
+            ],
+            [
+              "setpriv",
+              "2.42.3-r1",
+              "x86_64",
+              "Q15taVikiRviTF4a77QNVTyKkQbPI="
+            ],
+            [
+              "sfdisk",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1iigMsrrMJFb9CABNE/OBL83BzGo="
+            ],
+            [
+              "skalibs-libs",
+              "2.15.0.0-r0",
+              "x86_64",
+              "Q1A53AfhsV7dDx5nI2mZUY05xBFMc="
+            ],
+            [
+              "tar",
+              "1.35-r5",
+              "x86_64",
+              "Q1slBpt2wTqI60LmIdYL8GN/FYXtY="
+            ],
+            [
+              "tzdata",
+              "2026f-r0",
+              "noarch",
+              "Q1CLOCf1X5zFaR4n9o0D10G/lCKgs="
+            ],
+            [
+              "umount",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1yoN2SES/JREwqjCV15EpSVJGsyI="
+            ],
+            [
+              "util-linux",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1kpofacZQsp4LAr6ljtbtjBd5QLM="
+            ],
+            [
+              "util-linux-misc",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1+39JA1vfdljDChaOUG7p3WIU+Tg="
+            ],
+            [
+              "utmps-libs",
+              "0.1.3.3-r0",
+              "x86_64",
+              "Q1o3x0mgYD21qNWia9NcIKFbeWd70="
+            ],
+            [
+              "uuidgen",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1yIQeMCal1+X24VZu7nQLST9FfN0="
+            ],
+            [
+              "wipefs",
+              "2.42.3-r1",
+              "x86_64",
+              "Q1iB2db+M8CwKP6iHFkF57dPi9n/Q="
+            ],
+            [
+              "xz",
+              "5.8.5-r0",
+              "x86_64",
+              "Q1cn2SsDBVn8n4DAhkbDT2PXKyGvk="
+            ],
+            [
+              "xz-libs",
+              "5.8.5-r0",
+              "x86_64",
+              "Q1btLXdWB46JxnAGpZblb8wdCnwOg="
+            ],
+            [
+              "zlib",
+              "1.4-r0",
+              "x86_64",
+              "Q14j+c5OMsvdJ78cidhOg7phxCkLw="
+            ],
+            [
+              "zstd-libs",
+              "1.6.0-r1",
+              "x86_64",
+              "Q1fLMwmWWcSjOk9r1kOMGqtDkLkJA="
+            ]
+          ],
+          "canonical_sha256": "4aa429ee52030471514621042ff11ac871e484d41a3a988dad0a950531d0ca7d"
+        }
+      },
+      {
+        "arch": "arm64",
+        "artifact_sha256": "163987e581c9628273aae715ee7d84b06ad0b1f366f3c9dceb7fd70adfe9890e",
+        "base": {
+          "db_sha256": "188f74dfbeeed2724459c6bd83639b45dc615a4ab21694198f7442b732c537e4",
+          "count": 29,
+          "canonical_sha256": "3fbc2daca465998299ac2ebcd0526453dd0c2f2d77de8b9e96131e6f6e2672e7"
+        },
+        "qualification": {
+          "db_sha256": "b4e76ba99da1780e2c4a494c723a1defcdf3e218a4b8d65177fc0513b92043f1",
+          "count": 70,
+          "rows": [
+            [
+              "acl-libs",
+              "2.3.2-r1",
+              "aarch64",
+              "Q1P2R6ni0G+WAKe/797LKimvlOrNE="
+            ],
+            [
+              "agetty",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1U1BBrolqEdxvkxjH3qMPKjVaG1M="
+            ],
+            [
+              "alpine-baselayout",
+              "3.7.2-r1",
+              "aarch64",
+              "Q17hOhjufinXWHIBdAPVnASE2s2WM="
+            ],
+            [
+              "alpine-baselayout-data",
+              "3.7.2-r1",
+              "aarch64",
+              "Q1MzfIPSHI6xFODUuydeVh3TSTvbg="
+            ],
+            [
+              "alpine-keys",
+              "2.6-r0",
+              "aarch64",
+              "Q1ZEDSgayIcU2W6hJkHMark83sG4w="
+            ],
+            [
+              "alpine-release",
+              "3.24.2-r0",
+              "aarch64",
+              "Q1tH9vSL07Dtx6XeOS8n1bskUv+1M="
+            ],
+            [
+              "blkid",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1V8hd2hE4qXcYGg/zzenOS8CauAo="
+            ],
+            [
+              "brotli-libs",
+              "1.2.1-r0",
+              "aarch64",
+              "Q1rHqiZlNF678/d2WvcEx5SLmN5js="
+            ],
+            [
+              "busybox",
+              "1.37.0-r31",
+              "aarch64",
+              "Q1cc/8KYHy1Us5N8Jb4vUWmz+wRTI="
+            ],
+            [
+              "busybox-binsh",
+              "1.37.0-r31",
+              "aarch64",
+              "Q1ax93IqPnu5fQTo75Bv1ywGZ7pdA="
+            ],
+            [
+              "c-ares",
+              "1.34.9-r0",
+              "aarch64",
+              "Q1FRiuyy5jodNGsSaKP46XYrNSp3A="
+            ],
+            [
+              "ca-certificates-bundle",
+              "20261020-r0",
+              "aarch64",
+              "Q11TztRkPmb8I4jKteprSsaIu3KW8="
+            ],
+            [
+              "cfdisk",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1Rq6i3cmoHLTvwEu1OnhsLNC78/E="
+            ],
+            [
+              "coreutils-env",
+              "9.11-r0",
+              "aarch64",
+              "Q1qMyxsrQqMC/RpBJd8S9GluFIsMc="
+            ],
+            [
+              "coreutils-fmt",
+              "9.11-r0",
+              "aarch64",
+              "Q1cxAPHcooX0tqr5Rb13QgF5RsSQE="
+            ],
+            [
+              "dmesg",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1fB7T6xK+aqHKba8wRxrQsyD0P+A="
+            ],
+            [
+              "findmnt",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1A38TcC1gOTFUmR/YWkVycmWDMCo="
+            ],
+            [
+              "flock",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1BqZHPh3aduWnQaiB7GS0aFJpBCo="
+            ],
+            [
+              "fstrim",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1Zc8Wsj04cSKsbllybDcysxR7lJA="
+            ],
+            [
+              "hexdump",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1LklQ+isjA+DeP9pZwk13adaXGM8="
+            ],
+            [
+              "laputa-apk-tools",
+              "3.0.8-r0",
+              "aarch64",
+              "Q11TrHvC8qJ8PTbUr9ZIuezKm4lBg="
+            ],
+            [
+              "laputa-coreutils",
+              "9.11-r0",
+              "aarch64",
+              "Q1ZN/0lqEZw1uyhUzXt4TxwzWTtNs="
+            ],
+            [
+              "laputa-libcurl",
+              "8.23.0-r0",
+              "aarch64",
+              "Q1B1+eAXmghifUMvAUdB/jbePcn3k="
+            ],
+            [
+              "laputa-wget",
+              "1.25.0-r3",
+              "aarch64",
+              "Q1k3atgTdvgH0VPTTMqKzT63lPkSU="
+            ],
+            [
+              "libattr",
+              "2.5.2-r2",
+              "aarch64",
+              "Q1mhGb1sS2mVRHzw63e4C/MfssMvM="
+            ],
+            [
+              "libblkid",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1v0pQIphzK5s0T7f5OR4sJDLwgzI="
+            ],
+            [
+              "libcap-ng",
+              "0.8.5-r2",
+              "aarch64",
+              "Q1ss6dJ3KBOugSnK1U+vyedsAw2iM="
+            ],
+            [
+              "libeconf",
+              "0.8.3-r0",
+              "aarch64",
+              "Q1Eaq8MdffqVIRD9EtBavIZ5eJqSI="
+            ],
+            [
+              "libfdisk",
+              "2.42.3-r1",
+              "aarch64",
+              "Q13AB8eJKt5eMn+RTkRWsh70dDM/k="
+            ],
+            [
+              "libidn2",
+              "2.3.8-r0",
+              "aarch64",
+              "Q1zvilitDGXxjOFoXaG8ZJKsSrCeM="
+            ],
+            [
+              "libmount",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1O97hkdg5maEN3JdC2MJaz5BcNpE="
+            ],
+            [
+              "libncursesw",
+              "6.6_p20260516-r0",
+              "aarch64",
+              "Q1wNl5+kek1M3VEWlcXl8M4+jPHqI="
+            ],
+            [
+              "libpsl",
+              "0.21.5-r3",
+              "aarch64",
+              "Q1H8lLDChibFToqCKIZfSVqiTlq2c="
+            ],
+            [
+              "libsmartcols",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1+Cm4ZgHHjfmFz1LQrR7FYdpq73A="
+            ],
+            [
+              "libsodium",
+              "1.0.22-r0",
+              "aarch64",
+              "Q1t04K4UZPCQSiDRQCjCaiYBjjmsA="
+            ],
+            [
+              "libunistring",
+              "1.4.2-r0",
+              "aarch64",
+              "Q1iQdlV+ylR4F/KgWhQ4xXrXvpq1Y="
+            ],
+            [
+              "libuuid",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1LKMmQqcKc24+HxRtpDpV4z9SEMY="
+            ],
+            [
+              "linux-pam",
+              "1.7.1-r2",
+              "aarch64",
+              "Q173JvGHNIdo6rklO3ffC8MlQ3Wfo="
+            ],
+            [
+              "logger",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1woVjEZ4R/i8BxqZtfRQcvNmReOE="
+            ],
+            [
+              "losetup",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1jJ8Xv6h9bJj1O6XLLLNm7BRGBMA="
+            ],
+            [
+              "lsblk",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1gpAvA+7QZkJ/Yx2Mcx7+h7wkYxw="
+            ],
+            [
+              "lscpu",
+              "2.42.3-r1",
+              "aarch64",
+              "Q16Py4wgJtpiOYBdzcNYGS5dFG8uM="
+            ],
+            [
+              "mcookie",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1ROTioRb7rja8Dj3JkPtJLopacic="
+            ],
+            [
+              "minisign",
+              "0.12-r2",
+              "aarch64",
+              "Q1v/sRntzqUrdm0ZyrNwczLcPkO9Q="
+            ],
+            [
+              "mount",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1y0OwpXBXr/VaorHjf1K84blRtXc="
+            ],
+            [
+              "musl",
+              "1.2.6-r2",
+              "aarch64",
+              "Q1JNQts+O/Z+jaJ4QHLMXQ5svftIU="
+            ],
+            [
+              "musl-utils",
+              "1.2.6-r2",
+              "aarch64",
+              "Q1hGTPIwkax/QcCU2jiheeLotaa38="
+            ],
+            [
+              "ncurses-terminfo-base",
+              "6.6_p20260516-r0",
+              "noarch",
+              "Q1/MzFElM7Tf9vRK02sG+bQ+iEjR8="
+            ],
+            [
+              "nghttp2-libs",
+              "1.70.0-r0",
+              "aarch64",
+              "Q1oTifXm7i5p3OauTSX1L9ZHst41g="
+            ],
+            [
+              "partx",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1rlIgyFY0khVIswhinqvahuVr0u4="
+            ],
+            [
+              "pcre2",
+              "10.49-r0",
+              "aarch64",
+              "Q10e5Tm6BjCkQImS9ju5aGYjeAfu4="
+            ],
+            [
+              "pkgconf",
+              "2.5.1-r0",
+              "aarch64",
+              "Q1PMQRkQTC7cl4aHi2R5185JoJqto="
+            ],
+            [
+              "runuser",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1K7tzdWMhPuEkYOjzqWw0Hzhv1P4="
+            ],
+            [
+              "scanelf",
+              "1.3.9-r1",
+              "aarch64",
+              "Q13IwcpjYtZI8DZAGEuviRS2K2Q/s="
+            ],
+            [
+              "setarch",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1XKDSl2pqoBrxZTPjF3zTFGc2cGg="
+            ],
+            [
+              "setpriv",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1cCU8K+Ycv/flFfDlnsFgkLmT1WE="
+            ],
+            [
+              "sfdisk",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1HoVgjBfcZbC6qLbfKAF/djxtF9w="
+            ],
+            [
+              "skalibs-libs",
+              "2.15.0.0-r0",
+              "aarch64",
+              "Q1Y6K44Yue4AVAa38FvkbXDlDQ/Bw="
+            ],
+            [
+              "tar",
+              "1.35-r5",
+              "aarch64",
+              "Q15+Gw6gQgXDIFoJlrAJ2TnLJGHDo="
+            ],
+            [
+              "tzdata",
+              "2026f-r0",
+              "noarch",
+              "Q1SwYtN0kfrpTnpz9CwCQQ/TsFwQw="
+            ],
+            [
+              "umount",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1UwHyYuPpXhazSG0C+znOPRC10SE="
+            ],
+            [
+              "util-linux",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1fLsPFhWuVIR+ur4Nvz/sxUln6MY="
+            ],
+            [
+              "util-linux-misc",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1qV8IBbzFg2PhA+hFsQ/4B/WHvro="
+            ],
+            [
+              "utmps-libs",
+              "0.1.3.3-r0",
+              "aarch64",
+              "Q1nu3S9ZuzqNCoOZhqBLTzEXyhHhM="
+            ],
+            [
+              "uuidgen",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1gZfVVEEwnCCb6EY/8g+uwuyEYSw="
+            ],
+            [
+              "wipefs",
+              "2.42.3-r1",
+              "aarch64",
+              "Q1HJRZ74JQ5MnR6NWSx9Hq8iU5XhA="
+            ],
+            [
+              "xz",
+              "5.8.5-r0",
+              "aarch64",
+              "Q1fq6OxWinUprPsMWgm1MHdfgae9o="
+            ],
+            [
+              "xz-libs",
+              "5.8.5-r0",
+              "aarch64",
+              "Q1ae+ckgvNjLCdPwa3tyrxpC10GK4="
+            ],
+            [
+              "zlib",
+              "1.4-r0",
+              "aarch64",
+              "Q1cAnIFG+QhV4gjN8LYPNd8Iv+wcM="
+            ],
+            [
+              "zstd-libs",
+              "1.6.0-r1",
+              "aarch64",
+              "Q1Mb4zp8ZWv+WRCXnJh9eLwoRO4hQ="
+            ]
+          ],
+          "canonical_sha256": "b85ae4221b3c4822eca9e3aec14ed9bf7c4b357e8765c39df13458d56b793744"
+        }
+      }
+    ]
+  },
+  "local": {
+    "runtime": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "amd64_runtime_sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "check_lint_fmt": "pass",
+    "actual_database_hash_comparison": "both exact archived package inventory hashes",
+    "order_permutation": "same",
+    "checksum_mutation": "different",
+    "wrong_architecture": "different",
+    "refused": [
+      "duplicate package",
+      "69 rows",
+      "duplicate identity field",
+      "missing identity field",
+      "unqualified direct host (no APK database)"
+    ],
+    "bootstrap": {
+      "shell_syntax_checked": [
+        "qualification-runtime.sh",
+        "verify-linux-container.sh",
+        "container-inner.sh",
+        "gate-linux.sh"
+      ],
+      "verified": [
+        "exact lock/Dockerfile recipe",
+        "actual AMD64 b293 target ELF and startup, actual package digest"
+      ],
+      "refused": [
+        "recipe URL mutation",
+        "recipe digest mutation",
+        "recipe copy mode mutation",
+        "duplicate lock row",
+        "runtime digest mismatch",
+        "runtime size mismatch",
+        "non-ELF with matching synthetic size and digest",
+        "runtime symlink"
+      ]
+    },
+    "fresh_combined_native_image_proof": "pending"
+  }
+}
