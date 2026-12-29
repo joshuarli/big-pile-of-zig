@@ -17,6 +17,15 @@ usage() {
 host_os=$(uname -s)
 [ "$host_os" = Linux ] || die 'gate-linux requires a Linux host; use scripts/gate.sh on macOS'
 
+# Container qualification explicitly selects the admitted locked runtime.
+# A direct local gate is a separate legacy host-oracle path, not a fallback:
+# once selected, an unavailable or failing XSH caller stops qualification.
+qualification_xsh=${BPOZ_QUALIFICATION_XSH:-}
+if [ -n "$qualification_xsh" ]; then
+    [ "$qualification_xsh" = /opt/laputa/bpoz-qualification-xsh ] && [ -x "$qualification_xsh" ] ||
+        die 'invalid selected qualification XSH runtime'
+fi
+
 mode=${1:-}
 case "$mode" in
     M0|M1|M2|M3|M4|isolation|offline|tests|all|profiles) ;;
@@ -160,14 +169,18 @@ run_isolation() {
     compiler_workspace "$ws"
     mkdir -p "$ws/gate-linux/src"
     cp tests/gates/linux/src/main.zig "$ws/gate-linux/src/main.zig"
-    cp tests/gates/linux/probe.py "$ws/gate-linux/probe.py"
+    if [ -n "$qualification_xsh" ]; then
+        cp tests/gates/linux/probe.xsh "$ws/gate-linux/probe.xsh"
+    else
+        cp tests/gates/linux/probe.py "$ws/gate-linux/probe.py"
+    fi
     (
         cd "$ws/gate-linux" || exit 1
         "$ws/compiler/zig" build-exe src/main.zig -femit-bin=isolation-consumer
     ) || die 'could not build the Linux isolation consumer'
 
     zig_line='gate linux: PASS; local peers reachable, egress denied, source hidden, child status propagated'
-    py_line='gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable'
+    probe_line='gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable'
     run_isolated() {
         label=$1
         dir=$2
@@ -185,14 +198,18 @@ run_isolation() {
             export BPOZ_LINUX_SOURCE_PATH
             sandbox-exec -p "$profile" "$dir/compiler/zig" build-exe src/main.zig -femit-bin=isolation-consumer > "$log" 2>&1 || exit 1
             sandbox-exec -p "$profile" ./isolation-consumer >> "$log" 2>&1 || exit 1
-            sandbox-exec -p "$profile" python3 probe.py >> "$log" 2>&1 || exit 1
+            if [ -n "$qualification_xsh" ]; then
+                sandbox-exec -p "$profile" env BPOZ_ISOLATED_PROBE=1 "$qualification_xsh" ./probe.xsh >> "$log" 2>&1 || exit 1
+            else
+                sandbox-exec -p "$profile" python3 probe.py >> "$log" 2>&1 || exit 1
+            fi
         ) || status=$?
         if [ "$status" -ne 0 ]; then
             cat "$log" >&2
             return "$status"
         fi
         check_success_line "$log" "$zig_line" "isolation $label" || return 1
-        check_success_line "$log" "$py_line" "isolation $label" || return 1
+        check_success_line "$log" "$probe_line" "isolation $label" || return 1
         check_fresh_cache "$cache" "isolation $label"
     }
 
@@ -376,7 +393,16 @@ run_profiles() {
     zig_env=$(./zig env)
     target=$(printf '%s\n' "$zig_env" | awk -F'"' '/^    \.target = / { print $2 }')
     [ -n "$target" ] || die 'the bundled compiler did not report a native target'
-    capabilities=$(python3 tests/gates/linux/capabilities.py)
+    if [ -n "$qualification_xsh" ]; then
+        tests/gates/linux/qualification-runtime.sh runtime \
+            tests/gates/linux/qualification.xsh-runtime.lock "$qualification_xsh" \
+            tests/gates/linux/qualification_identity.xsh
+        # Preserve the exact qualified legacy musl ABI marker, not the APK
+        # package release string and never the static XSH executable's libc.
+        capabilities=$("$qualification_xsh" tests/gates/linux/capabilities.xsh musl 1)
+    else
+        capabilities=$(python3 tests/gates/linux/capabilities.py)
+    fi
 
     record() {
         name=$1
