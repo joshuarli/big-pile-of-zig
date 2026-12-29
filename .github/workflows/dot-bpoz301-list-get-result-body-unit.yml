@@ -1,0 +1,108 @@
+name: BPOZ-301 fused Result body unit proof
+
+# Inert until this exact, independently reviewed activation ref is created.
+# This workflow never builds or publishes either shipping interpreter.
+on:
+  push:
+    branches: [dot/run-bpoz301-list-get-result-body-unit]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  unit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      SOURCE_REVISION: 1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec
+      SOURCE_TREE: 7bc6c1f2cba347b85aec7fba72373827fedf13a1
+      RECEIPT: ${{ runner.temp }}/bpoz301-result-body-unit
+    steps:
+      - name: Initialize receipt
+        run: |
+          mkdir -p "$RECEIPT"
+          printf '%s\n' "$SOURCE_REVISION" > "$RECEIPT/source.expected"
+          printf '%s\n' "$SOURCE_TREE" > "$RECEIPT/tree.expected"
+          printf '%s\n' 'not-run' > "$RECEIPT/build.status"
+          printf '%s\n' 'not-admitted' > "$RECEIPT/unit.status"
+
+      - uses: actions/checkout@v7.0.1
+        timeout-minutes: 6
+        with:
+          ref: 1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /.zig-version
+            /zig
+            /apps/zxsh/
+            /libs/
+            /vendor/
+            /build/
+            /toolchain/SHA256SUMS
+            /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+
+      - name: Authenticate exact native source and pinned compiler
+        timeout-minutes: 5
+        working-directory: source
+        run: |
+          exec > >(tee "$RECEIPT/preflight.log") 2>&1
+          git rev-parse HEAD | tee "$RECEIPT/source.actual"
+          git rev-parse 'HEAD^{tree}' | tee "$RECEIPT/tree.actual"
+          test "$(cat "$RECEIPT/source.actual")" = "$SOURCE_REVISION"
+          test "$(cat "$RECEIPT/tree.actual")" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          uname -srm | tee "$RECEIPT/host.txt"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          printf '%s\n' 'ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335  toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz' | sha256sum -c -
+          sha256sum zig toolchain/SHA256SUMS apps/zxsh/build.zig apps/zxsh/src/tests.zig apps/zxsh/src/eval.zig apps/zxsh/src/ir.zig apps/zxsh/src/lower.zig apps/zxsh/src/verify.zig > "$RECEIPT/source.sha256"
+          ./zig version | tee "$RECEIPT/zig.version"
+          test "$(cat "$RECEIPT/zig.version")" = 0.17.1
+          grep -F -x 'test "fused list get preserves ordinary Result observers" {' apps/zxsh/src/tests.zig > "$RECEIPT/selected-tests.txt"
+          grep -F -x 'test "fused Result body list get mode is explicitly verified" {' apps/zxsh/src/tests.zig >> "$RECEIPT/selected-tests.txt"
+          test "$(wc -l < "$RECEIPT/selected-tests.txt")" -eq 2
+          printf '%s\n' 'authenticated' > "$RECEIPT/preflight.status"
+
+      - name: Run only the two in-process native unit tests
+        timeout-minutes: 22
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/bpoz301-zig-global"
+          export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/bpoz301-zig-local"
+          printf '%s\n' '../../zig build test-list-get-result-body -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -j1 --summary all --color off --verbose' > "$RECEIPT/argv.txt"
+          set +e
+          timeout --signal=TERM --kill-after=30s 20m ../../zig build test-list-get-result-body -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -j1 --summary all --color off --verbose 2>&1 | tee "$RECEIPT/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/build.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/tee.status"
+          test "${statuses[0]}" -eq 0
+          test "${statuses[1]}" -eq 0
+          # The exact source binds the case inventory to these two test names.
+          # Actual compiler filter argv and actual native pass counts are
+          # required; a merely successful build or an empty selection is not.
+          grep -F -- 'fused list get preserves ordinary Result observers' "$RECEIPT/build.log"
+          grep -F -- 'fused Result body list get mode is explicitly verified' "$RECEIPT/build.log"
+          grep -E '^Build Summary: [0-9]+/[0-9]+ steps succeeded; 2/2 tests passed$' "$RECEIPT/build.log"
+          grep -E 'run test 2 pass \(2 total\)' "$RECEIPT/build.log"
+          if grep -Eq 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)' "$RECEIPT/build.log"; then
+            echo 'Refusing shipping product prerequisite in unit-only proof' >&2
+            exit 1
+          fi
+          printf '%s\n' 'two-selected-tests-passed' > "$RECEIPT/unit.status"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz301-result-body-native-unit
+          path: ${{ runner.temp }}/bpoz301-result-body-unit
+          if-no-files-found: error
