@@ -1,4 +1,4 @@
-name: BPOZ-331 native helper bootstrap corrected verifier
+name: BPOZ-331 native capability-only proof
 on:
   push:
     branches: [wip/bpoz-331-sharded-primary]
@@ -105,7 +105,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
           key: linux-qualification-image-${{ matrix.arch }}-45e0108b86cb868fb4246bb7d4254ca48715b3a4978bc972c2aec7b2c4a905cf
-      - name: Exercise real host cache helper before native image execution
+      - name: Load only the exact cached image needed by capability proof
         env:
           CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
         run: |
@@ -113,7 +113,7 @@ jobs:
           [ "$CACHE_HIT" = true ] || { echo 'exact cache unavailable; no substitute' | tee out/cache-hold; exit 77; }
           cache="$RUNNER_TEMP/qualification-image-$ARCH.tar"
           printf '%s  %s\n' "$CACHE_SHA" "$cache" | sha256sum -c -
-          env -u GH_TOKEN python3 in/bootstrap.py live in "$cache" "$IMAGE_ID" "$ARCH" | tee out/cache-replay.json
+          env -u GH_TOKEN QUALIFICATION_IMAGE_TAR="$cache" "$PWD/in/bootstrap" "$PWD/in/qualification_image.xsh" load | tee out/bootstrap-load.txt
       - name: Observe exact musl capability and preserve legacy serialized fields
         if: always()
         run: |
