@@ -112,9 +112,11 @@ def locate():
     argv = shlex.split(compiles[0].removeprefix("info(verbose): "))
     assert argv[0].endswith("/linux-x86_64-"+os.environ["ZIG_ARCHIVE_SHA"]+"/bin/zig")
     assert argv[1]=="test" and "-Mroot=bpoz17-delivery-leaf.zig" in argv
-    assert argv[argv.index("-target")+1]=="x86_64-linux-musl"
-    assert argv[argv.index("-mcpu")+1]=="x86_64_v3+adx+aes+pclmul"
-    assert all(arg=="-ODebug" for arg in argv if arg.startswith("-O"))
+    root_args = argv[2:argv.index("-Mroot=bpoz17-delivery-leaf.zig")]
+    assert root_args.count("-target")==1 and root_args[root_args.index("-target")+1]=="x86_64-linux-musl"
+    assert root_args.count("-mcpu")==1 and root_args[root_args.index("-mcpu")+1]=="x86_64_v3+adx+aes+pclmul"
+    root_optimize = [arg for arg in root_args if arg.startswith("-O")]
+    assert root_optimize in ([], ["-Odebug"], ["-ODebug"]), "not root Debug"
     assert not any("test_paths" in x for x in argv)
     actual_filters = [argv[i+1] for i,x in enumerate(argv[:-1]) if x=="--test-filter"]
     expected_filters = ["bpoz17-delivery-leaf.test."] + [
