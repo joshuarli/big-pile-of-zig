@@ -1,0 +1,149 @@
+name: ZXSH experimental archived Repomod proof
+
+# Recover only the unchanged postprocessor that lacked jaq. No build or test reruns.
+on:
+  push:
+    branches: [proof/zxsh-experimental-f95f0d40-replay]
+    paths: [.github/workflows/zxsh-experimental-repomod-replay.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  BPOZ: f95f0d4047e7d72aabe1813d836346b7701e498c
+  TREE: 56921361d23e935d4cfc64c0764e745175f2ffc9
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  STUFF: 3bc0b34cddd332c4b0ceaaaa334e0fff2b743068
+  PRODUCER: '52535431224'
+  PRODUCER_DRIVER: baea627789e7153752b9ea3d3baee81b800fa5d0
+  PACKAGE_ZIP: '18150893484'
+  PACKAGE_ZIP_SHA: 443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901
+  PROOF_ZIP: '18151528141'
+  PROOF_ZIP_SHA: 3e40c5be0bbf7a3fa1e54ce48fe2b4cc1ca1105fc41e55c1d8292649f4e992af
+  ARCHIVE_SHA: 635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92
+  EVENTS_SHA: 148b39ceb5f13e30eb4d18f655235d8ed47a756a3bcd449682ce97f081c08616
+  JAQ_ARCHIVE_SHA: 47ab25725dd0dc99643bd3151b88fed7105a1ff45da247619f6debde17bd6765
+  JAQ_SHA: 4fe965aa54006125f4befb8baa7632d28e63362a80bbee432236f2ab5085e0be
+
+jobs:
+  replay:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.BPOZ }}
+          path: bpoz
+          sparse-checkout: scripts
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: laputa-systems/stuff
+          ref: ${{ env.STUFF }}
+          path: stuff
+          sparse-checkout: docker/owned-tools
+      - name: Authenticate original staged archive and failed-wrapper evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REPOSITORY" = joshuarli/big-pile-of-zig
+          test "$(git -C bpoz rev-parse HEAD)" = "$BPOZ"
+          test "$(git -C bpoz rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git -C stuff rev-parse HEAD)" = "$STUFF"
+          test "$(git -C bpoz hash-object scripts/zxsh-repomod.sh)" = b4c904af1bf9ab9fe8a099be12fb74b9506fd157
+          test "$(git -C bpoz hash-object scripts/zxsh-repomod.jaq)" = 3c512f525873426620399e580141555d32221725
+          mkdir replay
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRODUCER" | jq -e --arg sha "$PRODUCER_DRIVER" '.head_sha == $sha and .status == "completed" and .conclusion == "failure"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRODUCER/jobs" | jq -e '
+            [.jobs[] | {id,conclusion}] | sort_by(.id) ==
+              [{id:162539384974,conclusion:"success"},{id:162544700087,conclusion:"failure"}]
+          ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PACKAGE_ZIP/zip" > "$RUNNER_TEMP/package.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PROOF_ZIP/zip" > "$RUNNER_TEMP/proof.zip"
+          test "$(wc -c < "$RUNNER_TEMP/package.zip")" = 57833898
+          test "$(wc -c < "$RUNNER_TEMP/proof.zip")" = 124867
+          printf '%s  %s\n' "$PACKAGE_ZIP_SHA" "$RUNNER_TEMP/package.zip" "$PROOF_ZIP_SHA" "$RUNNER_TEMP/proof.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/package.zip"
+          unzip -tq "$RUNNER_TEMP/proof.zip"
+          archive="zxsh-experimental-$BPOZ-x86_64-linux-musl.tar.gz"
+          printf '%s  -\n' "$ARCHIVE_SHA" > "$RUNNER_TEMP/archive.sha256"
+          unzip -p "$RUNNER_TEMP/package.zip" "$archive" | sha256sum -c "$RUNNER_TEMP/archive.sha256"
+          unzip -p "$RUNNER_TEMP/package.zip" archive.json > replay/archive.json
+          unzip -p "$RUNNER_TEMP/proof.zip" archive.json | cmp replay/archive.json -
+          jq -e --arg sha "$ARCHIVE_SHA" --arg bpoz "$BPOZ" --arg tree "$TREE" --arg pin "$XSH_PIN" '
+            .source == $bpoz and .tree == $tree and .xsh == $pin and .sha256 == $sha and .bytes == 58023545 and .state == "staged-only"
+          ' replay/archive.json >/dev/null
+      - name: Restore exact archived outcomes and pinned jaq
+        run: |
+          zip="$RUNNER_TEMP/proof.zip"
+          event=$(unzip -Z1 "$zip" | grep -E '^zxsh-repomod\.[A-Za-z0-9]{8}/events\.jsonl$')
+          test "$(wc -l <<<"$event")" -eq 1
+          base="$event"
+          base=$(dirname "$base")
+          unzip -p "$zip" "$event" > replay/events.jsonl
+          test "$(wc -c < replay/events.jsonl)" = 679002
+          printf '%s  %s\n' "$EVENTS_SHA" replay/events.jsonl | sha256sum -c -
+          unzip -p "$zip" "$base/status" > replay/runner.status
+          test "$(cat replay/runner.status)" = 0
+          test "$(unzip -p "$zip" "$base/revision")" = "$STUFF"
+          unzip -p "$zip" "$base/binaries.sha256" > replay/runner-products.sha256
+          unzip -p "$zip" archive-tools.sha256 > replay/archive-tools.sha256
+          for name in zxsh zxsht xsh-test-helper; do
+            a=$(awk -v file="$name" '$2 == file {print $1}' replay/archive-tools.sha256)
+            b=$(awk -F '/|  +' -v file="$name" '$NF == file {print $1}' replay/runner-products.sha256)
+            [[ "$a" =~ ^[0-9a-f]{64}$ ]]
+            test "$a" = "$b"
+          done
+          unzip -p "$zip" repomod.status > replay/original-wrapper.status
+          unzip -p "$zip" repomod.log > replay/original-wrapper.log
+          test "$(cat replay/original-wrapper.status)" = 1
+          grep -Fxq 'scripts/zxsh-repomod.sh: 13: jaq: not found' replay/original-wrapper.log
+          for gate in buildlib endings; do
+            unzip -p "$zip" "$gate.status" > "replay/$gate.status"
+            unzip -p "$zip" "$gate.log" > "replay/$gate.log"
+            test "$(cat "replay/$gate.status")" = 0
+          done
+          lock=stuff/docker/owned-tools/tools.lock.json
+          jq -e --arg digest "$JAQ_ARCHIVE_SHA" '
+            .tools.jaq | .repository == "laputa-systems/jaq" and .tag == "release-477b0407d558e61531336f9ac5040d200cf5d728" and
+            .assets["x86_64-unknown-linux-musl"] == {name:"jaq-x86_64-unknown-linux-musl.tar.xz",size:959540,sha256:$digest}
+          ' "$lock" >/dev/null
+          mkdir "$RUNNER_TEMP/tools"
+          curl -fsSL https://github.com/laputa-systems/jaq/releases/download/release-477b0407d558e61531336f9ac5040d200cf5d728/jaq-x86_64-unknown-linux-musl.tar.xz > "$RUNNER_TEMP/jaq.tar.xz"
+          test "$(wc -c < "$RUNNER_TEMP/jaq.tar.xz")" = 959540
+          printf '%s  %s\n' "$JAQ_ARCHIVE_SHA" "$RUNNER_TEMP/jaq.tar.xz" | sha256sum -c -
+          tar -xOf "$RUNNER_TEMP/jaq.tar.xz" jaq-x86_64-unknown-linux-musl > "$RUNNER_TEMP/tools/jaq"
+          printf '%s  %s\n' "$JAQ_SHA" "$RUNNER_TEMP/tools/jaq" | sha256sum -c -
+          chmod 755 "$RUNNER_TEMP/tools/jaq"
+      - name: Apply the original status and outcome validator without running consumers
+        working-directory: bpoz
+        run: |
+          export PATH="$RUNNER_TEMP/tools:$PATH"
+          test "$(command -v jaq)" = "$RUNNER_TEMP/tools/jaq"
+          status=0
+          sh scripts/zxsh-repomod.sh "$(cat ../replay/runner.status)" < ../replay/events.jsonl |& tee ../replay/validator.log || status=$?
+          printf '%s\n' "$status" > ../replay/replayed-validator.status
+          test "$status" = 0
+          test "$(cat ../replay/validator.log)" = 'Repomod: all 1396 pinned cases passed'
+          if sh scripts/zxsh-repomod.sh 1 < ../replay/events.jsonl > ../replay/reject-status.log 2>&1; then exit 1; fi
+          grep -Fxq 'Repomod runner did not succeed' ../replay/reject-status.log
+          if sed '$d' ../replay/events.jsonl | sh scripts/zxsh-repomod.sh 0 > ../replay/reject-truncated.log 2>&1; then exit 1; fi
+          jq -n --arg source "$BPOZ" --arg tree "$TREE" --arg pin "$XSH_PIN" --arg stuff "$STUFF" \
+            --arg producer "$PRODUCER" --arg package "$PACKAGE_ZIP" --arg archive "$ARCHIVE_SHA" \
+            --arg proof "$PROOF_ZIP" --arg events "$EVENTS_SHA" --arg jaq "$JAQ_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{schema:1,state:"archive-gates-verified-not-published",source:$source,tree:$tree,xsh:$pin,stuff:$stuff,producer_run:$producer,
+              package_artifact:$package,archive_sha256:$archive,proof_artifact:$proof,events_sha256:$events,jaq_sha256:$jaq,replay_run:$run,
+              statuses:{original_wrapper:1,original_runner:0,validator_replay:0,buildlib:0,endings:0},
+              repomod_cases:1396,repomod_rerun:false,product_rebuilt:false}' > ../replay/replay.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zxsh-experimental-repomod-replay-f95f0d40
+          path: replay/
+          if-no-files-found: error
