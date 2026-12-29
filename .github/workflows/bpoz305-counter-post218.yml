@@ -1,14 +1,14 @@
-name: BPOZ305 post-218 evaluator counters
+name: BPOZ305 corrected counter and section proof
 # Deliberately inert on this staging ref. Coordinator alone creates the
 # distinct activation ref after exact fresh native checkpoints and capacity.
 on:
   push:
-    branches: [dot/bpoz305-counter-post218-activate]
+    branches: [dot/bpoz305-counter-corrected-activate]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: bpoz305-counter-post218-native
+  group: bpoz305-counter-corrected-native
   cancel-in-progress: false
 defaults:
   run:
@@ -51,16 +51,33 @@ jobs:
           printf '%s  %s\n' "$BASELINE_ARCHIVE_SHA256" "$RUNNER_TEMP/baseline.zip" | sha256sum -c -
           printf '%s  %s\n' "$XSH_REFERENCE_ARCHIVE_SHA256" "$RUNNER_TEMP/reference.zip" | sha256sum -c -
       - name: Authenticate source trees, verify baseline and build only two diagnostic arms
+        id: build_arms
         timeout-minutes: 75
         run: bash controller/.github/proof/bpoz305-post218-counters.sh builds "$PWD/off" "$PWD/on" "$RUNNER_TEMP/baseline.zip" "$RUNNER_TEMP/reference.zip"
       - name: Match native ABI, code section and functional counter observations
         timeout-minutes: 10
         run: bash controller/.github/proof/bpoz305-post218-counters.sh observe "$PWD/controller"
+      - name: Retain exact hot symbol disassembly even if coverage or section gate failed
+        if: always() && steps.build_arms.outcome == 'success'
+        timeout-minutes: 5
+        run: |
+          command -v objdump
+          python3 -B controller/scripts/zxsh-eval-counter-disassembly.py /srv/bpoz-q/evidence
+      - name: Retain two native executable arms separately from source receipts
+        if: always() && steps.build_arms.outcome == 'success'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz305-corrected-overlay-products
+          path: |
+            /srv/bpoz-q/evidence/products/off/bin/
+            /srv/bpoz-q/evidence/products/on/bin/
+          if-no-files-found: error
+          compression-level: 6
       - name: Upload compact source, build, sections and functional receipts
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: bpoz305-counter-post218
+          name: bpoz305-counter-corrected
           path: /srv/bpoz-q/evidence/receipts/
           if-no-files-found: error
           compression-level: 6
