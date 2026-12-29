@@ -180,7 +180,7 @@ pub fn build(b: *std.Build) void {
         clean.has_side_effects = true;
 
         const bootstrap = b.addSystemCommand(&.{ "sh", "bootstrap/xsh-products" });
-        bootstrap.setCwd(if (std.fs.path.isAbsolute(checkout)) b.graph.cwdRelativePath(checkout) else b.path(checkout));
+        bootstrap.setCwd(if (std.Io.Dir.path.isAbsolute(checkout)) b.graph.cwdRelativePath(checkout) else b.path(checkout));
         bootstrap.step.dependOn(&head.step);
         bootstrap.step.dependOn(&clean.step);
         bootstrap.has_side_effects = true;
@@ -202,7 +202,7 @@ pub fn build(b: *std.Build) void {
             b.pathJoin(&.{ home, ".cache" })
         else
             "";
-        if (builtin.os.tag != .linux or builtin.cpu.arch != .x86_64 or !std.fs.path.isAbsolute(cache_base)) {
+        if (builtin.os.tag != .linux or builtin.cpu.arch != .x86_64 or !std.Io.Dir.path.isAbsolute(cache_base)) {
             fleet.dependOn(&b.addFail("zxsh-buildlib requires a Linux x86-64 host and an absolute Buildlib runtime cache").step);
         } else {
             const pinned_xsh = b.pathJoin(&.{ cache_base, "buildlib-xsh", "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f" });
