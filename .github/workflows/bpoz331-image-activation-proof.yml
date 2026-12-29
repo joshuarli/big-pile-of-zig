@@ -1,6 +1,8 @@
 name: BPOZ-331 exact native cold and warm image caller proof
 on:
-  workflow_dispatch:
+  push:
+    branches: [proof/bpoz331-image-activation]
+    paths: [.github/workflows/bpoz331-image-activation-proof.yml]
 permissions:
   contents: read
 defaults:
