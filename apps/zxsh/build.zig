@@ -140,4 +140,17 @@ pub fn build(b: *std.Build) void {
         const selected = b.addTest(.{ .root_module = tests.root_module, .filters = &.{filter} });
         focused.dependOn(&b.addRunArtifact(selected).step);
     }
+
+    // Proof-only CLI unit scope: all selected tests are in-process. Do not
+    // attach test_paths or any shipping executable to this isolated root.
+    const cli_units = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        }),
+        .filters = &.{"cli "},
+    });
+    b.step("test-recovered-cli-units", "Run isolated recovered CLI unit controls").dependOn(&b.addRunArtifact(cli_units).step);
 }
