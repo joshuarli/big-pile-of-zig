@@ -224,7 +224,7 @@ Nothing before step 5 changes the canonical reference, the baseline or a product
 4. **Qualify the branch.** Two complete native runs that agree; no protected result lost except the 11
    removed IDs and a reviewed list from the 60 that the newer XSH gave up; Buildlib 579 of 579 cases and
    ten of ten commands; Repomod 1,396 of 1,396.
-5. **The owner decides.** One pull request changes `pins.json` and starts the new ratchet. It shows the
+5. **The owner decides: `decision:BPOZ-338/reference`.** One pull request changes `pins.json` and starts the new ratchet. It shows the
    results of step 4, every retired ID with its XSH commit, and the open gaps. Until it is approved,
    `6aa5a740` stays canonical. Its inventory and ratchet stay in the repository afterwards too.
 6. **Move the trial.** Qualify a ZXSH revision on the new reference, then change Buildlib's

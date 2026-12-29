@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 338
+Next: 339
 
 `baskingspot/bs` stays out of scope.
 
@@ -17,7 +17,8 @@ Next: 338
 - **Area:** XSH campaign M3
 - **Where:** build.zig:5,18; libs/tls/build.zig:48-54,85-121; libs/tls/PRODUCTION_READINESS.md; libs/tls/src/crypto; docs/architecture.md; laputa-systems/graviola@6c51949
 - **Problem:** The technical evidence for BPOZ-11 is now recorded on main: 4742 Wycheproof pass / 0 fail / 294 skip, 3611 graviola differential agreements, a Welch timing screen with 0 leaks, Ed25519 CertificateVerify, ReleaseFast benchmarks, and a native-root default that refuses libcrypto in release profiles. The roadmap decision requires the pure-Zig native backend for production, but the owner has not granted production approval. Formal dudect is unavailable on this host; no third-party audit or Linux native host run was performed.
-- **Recommendation:** Owner reviews libs/tls/QUALIFICATION_EVIDENCE.md and the merged qualification lanes, then either grants production sign-off explicitly or records the remaining concerns. This ticket stays open until that decision; do not close on implementation presence or recorded counts alone.
+- **Recommendation:** Owner reviews libs/tls/QUALIFICATION_EVIDENCE.md and the merged qualification lanes for `decision:BPOZ-11/production`. This ticket stays open until that decision; do not close on implementation presence or recorded counts alone.
+- **Blocked by:** owner: decision:BPOZ-11/production
 - **Fix with:** architect
 - **Effort:** L
 
@@ -138,6 +139,16 @@ Next: 338
 - **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-338 · P2 · Review the qualified ZXSH reference promotion
+
+- **Area:** XSH campaign · reference promotion
+- **Where:** docs/zxsh-reference-refresh.md, docs/roadmap.md, https://github.com/joshuarli/big-pile-of-zig/pull/198
+- **Problem:** The owner conditionally authorized the reference refresh under its documented gates. The step 5 promotion PR requires the qualifying results, the retired IDs and open gaps; the candidate remains unqualified. Until the promotion is approved, the existing reference, inventory and ratchet remain canonical.
+- **Recommendation:** Prepare the exact promotion evidence and submit it for `decision:BPOZ-338/reference`; preparatory work remains governed by the existing qualification gates.
+- **Blocked by:** owner: decision:BPOZ-338/reference
+- **Fix with:** none
+- **Effort:** S
 
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 

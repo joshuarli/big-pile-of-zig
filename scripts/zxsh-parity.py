@@ -174,6 +174,19 @@ SWEEP_WALL_CLOCK = {
 SWEEP_CONCURRENT_STDERR = {
     'docs/snippets/spec/35-spawn-wait.xsh',
 }
+# The retry example names a public example host. DNS NXDOMAIN/NODATA
+# replies are not interpreter behavior and can change between invocations.
+# Keep the real curl and unchanged script, and make only the external failure
+# deterministic: this deliberately invalid proxy is rejected before any
+# network connection. Both arms still compare every output byte and exit.
+SWEEP_FIXED_ENV = {
+    'docs/snippets/tour/25-retry-curl.xsh': {
+        'https_proxy': 'http://[',
+        'HTTPS_PROXY': 'http://[',
+        'ALL_PROXY': 'http://[',
+        'NO_PROXY': '',
+    },
+}
 BACKUP_SCRIPT = 'docs/snippets/tour/07-backup.xsh'
 TAR_PARENT = (b'tar: ', b"Removing leading `/' from member names", b'\n',
               b'tar: ', b'/var/lib/app: Cannot stat', b': No such file or directory', b'\n')
@@ -1729,7 +1742,7 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
     for path in SWEEP_UNMEASURED:
         if path not in paths:
             die(f'unmeasured sweep file {path} is not in the sweep at {target}')
-    for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR | {BACKUP_SCRIPT}:
+    for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR | set(SWEEP_FIXED_ENV) | {BACKUP_SCRIPT}:
         if path not in paths:
             die(f'sweep file {path}, compared under a named rule, is not in the sweep at {target}')
     for path in paths:
@@ -1737,7 +1750,7 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
             print(f'unmeasured {path}: {unmeasured["reason"]}')
             receipt.data['cases'].append(unmeasured)
             continue
-        case = Case(f'xsh/{path.removesuffix(".xsh")}', f'xsh:{path}', [])
+        case = Case(f'xsh/{path.removesuffix(".xsh")}', f'xsh:{path}', [], env=SWEEP_FIXED_ENV.get(path, {}))
         outcome = run_case(reference, candidate, case, target, run_dir / path.replace('/', '__'), timeout, True,
                            wall_clock=path in SWEEP_WALL_CLOCK, concurrent_stderr=path in SWEEP_CONCURRENT_STDERR)
         verdicts[path] = outcome
