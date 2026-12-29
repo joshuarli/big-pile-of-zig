@@ -19,8 +19,8 @@ WORK.mkdir()
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def case(name, source, data=b"", output=b"", status=0, tool="zxsh", mode="ordinary"):
-    path = WORK / (name + ".xsh")
+def case(name, source, data=b"", output=b"", status=0, tool="zxsh", mode="ordinary", directory=WORK):
+    path = directory / (name + ".xsh")
     path.write_text(source)
     CASES.append((name, path, data, output, status, tool, mode))
 
@@ -38,7 +38,10 @@ for n in (64, 4096):
 case("deadline", 'let late: Result[Int] = within 20ms { while true { time.sleep(1s) } }\nprint ${late ?? 9}\n', output=b"9\n", mode="deadline")
 case("signal-term", 'let _: Result[Unit] = try {\n  errdefer { print "e" }\n  process.kill(process.current_pid()?, signal: "TERM")?\n}\nprint "no"\n', output=b"e\n", status=3, mode="interrupt")
 case("trace", 'let xs = [3, 1, 2]\nlet listed = xs |> count()\nlet kept = xs |> where { |x| x > 1 } |> count()\nprint $listed $kept\n', output=b"3 2\n", tool="zxsht", mode="trace")
-case("coverage", 'test observed { let xs = [3, 1, 2]\nassert xs.len() == 3\n}\n', tool="zxsht", mode="coverage")
+case("coverage-refusal", 'test observed { let xs = [3, 1, 2]\nassert xs.len() == 3\n}\n', status=2, tool="zxsht", mode="coverage-refusal")
+COVERAGE_DIR = ROOT / "coverage-admitted"
+COVERAGE_DIR.mkdir()
+case("coverage", 'test observed {\n  let n = 3\n  assert n == 3\n}\n', tool="zxsht", mode="coverage", directory=COVERAGE_DIR)
 
 def normalized_trace(raw):
     rows=[]
@@ -106,9 +109,10 @@ for name, path, data, expected, status, tool, mode in CASES:
         coverage_path = arm_dir / "coverage.json"
         if mode == "trace":
             args = [str(binary), "trace", "--raw", "--trace-format", "jsonl", "--trace-file", str(trace_path), str(path)]
-        elif mode == "coverage":
-            args = [str(binary), "test", "--jobs", "1", "--cov-json", str(coverage_path), str(path)]
-        run = subprocess.run(args, input=data, capture_output=True, env=env, cwd=WORK, timeout=30)
+        elif mode in ("coverage", "coverage-refusal"):
+            selection = path.name if mode == "coverage" else str(path)
+            args = [str(binary), "test", "--jobs", "1", "--cov-json", str(coverage_path), selection]
+        run = subprocess.run(args, input=data, capture_output=True, env=env, cwd=path.parent, timeout=30)
         (arm_dir / "stdout").write_bytes(run.stdout)
         (arm_dir / "stderr").write_bytes(run.stderr)
         assert run.returncode == status, (name, arm, run.returncode, run.stderr[:400])
@@ -116,6 +120,9 @@ for name, path, data, expected, status, tool, mode in CASES:
             assert b"test result: ok. 1 passed; 0 failed; 0 skipped" in run.stdout
             assert coverage_path.is_file()
             traces[arm] = json.loads(coverage_path.read_text())
+        elif mode == "coverage-refusal":
+            assert run.stdout == b"" and not coverage_path.exists()
+            assert run.stderr == b"err[zxsh.unsupported]: coverage requires source statements with unambiguous checkpoints and no unmeasured branches or modules\n", (name, arm, run.stderr)
         else:
             assert run.stdout == expected, (name, arm, run.stdout)
             if mode != "interrupt":
@@ -124,7 +131,7 @@ for name, path, data, expected, status, tool, mode in CASES:
             traces[arm] = normalized_trace(trace_path.read_bytes())
         wire[arm] = (run.returncode, run.stdout, run.stderr)
         receipt = arm_dir / "counters.json"
-        if arm.startswith("on"):
+        if arm.startswith("on") and mode != "coverage-refusal":
             records[(name,arm)] = record(receipt, mode)
         else:
             assert not receipt.exists(), (name,arm,"feature-off wrote record")
