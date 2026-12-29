@@ -1,5 +1,5 @@
-##! Proposed isolation control; run only inside the qualified isolated gate.
-##! Uses an owned abstract AF_UNIX stream instead of Python socketpair.
+##! Native isolation control; run only inside the qualified isolated gate.
+##! Exercises named abstract AF_UNIX streams; the Zig consumer separately tests anonymous socketpairs.
 
 proc check_loopback() {
   let listener = net.listen("127.0.0.1", 0)?

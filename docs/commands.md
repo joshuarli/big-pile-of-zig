@@ -1259,16 +1259,44 @@ lines, sentinel tools, fresh caches and relocation checks are unchanged.
 
 `./scripts/gate-linux.sh isolation` builds `tests/gates/linux/src/main.zig` and
 runs it with the isolation probe in fresh and relocated workspaces. The Zig
-consumer checks that a child's nonzero exit is observed and that original-source
-reads fail. Container qualification uses the exact locked XSH `probe.xsh`
-inside the same sandbox, with guarded loopback TCP and named `AF_UNIX` streams
-and external TCP refusal. Direct host invocation acquires exactly the same
+consumer checks that a child's nonzero exit is observed, original-source
+reads fail, and an anonymous `AF_UNIX` socketpair really exchanges bytes,
+observes peer EOF and closes both descriptors. Container qualification uses
+the exact locked XSH `probe.xsh` inside the same sandbox, with guarded
+loopback TCP and named `AF_UNIX` streams and external TCP refusal. Direct host invocation acquires exactly the same
 locked XSH release through Buildlib before the existing sandbox, and uses
 that absolute cache executable outside the denied checkout. No acquisition
 or Python fallback runs in isolation. For offline direct-host operation,
 preseed the existing checksum-verified Buildlib bootstrap and native runtime
 (`BPOZ_BUILDLIB_BOOTSTRAP` and `BUILDLIB_XSH_RUNTIME_ASSET`) outside the
 checkout; an unverified or inaccessible cache is a hard error.
+
+Run the maintained helper/validator controls via the same pinned launcher:
+
+```sh
+scripts/qualification-xsh.sh --host-libc-test
+scripts/qualification-xsh.sh tests/gates/linux/test_qualification_image.xsh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_record.xsh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_sharded_record.xsh
+```
+
+The last command runs the 53 generated fixture controls. To include the
+six actual native artifact controls, pass the root containing both
+`qualification-shards-amd64/` and `qualification-shards-arm64/` and their
+exact source revision:
+
+```sh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_sharded_record.xsh "$ARTIFACT_ROOT" "$REVISION"
+EXPECTED_REVISION="$REVISION" scripts/qualification-xsh.sh tests/gates/linux/check_record.xsh "$RESULTS_DIR"
+EXPECTED_REVISION="$REVISION" QUALIFICATION_ARCH=amd64 scripts/qualification-xsh.sh tests/gates/linux/check_sharded_record.xsh "$ARTIFACT_ROOT/qualification-shards-amd64"
+EXPECTED_REVISION="$REVISION" QUALIFICATION_ARCH=arm64 scripts/qualification-xsh.sh tests/gates/linux/check_sharded_record.xsh "$ARTIFACT_ROOT/qualification-shards-arm64"
+```
+
+The qualification image helper likewise uses
+`scripts/qualification-xsh.sh tests/gates/linux/qualification_image.xsh load|save`
+with the existing `QUALIFICATION_IMAGE_TAR` and image environment from CI.
+No legacy Python qualification helper is needed; the unrelated Python
+TLS/drift fixtures remain unchanged.
 
 `./scripts/gate-linux.sh offline` replays the committed tree's `check`, `stdx`
 unit, component and graph lanes in fresh and relocated checkouts with isolated

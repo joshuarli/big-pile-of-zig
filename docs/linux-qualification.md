@@ -13,8 +13,8 @@ mechanisms are:
 | macOS gate property | Linux mechanism | Proof |
 | --- | --- | --- |
 | Inbound only from `localhost` | New network namespace with only `lo` brought up | M0–M4 consumers use in-process loopback peers; M4 SSH peer listens on 127.0.0.1 |
-| Outbound only to `localhost` | No route to any other network in the namespace | `tests/gates/linux/probe.py` requires a TCP connect to 1.1.1.1:443 to fail |
-| `AF_UNIX` system sockets allowed | Unix sockets are unaffected by the network namespace | `probe.py` exchanges bytes over `socketpair(AF_UNIX)` |
+| Outbound only to `localhost` | No route to any other network in the namespace | `tests/gates/linux/probe.xsh` requires a TCP connect to 1.1.1.1:443 to fail |
+| `AF_UNIX` system sockets allowed | Unix sockets are unaffected by the network namespace | `probe.xsh` exercises a named Unix stream; `tests/gates/linux/src/main.zig` independently exchanges bytes over anonymous `socketpair(AF_UNIX)`, checks EOF and closes both peers |
 | Deny reads of original source and snapshot | Paths from the profile's `(subpath "...")` clauses are covered with tmpfs (directories) or an empty bind mount (files) in a mount namespace | `tests/gates/linux/src/main.zig` requires a read of `libs/stdx/src/root.zig` in the original checkout to fail |
 | Sentinel `curl`, `wget`, `ssh`, `nc` on `PATH` | Same sentinels, unchanged gate.sh | Gate and isolation profiles fail if a sentinel log is written |
 | Fresh and relocated caches | Two independent cache directories and a relocated workspace | Each gate prints `passed with an independent cache`; isolation and offline profiles check cache population directly |
@@ -66,8 +66,11 @@ root fuzz mutation lane reports failures independently of the corpus lane
 
 ## Host capabilities
 
-`tests/gates/linux/capabilities.py` records libc and its version, ABI, kernel
-release, filesystem fragment size and available blocks. Each `results.json`
+`tests/gates/linux/capabilities.xsh` records libc and its version, ABI, kernel
+release, filesystem fragment size and available blocks for the independently
+verified qualification image. `direct_host_capabilities.xsh` supplies the
+generic direct-host result using the validated native loader witnesses in
+`host_libc.xsh`, not the static XSH interpreter's libc. Each `results.json`
 also records the exact revision, host, compiler's native target, compiler
 version, caller execution attestation, and the per-profile exit status and log
 path. The qualification image uses the fleet Alpine base, the fleet OpenSSH client,
@@ -169,9 +172,17 @@ glibc/musl host qualification envelope and the same guarded XSH isolation
 probe, rather than the interpreter-specific Python legacy capability
 oracle. The immutable OCI route and qualification's privilege envelope are
 unchanged; glibc direct-host portability is not fleet shipping policy.
-The Python files and frozen validator/image suites remain independent
-oracles pending BPOZ-341's separate acceptance-control migration. See
-[direct-host evidence](evidence/bpoz-341/direct-host-libc-local.md).
+The maintained XSH suites preserve the former Python oracle contracts:
+93 single-record controls, 53 structured sharded controls plus six actual
+native artifact controls, and 21 image/package controls. They run through
+`scripts/qualification-xsh.sh` before aggregate validation. The direct-host
+and anonymous socketpair controls are independent of the named-stream
+probe. See [oracle equivalence](evidence/bpoz-341/oracle-suite-equivalence.md),
+[socketpair controls](evidence/bpoz-341/socketpair-local.md) and
+[direct-host evidence](evidence/bpoz-341/direct-host-libc-local.md). The
+retired Python helper and test files remain available in Git history at
+the qualified predecessor; none is an active caller or fallback. CPython
+remains a separate TLS/drift interop fixture.
 
 `tests/gates/linux/check_record.xsh` requires each shard record's revision to
 equal `${{ github.sha }}`, its compiler to be 0.17.1, and at least one profile

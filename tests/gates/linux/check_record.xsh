@@ -1,4 +1,4 @@
-##! Validate a legacy Linux qualification results record.
+##! Validate one native Linux qualification results record and its exact revision.
 ##! This does not handle the distinct sharded record format.
 
 use check_record_payload as payload

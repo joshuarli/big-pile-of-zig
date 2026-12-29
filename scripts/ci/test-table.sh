@@ -50,7 +50,7 @@ expect 'a support document' true support/org/docs/AI.md
 expect 'a nested document' false docs/evidence/run.md
 expect 'a non-markdown file under docs' true docs/figure.svg
 expect 'a test file' true tests/xsh-contract/registry.tsv
-expect 'a gate script' true tests/gates/linux/check_record.py
+expect 'a gate script' true tests/gates/linux/check_record.xsh
 expect 'a script' true scripts/verify.sh
 expect 'the build file' true build.zig
 expect 'the build manifest' true build.zig.zon
