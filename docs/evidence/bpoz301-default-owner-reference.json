@@ -1,0 +1,433 @@
+{
+  "schema": 1,
+  "candidate_base": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "qualified_body_source": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec",
+  "body_unit_receipt": "bb13d6f151f251ccffd0bb57065491a5006c577e",
+  "rust_reference": "b2930301",
+  "rust_binary_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "original_upstream_input_blob": "8814933fc84f44b9e366e00de9605b21ce5969bd",
+  "original_upstream_case": "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+  "existing_direct_receipt": "docs/evidence/bpoz301-list-get-result-body-reference.json",
+  "normalization": "actual binary executable field replaced by xsh; absolute imported module qualifier's fixture root replaced by <fixture-root>; relative source identities, line/column ranges, messages, frame count/order, raw stdout/stderr hashes unchanged",
+  "helper_modules": [
+    {
+      "path": "helper_default.xsh",
+      "source": "##! Defaulted list value.\n## Read an integer.\nexport proc read(item: Int = [1].get(2)?) -> Result[Int, Error] { Ok(item) }\n",
+      "sha256": "59fee4a42a7e1c31200489d7821de8b6d03b9dfc862f7656aca1880a36adff3c"
+    }
+  ],
+  "status_counts": {
+    "0": 16,
+    "2": 4,
+    "3": 17
+  },
+  "reference_cases": [
+    {
+      "id": "callable-default-body-failure",
+      "source": "pure read(item: Int = 7) -> Result[Int] { Ok([item].get(2)?) }\nlet selected = read\nlet _ = selected()?\n",
+      "source_sha256": "38dc3f2df5bd5edc969ba142b6708c4387a2bb9e74dc391e7da3af21095f0e69",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat callable-default-body-failure.xsh:1:46-1:60\ncall path:\n  1. pure read at callable-default-body-failure.xsh:3:9-3:19\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "5526dc47efcb40475c9a51c1181a389d661c69a646bd0daefe7078ff81e7d14e",
+      "candidate": "not run"
+    },
+    {
+      "id": "callable-default-eager",
+      "source": "pure read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet selected = read\nlet _ = selected()?\n",
+      "source_sha256": "5f9bdcf900f7242345922df98f2bc82cd3b692480b01d72574e208f507e9efd1",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat callable-default-eager.xsh:1:23-1:34\ncall path:\n  1. pure read at callable-default-eager.xsh:3:9-3:19\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "c38fa39406ee4c351718ff14b267bb708f24fc86b528561fe5ea81f779fec8c1",
+      "candidate": "not run"
+    },
+    {
+      "id": "callable-default-observed",
+      "source": "pure read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet selected = read\nlet found = selected()\nassert found is Err(_)\nprint \"caught callable default\"\n",
+      "source_sha256": "888a2cac7d242a29eabf9e6daf08f32edf8ad91a60e65372f5db08190122a14a",
+      "status": 0,
+      "stdout": "caught callable default\n",
+      "stderr": "",
+      "raw_stdout_sha256": "a2d06e8dc5c41320428bb53940570b33404ff83dc2b6d71eea28c9cd281f0507",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "caller-context-observation",
+      "source": "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nproc outer() -> Result[Int] {\n  ctx \"outer\" {\n    let found = read()\n    if let Err(problem) = found { print $problem.message } else { assert false }\n    Ok(0)\n  }\n}\nlet _ = outer()?\n",
+      "source_sha256": "3565de9bdc7fbf29014ca03564e972599200ad267ec6888edfbde114ecb620f2",
+      "status": 0,
+      "stdout": "list index 2 is out of bounds\n",
+      "stderr": "",
+      "raw_stdout_sha256": "73fb5e9b365198db5a01012c45ceb26d9edadfde552e29517caa3505607d5cbe",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "caller-context-propagation",
+      "source": "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nproc outer() -> Result[Int] { ctx \"outer\" { Ok(read()?) } }\nlet _ = outer()?\n",
+      "source_sha256": "67a63992aeae01b71ee5e30b68ae1d18129b4a43451ae7f1b1f52a14987fd763",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds (ctx: outer)\nexecutable: xsh\nat caller-context-propagation.xsh:1:23-1:34\ncall path:\n  1. proc outer at caller-context-propagation.xsh:3:9-3:16\n  2. proc read at caller-context-propagation.xsh:2:48-2:54\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "3b72acc714e4c24742cf616e4fda631a66f67e2d285d6154af3bdb78717ac82d",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-before-body-capture",
+      "source": "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item + later) }\nlet _ = read()?\nlet later: Int = 7\n",
+      "source_sha256": "682f7cd486b238081cc8dc0495cf7aec19fb0858755d23f31e012509ddc01467",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.unresolved-name]: unresolved name `later`\n  default-before-body-capture.xsh:1:63\n  proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item + later) }\n                                                                ^^^^^ unresolved name\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "8f7078b653453e016f184458946311888f1700a4ef03a2ec651ed4f15c22faa5",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-body-failure",
+      "source": "proc read(item: Int = 7) -> Result[Int] { Ok([item].get(2)?) }\nlet _ = read()?\n",
+      "source_sha256": "b57de60d4cec09050592dad22e3e19d5afbd916f68562d6d8e00cd1919c17d8e",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat default-body-failure.xsh:1:46-1:60\ncall path:\n  1. proc read at default-body-failure.xsh:2:9-2:15\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "47a50f3f412ac0a68073e2fa8710ab9a2096aea541e679bc2c65f20943365cb7",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-context",
+      "source": "proc read(item: Int = ctx \"inside\" { [1].get(2)? }) -> Result[Int] { Ok(item) }\nlet found = read()\nif let Err(problem) = found { print $problem.message } else { assert false }\n",
+      "source_sha256": "ca571f8228d39bd89f08fe8caecb6cdac5a64e455615ea7e5a0c734c187041be",
+      "status": 0,
+      "stdout": "list index 2 is out of bounds (ctx: inside)\n",
+      "stderr": "",
+      "raw_stdout_sha256": "95e0c506647931cdde981415352214cbd5056b388fe4468004f102fa866ded67",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-defer-failure",
+      "source": "proc read(item: Int = { defer { print \"default cleanup\" }; [1].get(2)? }) -> Result[Int] { print \"body\"; Ok(item) }\nlet found = read()\nassert found is Err(_)\nprint \"caught\"\n",
+      "source_sha256": "f05621570626b43848e15a6871fa4986091cb4b8499381e78ff191e577cd7eac",
+      "status": 0,
+      "stdout": "default cleanup\ncaught\n",
+      "stderr": "",
+      "raw_stdout_sha256": "c04ad2eb937dc911519d26fecd08349d11c8c1e50dcfc45f1fdd4d720275e349",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-defer-success",
+      "source": "proc read(item: Int = { defer { print \"default cleanup\" }; 7 }) -> Result[Int] { print \"body\"; Ok(item) }\nprint ${read()?}\n",
+      "source_sha256": "eeef3e39bc341baf3ad8a7dcd7b93886d587a8280e2ffccb0325a434d7d0d0a2",
+      "status": 0,
+      "stdout": "default cleanup\nbody\n7\n",
+      "stderr": "",
+      "raw_stdout_sha256": "c9813d80c7e027ebfa37f1ac36404f3b236c962877c672f826e2a5b267966684",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-early-return",
+      "source": "proc read(item: Int = { return Ok(9); 7 }) -> Result[Int] { print \"body\"; Ok(item) }\nprint ${read()?}\n",
+      "source_sha256": "91a3eefade61bcb04ef83f55902f306a6ff8c8e9c0a5cc308f6d6bf1466d052f",
+      "status": 0,
+      "stdout": "9\n",
+      "stderr": "",
+      "raw_stdout_sha256": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-errdefer-failure",
+      "source": "proc read(item: Int = { errdefer { print \"default error cleanup\" }; [1].get(2)? }) -> Result[Int] { print \"body\"; Ok(item) }\nlet found = read()\nassert found is Err(_)\nprint \"caught\"\n",
+      "source_sha256": "d1f20fa6b65f0e070cdaac0cc56d26ee9e89f5a1d8b07216a173d2ec4466738b",
+      "status": 0,
+      "stdout": "default error cleanup\ncaught\n",
+      "stderr": "",
+      "raw_stdout_sha256": "bd3b96d15e29532a6b5971bd704982590b41d064f992fd7a2c035821d55ec6ff",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-global",
+      "source": "let seed = [1]\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\nlet _ = read()?\n",
+      "source_sha256": "cd9476e5186f5714d4d5d620a2e566e281424689bb2a72b761a4a316aaf9f91a",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat default-global.xsh:2:23-2:35\ncall path:\n  1. proc read at default-global.xsh:3:9-3:15\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "74314c7fec691350f9cdc1e42850301026e5c720f2ea74ea039978464518a7a7",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-inner-try",
+      "source": "proc read(item: Int = { let found = try { [1].get(2)? }; if found is Err(_) { 7 } else { 9 } }) -> Result[Int] { Ok(item) }\nprint ${read()?}\n",
+      "source_sha256": "b4770a7a9615a18118a0833689d119d6824e04758034925fab90a7c0b9d2ea29",
+      "status": 0,
+      "stdout": "7\n",
+      "stderr": "",
+      "raw_stdout_sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-later-skipped",
+      "source": "proc second_value() -> Int { print \"second default\"; 2 }\nproc read(first: Int = [1].get(2)?, second: Int = second_value()) -> Result[Int] { print \"body\"; Ok(first + second) }\nlet found = read()\nassert found is Err(_)\nprint \"caught\"\n",
+      "source_sha256": "0b94ccec5a5a64c22766f3433ca3fda59fabcf8bfcb55c9e531b7b142c24cc21",
+      "status": 0,
+      "stdout": "caught\n",
+      "stderr": "",
+      "raw_stdout_sha256": "b0d97684b0dc50256a1e920238fa474bf9ff19c4c282f74e97e1f715d6d97065",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-multiple-eager",
+      "source": "proc read(first: Int = [1].get(2)?, second: Int = \"bad\".parse_int()?) -> Result[Int] { Ok(first + second) }\nlet _ = read(first: 7)?\n",
+      "source_sha256": "3a7c197ecf8647979edd01c3c7c4317883b46a171011a02a50e7d0c4047e5d47",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: parse-int: invalid integer `bad`\nexecutable: xsh\nat default-multiple-eager.xsh:1:51-1:69\ncall path:\n  1. proc read at default-multiple-eager.xsh:2:9-2:23\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "ee1b4b56f2da847a867358a6c4f37cc8727f44102656876cd874ca1b0162d139",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-order",
+      "source": "proc first_value() -> Int { print \"first default\"; 1 }\nproc second_value() -> Int { print \"second default\"; 2 }\nproc read(first: Int = first_value(), second: Int = second_value()) -> Result[Int] { print \"body\"; Ok(first + second) }\nprint ${read()?}\n",
+      "source_sha256": "6cd215f87580fcb5138ef67e24e4e3d2d310c6aea6807f1a67a4dd4451555e69",
+      "status": 0,
+      "stdout": "first default\nsecond default\nbody\n3\n",
+      "stderr": "",
+      "raw_stdout_sha256": "34869df5907ba8a77154e4e84a57eb006ee6a56382f7c236488905b95f0d4f1d",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-prior-parameter",
+      "source": "proc read(first: Int, second: Int = first + 1) -> Result[Int] { Ok(first + second) }\nprint ${read(7)?}\n",
+      "source_sha256": "ff4180185416a37fc72ae5586dcdabadf09b1b4e60d917b83d973357709acb14",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.unresolved-name]: unresolved name `first`\n  default-prior-parameter.xsh:1:37\n  proc read(first: Int, second: Int = first + 1) -> Result[Int] { Ok(first + second) }\n                                      ^^^^^ unresolved name\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "5472fcce40ef9bbfd2d2eb4b0276b9d811be1c68a08904c829b6aba046f3f02a",
+      "candidate": "not run"
+    },
+    {
+      "id": "default-success-before-body-capture",
+      "source": "proc read(item: Int = 1) -> Result[Int] { Ok(item + later) }\nlet _ = read()?\nlet later: Int = 7\n",
+      "source_sha256": "3f3fa6448bf932b30bfb69bf423845fcd05fe749d669abb03f421210f8a261e1",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.unresolved-name]: unresolved name `later`\n  default-success-before-body-capture.xsh:1:53\n  proc read(item: Int = 1) -> Result[Int] { Ok(item + later) }\n                                                      ^^^^^ unresolved name\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "84b25c24684399eddab1eba0ce502e31a433ef325b8ddb7e90a193957d7d22a7",
+      "candidate": "not run"
+    },
+    {
+      "id": "explicit-null-not-omission",
+      "source": "proc marker() -> Int? { print \"default ran\"; 7 }\nproc read(item: Int? = marker()) -> Result[Int?] { Ok(item) }\nlet explicit = read(null)?\nassert explicit == null\nlet omitted = read()?\nassert omitted == 7\nprint \"distinct\"\n",
+      "source_sha256": "e6938c83709f353077babd20e592dacdcf0272b2bbf46938ba3b0d8b9c99470f",
+      "status": 0,
+      "stdout": "default ran\ndistinct\n",
+      "stderr": "",
+      "raw_stdout_sha256": "72abadb1fbb76903a36335dd1c9a723b1dd33644137950ed589b04d0fd817daa",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "explicit-side-effect",
+      "source": "proc supplied() -> Int { print \"supplied\"; 7 }\nproc read(first: Int = [1].get(2)?, second: Int = 9) -> Result[Int] { Ok(first + second) }\nlet _ = read(second: supplied())?\n",
+      "source_sha256": "1d5d230435aeffd04c647c3db948bb2dd95bf8b0a51e5ebebf142814240e8b29",
+      "status": 3,
+      "stdout": "supplied\n",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat explicit-side-effect.xsh:2:24-2:35\ncall path:\n  1. proc read at explicit-side-effect.xsh:3:9-3:33\n",
+      "raw_stdout_sha256": "2aa6807662788513a451e57442a315c4c778f8875c6c717c13cb75536809e9f7",
+      "raw_stderr_sha256": "5de4e01cc860cc401bdd4a1b927bd98357fd66ca162d7510092fe7e7c201e2bc",
+      "candidate": "not run"
+    },
+    {
+      "id": "imported-default-eager",
+      "source": "use helper_default\nlet _ = helper_default.read()?\n",
+      "source_sha256": "06c2cd949d5ef5c91b954c8a89ec86cd610961923f8711fbb4444f8ea52af98a",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat helper_default.xsh:3:30-3:41\ncall path:\n  1. proc <fixture-root>/helper_default.xsh.read at imported-default-eager.xsh:2:9-2:30\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "620d966f498f85b34e288b569d5b9c86e68ce4cdf8eaf5af2d094df44d19c42f",
+      "candidate": "not run"
+    },
+    {
+      "id": "imported-default-observed",
+      "source": "use helper_default\nlet found = helper_default.read()\nassert found is Err(_)\nprint \"caught imported default\"\n",
+      "source_sha256": "c6129cd2d4a0707fb7106dd242d6b5c7681958ae9739766dde791a533f520469",
+      "status": 0,
+      "stdout": "caught imported default\n",
+      "stderr": "",
+      "raw_stdout_sha256": "2347a985ffd72a5d737b0d2ac976121eff970eee004b54dbd0c8430f310c89d5",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "named-omission",
+      "source": "proc read(first: Int = [1].get(2)?, second: Int = 9) -> Result[Int] { Ok(first + second) }\nlet _ = read(second: 7)?\n",
+      "source_sha256": "bc1d0624ddb4faa4f2ce82393d147ba56ef18ffd51d62ff269ceae270d481792",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat named-omission.xsh:1:24-1:35\ncall path:\n  1. proc read at named-omission.xsh:2:9-2:24\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "c43c6b1f2f34396600039c317104986123963a085c1027b0f43a6dcffec1c8b9",
+      "candidate": "not run"
+    },
+    {
+      "id": "named-supplied",
+      "source": "proc read(first: Int = [1].get(2)?, second: Int = 9) -> Result[Int] { Ok(first + second) }\nprint ${read(second: 7, first: 5)?}\n",
+      "source_sha256": "7f0b280bf3a3f45c545b9c89946b9a8a9b14227eb7a654a0b5d0c1d3fa1e297c",
+      "status": 0,
+      "stdout": "12\n",
+      "stderr": "",
+      "raw_stdout_sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "plain-enclosing-result",
+      "source": "proc plain(item: Int = [1].get(2)?) -> Int { item }\nproc outer() -> Result[Int] { Ok(plain()) }\nlet found = outer()\nassert found is Err(_)\n",
+      "source_sha256": "663e520e40e8c3db82830cba7fadd75689915341021d7ec6fc142202deac6a64",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err[runtime.error]: list index 2 is out of bounds\n  plain-enclosing-result.xsh:2:34\n  proc outer() -> Result[Int] { Ok(plain()) }\n                                   ^^^^^^^\nerr: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat plain-enclosing-result.xsh:1:24-1:35\ncall path:\n  1. proc outer at plain-enclosing-result.xsh:3:13-3:20\n  2. proc plain at plain-enclosing-result.xsh:2:34-2:41\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "51d75c789f2a30c33bdf5854e6f35b1afe32391912dc5b53940b2a1493ee429e",
+      "candidate": "not run"
+    },
+    {
+      "id": "pure-default-eager",
+      "source": "pure read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet _ = read()?\n",
+      "source_sha256": "3e6f4afb44d486d8a4876c3e13609138bf6e8ded06905daf79c4070564800d06",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat pure-default-eager.xsh:1:23-1:34\ncall path:\n  1. pure read at pure-default-eager.xsh:2:9-2:15\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "8a30bb3203093292ba94398876e0d54ce45da8d16a4d4d3bdef1ea44d75e0606",
+      "candidate": "not run"
+    },
+    {
+      "id": "pure-default-observed",
+      "source": "pure read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet found = read()\nassert found is Err(_)\nprint \"caught pure default\"\n",
+      "source_sha256": "1beb64068fdda04d83c11bad77534f7be37aadc0b3fad123a6a91ff6c316891e",
+      "status": 0,
+      "stdout": "caught pure default\n",
+      "stderr": "",
+      "raw_stdout_sha256": "64e1a94bc67e384cbfeb85c817f530a43d9952a7534f14a5c4e7ae495be5eeed",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "pure-plain-default",
+      "source": "pure read(item: Int = [1].get(2)?) -> Int { item }\nlet _ = read()\n",
+      "source_sha256": "94b5c937a2d8c546b804250ec22608143f2360782993365b11d09a63be1da851",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err[runtime.error]: list index 2 is out of bounds\n  pure-plain-default.xsh:2:9\n  let _ = read()\n          ^^^^^^\nerr: index-out-of-bounds: list index 2 is out of bounds\nexecutable: xsh\nat pure-plain-default.xsh:1:23-1:34\ncall path:\n  1. pure read at pure-plain-default.xsh:2:9-2:15\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "beef341249acdfd0170da0270082bc3812224b26ab238d1282bcf25ffe2c218c",
+      "candidate": "not run"
+    },
+    {
+      "id": "typed-default-eager",
+      "source": "error Trouble = Bad(text: Str)\nproc issue() [error] -> Result[Int, Trouble] { Err(Trouble.Bad(\"payload\")) }\nproc read(item: Int = issue()?) [error] -> Result[Int, Trouble] { Ok(item) }\nlet _ = read()?\n",
+      "source_sha256": "9ecd4ab26e4c1ac24d31585b1b3314268d3e6d8616ce106736b6fcb1bc45697f",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: Trouble.Bad\nexecutable: xsh\nat typed-default-eager.xsh:3:23-3:31\ncall path:\n  1. proc read at typed-default-eager.xsh:4:9-4:15\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "a83f299cddf44b3148f54f5bf61321e1a1dc1610e0a56228dd0cfa84dc49d42b",
+      "candidate": "not run"
+    },
+    {
+      "id": "typed-default-mismatch",
+      "source": "error Trouble = Bad(text: Str)\nerror Other = Wrong(text: Str)\nproc issue() [error] -> Result[Int, Trouble] { Err(Trouble.Bad(\"payload\")) }\nproc read(item: Int = issue()?) [error] -> Result[Int, Other] { Ok(item) }\nlet _ = read()?\n",
+      "source_sha256": "69435e9b682c12b7e3f749f6346b3281ac3b54f53ba2a3259219e91c29b25b8b",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.try-error]: incompatible propagated error\n  typed-default-mismatch.xsh:4:23\n  proc read(item: Int = issue()?) [error] -> Result[Int, Other] { Ok(item) }\n                        ^^^^^^^^ cannot propagate Trouble from function returning Other\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "5b4f8d5d6f8b7db953b60f8968dcc76ca1108cd5b317f72cc9f054fa4436a2ef",
+      "candidate": "not run"
+    },
+    {
+      "id": "typed-default-observed",
+      "source": "error Trouble = Bad(text: Str)\nproc issue() [error] -> Result[Int, Trouble] { Err(Trouble.Bad(\"payload\")) }\nproc read(item: Int = issue()?) [error] -> Result[Int, Trouble] { Ok(item) }\nmatch read() {\n  Ok(value) => print $value\n  Err(Trouble.Bad {text}) => print $text\n}\n",
+      "source_sha256": "47a7ca21181e1f7ddc2ed38d464336d4358f5d4793f1e9b223df5322b5bbedbd",
+      "status": 0,
+      "stdout": "payload\n",
+      "stderr": "",
+      "raw_stdout_sha256": "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "typed-default-repropagated",
+      "source": "error Trouble = Bad(text: Str)\nproc issue() [error] -> Result[Int, Trouble] { Err(Trouble.Bad(\"payload\")) }\nproc read(item: Int = issue()?) [error] -> Result[Int, Trouble] { Ok(item) }\nlet found = read()\nlet _ = found?\n",
+      "source_sha256": "fcd3aa35169ed0332b53a3883b9f9787be841e6a6aab521e8c64af2ba3896246",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err: Trouble.Bad\nexecutable: xsh\nat typed-default-repropagated.xsh:5:9-5:15\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "0917ca27468b3a06065728f9865a5125e499caec479ac9f9ac727cbeaecca00e",
+      "candidate": "not run"
+    },
+    {
+      "id": "unsigned-argument-guard-after-supplied",
+      "source": "proc read(first: Int = 1, second: UInt = 9) -> Result[Int] { Ok(first) }\nvar supplied: Int = -1\nlet _ = read(second: supplied)?\n",
+      "source_sha256": "f3ade5c0f81099c5ff2e994a1c508d7b892f227e77d6642c477cc3e2a8d8aa93",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  unsigned-argument-guard-after-supplied.xsh:3:9\n  let _ = read(second: supplied)?\n          ^^^^^^^^^^^^^^^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: xsh\nat unsigned-argument-guard-after-supplied.xsh:3:9-3:31\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "f65ed3ae49377e6d794ccaac16de270f16898321dfbf8d879ed54c105ca775a1",
+      "candidate": "not run"
+    },
+    {
+      "id": "unsigned-argument-guard-order",
+      "source": "proc read(first: Int = [1].get(2)?, second: UInt = 9) -> Result[Int] { Ok(first) }\nvar supplied: Int = -1\nlet _ = read(second: supplied)?\n",
+      "source_sha256": "b7dee43ea0397e4f2f66cb08e6d3dd970b729816130249112ecc012ede891bb6",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  unsigned-argument-guard-order.xsh:3:9\n  let _ = read(second: supplied)?\n          ^^^^^^^^^^^^^^^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: xsh\nat unsigned-argument-guard-order.xsh:3:9-3:31\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "2d057eb1b3d771036a8aa67badab9b7c4c8b62ed471027f790693311fd63baec",
+      "candidate": "not run"
+    },
+    {
+      "id": "unsigned-default-guard-supplied",
+      "source": "pure bounded(count: UInt = -1) -> Int { count }\nprint bounded(7)\n",
+      "source_sha256": "554788ab6b9a601ef22dcf18bcfa6f483aa7955204da7e26ac86a8fd7883f06d",
+      "status": 0,
+      "stdout": "7\n",
+      "stderr": "",
+      "raw_stdout_sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate": "not run"
+    },
+    {
+      "id": "unsigned-default-guard",
+      "source": "pure bounded(count: UInt = -1) -> Int { count }\nlet _ = bounded()\n",
+      "source_sha256": "1b1d8482d7f36e164701fa672ce7e86742eea806851d5547e8c93019a4a4b2a3",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err[runtime.error]: lowered call expected UInt, found Int\n  unsigned-default-guard.xsh:2:9\n  let _ = bounded()\n          ^^^^^^^^^\nerr: type-error: lowered call expected UInt, found Int\nexecutable: xsh\nat unsigned-default-guard.xsh:2:9-2:18\n",
+      "raw_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stderr_sha256": "02596bb6f11355e1ee9a9d799285a3946afd92a101e4c414dfcefd3200e822e2",
+      "candidate": "not run"
+    }
+  ]
+}
