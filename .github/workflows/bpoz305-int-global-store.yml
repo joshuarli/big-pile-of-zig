@@ -1,0 +1,73 @@
+name: BPOZ305 integer global-store experiment
+on:
+  push:
+    branches: [dot/bpoz305-int-global-proof-activate]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz305-int-global-proof-native
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  BASELINE_REVISION: 8dbf435a7395f410bd80535aa3b8144b60ff22da
+  BASELINE_TREE: 6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887
+  OVERLAY_REVISION: 15d6fffc1c07b7c3c2c99789b45750f013c8fd73
+  OVERLAY_TREE: cbfa79a856f2932a8701888ca6072358c64bf661
+  BASELINE_ARCHIVE_SHA256: 17ecf9b601db66ce650fc5c03c6a0227ca3723ae9636e4279becabc65e6f1741
+  XSH_REFERENCE_ARCHIVE_SHA256: 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5
+  XSH_REFERENCE: b29303014216eda9e3ec3625f37d1b89d9003c34
+  FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+jobs:
+  int-store:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: opt
+          ref: ${{ env.OVERLAY_REVISION }}
+          persist-credentials: false
+      - name: Download independently authenticated exact baseline and reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18027959571/zip" > "$RUNNER_TEMP/baseline.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          test "$(wc -c < "$RUNNER_TEMP/baseline.zip")" = 53560994
+          printf '%s  %s\n' "$BASELINE_ARCHIVE_SHA256" "$RUNNER_TEMP/baseline.zip" | sha256sum -c -
+          printf '%s  %s\n' "$XSH_REFERENCE_ARCHIVE_SHA256" "$RUNNER_TEMP/reference.zip" | sha256sum -c -
+      - name: Verify baseline and build only exact uninstrumented experiment
+        id: build_arm
+        timeout-minutes: 45
+        run: |
+          test "$(git -C opt rev-parse HEAD:apps/zxsh/src/eval.zig)" = dbfa23180d6593ea7beb00ca528654b94897c42b
+          bash controller/.github/proof/bpoz305-int-global-store.sh builds "$PWD/opt" "$RUNNER_TEMP/baseline.zip" "$RUNNER_TEMP/reference.zip"
+      - name: Require exact native behavior then bounded quiet paired timing
+        timeout-minutes: 12
+        run: bash controller/.github/proof/bpoz305-int-global-store.sh observe "$PWD/controller"
+      - name: Upload compact acceptance and exploratory receipts
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz305-int-global-store
+          path: /srv/bpoz-q/evidence/receipts/
+          if-no-files-found: error
+          compression-level: 6
+      - name: Retain exact experiment products
+        if: always() && steps.build_arm.outcome == 'success'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz305-int-global-store-products
+          path: /srv/bpoz-q/evidence/products/opt/bin/
+          if-no-files-found: error
+          compression-level: 6
+      - name: Remove only this disposable fixture
+        if: always()
+        run: bash controller/.github/proof/bpoz305-int-global-store.sh cleanup
