@@ -1,0 +1,112 @@
+{
+  "run": 52440508201,
+  "workflow": "d7beeb4c5295098b27a6e2f66e1ee3af1e0d69ec",
+  "artifact_ids": {
+    "amd64": 18111391843,
+    "arm64": 18109529952
+  },
+  "arms": {
+    "amd64": {
+      "size": 17724,
+      "sha256": "ab3b6ba7a337eace77eb57d8d37aead3f81b4215e877d20c0741d71dd46392d8",
+      "summary": {
+        "runtime_arch": "x86_64",
+        "binary_pins": {
+          "reference": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+          "candidate": "8387415ef3d19ac6aa8e11e6ad44137cf399d84fd08b6ebecf917d00783aa43b"
+        },
+        "synthetic": {
+          "record": {
+            "status": 0,
+            "expected": 93
+          },
+          "shadow": {
+            "status": 0,
+            "expected": 49,
+            "actual": 49,
+            "exact": 49
+          },
+          "primary": {
+            "status": 0,
+            "expected": 57,
+            "actual": 57,
+            "exact": 57
+          }
+        },
+        "actual_cli_total": 23,
+        "actual_cli_exact": 23
+      },
+      "invocations": {
+        "record": 336,
+        "shadow": 153,
+        "primary": 177
+      },
+      "member_hashes": {
+        "actual-caller.json": "ddb7ab02af24e8cc57e572bbf01067e43dd04e450ea6f380ecf4de31872b9225",
+        "candidate.elf": "82501c2c9041761169975a39323ff7f0173a9c35ab153e7571a8e09b112ed95b",
+        "candidate.product.json": "e5c9c44df6f4a9591cc7d1c91f31f2e326dc75cb5b26392f15fa674e3ebd035c",
+        "candidate.products.sha256": "a3cabed963257f9e98b59e38d4ed60d4720530b72d3189313a74e12b8371a797",
+        "image.json": "e41febc1681da31e7e5e96b305190b820c6fbe85f46f52f72bf36e2fb89f485b",
+        "invocations.jsonl": "40c994815ec4ca4d5fecddf41393cd5c110f575e1f385021bde43b3d5c3368cd",
+        "native-host.txt": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a",
+        "primary-controls.json": "4413b433d598b2ed74f3eb9298b60bb6bb8ccb3b6fee76c1994601d9b48908ff",
+        "reference.elf": "515154239427124758d03ad19ca11fe894ee2d60cbf5ab71c3d459dec35c9882",
+        "shadow-controls.json": "22596120bded33bbe4da4dd3e165b6692c4b3f027b0195a6da2de0c072176d38",
+        "sources.lock": "ca12ca55dbb3247e7ffe5920ae2189c4e579e7b8a00fc8c25cf6425bb4ee22e3",
+        "summary.json": "c252b2d7e143976c0ccce04c3945355d506aa6123ab744cd1253553b97d68370"
+      }
+    },
+    "arm64": {
+      "size": 18067,
+      "sha256": "8d95e51bcc9dfdf541a6d8fc1beb04ac837c73bdeb3c17f54a30c2325e50b8b1",
+      "summary": {
+        "runtime_arch": "aarch64",
+        "binary_pins": {
+          "reference": "66a01645e88d09c3cc54d2029fcda6f080dd785fd69802652646f91bed75aa3c",
+          "candidate": "b17ef56008af5756af7f1e24290006d78ecb818c6d210385fb873142054bf22c"
+        },
+        "synthetic": {
+          "record": {
+            "status": 0,
+            "expected": 93
+          },
+          "shadow": {
+            "status": 0,
+            "expected": 49,
+            "actual": 49,
+            "exact": 49
+          },
+          "primary": {
+            "status": 0,
+            "expected": 57,
+            "actual": 57,
+            "exact": 57
+          }
+        },
+        "actual_cli_total": 23,
+        "actual_cli_exact": 23
+      },
+      "invocations": {
+        "record": 336,
+        "shadow": 153,
+        "primary": 177
+      },
+      "member_hashes": {
+        "actual-caller.json": "ddb7ab02af24e8cc57e572bbf01067e43dd04e450ea6f380ecf4de31872b9225",
+        "candidate.product.json": "37e56e9061c0db86499c0f0303a58d16698373b1ef6506446ba486746d3306d9",
+        "candidate.elf": "d1428f5775a35b92b27a2dd0abcb83bf507795a9b921efe78ffbe7f978653122",
+        "candidate.products.sha256": "9e4f5e82f037d8921a53feff0da84b6651bbaad595f6fe47e0f09e91f04bae1f",
+        "candidate.rust-command": "79cb87602909c38ff728519e45b0d7e7c059b376ca0a5d9034f18f3535f7f8a2",
+        "candidate.zig-command": "a0007b0acbd429fa05d0d0ffa49694510b9421c7cc899d3b80bc014c98e4b2a1",
+        "image.json": "c551ca21f69217b65c35c19bba24fbb2ebf80ae8f051243cb8e4f9a175577f6a",
+        "invocations.jsonl": "e13fb40dbd0dec46ba4c132b36d6122f6f634a762d7e0b029034997e46d2fe2b",
+        "native-host.txt": "485b77c86acec77cdc327e112f9bae8d474940f88256f10d2a929766c184c9ec",
+        "primary-controls.json": "47492783b8a2430b33a13ba86e0c8ec0fe528586a7dfbefcbd0b90546f777d0b",
+        "reference.elf": "e154735c564836f52d852bcd4cae3050f2e6215632bae97b3731b34595796d60",
+        "shadow-controls.json": "3077872d250f7b5b5fd942518e770734ae19acaba5b8d36043a5812721abf94c",
+        "sources.lock": "ca12ca55dbb3247e7ffe5920ae2189c4e579e7b8a00fc8c25cf6425bb4ee22e3",
+        "summary.json": "1b3596bce588b16ef0520d90ebbd5546d67e235429188bef8846b31dc0f84e55"
+      }
+    }
+  }
+}
