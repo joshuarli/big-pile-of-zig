@@ -1,6 +1,8 @@
 name: BPOZ-341 exact direct native isolation and capability proof
 on:
-  workflow_dispatch:
+  push:
+    branches: [proof/bpoz341-direct-native]
+    paths: [.github/workflows/bpoz341-direct-native-proof.yml]
 permissions:
   contents: read
 defaults:
