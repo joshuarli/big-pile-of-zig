@@ -1,0 +1,188 @@
+name: BPOZ-331 exact native cold and warm image caller proof
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  native-image:
+    timeout-minutes: 48
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            target: x86_64-linux
+            lock_target: x86_64-unknown-linux-musl
+            runner: ubuntu-26.04
+            runtime_sha: 4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f
+            inventory_sha: 4aa429ee52030471514621042ff11ac871e484d41a3a988dad0a950531d0ca7d
+          - arch: arm64
+            machine: aarch64
+            target: aarch64-linux
+            lock_target: aarch64-unknown-linux-musl
+            runner: ubuntu-26.04-arm
+            runtime_sha: 28e7c77a40f9624ab31e4b15704c4dcc5939b017ff0166b2bc49d78f81fa449c
+            inventory_sha: b85ae4221b3c4822eca9e3aec14ed9bf7c4b357e8765c39df13458d56b793744
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+      TARGET: ${{ matrix.target }}
+      LOCK_TARGET: ${{ matrix.lock_target }}
+      RUNTIME_SHA: ${{ matrix.runtime_sha }}
+      INVENTORY_SHA: ${{ matrix.inventory_sha }}
+      PROOF_SOURCE: 9d0eada4916bbaf97c898003d4e975b00973db73
+      PROOF_TREE: 6dcdf7a6e0f36c64a5f2aab2b205b5599a93132a
+      PROOF_DIR: ${{ runner.temp }}/bpoz331-image-proof
+      QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/bpoz331-image-proof-cache.tar
+      BPOZ_LINUX_QUALIFICATION_IMAGE: bpoz-331-proof:${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
+    steps:
+      - name: Admit native disposable runner and absent tag
+        timeout-minutes: 2
+        run: |
+          mkdir -p "$PROOF_DIR"
+          {
+            printf 'arch=%s runner=%s os=%s source=%s tree=%s image=%s\n' "$ARCH" "$RUNNER_NAME" "$RUNNER_OS" "$PROOF_SOURCE" "$PROOF_TREE" "$BPOZ_LINUX_QUALIFICATION_IMAGE"
+            uname -sm
+            docker version
+            docker system df
+            docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}'
+          } | tee "$PROOF_DIR/admission.log"
+          [ "$(uname -s):$(uname -m)" = "Linux:$MACHINE" ]
+          if docker image inspect "$BPOZ_LINUX_QUALIFICATION_IMAGE" > "$PROOF_DIR/unexpected-image.log" 2>&1; then
+            echo 'disposable proof tag already exists' >&2
+            exit 1
+          fi
+          [ ! -e "$QUALIFICATION_IMAGE_TAR" ]
+
+      - name: Four-minute exact candidate checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 4
+        with:
+          ref: 9d0eada4916bbaf97c898003d4e975b00973db73
+          path: bpoz
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify clean exact source and native lock
+        timeout-minutes: 2
+        working-directory: bpoz
+        run: |
+          {
+            git rev-parse HEAD HEAD^{tree}
+            git status --porcelain
+            test -d .git
+            test ! -e .git/objects/info/alternates
+            test "$(git rev-parse HEAD)" = "$PROOF_SOURCE"
+            test "$(git rev-parse HEAD^{tree})" = "$PROOF_TREE"
+            test -z "$(git status --porcelain)"
+            tests/gates/linux/qualification-runtime.sh recipe tests/gates/linux/qualification.xsh-runtime.lock tests/peers/ssh/Dockerfile.openssh
+            sha256sum tests/gates/linux/qualification.xsh-runtime.lock tests/gates/linux/qualification.image-identity.lock tests/peers/ssh/Dockerfile.openssh
+          } | tee "$PROOF_DIR/source.log"
+
+      - name: Cold actual normal qualifier (only isolation)
+        timeout-minutes: 25
+        working-directory: bpoz
+        env:
+          QUALIFICATION_ARCH: ${{ matrix.arch }}
+          GATE_LINUX_PROFILES: isolation
+        run: |
+          start=$(date +%s)
+          set +e
+          timeout --signal=TERM --kill-after=30s 24m make test-ci 2>&1 | tee "$PROOF_DIR/cold.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'cold_status=%s cold_seconds=%s\n' "$status" "$(( $(date +%s) - start ))" | tee "$PROOF_DIR/cold-status.txt"
+          if [ -d qualification-out/linux-qualification ]; then
+            cp -R qualification-out/linux-qualification "$PROOF_DIR/cold-record"
+          fi
+          test "$status" = 0
+          docker image inspect "$BPOZ_LINUX_QUALIFICATION_IMAGE" | jq -Sc '.[0] | {Id,Architecture,Os,RootFS}' > "$PROOF_DIR/cold-image.json"
+          cat "$PROOF_DIR/cold-image.json"
+          jq -e --arg arch "$ARCH" '.Architecture == $arch and .Os == "linux" and (.Id | startswith("sha256:")) and (.RootFS.Layers | length > 0)' "$PROOF_DIR/cold-image.json"
+          jq -e --arg revision "$PROOF_SOURCE" --arg target "$TARGET" --arg machine "$MACHINE" '
+            .revision == $revision and .compiler == "0.17.1" and .execution == "native" and
+            (.target | startswith($target)) and .host == ("Linux " + $machine) and
+            .capabilities.abi == $machine and .capabilities.libc == "musl" and .capabilities.libc_version == "1" and
+            .counts == {"native":1,"emulated":0,"cross_compiled":0,"pass":1,"fail":0,"skip":0,"unavailable":0} and
+            (.profiles | length) == 1 and .profiles[0].profile == "isolation" and
+            .profiles[0].execution == "native" and .profiles[0].status == "pass"
+          ' "$PROOF_DIR/cold-record/results.json"
+          test "$(grep -Fc "qualification-runtime: verified $LOCK_TARGET $RUNTIME_SHA" "$PROOF_DIR/cold.log")" = 2
+          test "$(grep -Fc 'qualification-image-identity: verified APK closure and native libc/cpython donor files' "$PROOF_DIR/cold.log")" = 2
+          test "$(grep -Fc 'gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable' "$PROOF_DIR/cold-record/logs/outer-isolation.log")" = 1
+          test "$(grep -Fc 'gate-linux: isolation PASS; loopback and AF_UNIX preserved, egress and source reads denied, child status propagated, fresh and relocated caches' "$PROOF_DIR/cold-record/logs/isolation.log")" = 1
+
+      - name: Actual XSH save/remove-only-proof-tag/load
+        timeout-minutes: 7
+        working-directory: bpoz
+        run: |
+          start=$(date +%s)
+          set +e
+          timeout --signal=TERM --kill-after=20s 3m scripts/qualification-xsh.sh tests/gates/linux/qualification_image.xsh save > "$PROOF_DIR/save.log" 2>&1
+          status=$?
+          set -e
+          cat "$PROOF_DIR/save.log"
+          printf 'save_status=%s save_seconds=%s\n' "$status" "$(( $(date +%s) - start ))" | tee "$PROOF_DIR/save-status.txt"
+          test "$status" = 0
+          test -s "$QUALIFICATION_IMAGE_TAR"
+          wc -c < "$QUALIFICATION_IMAGE_TAR" > "$PROOF_DIR/cache-size.txt"
+          sha256sum < "$QUALIFICATION_IMAGE_TAR" > "$PROOF_DIR/cache-sha256.txt"
+          docker image rm "$BPOZ_LINUX_QUALIFICATION_IMAGE" | tee "$PROOF_DIR/tag-remove.log"
+          if docker image inspect "$BPOZ_LINUX_QUALIFICATION_IMAGE" > "$PROOF_DIR/tag-absent.log" 2>&1; then
+            echo 'proof tag unexpectedly remained' >&2
+            exit 1
+          fi
+          start=$(date +%s)
+          set +e
+          timeout --signal=TERM --kill-after=20s 3m scripts/qualification-xsh.sh tests/gates/linux/qualification_image.xsh load > "$PROOF_DIR/load.log" 2>&1
+          status=$?
+          set -e
+          cat "$PROOF_DIR/load.log"
+          printf 'load_status=%s load_seconds=%s\n' "$status" "$(( $(date +%s) - start ))" | tee "$PROOF_DIR/load-status.txt"
+          test "$status" = 0
+          docker image inspect "$BPOZ_LINUX_QUALIFICATION_IMAGE" | jq -Sc '.[0] | {Id,Architecture,Os,RootFS}' > "$PROOF_DIR/warm-image.json"
+          cmp "$PROOF_DIR/cold-image.json" "$PROOF_DIR/warm-image.json"
+
+      - name: Check identical warm image without privilege or compiler
+        timeout-minutes: 3
+        working-directory: bpoz
+        run: |
+          timeout --signal=TERM --kill-after=10s 2m docker run --rm --network none \
+            --platform "linux/$ARCH" -v "$PWD:/src-ro:ro" -w /src-ro \
+            "$BPOZ_LINUX_QUALIFICATION_IMAGE" sh -eu -c '
+              runtime=/opt/laputa/bpoz-qualification-xsh
+              /src-ro/tests/gates/linux/qualification-runtime.sh runtime /src-ro/tests/gates/linux/qualification.xsh-runtime.lock "$runtime" /src-ro/tests/gates/linux/qualification_identity.xsh
+              sha256sum "$runtime" /opt/laputa/cpython/bin/python3.15 /opt/laputa/cpython/lib/libpython3.15.so.1.0 /opt/laputa/cpython/lib/python3.15/platform.py "/lib/ld-musl-$(uname -m).so.1"
+              printf "INVENTORY "
+              "$runtime" /src-ro/tests/gates/linux/qualification_identity.xsh inventory /lib/apk/db/installed
+              printf "LEGACY "
+              /opt/laputa/cpython/bin/python3.15 -B /src-ro/tests/gates/linux/capabilities.py
+              printf "XSH "
+              "$runtime" /src-ro/tests/gates/linux/capabilities.xsh musl 1
+            ' 2>&1 | tee "$PROOF_DIR/warm-observations.log"
+          test "$(grep -Fc "qualification-runtime: verified $LOCK_TARGET $RUNTIME_SHA" "$PROOF_DIR/warm-observations.log")" = 1
+          test "$(grep -Fc 'qualification-image-identity: verified APK closure and native libc/cpython donor files' "$PROOF_DIR/warm-observations.log")" = 1
+          test "$(grep -Fxc "INVENTORY $INVENTORY_SHA" "$PROOF_DIR/warm-observations.log")" = 1
+          sed -n 's/^LEGACY //p' "$PROOF_DIR/warm-observations.log" > "$PROOF_DIR/legacy-capabilities.json"
+          sed -n 's/^XSH //p' "$PROOF_DIR/warm-observations.log" > "$PROOF_DIR/xsh-capabilities.json"
+          jq -se --arg machine "$MACHINE" '
+            length == 2 and all(.[]; .abi == $machine and .libc == "musl" and .libc_version == "1" and
+              (.filesystem_available_blocks | type) == "number" and (.filesystem_block_bytes | type) == "number") and
+            (.[0] | del(.filesystem_available_blocks)) == (.[1] | del(.filesystem_available_blocks))
+          ' "$PROOF_DIR/legacy-capabilities.json" "$PROOF_DIR/xsh-capabilities.json"
+          printf 'cold_native_isolation=pass warm_same_image=pass warm_native_identity=pass stable_capability_parity=pass\n' | tee "$PROOF_DIR/final-status.txt"
+
+      - name: Retain bounded proof and partial failure receipts
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz331-image-activation-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ env.PROOF_DIR }}/
+          if-no-files-found: error
