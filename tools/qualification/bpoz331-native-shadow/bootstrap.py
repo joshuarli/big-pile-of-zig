@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Narrow live Docker and native capability checks; never the full gate."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f,"sha256").hexdigest()
+
+def invoke(argv, env=None):
+    p=subprocess.run([str(x) for x in argv],env=env,capture_output=True,text=True,check=False,timeout=120)
+    if p.returncode!=0:
+        print(json.dumps({"args":list(map(str,argv)),"rc":p.returncode,"out":p.stdout,"err":p.stderr}))
+        raise RuntimeError("unexpected command failure")
+    return {"rc":p.returncode,"out":p.stdout,"err":p.stderr}
+
+def inspect(tag):
+    return json.loads(invoke(["docker","image","inspect",tag])["out"])[0]
+
+def live():
+    proof=Path(sys.argv[2]).resolve()
+    supplied=Path(sys.argv[3]).resolve()
+    expected=sys.argv[4]
+    arch=sys.argv[5]
+    rows=[]
+    products=(("bootstrap",proof/"bootstrap"),("native",proof/"native"))
+    source_tag="bpoz-linux-qualification:"+arch
+    cache_before=digest(supplied)
+    # The bootstrap is a published, separately acquired Rust XSH, before any
+    # container or ZXSH source build. No fallback to Python if this fails.
+    env={**os.environ,"QUALIFICATION_IMAGE_TAR":str(supplied)}
+    result=invoke([products[0][1],proof/"qualification_image.xsh","load"],env)
+    assert inspect(source_tag)["Id"]==expected
+    rows.append({"case":"pre-image-bootstrap-live-load","result":result,"image":expected})
+    for name,exe in products:
+        with tempfile.TemporaryDirectory(prefix="bpoz331-cache-") as tmp:
+            tar=Path(tmp)/"image.tar"
+            tag="bpoz331-helper-shadow:"+name
+            invoke(["docker","tag",source_tag,tag])
+            env={**os.environ,"QUALIFICATION_IMAGE_TAR":str(tar),"BPOZ_LINUX_QUALIFICATION_IMAGE":tag}
+            saved=invoke([exe,proof/"qualification_image.xsh","save"],env)
+            assert tar.is_file() and tar.stat().st_size>0 and not list(tar.parent.glob("*.tmp.*"))
+            with tarfile.open(tar,"r") as archive:
+                manifest=json.load(archive.extractfile("manifest.json"))
+                assert len(manifest)==1 and tag in manifest[0]["RepoTags"]
+                config=archive.extractfile(manifest[0]["Config"]).read()
+                config_sha="sha256:"+hashlib.sha256(config).hexdigest()
+                assert config_sha==expected
+            size=tar.stat().st_size
+            sha=digest(tar)
+            invoke(["docker","image","rm",tag])  # Only this unique disposable alias.
+            assert inspect(source_tag)["Id"]==expected
+            loaded=invoke([exe,proof/"qualification_image.xsh","load"],env)
+            assert inspect(tag)["Id"]==expected
+            invoke(["docker","image","rm",tag])
+            rows.append({"case":name+"-actual-image-save-restore","bytes":size,"archive_sha":sha,
+                         "config":config_sha,"saved":saved,"loaded":loaded})
+    assert digest(supplied)==cache_before
+    print(json.dumps({"native_host":os.uname().machine,"cache_sha":cache_before,"rows":rows},indent=2))
+
+def capabilities():
+    proof=Path(sys.argv[2]).resolve()
+    package=invoke(["apk","info","-v","musl"])["out"].splitlines()
+    assert len(package)==1 and re.fullmatch(r"musl-[0-9][A-Za-z0-9._+-]*-r[0-9]+",package[0]),package
+    version=package[0][len("musl-"):]
+    legacy=json.loads(invoke([sys.executable,proof/"capabilities.py"])["out"])
+    assert legacy["libc"]=="musl"
+    assert legacy["abi"]==os.uname().machine
+    rows=[]
+    for name in ("bootstrap","native"):
+        for mode,v in (("legacy-exact",legacy["libc_version"]),("package-provenance-explicit",version)):
+            before=os.statvfs(".")
+            observation=invoke([proof/name,proof/"capabilities.xsh","musl",v])
+            after=os.statvfs(".")
+            result=json.loads(observation["out"])
+            expected={**legacy,"libc_version":v}
+            assert result.keys()==expected.keys()
+            assert {k:v for k,v in result.items() if k!="filesystem_available_blocks"}=={k:v for k,v in expected.items() if k!="filesystem_available_blocks"}
+            assert min(before.f_bavail,after.f_bavail)<=result["filesystem_available_blocks"]<=max(before.f_bavail,after.f_bavail)
+            rows.append({"product":name,"mode":mode,"expected":expected,"observed":result,"before":before.f_bavail,"after":after.f_bavail})
+    print(json.dumps({"native_host":os.uname().machine,"musl_package":package[0],"legacy":legacy,"rows":rows},indent=2))
+
+if sys.argv[1]=="live":
+    live()
+elif sys.argv[1]=="capabilities":
+    capabilities()
+else:
+    raise SystemExit("unknown proof mode")
