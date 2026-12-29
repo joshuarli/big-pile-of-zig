@@ -40,8 +40,8 @@ jobs:
       INVENTORY_SHA: ${{ matrix.inventory_sha }}
       PROOF_SOURCE: 9d0eada4916bbaf97c898003d4e975b00973db73
       PROOF_TREE: 6dcdf7a6e0f36c64a5f2aab2b205b5599a93132a
-      PROOF_DIR: ${{ runner.temp }}/bpoz331-image-proof
-      QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/bpoz331-image-proof-cache.tar
+      PROOF_DIR: ${{ github.workspace }}/bpoz331-image-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
+      QUALIFICATION_IMAGE_TAR: ${{ github.workspace }}/bpoz331-image-proof-cache-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}.tar
       BPOZ_LINUX_QUALIFICATION_IMAGE: bpoz-331-proof:${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
     steps:
       - name: Admit native disposable runner and absent tag
