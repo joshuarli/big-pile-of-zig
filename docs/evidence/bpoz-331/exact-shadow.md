@@ -42,3 +42,16 @@ rebuilds only the missing native binaries on the same inputs, uploads the
 executable bytes and prior/rebuilt SHA comparison before running only the
 optional original isolation shadow from a separate clean exact checkout. It
 does not repeat the validator matrix. Caller activation is held.
+
+AMD64 [job 162549153841](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52538290673/job/162549153841)
+passed the original outer, fresh and relocated isolation profile, all six
+runtime shadow success logs, all four refusal controls and the exact
+one-profile native structured receipt. The product archive 18151602699 and
+[raw receipt 18152112021](exact-isolation-amd64.zip) passed independent
+SHA-256 and ZIP member verification. Both executable members are true native
+static x86-64 ELF. The bootstrap is identical to the initial qualified
+published Rust b293 product. The rebuilt ZXSH is **not** byte-identical:
+previous validator digest `2000b7fe41772bc13db5e47357947a68697cc5bc98fa6fe01d0e1b522d3cc7e9`,
+isolated rebuilt digest `1e599544cff15f36a547610faaa0b39bf97e0df15f0baefb72aa519b809ccabb`.
+Do not associate the earlier validator corpus proof with the latter ELF.
+ARM64 remains pending; no caller activated.
