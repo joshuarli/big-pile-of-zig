@@ -6705,10 +6705,18 @@ const Lowerer = struct {
                     const dst = try self.temp(if (guard != null) self.facts.table.view().present(returned) else returned);
                     const receiver_ty = self.slots.items[source];
                     const present = if (self.facts.guarded_inferred_methods.contains(e.id)) self.facts.table.view().present(receiver_ty) else receiver_ty;
-                    const snapshot = try self.temp(present);
+                    // A named scalar byte receiver already preserved into a
+                    // fresh slot holds its own snapshot across argument
+                    // evaluation. Do not create a second retained copy. An
+                    // existing lexical slot or optional narrowing still
+                    // needs the original snapshot/unwrap.
+                    const already_snapshot = (op == .str_byte_len or op == .str_byte_at) and guard == null and
+                        checked_receiver.kind == .name and source >= existing_slots and present == receiver_ty and
+                        (receiver_ty == .bytes or receiver_ty == .str);
+                    const snapshot = if (already_snapshot) source else try self.temp(present);
                     if (present != receiver_ty) {
                         try self.emit(.{ .op = .unwrap, .a = snapshot, .b = source, .span = try self.span(m.receiver.span) });
-                    } else try self.copyInto(snapshot, source);
+                    } else if (!already_snapshot) try self.copyInto(snapshot, source);
                     const arg = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else ir.none;
                     try self.emit(.{ .op = op, .a = dst, .b = snapshot, .c = arg });
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
