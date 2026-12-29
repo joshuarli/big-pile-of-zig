@@ -34029,6 +34029,27 @@ test "fused Result body list get mode is explicitly verified" {
         if (inst.op == .list_get_try) try testing.expectEqual(ir.none, inst.d);
     }
     _ = try listGetTryIndex(default_body);
+
+    // The physical enclosing function can return Result while the default
+    // still belongs to a different logical callee. Its mode must stay unset.
+    const enclosing = try prepared(arena,
+        "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\n" ++
+            "proc outer(xs: List[Int]) -> Result[Int] {\n  let ordinary = xs.get(0)?\n  Ok(ordinary + read()?)\n}\n" ++
+            "let _ = outer([7])?\n");
+    const outer = for (enclosing.functions) |function| {
+        if (std.mem.eql(u8, function.name, "outer")) break function;
+    } else return error.TestUnexpectedResult;
+    var modes: [2]u32 = undefined;
+    var count: usize = 0;
+    for (enclosing.code[outer.code.start..outer.code.end()]) |inst| {
+        if (inst.op != .list_get_try) continue;
+        try testing.expect(count < modes.len);
+        modes[count] = inst.d;
+        count += 1;
+    }
+    try testing.expectEqual(modes.len, count);
+    try testing.expectEqualSlices(u32, &.{ ir.list_get_try_result_body, ir.none }, &modes);
+
     const plain_body = try prepared(arena, "proc read(xs: List[Int]) -> Int { xs.get(0)? }\nlet _ = read([])\n");
     const plain_at = try listGetTryIndex(plain_body);
     try testing.expectEqual(ir.none, plain_body.code[plain_at].d);

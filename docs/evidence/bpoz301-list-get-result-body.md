@@ -32,10 +32,27 @@ functions), excluding the inlined default context, synthetic default frames
 and worker callbacks. Ordinary out-of-bounds failures now use the existing
 canonical ResultFailureKind.index_out_of_bounds; do not introduce a new
 payload, synthetic frame or special recovery path. The verifier only admits
-the explicit mode in an ordinary Result body and rejects unknown modes;
-the existing general paired-span invariant remains intact. The successful
-list read instruction sequence and branch are unchanged; no new opcode or
-cache schema. The prepared cache identity is revision/executable-bound.
+the explicit mode in a physical ordinary Result-returning pure/proc function
+and rejects unknown modes; the existing paired-span invariant remains
+intact. This is not proof of AST ownership: an inlined default may physically
+share that same function. Lowering alone excludes the logical default origin,
+including an omitted default inside a Result-returning caller; the added
+control checks ordinary body mode 1 followed by default mode none in the
+same physical function. An admitted mode still uses the existing ordinary
+ResultFailureKind and recovery path for an ordinary Error payload, never an
+unchecked typed payload, ownership reinterpretation, or new memory operation.
+Incorrect logical classification could alter failure observation but cannot
+manufacture a different typed payload or memory representation.
+
+The successful list read instruction sequence and branch are unchanged; no
+new opcode or cache schema. Specifically, unchanged prepared_cache.zig blob
+8d27429c342dbef21dfa8667897df90ff0683fe1 hashes executable loaded bytes
+(on Linux /proc/self/exe), includes that digest in buildKey and serialized
+header, and rejects mismatched header digest in decodeAndValidate. Existing
+tests already cover executable-digest mismatch, loaded-byte identity and
+file-behind-executable changes. A changed executable's old prepared cache
+cannot silently supply old lowering or modes. These are source-level checks;
+the present candidate has not yet exercised a rebuilt executable's cache.
 
 Twelve native unit controls are staged using direct Rust reference outcomes:
 eager diagnostic, observed Err, repropagated Err, context message, nonempty
@@ -45,6 +62,24 @@ verifier test covers ordinary/default/plain lowering and mutation refusal.
 The direct imported eager/observed reference controls are also in the JSON
 receipt for independent product replay. No native source-candidate result is
 claimed. The pure-observer direct final600 baseline was not run.
+
+The opt-in native unit-only step uses the actual tests.zig root and same
+pinned package imports but no test_paths module. Those two selected tests
+only prepare and execute source in-process or call the verifier; they do
+not spawn shipping helpers. Do not use a fabricated helper path or run
+unselected tests through this target. The ordinary test, test-focused,
+build, install and CI graphs are unmodified. On a disposable native
+x86-64/Linux runner, from the exact clean candidate checkout:
+
+```sh
+cd apps/zxsh
+../../zig build test-list-get-result-body -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -j1 --summary all
+```
+
+The launcher pins Zig 0.17.1 and authenticates the payload via its repository
+SHA256 manifest and payload digest. The driver is intentionally dormant;
+no run or graph admission has been attempted, and no shipping product
+qualification is implied by a future unit-only result.
 
 ## Independent default-provenance hold
 

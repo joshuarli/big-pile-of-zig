@@ -140,4 +140,20 @@ pub fn build(b: *std.Build) void {
         const selected = b.addTest(.{ .root_module = tests.root_module, .filters = &.{filter} });
         focused.dependOn(&b.addRunArtifact(selected).step);
     }
+
+    // Independent in-process proof: these exact tests do not use test_paths.
+    // No interpreter, xsht or helper executable is a prerequisite.
+    const list_get_result_body = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        }),
+        .filters = &.{
+            "fused list get preserves ordinary Result observers",
+            "fused Result body list get mode is explicitly verified",
+        },
+    });
+    b.step("test-list-get-result-body", "Run the in-process fused Result body controls").dependOn(&b.addRunArtifact(list_get_result_body).step);
 }
