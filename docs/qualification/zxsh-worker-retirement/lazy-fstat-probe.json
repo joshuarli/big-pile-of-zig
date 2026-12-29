@@ -1,0 +1,402 @@
+{
+  "schema": 1,
+  "disposition": "No product change: timing benefit is inside A/A variation.",
+  "candidate": "e44735a113c5218fbffae8022410b0568c02ac55",
+  "environment": {
+    "arch": "x86_64",
+    "kernel": "6.18.64",
+    "target": "x86_64-linux-musl",
+    "compiler": "0.17.1",
+    "optimize": "ReleaseSafe",
+    "affinity": [
+      0,
+      1
+    ]
+  },
+  "method": "12 blocks, all 6 order permutations of eager/lazy/eager-control (two repeats each), 2,000 four-thread stages per cell. eager-control reuses the exact eager binary and the same fence mode. This is a no-op mechanism probe, not XSH performance qualification.",
+  "variant": "Retain CLOEXEC/O_PATH descriptor plus TID but omit worker-side stat. Parse each proc task name once, then stat only a held descriptor whose TID occurs in getdents; compare that descriptor inode with the entry inode. Treat stat failure on observed numeric TID conservatively as pending. Deterministic direct same-TID/different-inode control uses the inode of a separately held /proc/self/fd; spawned-worker test asserts its held inode is unchanged after join and its descriptor is closed by wait.",
+  "control_tests": {
+    "passed": 2,
+    "live_inode_matches": true,
+    "post_join_inode_matches": true,
+    "close_on_exec": true,
+    "fd_closed": true
+  },
+  "result": {
+    "elapsed_ratio_lazy_over_eager": {
+      "median": 0.9651356619522128,
+      "min": 0.6875418957075256,
+      "max": 1.3194553915635776
+    },
+    "elapsed_ratio_eager_control_over_eager": {
+      "median": 0.8991051117573448,
+      "min": 0.6391958578552845,
+      "max": 1.395132714744272
+    },
+    "residual_tids": 0,
+    "missing_identities": 0,
+    "fd_leaks": 0
+  },
+  "rows": [
+    {
+      "block": 0,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 837042792
+    },
+    {
+      "block": 0,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 575501988
+    },
+    {
+      "block": 0,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 580522083
+    },
+    {
+      "block": 1,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 531949077
+    },
+    {
+      "block": 1,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 469402573
+    },
+    {
+      "block": 1,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 466808739
+    },
+    {
+      "block": 2,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 592716154
+    },
+    {
+      "block": 2,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 470088387
+    },
+    {
+      "block": 2,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 476031133
+    },
+    {
+      "block": 3,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 461232771
+    },
+    {
+      "block": 3,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 545237115
+    },
+    {
+      "block": 3,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 524219689
+    },
+    {
+      "block": 4,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 582732944
+    },
+    {
+      "block": 4,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 493922191
+    },
+    {
+      "block": 4,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 772724330
+    },
+    {
+      "block": 5,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 590363382
+    },
+    {
+      "block": 5,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 486661093
+    },
+    {
+      "block": 5,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 468902165
+    },
+    {
+      "block": 6,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 556496893
+    },
+    {
+      "block": 6,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 534688254
+    },
+    {
+      "block": 6,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 603010889
+    },
+    {
+      "block": 7,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 719830703
+    },
+    {
+      "block": 7,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 785265104
+    },
+    {
+      "block": 7,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 652379308
+    },
+    {
+      "block": 8,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 516459345
+    },
+    {
+      "block": 8,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 563949477
+    },
+    {
+      "block": 8,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 546726726
+    },
+    {
+      "block": 9,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 685954441
+    },
+    {
+      "block": 9,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 1156369073
+    },
+    {
+      "block": 9,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 876398763
+    },
+    {
+      "block": 10,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 536231173
+    },
+    {
+      "block": 10,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 788637408
+    },
+    {
+      "block": 10,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 565277697
+    },
+    {
+      "block": 11,
+      "arm": "lazy",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 632243128
+    },
+    {
+      "block": 11,
+      "arm": "eager",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 625460747
+    },
+    {
+      "block": 11,
+      "arm": "eager-control",
+      "rounds": 2000,
+      "residual": 0,
+      "missing_identity": 0,
+      "fd_before": 4,
+      "fd_after": 4,
+      "elapsed_ns": 524786854
+    }
+  ]
+}
