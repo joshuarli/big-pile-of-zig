@@ -6,6 +6,7 @@ pub const ast = @import("ast.zig");
 pub const check = @import("check.zig");
 pub const diag = @import("diag.zig");
 pub const eval = @import("eval.zig");
+const ending_timing = @import("ending_timing_diagnostic.zig");
 pub const ir = @import("ir.zig");
 pub const lower = @import("lower.zig");
 pub const coverage_sites = @import("coverage_sites.zig");
@@ -768,6 +769,8 @@ pub fn runScript(initial: Options) !u8 {
             } else null;
             const executable = std.process.executablePathAlloc(options.io, options.arena) catch "zxsh";
             const eval_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
+            ending_timing.start();
+            defer ending_timing.finish();
             const status = try eval.run(options.arena, .{
                 .gpa = options.gpa,
                 .io = options.io,
@@ -803,6 +806,7 @@ pub fn runScript(initial: Options) !u8 {
                 try w.flush();
                 return 4;
             };
+            ending_timing.note(.runtime_status, status, 0, 0);
             return status;
         },
     }
