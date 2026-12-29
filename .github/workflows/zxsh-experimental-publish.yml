@@ -1,0 +1,145 @@
+name: Publish the qualified ZXSH experimental archive
+
+# Staged inert. An explicit one-file activation push on this exact branch is required.
+on:
+  push:
+    branches: [publish/zxsh-experimental-f95f0d40]
+    paths: [.github/proof/zxsh-experimental-f95f0d40.publish]
+
+permissions: {}
+
+concurrency:
+  group: zxsh-experimental-f95f0d40-publish
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  publish:
+    if: github.repository == 'joshuarli/big-pile-of-zig' && github.event_name == 'push' && github.ref == 'refs/heads/publish/zxsh-experimental-f95f0d40' && github.event.created == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    env:
+      ZXSH_SOURCE: f95f0d4047e7d72aabe1813d836346b7701e498c
+      ZXSH_TREE: 56921361d23e935d4cfc64c0764e745175f2ffc9
+      XSH_REFERENCE: b29303014216eda9e3ec3625f37d1b89d9003c34
+      ARCHIVE_SHA: 635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92
+      ARCHIVE_BYTES: '58023545'
+      ARCHIVE_ARTIFACT: '18150893484'
+      ARCHIVE_ZIP_SHA: 443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901
+      RAW_ARTIFACT: '18151528141'
+      RAW_ZIP_SHA: 3e40c5be0bbf7a3fa1e54ce48fe2b4cc1ca1105fc41e55c1d8292649f4e992af
+      REPLAY_ARTIFACT: '18151287877'
+      REPLAY_ZIP_SHA: 67ed462519d816393008db3023be4253a496dbee9c4c89068d12aa3b206991ab
+      REPLAY_RECEIPT_SHA: cb250b5b69eb599a1501572ba56e9b892f223685b16e5616f3dc646c0caf9e4c
+      ACTIVATION: .github/proof/zxsh-experimental-f95f0d40.publish
+    steps:
+      - name: Verify activation, canonical source, and immutable workflow receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" | jq -e --arg marker "$ACTIVATION" '
+            (.parents | length) == 1 and [.files[] | {filename,status}] == [{filename:$marker,status:"added"}]
+          ' >/dev/null
+          marker=$(gh api "repos/$GITHUB_REPOSITORY/contents/$ACTIVATION?ref=$GITHUB_SHA" --jq '.content' | base64 -d)
+          test "$marker" = "publish $ZXSH_SOURCE $ARCHIVE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/224" | jq -e --arg sha "$ZXSH_SOURCE" '
+            .merged == true and .merge_commit_sha == $sha and .head.sha == "2c1b13c4a9b1fd2968c2d59804b1dcca0d9e147f"
+          ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/compare/$ZXSH_SOURCE...main" | jq -e --arg sha "$ZXSH_SOURCE" '
+            .behind_by == 0 and .merge_base_commit.sha == $sha
+          ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/$ZXSH_SOURCE" | jq -e --arg tree "$ZXSH_TREE" '.tree.sha == $tree' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52535431224" | jq -e '
+            .head_sha == "baea627789e7153752b9ea3d3baee81b800fa5d0" and .status == "completed" and .conclusion == "failure"
+          ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52535431224/jobs" | jq -e '
+            [.jobs[] | {id,conclusion}] | sort_by(.id) ==
+              [{id:162539384974,conclusion:"success"},{id:162544700087,conclusion:"failure"}]
+          ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52538885225" | jq -e '
+            .head_sha == "65c16f38933743eb9b12d021676b98ceefae43d9" and .status == "completed" and .conclusion == "success"
+          ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/162551204922" | jq -e '
+            .run_id == 52538885225 and .status == "completed" and .conclusion == "success"
+          ' >/dev/null
+          mkdir "$RUNNER_TEMP/zxsh-release"
+          cd "$RUNNER_TEMP/zxsh-release"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARCHIVE_ARTIFACT/zip" > archive.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$RAW_ARTIFACT/zip" > raw.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$REPLAY_ARTIFACT/zip" > replay.zip
+          test "$(wc -c < archive.zip)" = 57833898
+          test "$(wc -c < raw.zip)" = 124867
+          test "$(wc -c < replay.zip)" = 92253
+          printf '%s  %s\n' "$ARCHIVE_ZIP_SHA" archive.zip "$RAW_ZIP_SHA" raw.zip "$REPLAY_ZIP_SHA" replay.zip | sha256sum -c -
+          for zip in archive.zip raw.zip replay.zip; do unzip -tq "$zip"; done
+          unzip -p archive.zip archive.json > archive.json
+          unzip -p raw.zip archive.json | cmp archive.json -
+          unzip -p replay.zip archive.json | cmp archive.json -
+          unzip -p replay.zip replay.json > replay.json
+          printf '%s  %s\n' "$REPLAY_RECEIPT_SHA" replay.json | sha256sum -c -
+          jq -e --arg sha "$ARCHIVE_SHA" --arg source "$ZXSH_SOURCE" --arg tree "$ZXSH_TREE" --arg xsh "$XSH_REFERENCE" '
+            .state == "archive-gates-verified-not-published" and .source == $source and .tree == $tree and .xsh == $xsh and .archive_sha256 == $sha and
+            .repomod_cases == 1396 and .product_rebuilt == false and .repomod_rerun == false and
+            .statuses == {original_wrapper:1,original_runner:0,validator_replay:0,buildlib:0,endings:0}
+          ' replay.json >/dev/null
+          tag="zxsh-experimental-$ZXSH_SOURCE"
+          archive="$tag-x86_64-linux-musl.tar.gz"
+          unzip -p archive.zip "$archive" > "$archive"
+          test "$(wc -c < "$archive")" = "$ARCHIVE_BYTES"
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" > "$archive.sha256"
+          sha256sum -c "$archive.sha256"
+      - name: Publish this digest once as a non-latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/zxsh-release"
+          tag="zxsh-experimental-$ZXSH_SOURCE"
+          archive="$tag-x86_64-linux-musl.tar.gz"
+          test "$(wc -c < "$archive")" = "$ARCHIVE_BYTES"
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum -c -
+          for endpoint in "releases/tags/$tag" "git/ref/tags/$tag"; do
+            code=$(curl --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' \
+              --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/$endpoint")
+            if test "$code" != 404; then
+              printf 'Refuse publication: %s returned %s, expected absence (404).\n' "$endpoint" "$code" >&2
+              exit 1
+            fi
+          done
+          cat > notes.md <<'NOTES'
+          Opt-in Linux x86-64-v3 musl build requiring AES, PCLMUL and ADX. Rust XSH remains the production default. Use a disposable copy of the workload and explicit executable paths. No ARM64 or macOS claim.
+
+          - ZXSH source: `f95f0d4047e7d72aabe1813d836346b7701e498c`
+          - XSH reference: `b29303014216eda9e3ec3625f37d1b89d9003c34`
+          - Archive SHA-256: `635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92`
+
+          The unsigned archive contains three static ReleaseSafe executables with native-test overrides disabled. Verify the checksum against this release record and follow the [revision- and digest-bound unpack procedure](https://github.com/joshuarli/big-pile-of-zig/blob/f95f0d4047e7d72aabe1813d836346b7701e498c/docs/zxsh-experimental.md#build-another-version).
+
+          ## Qualification
+
+          The unpacked archive passed the unchanged Buildlib `27b1edea` comparison (579/579 tests and 10/10 commands), Repomod on Stuff `3bc0b34c` (1,396/1,396), and standard script endings (7,177 scripts, no differences or hangs; 32 refused, 30 known).
+
+          [Archive proof](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52535431224) retains the original Repomod runner exit 0 and wrapper exit 1 (missing pinned jaq). The [artifact-only replay](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52538885225) validates all exact case IDs from the same recorded stream using the unchanged validator and pinned jaq. No consumer or product was rebuilt to replace that evidence.
+
+          The [separate native verification proof](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52439758027) retained all 17,774 protected outcomes; it was not the shipping archive and did not assert full native parity. Its 1,164 known gaps remain, including unsupported, differing, spurious and environment-dependent outcomes. The [known gaps](https://github.com/joshuarli/big-pile-of-zig/blob/f95f0d4047e7d72aabe1813d836346b7701e498c/docs/evidence/zxsh-reference-observed-native-gaps.json) record every ID. This release does not move Buildlib's opt-in trial or production pins.
+          NOTES
+          gh release create "$tag" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$ZXSH_SOURCE" --prerelease --latest=false --title "ZXSH experimental f95f0d40" --notes-file notes.md
+          sha_file_hash=$(sha256sum "$archive.sha256" | cut -d' ' -f1)
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg source "$ZXSH_SOURCE" --arg tag "$tag" \
+            --arg name "$archive" --arg digest "sha256:$ARCHIVE_SHA" --arg side_digest "sha256:$sha_file_hash" \
+            --argjson size "$ARCHIVE_BYTES" --argjson side_size "$(wc -c < "$archive.sha256")" '
+              .tag_name == $tag and .target_commitish == $source and .draft == false and .prerelease == true and
+              ([.assets[] | {name,digest,size}] | sort_by(.name)) ==
+                [{name:$name,digest:$digest,size:$size},{name:($name+".sha256"),digest:$side_digest,size:$side_size}]
+            ' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" | jq -e --arg source "$ZXSH_SOURCE" '
+            .object.type == "commit" and .object.sha == $source
+          ' >/dev/null
+          printf 'https://github.com/%s/releases/tag/%s\n' "$GITHUB_REPOSITORY" "$tag"
