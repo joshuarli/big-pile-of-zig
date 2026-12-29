@@ -75,26 +75,26 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
             and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
             and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode
-            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18150568854,
+            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18159263094,
             f'{run}: wrong product provenance')
     require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
     require(meta['install_path'] == '/srv/bpoz-q/bpoz/zig-out/bin', f'{run}: wrong source build install path')
     producer = read(early / 'producer-product.json')
     require(producer == {"revision": expected_revision, "tree": expected_tree, "reference": TARGET,
                          "install_path": "/srv/bpoz-q/bpoz/zig-out/bin", "target": "x86_64-linux-musl",
-                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000074135",
-                         "run": "52535719385", "attempt": "1", "mode": "first"},
+                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000074400",
+                         "run": "52547211112", "attempt": "1", "mode": "first"},
             f'{run}: frozen producer metadata differs')
-    require((early/'producer-artifact.id').read_text().strip() == '18150568854' and
+    require((early/'producer-artifact.id').read_text().strip() == '18159263094' and
             (early/'producer-artifact.sha256').read_text().strip() ==
-            '501c6e2f929807c9f4da4d746aa95075be2ceb85d6220bfa764bae502deaf03b',
+            'c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419',
             f'{run}: wrong frozen build archive')
     require((early/'producer-product-abi.log').read_text().strip() ==
             'static Linux x86-64; zxsh and zxsht musl verified',
             f'{run}: original graph-build ABI missing')
     require((early/'producer-gates.tsv').read_text() == 'build\t0\n' and
             (early/'producer-build-only.txt').read_text().strip() ==
-            'GRAPH BUILD ONLY: exact integrated b293 semantic scope; no compatibility or promotion result inherited',
+            'GRAPH BUILD: exact applet-repair successor. This single product is eligible only for the named focused evidence; no broad qualification yet.',
             f'{run}: original exact graph-build status missing')
     require((early/'producer-products.sha256').read_bytes() == (run/'products.sha256').read_bytes(),
             f'{run}: restored product differs from original graph build')
@@ -105,9 +105,9 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
     hashes = {name: value for value,name in entries}
     require(hashes == {
-        "zxsh":"f4923db4f47e270b2947b12636c205af400dc24ce12fbeb5dec5639abe6689dd",
-        "zxsht":"1b3fcb9a4cdaf51f29d3a3c40184b75c3eeb24425eb9415f387c56ca742a6e3a",
-        "xsh-test-helper":"1dcef95bd302cbb91d052e0f415f5eb8f4f6332cadfa45d5d6d2eb11d5068467"},
+        "zxsh":"d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
+        "zxsht":"ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+        "xsh-test-helper":"cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"},
         f'{run}: actual product hashes differ from frozen candidate')
     for name in names:
         product = early / 'products' / name
@@ -269,7 +269,7 @@ print("Delta against actual promoted b293 observation:", len(added), "added/chan
 require(not output.exists(), "refusing to replace observation")
 output.write_text(json.dumps({"schema":"zxsh.reference-observed-gaps.v1","source":expected_revision,
                              "tree":expected_tree,"target":TARGET,"candidate_sha256":a_bins,
-                             "producer_artifact":18150568854,
+                             "producer_artifact":18159263094,
                              "native_receipts":[a["run"],b["run"]],"protected":len(protected),
                              "historical_partition_available":False,"gaps":gap_rows,
                              "gates":{"first":first_status,"second":second_status},

@@ -1,24 +1,25 @@
-name: ZXSH b293 semantic candidate qualification
+name: ZXSH b293 final semantic qualification
 # Two fresh runners consume one independently verified graph-built product.
-# This is native integration evidence; the canonical pin and protection do not move.
+# This is raw integration evidence only; every strict failure stays in the reports.
+# The canonical pin, comparator, protections and owner dispositions do not move.
 on:
   push:
-    branches: [proof/zxsh-b293-semantic-qualify]
+    branches: [proof/zxsh-b293-final-qualify]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-semantic-qualify
+  group: zxsh-b293-final-qualify
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: ac04e996ef3663e6c3a6cbd4f7b2a828f9b085dc
-  CANDIDATE_TREE: 0f7f41077d581a591ad5dff912a30d8aa5a1a976
+  CANDIDATE_REVISION: 6004364f498fcf6badcc3744778751944e47bbf5
+  CANDIDATE_TREE: bcc5016a0c6bcd3673d0d98bfb4f53ae90160354
 jobs:
   candidate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-semantic-qualify'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-final-qualify'
     name: candidate-${{ matrix.run }}
     runs-on: ubuntu-26.04
     timeout-minutes: 240
@@ -27,16 +28,21 @@ jobs:
       matrix:
         run: [first, second]
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Bounded driver checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           path: driver
           sparse-checkout: .github/proof
-      - uses: actions/checkout@v7.0.1
+      - name: Bounded exact candidate checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           path: candidate
           ref: ${{ env.CANDIDATE_REVISION }}
+          fetch-depth: 1
       - name: Download the independent source reference artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,7 +54,7 @@ jobs:
             *) exit 2 ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18150568854/zip" > "$RUNNER_TEMP/candidate.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18159263094/zip" > "$RUNNER_TEMP/candidate.zip"
       - name: Authenticate and restore the exact graph-built candidate
         id: prepare
         env:
@@ -138,26 +144,33 @@ jobs:
 
   candidate-agreement:
     needs: candidate
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-semantic-qualify' }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-final-qualify' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Bounded driver checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           path: driver
           sparse-checkout: .github/proof
-      - uses: actions/checkout@v7.0.1
+      - name: Bounded exact candidate checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           path: candidate
           ref: ${{ env.CANDIDATE_REVISION }}
+          fetch-depth: 1
           sparse-checkout: |
             apps/zxsh/compat
             apps/zxsh/parity
             docs/evidence
             scripts
-      - uses: actions/checkout@v7.0.1
+      - name: Bounded exact policy checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
         with:
           repository: laputa-systems/stuff
           ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
