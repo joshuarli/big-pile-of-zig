@@ -86,9 +86,19 @@ def live():
 
 def capabilities():
     proof=Path(sys.argv[2]).resolve()
-    package=invoke(["apk","info","-v","musl"])["out"].splitlines()
-    assert len(package)==1 and re.fullmatch(r"musl-[0-9][A-Za-z0-9._+-]*-r[0-9]+",package[0]),package
-    version=package[0][len("musl-"):]
+    # Native Alpine apk v3's info flags are not a stable version-query ABI.
+    # Read the authoritative installed database, not remote repositories or
+    # an inferred version from the statically-linked executable.
+    database=Path("/lib/apk/db/installed").read_text()
+    stanzas=[r.splitlines() for r in database.split("\n\n") if "P:musl" in r.splitlines()]
+    assert len(stanzas)==1 and stanzas[0].count("P:musl")==1
+    versions=[line[2:] for line in stanzas[0] if line.startswith("V:")]
+    assert len(versions)==1 and re.fullmatch(r"[0-9][A-Za-z0-9._+-]*-r[0-9]+",versions[0]),versions
+    version=versions[0]
+    package=["musl-"+version]
+    print(json.dumps({"apk_database_sha256":digest(Path("/lib/apk/db/installed")),
+                      "installed_musl_record_sha256":hashlib.sha256(("\n".join(stanzas[0])+"\n").encode()).hexdigest(),
+                      "musl_package":package[0]}),flush=True)
     legacy=json.loads(invoke([sys.executable,proof/"capabilities.py"])["out"])
     assert legacy["libc"]=="musl"
     assert legacy["abi"]==os.uname().machine
