@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 340
+Next: 341
 
 `baskingspot/bs` stays out of scope.
 
@@ -86,15 +86,6 @@ Next: 340
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-317 · P2 · Qualify sparse-copy observation by filesystem
-
-- **Area:** zxsh parity
-- **Where:** tests/xsh-contract/rootfs/metadata-sparse-copy
-- **Problem:** The committed foundation observation was recorded on a filesystem that reports no holes. Linux filesystems report them, so the exact-pin Rust replay still lists this case as different. The library replay now prints `skipped-target` off the recording host, and the sparse-copy tests in `tests/xsh/stdlib/fs_prims.xsh` pass on Linux. What is missing is a recorded observation for hole-reporting filesystems.
-- **Recommendation:** Record that observation next to the foundation one, without counting an environment that was not exercised as a pass.
-- **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
-- **Effort:** S
-
 ### BPOZ-320 · P2 · Qualify Linux cgroup CPU limit enforcement on a delegated cgroup
 
 - **Area:** zxsh parity
@@ -141,12 +132,13 @@ Next: 340
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-337 · P2 · Repair the pinned Dropbear peer fixture's authentication failure
+### BPOZ-340 · P2 · Resolve pinned Dropbear immediate-cancellation fork/exec race
 
-- **Area:** Native SSH peer qualification
-- **Where:** scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; peer entrypoint
-- **Problem:** Actual focused native musl package/parser/local OpenSSH and isolated M4 gates passed. Supplemental peer test failed three Dropbear handshake/exec/cancel scenarios with AccessDenied, both pristine main a07d7a84 and the curated lint candidate; identical all nine result rows (6 pass, 3 fail, 0 skip) on the exact same image ID c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588 in run 52239342096. Root credential field was locked in both disposable images, but daemon logs did not establish causation; no rekey result.
-- **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
+- **Area:** Native SSH peer qualification · post-BPOZ-337
+- **Where:** libs/ssh/test; scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; Dropbear src/dbutil.c, src/svr-main.c and src/svr-chansession.c
+- **Problem:** BPOZ-337 repaired the native pinned key-only authentication fixture and all four rekey cases; the integrated run 52537021661 retains the original nine peer rows (8 passed, 1 immediate-cancellation skip, 0 failed). Pinned Dropbear 2026.91-r0 can ignore the single TERM immediately after exec acknowledgement, while the distinct post-RxData readiness witness passes. The inherited server TERM-handler fork/exec race is a strong source-level hypothesis, not traced delivery proof; see docs/evidence/dropbear-immediate-cancel-followup.md and docs/evidence/bpoz-337-dropbear-second-proof.md.
+- **Recommendation:** Establish an actual deterministic disposable native peer witness of pre-exec TERM delivery, then qualify a reviewed donor correction without changing host accounts, enabling password authentication, or silently replacing the pinned package. Keep the original immediate-on-exec-ack case and independent post-RxData witness distinct; do not submit upstream changes without authorization.
+- **Acceptance:** The original immediate-on-exec-ack case passes on the approved native pinned/corrected peer without readiness wait, extra TERM, longer deadlines, altered bounded-close semantics or skip-as-pass; the separate post-RxData witness passes and all nine preserved peer cases and four original rekey cases pass with key-only admission and wrong-key refusal. Retain exact source, package, image, execution and raw signal-delivery identities, timeout/status evidence and the prior skip; do not claim process-group cleanup without separate proof.
 - **Fix with:** reference-parity
 - **Effort:** M
 
