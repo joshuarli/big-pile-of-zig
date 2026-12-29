@@ -1,25 +1,25 @@
-name: ZXSH b293 final semantic qualification
+name: ZXSH b293 isolated recovered compatibility qualification
 # Two fresh runners consume one independently verified graph-built product.
 # This is raw integration evidence only; every strict failure stays in the reports.
 # The canonical pin, comparator, protections and owner dispositions do not move.
 on:
   push:
-    branches: [proof/zxsh-b293-final-qualify]
+    branches: [proof/zxsh-b293-recovered-212-full]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-final-qualify
+  group: zxsh-b293-recovered-212-full
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 6004364f498fcf6badcc3744778751944e47bbf5
-  CANDIDATE_TREE: bcc5016a0c6bcd3673d0d98bfb4f53ae90160354
+  CANDIDATE_REVISION: 4364e55286926737a588924c3dcd730add89d0f5
+  CANDIDATE_TREE: 75717799e4ce89bf2067c81cd5caf162e534336a
 jobs:
   candidate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-final-qualify'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-recovered-212-full'
     name: candidate-${{ matrix.run }}
     runs-on: ubuntu-26.04
     timeout-minutes: 240
@@ -28,6 +28,16 @@ jobs:
       matrix:
         run: [first, second]
     steps:
+      - name: Refuse unbound actual producer identity before setup
+        run: |
+          [[ '__PRODUCER_ID__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZIP_BYTES__' =~ ^[1-9][0-9]*$ &&
+             '__PRODUCER_RUN__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ATTEMPT__' =~ ^[1-9][0-9]*$ &&
+             '__PRODUCER_RUNNER__' =~ ^GitHub\ Actions\ [0-9]+$ &&
+             '__PRODUCER_ZXSH_BYTES__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZXSHT_BYTES__' =~ ^[1-9][0-9]*$ &&
+             '__PRODUCER_HELPER_BYTES__' =~ ^[1-9][0-9]*$ ]]
+          for hash in '__PRODUCER_ZIP_SHA256__' '__PRODUCER_ZXSH_SHA256__' '__PRODUCER_ZXSHT_SHA256__' '__PRODUCER_HELPER_SHA256__'; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          done
       - name: Bounded driver checkout
         uses: actions/checkout@v7.0.1
         timeout-minutes: 3
@@ -54,7 +64,7 @@ jobs:
             *) exit 2 ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18159263094/zip" > "$RUNNER_TEMP/candidate.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/__PRODUCER_ID__/zip" > "$RUNNER_TEMP/candidate.zip"
       - name: Authenticate and restore the exact graph-built candidate
         id: prepare
         env:
@@ -62,6 +72,14 @@ jobs:
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
+          test "$(git -C candidate hash-object apps/zxsh/src/worker_retirement.zig)" = 64726c3f47a712e94bd76a14f16cb6c04e98f5be
+          test "$(git -C candidate hash-object apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv)" = 591834f76a56640ff6cf6a6f50c30cb811718e71
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+          test "$(git -C candidate hash-object apps/zxsh/compat/pins.json)" = dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = 9b31e991adc852bc40b78c335b1f4ce213c2d292
           bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip"
       - name: Retain admitted exact triplet and independent execution provenance
         uses: actions/upload-artifact@v7.0.2
@@ -144,10 +162,20 @@ jobs:
 
   candidate-agreement:
     needs: candidate
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-final-qualify' }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-recovered-212-full' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
+      - name: Refuse unbound actual producer identity before setup
+        run: |
+          [[ '__PRODUCER_ID__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZIP_BYTES__' =~ ^[1-9][0-9]*$ &&
+             '__PRODUCER_RUN__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ATTEMPT__' =~ ^[1-9][0-9]*$ &&
+             '__PRODUCER_RUNNER__' =~ ^GitHub\ Actions\ [0-9]+$ &&
+             '__PRODUCER_ZXSH_BYTES__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZXSHT_BYTES__' =~ ^[1-9][0-9]*$ &&
+             '__PRODUCER_HELPER_BYTES__' =~ ^[1-9][0-9]*$ ]]
+          for hash in '__PRODUCER_ZIP_SHA256__' '__PRODUCER_ZXSH_SHA256__' '__PRODUCER_ZXSHT_SHA256__' '__PRODUCER_HELPER_SHA256__'; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          done
       - name: Bounded driver checkout
         uses: actions/checkout@v7.0.1
         timeout-minutes: 3
@@ -192,6 +220,12 @@ jobs:
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
+          test "$(git -C candidate hash-object apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv)" = 591834f76a56640ff6cf6a6f50c30cb811718e71
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+          test "$(git -C candidate hash-object apps/zxsh/compat/pins.json)" = dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = 9b31e991adc852bc40b78c335b1f4ce213c2d292
           for run in first second; do
             python3 -I -B driver/.github/proof/evidence-archive.py unpack "runs/zxsh-candidate-$run/report.tar" "runs/zxsh-candidate-$run/report.json" "unpacked/$run"
             python3 -I -B driver/.github/proof/evidence-archive.py check-checkpoint "checkpoints/zxsh-native-checkpoint-$run/native-report.tar" "checkpoints/zxsh-native-checkpoint-$run/native-report.json" "unpacked/$run"

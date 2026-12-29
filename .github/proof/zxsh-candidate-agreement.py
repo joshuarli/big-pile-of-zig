@@ -36,6 +36,24 @@ def require(ok, reason):
         raise SystemExit(reason)
 
 
+# Template refuses unbound producer facts before any qualification read.
+# All replacements come from one independently verified actual focus artifact.
+producer_identity = ("__PRODUCER_ID__", "__PRODUCER_RUN__", "__PRODUCER_ATTEMPT__",
+                     "__PRODUCER_ZIP_BYTES__", "__PRODUCER_ZXSH_BYTES__",
+                     "__PRODUCER_ZXSHT_BYTES__", "__PRODUCER_HELPER_BYTES__")
+require(all(re.fullmatch("[1-9][0-9]*", value) for value in producer_identity)
+        and re.fullmatch(r"GitHub Actions [0-9]+", "__PRODUCER_RUNNER__"),
+        "unbound graph producer identity")
+require(all(re.fullmatch("[0-9a-f]{64}", value) for value in (
+    "__PRODUCER_ZIP_SHA256__", "__PRODUCER_ZXSH_SHA256__",
+    "__PRODUCER_ZXSHT_SHA256__", "__PRODUCER_HELPER_SHA256__")),
+    "unbound graph producer digests")
+PRODUCER_ID = int("__PRODUCER_ID__")
+PRODUCER_SIZES = {"zxsh": int("__PRODUCER_ZXSH_BYTES__"),
+                  "zxsht": int("__PRODUCER_ZXSHT_BYTES__"),
+                  "xsh-test-helper": int("__PRODUCER_HELPER_BYTES__")}
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -66,7 +84,7 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     for name in ("product.json","products.sha256","product-abi.log","bpoz","fixture","host",
                  "reference-receipt.json","reference.archive.sha256","producer-product.json",
                  "producer-product-abi.log","producer-products.sha256","producer-artifact.sha256",
-                 "producer-artifact.id","producer-fixture","producer-host",
+                 "producer-artifact.id","producer-artifact.bytes","producer-fixture","producer-host",
                  "producer-gates.tsv","producer-build-only.txt","producer-build.log"):
         require((early/name).read_bytes() == (run/name).read_bytes(), f"{run}: early product receipt differs: {name}")
     require((early/"product-abi.log").read_text().strip() == "static Linux x86-64; zxsh and zxsht musl verified",
@@ -75,26 +93,27 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
             and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
             and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode
-            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18159263094,
+            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == PRODUCER_ID,
             f'{run}: wrong product provenance')
     require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
     require(meta['install_path'] == '/srv/bpoz-q/bpoz/zig-out/bin', f'{run}: wrong source build install path')
     producer = read(early / 'producer-product.json')
     require(producer == {"revision": expected_revision, "tree": expected_tree, "reference": TARGET,
                          "install_path": "/srv/bpoz-q/bpoz/zig-out/bin", "target": "x86_64-linux-musl",
-                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000074400",
-                         "run": "52547211112", "attempt": "1", "mode": "first"},
+                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "__PRODUCER_RUNNER__",
+                         "run": "__PRODUCER_RUN__", "attempt": "__PRODUCER_ATTEMPT__", "mode": "first"},
             f'{run}: frozen producer metadata differs')
-    require((early/'producer-artifact.id').read_text().strip() == '18159263094' and
+    require((early/'producer-artifact.id').read_text().strip() == str(PRODUCER_ID) and
+            (early/'producer-artifact.bytes').read_text().strip() == "__PRODUCER_ZIP_BYTES__" and
             (early/'producer-artifact.sha256').read_text().strip() ==
-            'c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419',
+            '__PRODUCER_ZIP_SHA256__',
             f'{run}: wrong frozen build archive')
     require((early/'producer-product-abi.log').read_text().strip() ==
             'static Linux x86-64; zxsh and zxsht musl verified',
             f'{run}: original graph-build ABI missing')
     require((early/'producer-gates.tsv').read_text() == 'build\t0\n' and
             (early/'producer-build-only.txt').read_text().strip() ==
-            'GRAPH BUILD: exact applet-repair successor. This single product is eligible only for the named focused evidence; no broad qualification yet.',
+            'GRAPH BUILD: exact isolated recovered command/status/CLI source, one graph-built product for named focused checks only; no broad qualification.',
             f'{run}: original exact graph-build status missing')
     require((early/'producer-products.sha256').read_bytes() == (run/'products.sha256').read_bytes(),
             f'{run}: restored product differs from original graph build')
@@ -105,14 +124,15 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
     hashes = {name: value for value,name in entries}
     require(hashes == {
-        "zxsh":"d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
-        "zxsht":"ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
-        "xsh-test-helper":"cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"},
+        "zxsh":"__PRODUCER_ZXSH_SHA256__",
+        "zxsht":"__PRODUCER_ZXSHT_SHA256__",
+        "xsh-test-helper":"__PRODUCER_HELPER_SHA256__"},
         f'{run}: actual product hashes differ from frozen candidate')
     for name in names:
         product = early / 'products' / name
         require(product.is_file() and not product.is_symlink() and re.fullmatch('[0-9a-f]{64}', hashes[name])
-                and hashes[name] == sha(product), f'{run}: actual product digest differs: {name}')
+                and hashes[name] == sha(product) and product.stat().st_size == PRODUCER_SIZES[name],
+                f'{run}: actual product digest or size differs: {name}')
     bindings = run / "gate-products"
     wanted = {f"{gate}.{moment}" for gate in statuses for moment in ("before","after")}
     require({p.name for p in bindings.iterdir()} == wanted, f"{run}: incomplete gate product snapshots")
@@ -204,6 +224,8 @@ def passing(compat, revision):
 root, first, second, first_products, second_products, output = map(Path, sys.argv[1:])
 expected_revision = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
 expected_tree = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD^{tree}"],text=True).strip()
+require(expected_revision == "4364e55286926737a588924c3dcd730add89d0f5" and
+        expected_tree == "75717799e4ce89bf2067c81cd5caf162e534336a", "wrong isolated recovered #212 source")
 BPOZ328 = "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home"
 old_open_counts = {"unsupported":1072,"differ":87,"spurious":4}
 base_statuses = {"artifact-admission","native","frontier"}
@@ -269,7 +291,7 @@ print("Delta against actual promoted b293 observation:", len(added), "added/chan
 require(not output.exists(), "refusing to replace observation")
 output.write_text(json.dumps({"schema":"zxsh.reference-observed-gaps.v1","source":expected_revision,
                              "tree":expected_tree,"target":TARGET,"candidate_sha256":a_bins,
-                             "producer_artifact":18159263094,
+                             "producer_artifact":PRODUCER_ID,
                              "native_receipts":[a["run"],b["run"]],"protected":len(protected),
                              "historical_partition_available":False,"gaps":gap_rows,
                              "gates":{"first":first_status,"second":second_status},
@@ -294,12 +316,12 @@ require(controls["counts"]["controls"] >= 597 and controls["counts"]["failed"] =
 paired = receipt(first, "selection")
 require(paired["case_set"] == sha(compat.parent / "parity" / "selection.tsv"), "paired selection identity differs")
 counts = paired["counts"]
-require(counts == {"match": 6529, "differ": 0, "invalid": 0, "needs_environment": 1},
+require(counts == {"match": 6053, "differ": 0, "invalid": 0, "needs_environment": 1},
         f"unexpected paired comparison: {counts}")
 paired_ids = [line.split("\t", 1)[0] for line in (compat.parent / "parity" / "selection.tsv").read_text().splitlines()
               if line.strip() and not line.startswith("#")]
 actual_ids = [case["id"] for case in paired["cases"]]
-require(len(paired_ids) == len(set(paired_ids)) == 6530 and len(actual_ids) == len(set(actual_ids)) == 6530 and
+require(len(paired_ids) == len(set(paired_ids)) == 6054 and len(actual_ids) == len(set(actual_ids)) == 6054 and
         set(actual_ids) == set(paired_ids), "paired cases are incomplete, duplicated, or extraneous")
 left = [c["id"] for c in paired["cases"] if c["verdict"] == "needs_environment"]
 require(left == ["local/bpoz300-kernel-calls-unsupported"], f"unexpected paired omission: {left}")
