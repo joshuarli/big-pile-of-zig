@@ -25,6 +25,19 @@ def invoke(argv, env=None):
 def inspect(tag):
     return json.loads(invoke(["docker","image","inspect",tag])["out"])[0]
 
+def archive_identity(tar,tag):
+    with tarfile.open(tar,"r") as archive:
+        manifests=json.load(archive.extractfile("manifest.json"))
+        selected=[x for x in manifests if tag in (x.get("RepoTags") or [])]
+        assert len(selected)==1,selected
+        manifest=selected[0]
+        config=archive.extractfile(manifest["Config"]).read()
+        obj=json.loads(config)
+        layers=obj["rootfs"]["diff_ids"]
+        assert layers and len(layers)==len(manifest["Layers"])
+        return {"config":"sha256:"+hashlib.sha256(config).hexdigest(),"rootfs":layers,
+                "manifest_config_path":manifest["Config"],"layer_members":manifest["Layers"]}
+
 def live():
     proof=Path(sys.argv[2]).resolve()
     supplied=Path(sys.argv[3]).resolve()
@@ -34,11 +47,15 @@ def live():
     products=(("bootstrap",proof/"bootstrap"),("native",proof/"native"))
     source_tag="bpoz-linux-qualification:"+arch
     cache_before=digest(supplied)
+    original=archive_identity(supplied,source_tag)
+    print(json.dumps({"source_cache_sha":cache_before,"source_archive":original,"expected_docker_id":expected}),flush=True)
     # The bootstrap is a published, separately acquired Rust XSH, before any
     # container or ZXSH source build. No fallback to Python if this fails.
     env={**os.environ,"QUALIFICATION_IMAGE_TAR":str(supplied)}
     result=invoke([products[0][1],proof/"qualification_image.xsh","load"],env)
-    assert inspect(source_tag)["Id"]==expected
+    source=inspect(source_tag)
+    assert source["Id"]==expected
+    assert source["RootFS"]["Layers"]==original["rootfs"]
     rows.append({"case":"pre-image-bootstrap-live-load","result":result,"image":expected})
     for name,exe in products:
         with tempfile.TemporaryDirectory(prefix="bpoz331-cache-") as tmp:
@@ -48,21 +65,22 @@ def live():
             env={**os.environ,"QUALIFICATION_IMAGE_TAR":str(tar),"BPOZ_LINUX_QUALIFICATION_IMAGE":tag}
             saved=invoke([exe,proof/"qualification_image.xsh","save"],env)
             assert tar.is_file() and tar.stat().st_size>0 and not list(tar.parent.glob("*.tmp.*"))
-            with tarfile.open(tar,"r") as archive:
-                manifest=json.load(archive.extractfile("manifest.json"))
-                assert len(manifest)==1 and tag in manifest[0]["RepoTags"]
-                config=archive.extractfile(manifest[0]["Config"]).read()
-                config_sha="sha256:"+hashlib.sha256(config).hexdigest()
-                assert config_sha==expected
+            saved_identity=archive_identity(tar,tag)
+            print(json.dumps({"product":name,"source_config":original["config"],"saved_archive":saved_identity}),flush=True)
+            assert saved_identity["config"]==original["config"]
+            assert saved_identity["rootfs"]==original["rootfs"]
             size=tar.stat().st_size
             sha=digest(tar)
             invoke(["docker","image","rm",tag])  # Only this unique disposable alias.
             assert inspect(source_tag)["Id"]==expected
             loaded=invoke([exe,proof/"qualification_image.xsh","load"],env)
-            assert inspect(tag)["Id"]==expected
+            loaded_identity=inspect(tag)
+            print(json.dumps({"product":name,"loaded_docker_id":loaded_identity["Id"],"loaded_rootfs":loaded_identity["RootFS"]["Layers"]}),flush=True)
+            assert loaded_identity["Id"]==expected
+            assert loaded_identity["RootFS"]["Layers"]==original["rootfs"]
             invoke(["docker","image","rm",tag])
             rows.append({"case":name+"-actual-image-save-restore","bytes":size,"archive_sha":sha,
-                         "config":config_sha,"saved":saved,"loaded":loaded})
+                         "config":saved_identity["config"],"rootfs":saved_identity["rootfs"],"saved":saved,"loaded":loaded})
     assert digest(supplied)==cache_before
     print(json.dumps({"native_host":os.uname().machine,"cache_sha":cache_before,"rows":rows},indent=2))
 
