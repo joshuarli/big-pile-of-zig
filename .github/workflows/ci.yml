@@ -284,10 +284,7 @@ jobs:
 
       - name: Check direct-host libc and probe guards
         if: ${{ needs.changes.outputs.code == 'true' }}
-        run: |
-          status=0
-          scripts/qualification-xsh.sh tests/gates/linux/test_host_libc.xsh "/proc/$$/exe" || status=$?
-          exit "$status"
+        run: scripts/qualification-xsh.sh --host-libc-test
 
       - name: Check image cache helper
         if: ${{ needs.changes.outputs.code == 'true' }}

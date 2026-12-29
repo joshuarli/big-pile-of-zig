@@ -66,3 +66,25 @@ control, not a glibc release allowance or native glibc isolation claim.
 Frozen Python control suite retirement is a separate tranche; no such
 tests deleted or replaced by this proof. Ordinary PR checks remain
 required.
+
+## Fleet-compatible CI entrypoint
+
+The natural #239 fleet-policy run 52586687400 refused the newly added
+multiline shell step as legacy scripting. The real direct gate and native
+proof remain unchanged. The CI step now delegates to one existing pinned
+launcher call, `scripts/qualification-xsh.sh --host-libc-test`. The launcher
+keeps its observing shell alive by capturing the test child status and
+exiting with it; the general script exec and runtime-path modes are
+unchanged.
+
+The exact one-line invocation under Bash on an initially absent offline
+preseeded cache and under dash on the warm cache both returned 0.
+Invoking the launcher itself explicitly with Bash and dash also returned
+0; the maintained native test checked that its observing shell was not
+replaced and resolved to the same executable before and after the child
+controls. The exact pinned bootstrap/runtime/lock digests above remained
+unchanged, cache identity verified, and the normal direct capability
+script and runtime-path modes passed. Extra arguments to both special
+modes and a corrupt bootstrap refused. Pinned check, lint, formatting,
+and shell syntax passed. No new CI shell block or policy waiver, no
+native isolation rerun.
