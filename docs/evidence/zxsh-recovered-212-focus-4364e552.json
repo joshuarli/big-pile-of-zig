@@ -1,0 +1,732 @@
+{
+  "schema": 1,
+  "state": "HOLD_REAL_SOURCE_DIVERGENCE",
+  "source": "4364e55286926737a588924c3dcd730add89d0f5",
+  "tree": "75717799e4ce89bf2067c81cd5caf162e534336a",
+  "driver": "bc8000f446d5dcc170bc9cc96714537fac434a2f",
+  "run": 52588161152,
+  "job": 162722363792,
+  "product": {
+    "archive_id": 18174716130,
+    "bytes": 53574200,
+    "sha256": "944e0b422283576a5172fd9a257ce47002495bf0d8359391644c2598f44f053b",
+    "metadata": {
+      "revision": "4364e55286926737a588924c3dcd730add89d0f5",
+      "tree": "75717799e4ce89bf2067c81cd5caf162e534336a",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+      "target": "x86_64-linux-musl",
+      "optimize": "ReleaseSafe",
+      "native_tests": true,
+      "runner": "GitHub Actions 1000075402",
+      "run": "52588161152",
+      "attempt": "1",
+      "mode": "first"
+    },
+    "members": {
+      "products/xsh-test-helper": {
+        "bytes": 4720152,
+        "sha256": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"
+      },
+      "products/zxsht": {
+        "bytes": 94421856,
+        "sha256": "e6ec869f07ebd9dadc4b5c979464db88c4038e14ff3836a4382bbb8e88939bed"
+      },
+      "products/zxsh": {
+        "bytes": 79128608,
+        "sha256": "be8fc181f508e33e95cbf5ff520d065cb1a7734d41cd7469de7cf5dc78a95eb0"
+      },
+      "products.sha256": {
+        "bytes": 225,
+        "sha256": "77a2baf3133d2ee39d87711637267c109fed09906d421c1a856f0eaebe594e8b"
+      },
+      "product.json": {
+        "bytes": 412,
+        "sha256": "55b87a04d0ef559927ca8ceeb74a07be8185a6c5bba427d9f6aef2fab5051c87"
+      },
+      "product-abi.log": {
+        "bytes": 50,
+        "sha256": "a7df9e37a9931868d53ecb5f34aee3e43ec230c9a22521fdb7e490c3a6a3245e"
+      },
+      "bpoz": {
+        "bytes": 41,
+        "sha256": "8d72218dd7d1899a8ad043be6b7138f444ecca702bda6fb71d5321f9f7cd911c"
+      },
+      "fixture": {
+        "bytes": 257,
+        "sha256": "8e3bd456d10e7f4c52fd1cf1af00f96140ad308a4c4ba4f9e01079da9e876322"
+      },
+      "host": {
+        "bytes": 106,
+        "sha256": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a"
+      },
+      "reference-receipt.json": {
+        "bytes": 2782,
+        "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c"
+      },
+      "reference.archive.sha256": {
+        "bytes": 65,
+        "sha256": "02b4feec78ffb8228806f6664d59e3b39332d05e552625113293d19f6b14c31b"
+      },
+      "build.log": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "gates.tsv": {
+        "bytes": 8,
+        "sha256": "244e1dc17067515b9e53ccd1907256ee1284948eb28a7ef89ced603162716ac6"
+      },
+      "build-only.txt": {
+        "bytes": 144,
+        "sha256": "fa0940a69181fa83ff53d04a2fb71cbb398055ac1a6158db255ddf5620bd4196"
+      }
+    },
+    "build_only": "GRAPH BUILD: exact isolated recovered command/status/CLI source, one graph-built product for named focused checks only; no broad qualification.\n",
+    "fixture": "9a8c5f127c3f2e0bcf6abb39f3e0e10f155eb0b4ada5923f73aa8593c45b5c68 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]\n",
+    "reference_receipt": {
+      "command": "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
+      "counts": {
+        "cancelled": 0,
+        "failed": 1,
+        "not_executed": 0,
+        "passed": 18584,
+        "skipped": 354,
+        "timed_out": 0
+      },
+      "events_sha256": "c1cbc5e7d90c113105311a1a7fbd2bf662657d167dcbcdf4dd0dedf30ee84aee",
+      "platform": "linux-x86-64-musl",
+      "provenance": {
+        "build": {
+          "cargo_lock_sha256": "2c9aed860d734a947acf44a3b0ad9a27e84bc6a579d3e086e058cf92673ff278",
+          "command": "cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper",
+          "container_image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+          "container_platform": "linux/amd64",
+          "date": "2026-12-26",
+          "directory": "/srv/zxsh-reference/xsh",
+          "dockerfile": "Dockerfile.test",
+          "dockerfile_sha256": "3d56101fa395572fbdb4a2830a873d4200c7c504037a3bb9c865c01d759da234",
+          "environment": {
+            "CARGO_INCREMENTAL": "0"
+          },
+          "profile": "verification",
+          "script": "scripts/zxsh-reference.sh build",
+          "source": "clean detached git checkout at b29303014216eda9e3ec3625f37d1b89d9003c34",
+          "target": "x86_64-unknown-linux-musl"
+        },
+        "environment": {
+          "container_user": "compat (uid 1000, gid 1000)",
+          "libc": "musl 1.2.6-r3",
+          "native_run": {
+            "command": "TMPDIR=/srv/zxsh-reference/scratch ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS",
+            "cwd": "repository root",
+            "home": "/home/compat",
+            "script": "scripts/zxsh-reference.sh run",
+            "security_options": [
+              "apparmor=unconfined"
+            ],
+            "tmpdir": "/srv/zxsh-reference/scratch",
+            "umask": "0022",
+            "user": "compat (uid 1000, gid 1000, groups 1000)"
+          },
+          "os": "Alpine Linux 3.24.2",
+          "umask": "0022"
+        },
+        "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "toolchain": {
+          "cargo": "cargo 1.102.0-nightly (c07ac2c4d 2026-11-06)",
+          "host": "x86_64-unknown-linux-musl",
+          "linker": "rust-lld",
+          "llvm": "23.1.5",
+          "rustc": "rustc 1.102.0-nightly (5b7b37aef 2026-11-08)",
+          "rustc_commit": "5b7b37aefcb5b2fba3c2392bc9065b9e4602d494"
+        }
+      },
+      "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "selected": 18939,
+      "tests_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+      "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "xsh_test_helper_sha256": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+      "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+    }
+  },
+  "refusal": {
+    "id": 18174082737,
+    "size": 55014864,
+    "sha256": "9ebe962702bbca329544697e37805d8f52e506457c240d9c5c3623c3c2722d09",
+    "members": {
+      "bpoz": {
+        "bytes": 41,
+        "sha256": "8d72218dd7d1899a8ad043be6b7138f444ecca702bda6fb71d5321f9f7cd911c"
+      },
+      "build-only.txt": {
+        "bytes": 144,
+        "sha256": "fa0940a69181fa83ff53d04a2fb71cbb398055ac1a6158db255ddf5620bd4196"
+      },
+      "build.log": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "direct-status-controls.json": {
+        "bytes": 16363,
+        "sha256": "ad35a9285a7482d41e56a6420f96f2ca0c36bcac401d9ca70517765e42581933"
+      },
+      "direct-status-focus.log": {
+        "bytes": 192,
+        "sha256": "2c2b1318e89bc5648e9407897e4ff1da37e2dcee8a683624b811cde8b07cd2b1"
+      },
+      "direct-status-focus.tsv": {
+        "bytes": 9,
+        "sha256": "6f6272930ba46f3347c605c6203b0f03574fc3e474a0ffb33eac16996f7018fa"
+      },
+      "fixture": {
+        "bytes": 257,
+        "sha256": "8e3bd456d10e7f4c52fd1cf1af00f96140ad308a4c4ba4f9e01079da9e876322"
+      },
+      "fixture.id": {
+        "bytes": 65,
+        "sha256": "dc4970e1abd29c59b38cf41649787a15619a8f34f8d42245ee3e86c3e8452386"
+      },
+      "gates.tsv": {
+        "bytes": 8,
+        "sha256": "244e1dc17067515b9e53ccd1907256ee1284948eb28a7ef89ced603162716ac6"
+      },
+      "host": {
+        "bytes": 106,
+        "sha256": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/candidate.json": {
+        "bytes": 62,
+        "sha256": "380610ee783c5a03f25c63116f7dae89fd9e70f91e88c7c111a7f051afeeddaa"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/candidate.stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/candidate.stdout": {
+        "bytes": 3236,
+        "sha256": "fb47fb9ff25dc85d6fa990104e16eadbe7946b28fe9c2b5b1f29dbb90d9f933f"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/differences.txt": {
+        "bytes": 248,
+        "sha256": "6b75cba0fc20e0379ae207b8463b80e0b77d332f266d46800fe41eebe837ce59"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/candidate.json": {
+        "bytes": 62,
+        "sha256": "380610ee783c5a03f25c63116f7dae89fd9e70f91e88c7c111a7f051afeeddaa"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/candidate.stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/candidate.stdout": {
+        "bytes": 1443,
+        "sha256": "7b459d64e61c562e04e39093c3d914b2231fd1cfe662ade5f56751fb6800dd58"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/differences.txt": {
+        "bytes": 119,
+        "sha256": "25cb5c7cb06d8e8862a495950245ae2aefcb627e71068ae3c3f01cb89c4a0bbb"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/candidate.json": {
+        "bytes": 62,
+        "sha256": "380610ee783c5a03f25c63116f7dae89fd9e70f91e88c7c111a7f051afeeddaa"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/candidate.stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/candidate.stdout": {
+        "bytes": 5608,
+        "sha256": "45768e156018d632747bd24a6fafa1d0e067cf64ed02b8dd700bb7c8c70f5197"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/differences.txt": {
+        "bytes": 83,
+        "sha256": "986718af9b9b56571fdcd33d43f116bf0b6f52042dc8b3596100d2d7de867a2f"
+      },
+      "native-focus.json": {
+        "bytes": 22826,
+        "sha256": "26c951b1ca819da8914ceedcf9e36fa5bf37dfc7d717806ad00d933cb30c0a0f"
+      },
+      "native-focus.log": {
+        "bytes": 1742,
+        "sha256": "74cfc94cc55e9f84a3a8fdb80675bc3c1b5e90783a20388d8109dd928d76b121"
+      },
+      "native-focus.tsv": {
+        "bytes": 9,
+        "sha256": "2131b595ed941fb6b2d482be22a251ca3146c65ca2dc56708465721cf26c57f4"
+      },
+      "paired-focus.json": {
+        "bytes": 4598,
+        "sha256": "8595fb061f60bb50751212ba8777f95ef8e2580dbb70220d902a4bf4e7e83b90"
+      },
+      "paired-focus.log": {
+        "bytes": 870,
+        "sha256": "df919e7f6dab92ccae1f87801661757381ba482aa8b5d6541efbf3b92ccd27c9"
+      },
+      "paired-focus.tsv": {
+        "bytes": 9,
+        "sha256": "3528bd6ebd9587d338687c05270467341b0bd532119c92e7f2eec6c9e14b31cb"
+      },
+      "product-abi.log": {
+        "bytes": 50,
+        "sha256": "a7df9e37a9931868d53ecb5f34aee3e43ec230c9a22521fdb7e490c3a6a3245e"
+      },
+      "product.json": {
+        "bytes": 412,
+        "sha256": "55b87a04d0ef559927ca8ceeb74a07be8185a6c5bba427d9f6aef2fab5051c87"
+      },
+      "products/xsh-test-helper": {
+        "bytes": 4720152,
+        "sha256": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"
+      },
+      "products/zxsh": {
+        "bytes": 79128608,
+        "sha256": "be8fc181f508e33e95cbf5ff520d065cb1a7734d41cd7469de7cf5dc78a95eb0"
+      },
+      "products/zxsht": {
+        "bytes": 94421856,
+        "sha256": "e6ec869f07ebd9dadc4b5c979464db88c4038e14ff3836a4382bbb8e88939bed"
+      },
+      "products.sha256": {
+        "bytes": 225,
+        "sha256": "77a2baf3133d2ee39d87711637267c109fed09906d421c1a856f0eaebe594e8b"
+      },
+      "reference-receipt.json": {
+        "bytes": 2782,
+        "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c"
+      },
+      "reference-tests.tsv": {
+        "bytes": 1668113,
+        "sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"
+      },
+      "reference.archive.sha256": {
+        "bytes": 65,
+        "sha256": "02b4feec78ffb8228806f6664d59e3b39332d05e552625113293d19f6b14c31b"
+      },
+      "reference.jsonl": {
+        "bytes": 9607294,
+        "sha256": "181a11fb902679fe6dd32ae4dd3b84e3704551f18672a84d93bd7f45bef84e75"
+      }
+    }
+  },
+  "focus": {
+    "artifact": 18173672374,
+    "bytes": 18588,
+    "sha256": "4000bdcacf7d70a74c1634af71dd36877ebbac094f7a82db266db944d51581c7",
+    "members": {
+      "direct-status-controls.json": {
+        "bytes": 16363,
+        "sha256": "ad35a9285a7482d41e56a6420f96f2ca0c36bcac401d9ca70517765e42581933"
+      },
+      "direct-status-focus.log": {
+        "bytes": 192,
+        "sha256": "2c2b1318e89bc5648e9407897e4ff1da37e2dcee8a683624b811cde8b07cd2b1"
+      },
+      "direct-status-focus.tsv": {
+        "bytes": 9,
+        "sha256": "6f6272930ba46f3347c605c6203b0f03574fc3e474a0ffb33eac16996f7018fa"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/candidate.json": {
+        "bytes": 62,
+        "sha256": "380610ee783c5a03f25c63116f7dae89fd9e70f91e88c7c111a7f051afeeddaa"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/candidate.stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/candidate.stdout": {
+        "bytes": 3236,
+        "sha256": "fb47fb9ff25dc85d6fa990104e16eadbe7946b28fe9c2b5b1f29dbb90d9f933f"
+      },
+      "native-focus-raw/native__tests__xsh__mock-workers.xsh/differences.txt": {
+        "bytes": 248,
+        "sha256": "6b75cba0fc20e0379ae207b8463b80e0b77d332f266d46800fe41eebe837ce59"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/candidate.json": {
+        "bytes": 62,
+        "sha256": "380610ee783c5a03f25c63116f7dae89fd9e70f91e88c7c111a7f051afeeddaa"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/candidate.stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/candidate.stdout": {
+        "bytes": 1443,
+        "sha256": "7b459d64e61c562e04e39093c3d914b2231fd1cfe662ade5f56751fb6800dd58"
+      },
+      "native-focus-raw/native__tests__xsh__process-byte-cli.xsh/differences.txt": {
+        "bytes": 119,
+        "sha256": "25cb5c7cb06d8e8862a495950245ae2aefcb627e71068ae3c3f01cb89c4a0bbb"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/candidate.json": {
+        "bytes": 62,
+        "sha256": "380610ee783c5a03f25c63116f7dae89fd9e70f91e88c7c111a7f051afeeddaa"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/candidate.stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/candidate.stdout": {
+        "bytes": 5608,
+        "sha256": "45768e156018d632747bd24a6fafa1d0e067cf64ed02b8dd700bb7c8c70f5197"
+      },
+      "native-focus-raw/native__tests__xsh__run.xsh/differences.txt": {
+        "bytes": 83,
+        "sha256": "986718af9b9b56571fdcd33d43f116bf0b6f52042dc8b3596100d2d7de867a2f"
+      },
+      "native-focus.json": {
+        "bytes": 22826,
+        "sha256": "26c951b1ca819da8914ceedcf9e36fa5bf37dfc7d717806ad00d933cb30c0a0f"
+      },
+      "native-focus.log": {
+        "bytes": 1742,
+        "sha256": "74cfc94cc55e9f84a3a8fdb80675bc3c1b5e90783a20388d8109dd928d76b121"
+      },
+      "native-focus.tsv": {
+        "bytes": 9,
+        "sha256": "2131b595ed941fb6b2d482be22a251ca3146c65ca2dc56708465721cf26c57f4"
+      },
+      "paired-focus.json": {
+        "bytes": 4598,
+        "sha256": "8595fb061f60bb50751212ba8777f95ef8e2580dbb70220d902a4bf4e7e83b90"
+      },
+      "paired-focus.log": {
+        "bytes": 870,
+        "sha256": "df919e7f6dab92ccae1f87801661757381ba482aa8b5d6541efbf3b92ccd27c9"
+      },
+      "paired-focus.tsv": {
+        "bytes": 9,
+        "sha256": "3528bd6ebd9587d338687c05270467341b0bd532119c92e7f2eec6c9e14b31cb"
+      }
+    }
+  },
+  "paired_counts": {
+    "match": 12,
+    "differ": 0,
+    "invalid": 0,
+    "needs_environment": 0
+  },
+  "native_counts": {
+    "files": 11,
+    "tests": 170,
+    "passed": 145,
+    "skipped": 0,
+    "unsupported": 20,
+    "differ": 5,
+    "rejected": 0,
+    "missing": 0,
+    "extra": 0,
+    "spurious": 0,
+    "needs_environment": 0,
+    "upstream_race": 0,
+    "not_ratcheted": 0,
+    "slow_in_reference": 0,
+    "ratchet": "held"
+  },
+  "native_scope_prior_exact_map": {
+    "tests/xsh/checker-commands.xsh::test_checker_accepts_result_unit_proc_expression_calls": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_allows_proc_expression_splice_to_fill_the_rest_parameter": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_handles_foundation_command_plans_literals_and_context": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_handles_spawn_wait_process_handles": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_ignored_result_diagnostic_points_at_the_statement": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_rejects_command_position_contract_violations": "unsupported",
+    "tests/xsh/checker-commands.xsh::test_checker_rejects_foundation_contract_errors": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_rejects_invalid_spawn_wait_shapes": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_reports_empty_process_argv": "passed",
+    "tests/xsh/command-operation-boundaries.xsh::test_display_and_wait_reject_invalid_boundaries_before_execution": "passed",
+    "tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output": "passed",
+    "tests/xsh/constant-resolution.xsh::test_bare_enum_patterns_keep_the_constructor_visible_to_constants": "passed",
+    "tests/xsh/constant-resolution.xsh::test_command_splices_keep_each_checked_binding": "passed",
+    "tests/xsh/constant-resolution.xsh::test_global_imports_resolve_in_forward_constant_initializers": "passed",
+    "tests/xsh/constant-resolution.xsh::test_pattern_alternatives_publish_one_capture_identity": "passed",
+    "tests/xsh/constant-resolution.xsh::test_resource_initializers_resolve_preceding_handles": "passed",
+    "tests/xsh/lint-commands.xsh::test_a_fallback_with_two_readings_gets_no_edit": "passed",
+    "tests/xsh/lint-commands.xsh::test_a_name_the_module_lacks_does_not_withhold_its_import": "passed",
+    "tests/xsh/lint-commands.xsh::test_an_import_that_reveals_errors_keeps_the_other_repairs": "passed",
+    "tests/xsh/lint-commands.xsh::test_an_indented_export_is_offered": "passed",
+    "tests/xsh/lint-commands.xsh::test_command_path_display_fixes_pass_native_bytes": "passed",
+    "tests/xsh/lint-commands.xsh::test_errors_an_import_reveals_are_reported": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_drops_the_dollar_of_a_name_in_expression_context": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_groups_a_bool_fallback_beside_and_or_or": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_groups_the_fallback_a_comparison_reads": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_imports_every_module_a_file_lacks": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_imports_the_module_a_name_belongs_to": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_joins_a_detached_elif_as_else_if": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_keeps_spelling_repairs_beside_other_errors": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_leaves_a_detached_else_whose_comment_it_would_drop": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_repairs_no_file_under_an_invalid_config": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_repairs_rejected_spellings_without_formatting": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_repairs_try_before_an_expression": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_spells_symbolic_boolean_operators_as_words": "passed",
+    "tests/xsh/lint-commands.xsh::test_fix_writes_a_foreign_match_guard_as_if": "passed",
+    "tests/xsh/lint-commands.xsh::test_no_import_is_offered_for_a_name_only_written_in_text": "passed",
+    "tests/xsh/lint-commands.xsh::test_no_import_is_offered_over_a_name_the_file_declares": "passed",
+    "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_load": "passed",
+    "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_supply_the_name": "passed",
+    "tests/xsh/lint-commands.xsh::test_path_display_is_dropped_from_command_words": "passed",
+    "tests/xsh/lint-commands.xsh::test_redundant_command_interpolations_for_run_args_are_fixed": "passed",
+    "tests/xsh/lint-commands.xsh::test_single_value_command_fstrings_are_fixed": "passed",
+    "tests/xsh/lint-commands.xsh::test_the_runtime_and_the_checker_name_the_same_missing_import": "passed",
+    "tests/xsh/mock-workers.xsh::test_dynamic_module_initializer_first_case": "unsupported",
+    "tests/xsh/mock-workers.xsh::test_dynamic_module_initializer_second_case": "unsupported",
+    "tests/xsh/mock-workers.xsh::test_only_one_parallel_item_consumes_a_single_mock": "differ",
+    "tests/xsh/mock-workers.xsh::test_parallel_spawns_use_the_same_mock_registry": "differ",
+    "tests/xsh/mock-workers.xsh::test_spawn_arguments_use_the_callers_mock_registry": "passed",
+    "tests/xsh/mock-workers.xsh::test_workers_share_mock_budget_and_calls": "differ",
+    "tests/xsh/mock-workers.xsh::test_workers_under_another_case_start_without_mocks": "passed",
+    "tests/xsh/process-byte-cli.xsh::test_bytes_stdin_capture_drains_both_outputs_while_feeding_large_input": "passed",
+    "tests/xsh/process-byte-cli.xsh::test_bytes_stdin_early_close_and_first_pipeline_keep_success_status": "unsupported",
+    "tests/xsh/process-byte-cli.xsh::test_bytes_stdin_owned_spawn_feeds_before_wait_and_closes_on_timeout_or_cancel": "differ",
+    "tests/xsh/process-byte-cli.xsh::test_process_argv_words_command_argv_and_run_execute": "passed",
+    "tests/xsh/run-argv.xsh::test_empty_list_literal_target_is_a_check_error": "unsupported",
+    "tests/xsh/run-argv.xsh::test_empty_spliced_command_is_an_invalid_target": "unsupported",
+    "tests/xsh/run-argv.xsh::test_inferred_command_argv_keeps_text_and_path_word_domains": "unsupported",
+    "tests/xsh/run-argv.xsh::test_inferred_command_argv_rejects_nonword_domains": "unsupported",
+    "tests/xsh/run-argv.xsh::test_interpolated_target_is_still_one_item": "unsupported",
+    "tests/xsh/run-argv.xsh::test_lint_rewrites_a_rebuilt_command_vector": "unsupported",
+    "tests/xsh/run-argv.xsh::test_run_forms_give_the_child_the_written_target_as_argv0": "unsupported",
+    "tests/xsh/run-argv.xsh::test_spliced_target_in_every_run_form": "unsupported",
+    "tests/xsh/run-argv.xsh::test_spliced_target_matches_a_written_command": "unsupported",
+    "tests/xsh/run-argv.xsh::test_spliced_target_runs_the_vector": "unsupported",
+    "tests/xsh/run.xsh::test_acceptance_tar_gzip_pipeline_writes_archive": "passed",
+    "tests/xsh/run.xsh::test_boolean_operators_short_circuit": "passed",
+    "tests/xsh/run.xsh::test_byte_pipeline_executes_without_shell_and_redirects_stdout": "passed",
+    "tests/xsh/run.xsh::test_call_splices_preserve_shared_and_constant_lists": "passed",
+    "tests/xsh/run.xsh::test_checker_errors_prevent_execution": "passed",
+    "tests/xsh/run.xsh::test_command_proc_args_resolve_bare_value_references": "passed",
+    "tests/xsh/run.xsh::test_descriptor_duplication_in_an_inferred_proc": "passed",
+    "tests/xsh/run.xsh::test_descriptor_duplication_is_a_fallible_redirection": "passed",
+    "tests/xsh/run.xsh::test_dynamic_module_proc_preserves_bareword_run_arguments": "passed",
+    "tests/xsh/run.xsh::test_exited_with_matches_only_the_exact_exit_code": "passed",
+    "tests/xsh/run.xsh::test_explicit_zero_arg_main_runs_once": "passed",
+    "tests/xsh/run.xsh::test_filesystem_errors_name_their_paths": "passed",
+    "tests/xsh/run.xsh::test_foundation_literals_defers_streams_and_builders": "passed",
+    "tests/xsh/run.xsh::test_function_tail_values_return_declared_values": "passed",
+    "tests/xsh/run.xsh::test_grouped_multiline_run_invocation_executes": "passed",
+    "tests/xsh/run.xsh::test_inherited_pipeline_returns_when_its_children_exit": "passed",
+    "tests/xsh/run.xsh::test_inherited_run_returns_when_the_child_exits": "passed",
+    "tests/xsh/run.xsh::test_invalid_utf8_text_capture_is_a_run_error": "passed",
+    "tests/xsh/run.xsh::test_large_stdout_capture_drains_and_limit_is_error": "passed",
+    "tests/xsh/run.xsh::test_legacy_test_and_getopt_spellings_are_not_command_aliases": "passed",
+    "tests/xsh/run.xsh::test_modules_are_not_command_namespaces": "passed",
+    "tests/xsh/run.xsh::test_mutable_string_accumulator_uses_string_addition_in_loop": "passed",
+    "tests/xsh/run.xsh::test_nested_traceback_includes_user_procs_and_pure_functions": "passed",
+    "tests/xsh/run.xsh::test_nul_run_targets_proc_splice_and_match_diagnostics": "passed",
+    "tests/xsh/run.xsh::test_path_absolute_uses_current_runtime_cwd_without_existing_path": "passed",
+    "tests/xsh/run.xsh::test_pipeline_capture_form_is_chosen_by_the_head_segment": "passed",
+    "tests/xsh/run.xsh::test_pipeline_capture_record_merges_stderr_and_reports_status": "passed",
+    "tests/xsh/run.xsh::test_pipeline_capture_takes_last_stdout_and_fails_on_any_segment": "passed",
+    "tests/xsh/run.xsh::test_pipeline_failures_and_trace_are_visible": "passed",
+    "tests/xsh/run.xsh::test_pipeline_sigpipe_after_successful_downstream_exit_is_not_failure": "passed",
+    "tests/xsh/run.xsh::test_pipeline_status_preserves_exec_failure_and_broken_pipe_segments": "passed",
+    "tests/xsh/run.xsh::test_pipeline_value_position_and_accept_rules": "passed",
+    "tests/xsh/run.xsh::test_reassigning_let_names_mutable_binding": "passed",
+    "tests/xsh/run.xsh::test_redirection_paths_and_fd_duplication_use_typed_boundaries": "passed",
+    "tests/xsh/run.xsh::test_result_unit_statements_propagate_by_default": "passed",
+    "tests/xsh/run.xsh::test_run_accepts_relative_command_paths": "passed",
+    "tests/xsh/run.xsh::test_run_capture_match_arm_bindings_keep_capture_types": "passed",
+    "tests/xsh/run.xsh::test_run_capture_record_captures_status_stdout_and_stderr": "passed",
+    "tests/xsh/run.xsh::test_run_fixture_behaviors": "passed",
+    "tests/xsh/run.xsh::test_run_forms_preserve_status_text_and_capture": "passed",
+    "tests/xsh/run.xsh::test_run_keeps_numeric_prefixes_in_bare_paths": "passed",
+    "tests/xsh/run.xsh::test_run_splices_module_constant_lists_inside_procs": "passed",
+    "tests/xsh/run.xsh::test_run_status_can_drive_conditions": "passed",
+    "tests/xsh/run.xsh::test_run_targets_that_cannot_execute_fail_with_distinct_kinds": "passed",
+    "tests/xsh/run.xsh::test_run_text_captures_stdout_and_inherits_stderr": "passed",
+    "tests/xsh/run.xsh::test_run_timeout_captured_in_composition": "passed",
+    "tests/xsh/run.xsh::test_run_timeout_error": "passed",
+    "tests/xsh/run.xsh::test_run_timeout_with_accept_and_composition": "passed",
+    "tests/xsh/run.xsh::test_run_trace_reports_redirection_method_and_env_details": "passed",
+    "tests/xsh/run.xsh::test_run_unknown_name_returns_process_error": "passed",
+    "tests/xsh/run.xsh::test_script_output_keeps_its_order_around_inheriting_children": "passed",
+    "tests/xsh/run.xsh::test_script_stdout_can_emit_invalid_utf8_bytes": "passed",
+    "tests/xsh/run.xsh::test_signaled_status_exit_code_is_structured_error": "passed",
+    "tests/xsh/run.xsh::test_signaled_status_exposes_total_signal_helpers": "passed",
+    "tests/xsh/run.xsh::test_spawn_identifies_the_target_when_its_interpreter_is_missing": "passed",
+    "tests/xsh/run.xsh::test_statement_pipeline_fails_on_any_failed_segment": "passed",
+    "tests/xsh/run.xsh::test_status_of_a_program_that_cannot_start_is_exec_data": "differ",
+    "tests/xsh/run.xsh::test_status_run_and_plain_run_bind_their_results": "passed",
+    "tests/xsh/run.xsh::test_tail_run_text_supplies_the_proc_value": "passed",
+    "tests/xsh/run.xsh::test_trace_output_covers_baseline_event_kinds": "passed",
+    "tests/xsh/run.xsh::test_tracebacks_locate_the_failing_command_and_current_call_path": "passed",
+    "tests/xsh/run.xsh::test_unknown_method_on_any_receiver_is_rejected_before_execution": "passed",
+    "tests/xsh/run.xsh::test_value_position_redirect_failure_propagates": "passed",
+    "tests/xsh/run.xsh::test_value_position_redirect_yields_status_or_captured_error": "passed",
+    "tests/xsh/run.xsh::test_value_position_run_timeout_propagates": "passed",
+    "tests/xsh/run.xsh::test_value_position_run_timeout_yields_status_or_captured_error": "passed",
+    "tests/xsh/run.xsh::test_whole_script_cli_usage_and_auto_main_errors": "passed",
+    "tests/xsh/run.xsh::test_whole_script_exit_status_and_abort_behavior": "passed",
+    "tests/xsh/run.xsh::test_whole_script_run_error_diagnostics": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_explicit_aliases_do_not_infer_additional_long_flags": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_group_fallbacks_keep_generated_help_for_known_prefixes": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_groups_route_raw_unknown_words_and_preserve_help_boundaries": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_invalid_path_defaults_are_check_errors": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_minimum_constrains_computed_defaults_before_the_body": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_preserves_required_options_aliases_repetition_and_lazy_defaults": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_rejects_unknown_fields_forms_collisions_and_conflicting_defaults": "passed",
+    "tests/xsh/signature-cli-metadata.xsh::metadata_required_repeated_options_require_a_supplied_occurrence": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_computed_default_failure_is_a_script_failure_before_the_body": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_computed_default_runs_after_parsing_only_for_an_omitted_option": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_group_listing_pads_to_a_capped_width": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_help_rejects_invalid_imported_function_body": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_missing_or_unknown_subcommand_is_a_usage_error": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_subcommand_declarations_are_checked": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_subcommand_entries_format_and_lint_as_declared": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_subcommand_entry_in_a_module_is_rejected": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_subcommand_help_lists_each_group_without_running_the_script": "passed",
+    "tests/xsh/signature-cli-subcommands.xsh::test_subcommand_path_selects_the_entry_and_its_parser": "passed",
+    "tests/xsh/signature-cli.xsh::test_declared_cli_help_resolves_imported_names_in_the_interface": "passed",
+    "tests/xsh/signature-cli.xsh::test_explicit_cli_help_checks_the_local_interface_before_loading_implementations": "passed",
+    "tests/xsh/signature-cli.xsh::test_explicit_cli_help_preserves_interface_errors": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_selected_cli_cache_reports_each_preparation_in_order": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_selected_cli_checks_selected_and_eager_checks_all_bodies": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_selected_cli_initializes_shared_modules_from_retained_imports": "passed",
+    "tests/xsh/signature-cli.xsh::test_selected_cli_retains_references_and_import_order": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_binds_typed_positionals_options_and_rest": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_checks_body_without_registering_a_callable": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_entry_named_other_than_main_names_the_survivor": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_entry_scripts_lint_together_in_a_project": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_help_and_invalid_arguments_skip_initializers_and_body": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_preflight_precedes_imported_and_entry_initializers": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_prepared_defaults_alias_parsers_and_kebab_options": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_preserves_entry_exit_status_and_errors": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_rejects_imported_entries_and_misplaced_defaults": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_rejects_invalid_declaration_shapes": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_rest_is_ordered_after_option_termination": "passed"
+  },
+  "direct": [
+    {
+      "id": "wait-copy-worker",
+      "source_sha256": "80a6dfc49d8c8a879645001ef29387e97a156b871ff98cf78ab4073886ddc51e",
+      "accepted": true,
+      "status": {
+        "rust": 0,
+        "zig": 0
+      }
+    },
+    {
+      "id": "exec-status-identity",
+      "source_sha256": "67f174c451398a347243419f1be6051fb3cd030dccc78332ff2062813dab3d65",
+      "accepted": false,
+      "status": {
+        "rust": 0,
+        "zig": 0
+      }
+    },
+    {
+      "id": "exec-format-reject",
+      "source_sha256": "151915e67696874a3892cd27a09e977c159f0ac9ec01bea51340f2a1b9ae7366",
+      "accepted": true,
+      "status": {
+        "rust": 3,
+        "zig": 3
+      }
+    },
+    {
+      "id": "nonexec-reject",
+      "source_sha256": "31ab94730111e5375706e47d3160e6006f801e695f27f4fcc276559544f03199",
+      "accepted": true,
+      "status": {
+        "rust": 3,
+        "zig": 3
+      }
+    },
+    {
+      "id": "not-found-reject",
+      "source_sha256": "d56366873c211c20d79bfc00f0239ce288393317a6a690bc93b85cc313833f99",
+      "accepted": true,
+      "status": {
+        "rust": 3,
+        "zig": 3
+      }
+    },
+    {
+      "id": "typed-splice-question",
+      "source_sha256": "3a3617cc60aea3568787cadc29fa8736d8d8d34430bfb5985271cc1267ae78b2",
+      "accepted": true,
+      "status": {
+        "rust": 0,
+        "zig": 0
+      }
+    },
+    {
+      "id": "stream-invalid-single-question",
+      "source_sha256": "c8cf84f3476a18134b516ce6928ca8db65c1a414709c1cf37405e9285a7aa898",
+      "accepted": false,
+      "status": {
+        "rust": 2,
+        "zig": 0
+      }
+    }
+  ],
+  "direct_failures": [
+    {
+      "id": "exec-status-identity",
+      "source_sha256": "67f174c451398a347243419f1be6051fb3cd030dccc78332ff2062813dab3d65",
+      "expected": {
+        "id": "exec-status-identity",
+        "source": "let invalid = run.status ./bad-exec\nlet repeated = run.status ./bad-exec\nlet different = run.status ./other-exec\nlet missing = run.status ./missing\nlet nonexec = run.status ./not-exec\nprint f\"{invalid.kind} {invalid == repeated} {invalid == different} {invalid == missing} {invalid == nonexec}\"\nprint f\"{missing == run.status ./missing} {missing == run.status ./other-missing}\"\nmatch invalid.exit_code() {\n    Ok(code) => print f\"unexpected {code}\"\n    Err(failure) => print $failure.message\n}\n",
+        "source_sha256": "67f174c451398a347243419f1be6051fb3cd030dccc78332ff2062813dab3d65",
+        "status": 0,
+        "stdout": "exec true false false false\ntrue false\nthe program did not start: executable format error\n",
+        "stderr": ""
+      },
+      "rust": {
+        "status": 0,
+        "stdout": "exec true false false false\ntrue false\nthe program did not start: executable format error\n",
+        "stderr": "",
+        "stdout_hex": "6578656320747275652066616c73652066616c73652066616c73650a747275652066616c73650a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a",
+        "stderr_hex": "",
+        "problems": [],
+        "watchdog_only": false,
+        "effects_unchanged": true
+      },
+      "zig": {
+        "status": 0,
+        "stdout": "exec true true false false\ntrue false\nstatus was not an exit\n",
+        "stderr": "",
+        "stdout_hex": "65786563207472756520747275652066616c73652066616c73650a747275652066616c73650a73746174757320776173206e6f7420616e20657869740a",
+        "stderr_hex": "",
+        "problems": [],
+        "watchdog_only": false,
+        "effects_unchanged": true
+      },
+      "accepted": false
+    },
+    {
+      "id": "stream-invalid-single-question",
+      "source_sha256": "c8cf84f3476a18134b516ce6928ca8db65c1a414709c1cf37405e9285a7aa898",
+      "expected": {
+        "id": "stream-invalid-single-question",
+        "source": "proc show(parts: List[Str]) -> Result[Unit] {\n  run /bin/echo @parts?? ?\n  let out = run.bytes /bin/echo ?? ?\n  print f\"{out.len()}\"\n  for line in run.stream --text /bin/echo (parts[0])?? ? { print $line }\n  Ok()\n}\nshow([\"x\", \"y\"])?\n",
+        "source_sha256": "c8cf84f3476a18134b516ce6928ca8db65c1a414709c1cf37405e9285a7aa898",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-invalid-single-question.xsh:5:56\n    for line in run.stream --text /bin/echo (parts[0])?? ? { print $line }\n                                                         ^ expected `{` to start block\n"
+      },
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-invalid-single-question.xsh:5:56\n    for line in run.stream --text /bin/echo (parts[0])?? ? { print $line }\n                                                         ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f7372762f62706f7a2d712f7265636f76657265642d3231322d6469726563742f73747265616d2d696e76616c69642d73696e676c652d7175657374696f6e2f727573742f73747265616d2d696e76616c69642d73696e676c652d7175657374696f6e2e7873683a353a35360a20202020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f202870617274735b305d293f3f203f207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "problems": [],
+        "watchdog_only": false,
+        "effects_unchanged": true
+      },
+      "zig": {
+        "status": 0,
+        "stdout": "x y ??\n3\nx ??\n",
+        "stderr": "",
+        "stdout_hex": "782079203f3f0a330a78203f3f0a",
+        "stderr_hex": "",
+        "problems": [],
+        "watchdog_only": false,
+        "effects_unchanged": true
+      },
+      "accepted": false
+    }
+  ],
+  "cli_units": "skipped",
+  "raw_zip": "docs/evidence/zxsh-recovered-212-focus-4364e552.zip"
+}
