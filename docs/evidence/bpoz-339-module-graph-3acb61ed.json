@@ -1,0 +1,481 @@
+{
+  "schema": 1,
+  "work": "BPOZ-339",
+  "scope": "source-bound module-graph command and unchanged current Buildlib nested consumer tests; not a production release or combined-source qualification",
+  "qualified_source": "3acb61ed7d3a54f0904c8ec551205dfa7f37364a",
+  "archive": {
+    "archive": "zxsh-experimental-3acb61ed7d3a54f0904c8ec551205dfa7f37364a-x86_64-linux-musl.tar.gz",
+    "attempt": "1",
+    "bytes": 59001563,
+    "run": "52543115298",
+    "schema": 1,
+    "sha256": "50fd9c230f2ea50bf55e6df769b1272647e1037b80251fa0512cee5ea2888728",
+    "source": "3acb61ed7d3a54f0904c8ec551205dfa7f37364a",
+    "state": "staged-only",
+    "tree": "b166b44f87cf10cc056be88eaa504e54f64aa795",
+    "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34"
+  },
+  "manifest": {
+    "cpu": "x86-64-v3+aes+pclmul+adx",
+    "native_tests": false,
+    "optimize": "ReleaseSafe",
+    "sha256": {
+      "xsh-test-helper": "f38c4ee84f1890992cf986f7a0e73d46239d327910a705b4acc55bdd91e9a3ee",
+      "zxsh": "99e997913f47f39b63b2922cb6dd1183747a7ded38efdd2d6cb43d9a49a87e0f",
+      "zxsht": "00c7a956b341910912ad129bfffa039d6e2b80025edc314910bdaa839ea33689"
+    },
+    "target": "x86_64-linux-musl",
+    "version": "experimental-3acb61ed7d3a54f0904c8ec551205dfa7f37364a",
+    "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "zig": "0.17.1"
+  },
+  "rust_oracle": {
+    "revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+    "xsh_sha256": "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65",
+    "xsht_sha256": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231",
+    "frozen_direct_receipt": "93ada9b73f8b5cbdffcd1d9aa7bafd212df253fc",
+    "upstream_fixture_blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e"
+  },
+  "buildlib": {
+    "revision": "03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc",
+    "tree": "5bdaa0fc49507c825e2fd1e22f2683c1d5987595",
+    "graph_controls": [
+      {
+        "entry": "tool_install.xsh",
+        "modules": [
+          "elf_file.xsh",
+          "http_status.xsh",
+          "image_bytes.xsh",
+          "lock_text.xsh",
+          "targets.xsh",
+          "tool_cache.xsh",
+          "tool_install.xsh"
+        ],
+        "normalized_sha256": "c2d8ce3cceb98867bc30d8806cc3592d52c4ece4187497e1916354d1662ed50a"
+      },
+      {
+        "entry": "tools_install.xsh",
+        "modules": [
+          "elf_file.xsh",
+          "http_status.xsh",
+          "image_bytes.xsh",
+          "lock_text.xsh",
+          "targets.xsh",
+          "tool_cache.xsh",
+          "tool_install.xsh",
+          "tools_install.xsh"
+        ],
+        "normalized_sha256": "8ffc657a13e6feba0657690d36c4a1476b6c7a46ce5ade10388aafb4ededd138"
+      }
+    ],
+    "nested_cases": [
+      {
+        "id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+        "rust": "passed",
+        "zxsh": "passed"
+      },
+      {
+        "id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+        "rust": "passed",
+        "zxsh": "passed"
+      }
+    ],
+    "all_prior_new_nested_resolved": true,
+    "full_comparison": "pending on exact combined archive"
+  },
+  "proofs": {
+    "package": {
+      "run": 52543115298,
+      "job": 162565754628,
+      "artifact": 18155560942,
+      "zip_bytes": 58811840,
+      "zip_sha256": "34cd0bdbafaebc2f0e6696ba28f4982e4acac15a247b635c72a3bbe243203d2c",
+      "status": "success",
+      "all_three_member_hashes_and_elf_verified": true
+    },
+    "initial": {
+      "run": 52543115298,
+      "job": 162574234886,
+      "artifact": 18153683607,
+      "zip_bytes": 7283,
+      "zip_sha256": "60cd817d4e095db9f15a529405a7bcc0ebc309b1b3cd7afea5d7fcd24424b4c2",
+      "status": "failure",
+      "verified_direct": 24,
+      "invalid_supplemental": {
+        "candidate": {
+          "exit": 2,
+          "stderr": "xsht module-graph: cannot read entry `package_xsh.xsh`: No such file or directory (os error 2)\n",
+          "stdout": ""
+        },
+        "match": false,
+        "name": "buildlib-package",
+        "oracle_match": false,
+        "policy": "actual unmodified Buildlib graph",
+        "rust": {
+          "exit": 2,
+          "stderr": "xsht module-graph: cannot read entry `package_xsh.xsh`: No such file or directory (os error 2)\n",
+          "stdout": ""
+        }
+      },
+      "raw_driver_failures": {
+        "rust_nested": "xsht: invalid exact IDs JSON in <EVIDENCE>/nested.ids: Syntax: unexpected character at line 1 column 1\n",
+        "rust_upstream": "xsht: no native tests matched filter: ./module-graph.xsh\n",
+        "zig_nested": "xsht: invalid exact IDs JSON in <EVIDENCE>/nested.ids: SyntaxError\n",
+        "zig_upstream": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <BPOZ>/tests/gates/zxsh-module-graph/module-graph.xsh:151:10\n    assert graph(root, [\"tool.xsh\"])?.modules == [{path: \"tool.xsh\", imports: []}]\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+      }
+    },
+    "replay": {
+      "run": 52546565932,
+      "job": 162577708910,
+      "artifact": 18153569971,
+      "zip_bytes": 15331,
+      "zip_sha256": "ff20164e03dffe99ea607df6dafd0cdb3b4b62e0781d677a096027e2f5bb3040",
+      "status": "failure",
+      "archive_admission": "passed",
+      "supplemental_corrected": "passed",
+      "nested": "passed",
+      "upstream_fixture": "failed",
+      "crc_verified_members": 39
+    },
+    "independent_graph_receipt": "3a1b930e3a6478082976cbc84434a735dca59630"
+  },
+  "scoped_graph": {
+    "count": 25,
+    "matched": 25,
+    "direct": [
+      {
+        "candidate_exit": 0,
+        "id": "self-shadow",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 0
+      },
+      {
+        "candidate_exit": 0,
+        "id": "order",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 0
+      },
+      {
+        "candidate_exit": 2,
+        "id": "hermetic",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "missing",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "cycle",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "library-conflict",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 0,
+        "id": "entry-main",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 0
+      },
+      {
+        "candidate_exit": 2,
+        "id": "imported-main",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "outside",
+        "matched": true,
+        "policy": "strict canonical containment; refuse earlier than oracle",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-01",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-02",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-03",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-04",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-05",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-06",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-07",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-08",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-09",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 2,
+        "id": "arguments-10",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 2
+      },
+      {
+        "candidate_exit": 0,
+        "id": "alias-order",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 0
+      },
+      {
+        "candidate_exit": 0,
+        "id": "inside-link",
+        "matched": true,
+        "policy": "exact parity except build revision",
+        "rust_exit": 0
+      },
+      {
+        "candidate_exit": 2,
+        "id": "outside-entry-no-imports",
+        "matched": true,
+        "policy": "strict canonical containment; refuse earlier than oracle",
+        "rust_exit": 0
+      },
+      {
+        "candidate_exit": 2,
+        "id": "outside-dependency",
+        "matched": true,
+        "policy": "strict canonical containment; refuse earlier than oracle",
+        "rust_exit": 0
+      }
+    ],
+    "normalization": "exact statuses and normalized fixture diagnostics; successful JSON compares all fields after verifying and removing runtime_revision only; two actual Buildlib graphs, 7/8 modules; intentional stricter canonical containment for three escape cases"
+  },
+  "unchanged_upstream": {
+    "rust": {
+      "tests/xsh/module-graph.xsh::a_file_that_shadows_a_library_is_refused": "passed",
+      "tests/xsh/module-graph.xsh::a_link_out_of_the_root_is_refused": "passed",
+      "tests/xsh/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module": "passed",
+      "tests/xsh/module-graph.xsh::an_import_cycle_is_refused_with_its_members": "passed",
+      "tests/xsh/module-graph.xsh::arguments_name_one_root_and_plain_entries": "passed",
+      "tests/xsh/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports": "passed",
+      "tests/xsh/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer": "passed",
+      "tests/xsh/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules": "passed",
+      "tests/xsh/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search": "passed"
+    },
+    "zig": {
+      "events": [
+        {
+          "event": "file_rejected",
+          "file": "tests/xsh/module-graph.xsh",
+          "reason": "unsupported"
+        }
+      ],
+      "status": 2,
+      "stderr": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <UPSTREAM>/tests/xsh/module-graph.xsh:151:10\n    assert graph(root, [\"tool.xsh\"])?.modules == [{path: \"tool.xsh\", imports: []}]\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+    },
+    "candidate_pass_claim": false,
+    "independent_ordinary_runtime_probes": [
+      {
+        "name": "self-shadow",
+        "rust_exit": 0,
+        "candidate_exit": 0,
+        "stdout": "root\n",
+        "matched": true
+      },
+      {
+        "name": "hermetic",
+        "rust_exit": 0,
+        "candidate_exit": 0,
+        "stdout": "environment\n",
+        "matched": true
+      },
+      {
+        "name": "library-conflict",
+        "rust_exit": 2,
+        "candidate_exit": 2,
+        "matched": true
+      },
+      {
+        "name": "cycle",
+        "rust_exit": 2,
+        "candidate_exit": 2,
+        "matched": false,
+        "difference": "ordinary execution diagnostic omits cycle members note; module-graph CLI emits exact note"
+      }
+    ],
+    "intentional_strict_escape": "reject entry canonical target before reading external source; Rust reference fixture expects external adjacent import in diagnostic and has two unsafe acceptance counterexamples, all three refused by candidate"
+  },
+  "combined_source": {
+    "source": "acf287828320630b8c121a94069d80538362580b",
+    "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+    "parents": [
+      "6004364f498fcf6badcc3744778751944e47bbf5",
+      "3acb61ed7d3a54f0904c8ec551205dfa7f37364a"
+    ],
+    "state": "source-only-unqualified",
+    "verified_paths": [
+      {
+        "path": "apps/zxsh/src/loader.zig",
+        "blob": "955814f8df1f0dc8f9e00a79c7cd1c9e80685c7b"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_module_graph.zig",
+        "blob": "1199fe7f1a9f865af12e26b37947eebfa9d31f73"
+      },
+      {
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "blob": "d812c26b716cebd160e54b8aa413d9be5b6f3a0b"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_reference.zig",
+        "blob": "200b325a318d9d830ad101d164c31dae3a133153"
+      },
+      {
+        "path": "apps/zxsh/src/stdlib/git.xsh",
+        "blob": "57403a3172696eb12f3e54b38299173c96d368ed"
+      },
+      {
+        "path": "apps/zxsh/src/stdlib/redact.xsh",
+        "blob": "4fa5abdbd7f6db6ead4dddff01f42d9a51cf6681"
+      },
+      {
+        "path": "tests/gates/zxsh-module-graph/module-graph.xsh",
+        "blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e"
+      },
+      {
+        "path": "apps/zxsh/src/main_xsht.zig",
+        "blob": "ec9a8bb9885afff429302c78e9009f9fe0a97223"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_discovery.zig",
+        "blob": "27b83d5f31cd9db43b62171e07da4fab09ffad0f"
+      },
+      {
+        "path": "apps/zxsh/src/command_applet_contract.zig",
+        "blob": "ca2edf1f17b8b67e586ef4b02755e11742a4b39f"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_fix.zig",
+        "blob": "227b7313e7cb3ffe099cb100cafda54531d8b638"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_lint.zig",
+        "blob": "00f69893c3b7d9e09681f728920cfddaee0289bb"
+      }
+    ],
+    "proof_inheritance": "none; combined archive must be built and qualified after semantic protection gate passes"
+  },
+  "limitations": [
+    "The upstream nine-case executable suite remains refused in candidate due to pre-existing inferred list-record equality; do not claim candidate nine-case pass.",
+    "Ordinary cycle caller note remains separate; strict canonical-root refusal deliberately differs from unsafe oracle acceptance.",
+    "Ordinary loader expands BFS while root-only graph uses first-arrival DFS matching Rust. A multi-alias same-canonical-file with different importer-near dependencies may diverge; this is a source-audit risk, not a measured Buildlib defect. Current Buildlib package layer refuses symlink sources.",
+    "No fresh protected full native gate, full Buildlib comparison, publication, or production default/pin change for either 3acb or combined source."
+  ]
+}
