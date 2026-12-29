@@ -643,7 +643,7 @@
     },
     "disposition": "Both products reject the exact invalid assignment; all distinct diagnostics match byte-for-byte. No source acceptance bug demonstrated. The pinned Rust oracle repeats the same diagnostic. Do not change the runtime to manufacture diagnostic duplication and do not weaken global comparison. Consider an explicit owner-reviewed exact scoped duplicate-only oracle exception; original raw failure stays preserved. No implementation or waiver applied.",
     "proposed_policy": {
-      "status": "pending owner decision; no policy or active comparator change applied",
+      "status": "owner approved exactly this scoped duplicate; implementation and actual corrected-product disposition remain pending independent review",
       "scope": {
         "mode": "sweep",
         "source": "docs/snippets/spec/rejected/31-rel-path-unvalidated.xsh",
@@ -690,6 +690,12 @@
         "reference-missing-duplicate": false,
         "wrong-span": false
       }
+    },
+    "owner_decision": {
+      "decision": "Allow this one duplicate exception",
+      "received_local": "2026-12-29T08:41:50-08:00",
+      "scope": "Exact b293 rejected RelPath duplicate diagnostic case and the 42623faf predicate only; preserve raw and strict all other differences, no generic deduplication. No permission to promote, merge #226 or waive false acceptance.",
+      "record": "Direct owner question selection reported by coordinator; this is factual evidence, not a fabricated structured Fleet decision payload."
     }
   },
   "final_raw_qualification": {
