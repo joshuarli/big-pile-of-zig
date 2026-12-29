@@ -42,3 +42,31 @@ supported if every mixed candidate/baseline ratio beats the corresponding
 noise bound. No claimed independently quiet/deployment-hardware or
 shipping-product qualification from an isolated hosted VM. No main,
 canonical reference or downstream caller changes.
+
+## Run 52439957370: built, held for comparison-envelope defect
+
+Native baseline and candidate ABI checks succeeded; actual candidate build
+status 0, exact eval blob/tree/controlled stamp and receipt verified.
+All 20 control pairs satisfy individual expected status/output contracts.
+18 pairs are byte-exact. Overflow and captured par-map assignment both
+return 3 as required, have identical error code, message, source span/caret
+and (for parallel) item 0; their stderr differs only on the literal line
+`executable: /srv/bpoz-q/evidence/products/{baseline|opt}/bin/zxsh`.
+This is a harness envelope difference, not evidence of a semantic
+difference. The exact raw-wire gate correctly refused comparison; **no
+timing ran**. Preserve both raw outcomes rather than normalize or waive
+the failed gate.
+
+Independent artifact CRC/SHA and raw stream/receipt verification:
+- Receipt ZIP #18111132194, 44,120 bytes, 162 members, SHA-256
+  `6da5459c4bb65600fa5a2306db8aa1073a68c8be0264798c4bb87bde84ef07b1`.
+- Exact retained OPT products ZIP #18110987486, 53,555,399 bytes, SHA-256
+  `e3b77ebbb6078192df1103888206c19e3c6e3e613cc0d9f61ef183b24be5922f`.
+  Candidate executable SHA: `243531b8eee33a8d964fdce5f84fabc92215c818b2e901f55963eac5426a68bf`;
+  zxsht `e91e24698fe5ee376821b1f4d1cc219b0ddb834d161ad15722db069102d4a067`;
+  helper `9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27`.
+
+One corrective replay can run the same actual binaries under a shared exact
+literal executable path via hardlink (outside measured interval), not
+normalize any emitted bytes. No rebuild, no additional source change, no
+relaxed semantic contract, no timing until all raw comparison controls pass.
