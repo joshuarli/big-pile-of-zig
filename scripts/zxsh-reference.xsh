@@ -340,7 +340,10 @@ proc inventory(repo: Path, revision: Str, root: Path, name: Str) {
   )
   let after = json.decode((target / "reference.json").read_text()?)?.require(ReferenceHashes)?
   fail "the committed inventory has other outcomes" unless previous_tests == (target / "tests.tsv").read_text()?
-  fail "the committed inventory is of other binaries" unless before == after
+  # A structural type check preserves the other receipt fields, including volatile event hashes.
+  fail "the committed inventory is of other binaries (xsh_sha256)" unless before.xsh_sha256 == after.xsh_sha256
+  fail "the committed inventory is of other binaries (xsht_sha256)" unless before.xsht_sha256 == after.xsht_sha256
+  fail "the committed inventory is of other binaries (xsh_test_helper_sha256)" unless before.xsh_test_helper_sha256 == after.xsh_test_helper_sha256
   print ((target / "reference.json").read_text()?)
 }
 
