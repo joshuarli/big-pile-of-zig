@@ -1,0 +1,187 @@
+{
+  "schema": "zxsh.semantic-native-checkpoint.v1",
+  "claim": "Deterministic protected regression in the exact ac04 Linux x86-64 musl runtime. Hold; neither receipt qualifies promotion.",
+  "source": {
+    "revision": "ac04e996ef3663e6c3a6cbd4f7b2a828f9b085dc",
+    "tree": "0f7f41077d581a591ad5dff912a30d8aa5a1a976",
+    "corrected_unit_only": "be772d5bc0f107bff61babe1416d76844da6eee1",
+    "unit_workflow": 52539587800,
+    "unit_job": 162553771168
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "inventory": 18939,
+    "protected": 17774,
+    "prior_open_gaps": 1164,
+    "protected_inventory_blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae"
+  },
+  "producer": {
+    "run": 52535719385,
+    "artifact": 18150568854,
+    "executables": {
+      "zxsh": {
+        "sha256": "f4923db4f47e270b2947b12636c205af400dc24ce12fbeb5dec5639abe6689dd",
+        "size": 79982952
+      },
+      "zxsht": {
+        "sha256": "1b3fcb9a4cdaf51f29d3a3c40184b75c3eeb24425eb9415f387c56ca742a6e3a",
+        "size": 96222920
+      },
+      "xsh-test-helper": {
+        "sha256": "1dcef95bd302cbb91d052e0f415f5eb8f4f6332cadfa45d5d6d2eb11d5068467",
+        "size": 4720152
+      }
+    }
+  },
+  "independent_checkpoints": [
+    {
+      "mode": "first",
+      "archive_id": 18152488912,
+      "zip_sha256": "6675df7289bb2c01927617b9bb281498143364bef5fe1d189ab01f9ed740ad0e",
+      "tar_sha256": "8fb80562279ed1aef51855c3fc582c99f1fbcf8db08af2c4c97d198b92519c5b",
+      "verified_manifest_members": 238,
+      "native_receipt": "20261229T141318Z-native-67",
+      "raw_status": 1,
+      "ratchet": "lost",
+      "counts": {
+        "passed": 17576,
+        "skipped": 354,
+        "unsupported": 935,
+        "differ": 69,
+        "needs_environment": 1,
+        "spurious": 4
+      },
+      "outcome_sha256": "97d630d382b627bcd623b1ab7b79f4b61254be55e79ded9569a2ffb221f1b503",
+      "protected_lost": [
+        "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names"
+      ]
+    },
+    {
+      "mode": "second",
+      "archive_id": 18153018979,
+      "zip_sha256": "996bc8635b1d243043315bcc9dd0a1ed0c08b315e546ca9e276cbd902fc69da3",
+      "tar_sha256": "dc0972f31d279bab90f77b30f199344d735ca1eba6ef2670b14e400598f99e20",
+      "verified_manifest_members": 234,
+      "native_receipt": "20261229T141336Z-native-55",
+      "raw_status": 1,
+      "ratchet": "lost",
+      "counts": {
+        "passed": 17576,
+        "skipped": 354,
+        "unsupported": 935,
+        "differ": 69,
+        "needs_environment": 1,
+        "spurious": 4
+      },
+      "outcome_sha256": "97d630d382b627bcd623b1ab7b79f4b61254be55e79ded9569a2ffb221f1b503",
+      "protected_lost": [
+        "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names"
+      ]
+    }
+  ],
+  "pair_id_disagreement": 0,
+  "old_protected_count_unchanged": true,
+  "known_gap_delta": {
+    "new_or_changed": 8,
+    "removed_or_changed": 163,
+    "net_reduction": 155,
+    "transitions": [
+      {
+        "id": "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks",
+        "before": "unsupported",
+        "after": "differ",
+        "observation": "Empty-string loop body was treated as reachable: expected check status 2, candidate produced no diagnostics."
+      },
+      {
+        "id": "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+        "before": "differ",
+        "after": "unsupported",
+        "observation": "The outcome moved from differ to unsupported in both runs; an exact nested failure was not established by the retained native checkpoint."
+      },
+      {
+        "id": "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+        "before": "unsupported",
+        "after": "differ",
+        "observation": "Candidate exits 3 with index-out-of-bounds at the callee span 1:23–1:34. Expected Rust diagnostic also includes call path `proc read` at caller span 2:9–2:15; the candidate omitted it."
+      },
+      {
+        "id": "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names",
+        "before": null,
+        "after": "differ",
+        "observation": "Configured `lint --fix` returns parse.not-prefix and leaves the file byte-identical; exact pinned Rust and last qualified ZXSH both apply `not force`→`!force` and continue lint."
+      },
+      {
+        "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+        "before": "unsupported",
+        "after": "differ",
+        "observation": "Actual runtime reaches the assertion `stored.len() == 1`: no committed cache entry was observed by the upstream fixture. No module-graph contract claim."
+      },
+      {
+        "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+        "before": "unsupported",
+        "after": "differ",
+        "observation": "Actual runtime reaches the assertion `stored.len() == 1`: no committed cache entry was observed by the upstream fixture. No module-graph contract claim."
+      },
+      {
+        "id": "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts",
+        "before": "differ",
+        "after": "spurious",
+        "observation": "The rejected payload remained rejected with check.type-mismatch at source line 2; candidate column 40, Rust column 37. The harness classified the mismatched nested diagnostic as spurious, not a successful payload."
+      },
+      {
+        "id": "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+        "before": "unsupported",
+        "after": "differ",
+        "observation": "Imported module use reaches the cache fixture; opening load-shared-cache-1/trace.tsv fails with ENOENT. This is a cache evidence gap, distinct from admission or module identity."
+      }
+    ]
+  },
+  "reproduction": {
+    "unchanged_id": "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names",
+    "source": "tests/xsh/lint-commands.xsh at the reference revision",
+    "pinned_rust_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "results": {
+      "rust": {
+        "rc": 0,
+        "stderr": [
+          "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s, fix 0.00s)"
+        ],
+        "stdout_empty": true,
+        "file": "cli main(force = false) {\n  if !force { print waiting }\n}\n",
+        "changed": true
+      },
+      "old": {
+        "rc": 0,
+        "stderr": [
+          "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.01s)"
+        ],
+        "stdout_empty": true,
+        "file": "cli main(force = false) {\n  if !force { print waiting }\n}\n",
+        "changed": true
+      },
+      "current": {
+        "rc": 2,
+        "stderr": [
+          "err[parse.not-prefix]: `not` is not a prefix operator; negate with `!force`",
+          "  <fixture>/tool.xsh:2:6",
+          "    if not force { print waiting }"
+        ],
+        "stdout_empty": true,
+        "file": "cli main(force: Bool = false) {\n  if not force { print waiting }\n}\n",
+        "changed": false
+      }
+    },
+    "causal_chain": [
+      "Discovery's selected checked applet admission returns DiscoveryFailed without reading the applet contract.",
+      "The spelling preflight interprets that as malformed config and skips the safe fix.",
+      "Unchecked original spelling then fails with parse.not-prefix before repair. Removing structural validation would also allow edits on genuinely malformed config and is not acceptable."
+    ]
+  },
+  "isolated_successor": {
+    "revision": "9f95d188263533a2fffb144d832daf7f956aa8a8",
+    "tree": "0d9812afb5510ab8fa9f4811205cd79229f01121",
+    "build_and_focused_proof": 52544725989,
+    "driver": "3fe98b2fb980912584d55b80e6dfa4ee4342b924",
+    "qualification": "pending; one runtime build and original restricted native file plus direct controls; no broad qualification or ratchet edits"
+  }
+}
