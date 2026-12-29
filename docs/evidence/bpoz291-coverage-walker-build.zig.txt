@@ -1,0 +1,63 @@
+const std = @import("std");
+
+pub fn build(b: *std.Build) !void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const dirent_mod = b.addModule("dirent", .{
+        .root_source_file = b.path("src/walker/dirent.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const walker_mod = b.addModule("walker", .{
+        .root_source_file = b.path("src/walker.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "dirent", .module = dirent_mod }},
+    });
+
+    const c_header = b.addTranslateC(.{
+        .root_source_file = b.path("include/zlob.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    c_header.defineCMacro("__STDC_HOSTED__", "0");
+    const header_mod = c_header.createModule();
+
+    const flags_mod = b.addModule("zlob_flags", .{
+        .root_source_file = b.path("src/flags.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "zlob_header", .module = header_mod }},
+    });
+
+    const core_mod = b.addModule("zlob_core", .{
+        .root_source_file = b.path("src/zlob.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "walker", .module = walker_mod },
+            .{ .name = "zlob_flags", .module = flags_mod },
+            .{ .name = "dirent", .module = dirent_mod },
+            .{ .name = "zlob_header", .module = header_mod },
+        },
+    });
+
+
+    const rootfs_dep = b.dependency("rootfs", .{ .target = target, .optimize = optimize });
+    const fixture = b.createModule(.{
+        .root_source_file = b.path("src/bpoz291-walk-replay.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zlob_core", .module = core_mod },
+            .{ .name = "rootfs", .module = rootfs_dep.module("rootfs") },
+        },
+    });
+    const test_bin = b.addTest(.{ .root_module = fixture, .filters = &.{
+        "buffered directory disappearance",
+        "lookalike scratch path",
+    } });
+    b.step("test", "Run isolated real walker refusal controls").dependOn(&b.addRunArtifact(test_bin).step);
+}

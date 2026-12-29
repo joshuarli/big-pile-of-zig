@@ -1,0 +1,257 @@
+{
+  "reference": "b29303014",
+  "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "invocation": "xsht test --exact tests/one.xsh::test_pass --cov-json REPORT",
+  "inputs": {
+    "tests/one.xsh": "test test_pass {\n  assert true\n}\n",
+    "tests/not_selected.xsh": "test test_unselected {\n  assert false\n}\n",
+    "lib/unrelated.xsh": "let n = 41 + 1\nprint ${n}\n",
+    "root_extra.xsh": "print \"not a dependency of the selected test\"\n"
+  },
+  "before": {
+    "exit": 0,
+    "raw_sha256": "8591ccd5ccbb04eb67e3a4c813807017375cc53cbe4091c92d7ae1a68d37e882",
+    "report": {
+      "source_coverage": [
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            1,
+            2,
+            3
+          ],
+          "executable_lines": 3,
+          "file": "lib/unrelated.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {},
+          "total_branch_arms": 0,
+          "total_procs": 0
+        },
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            1,
+            2
+          ],
+          "executable_lines": 2,
+          "file": "root_extra.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {},
+          "total_branch_arms": 0,
+          "total_procs": 0
+        },
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            2
+          ],
+          "executable_lines": 1,
+          "file": "tests/not_selected.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {},
+          "total_branch_arms": 0,
+          "total_procs": 1
+        },
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 1,
+          "covered_procs": 1,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            2
+          ],
+          "executable_lines": 1,
+          "file": "tests/one.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {
+            "2": [
+              "tests/one.xsh::test_pass"
+            ]
+          },
+          "total_branch_arms": 0,
+          "total_procs": 1
+        }
+      ],
+      "source_scope": {
+        "files": 4,
+        "observed_files": 1
+      },
+      "source_totals_by_basis": {
+        "ast": {
+          "covered_lines": 1,
+          "covered_procs": 1,
+          "executable_lines": 7,
+          "fused_branch_points": 0,
+          "total_procs": 2
+        },
+        "lines": {
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "executable_lines": 0,
+          "fused_branch_points": 0,
+          "total_procs": 0
+        }
+      },
+      "test_collection": {
+        "tests/one.xsh::test_pass": "complete"
+      },
+      "unavailable_sources": [],
+      "unobserved_children_possible": true
+    }
+  },
+  "additional_input": {
+    "late_added.xsh": "print \"legitimate source code added between invocations\"\n"
+  },
+  "late": {
+    "exit": 0,
+    "raw_sha256": "d86a02196952deae672bece547944cf17df295669b5dd8e81b5e60f2f67a8a98",
+    "report": {
+      "source_coverage": [
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            1,
+            2
+          ],
+          "executable_lines": 2,
+          "file": "late_added.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {},
+          "total_branch_arms": 0,
+          "total_procs": 0
+        },
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            1,
+            2,
+            3
+          ],
+          "executable_lines": 3,
+          "file": "lib/unrelated.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {},
+          "total_branch_arms": 0,
+          "total_procs": 0
+        },
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            1,
+            2
+          ],
+          "executable_lines": 2,
+          "file": "root_extra.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {},
+          "total_branch_arms": 0,
+          "total_procs": 0
+        },
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            2
+          ],
+          "executable_lines": 1,
+          "file": "tests/not_selected.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {},
+          "total_branch_arms": 0,
+          "total_procs": 1
+        },
+        {
+          "branches": [],
+          "category": "root",
+          "covered_branch_arms": 0,
+          "covered_lines": 1,
+          "covered_procs": 1,
+          "denominator_basis": "ast",
+          "executable_line_numbers": [
+            2
+          ],
+          "executable_lines": 1,
+          "file": "tests/one.xsh",
+          "fused_branch_points": 0,
+          "line_tests": {
+            "2": [
+              "tests/one.xsh::test_pass"
+            ]
+          },
+          "total_branch_arms": 0,
+          "total_procs": 1
+        }
+      ],
+      "source_scope": {
+        "files": 5,
+        "observed_files": 1
+      },
+      "source_totals_by_basis": {
+        "ast": {
+          "covered_lines": 1,
+          "covered_procs": 1,
+          "executable_lines": 9,
+          "fused_branch_points": 0,
+          "total_procs": 2
+        },
+        "lines": {
+          "covered_lines": 0,
+          "covered_procs": 0,
+          "executable_lines": 0,
+          "fused_branch_points": 0,
+          "total_procs": 0
+        }
+      },
+      "test_collection": {
+        "tests/one.xsh::test_pass": "complete"
+      },
+      "unavailable_sources": [],
+      "unobserved_children_possible": true
+    }
+  },
+  "missing_include": {
+    "config": "include = missing_required\n",
+    "exit": 2,
+    "stdout": "",
+    "stderr": "xsht: configured include './missing_required' does not exist\n",
+    "report_created": false,
+    "raw_stderr_sha256": "be41a62218bbdaf93fe76d4dec803393bb791853ea7db946080f7d78f1566b7f"
+  }
+}

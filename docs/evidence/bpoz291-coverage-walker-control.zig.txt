@@ -1,0 +1,50 @@
+
+test "buffered directory disappearance remains a real discovery refusal" {
+    const testing = std.testing;
+    for ([_][]const u8{ "tmp/xsh-test-run-0-test_process_output", "tmp/required_source" }) |vanishing| {
+        var tmp = testing.tmpDir(.{ .iterate = true });
+        defer tmp.cleanup();
+        var local: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer local.deinit();
+        const a = local.allocator();
+        try tmp.dir.createDirPath(testing.io, vanishing);
+        const file = try std.Io.Dir.path.join(a, &.{ vanishing, "source.xsh" });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = file, .data = "print 42\n" });
+        const abs = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+        const root = try rootfs.Root.open(abs);
+        defer root.close();
+        // Replay the production frame-drain boundary without scheduling races.
+        var walker = try Walker.initSubtree(testing.allocator, testing.io, root, "tmp", .{ .emit = .files, .exts = &.{"xsh"} });
+        defer walker.deinit(testing.allocator, testing.io);
+        walker.started = true;
+        try walker.push(testing.allocator, testing.io, walker.start);
+        try walker.drain(testing.allocator, testing.io, &walker.stack.items[0]);
+        const pending = walker.stack.items[0].source.buffered.items;
+        try testing.expectEqual(@as(usize, 1), pending.len);
+        try testing.expectEqualStrings(std.Io.Dir.path.basename(vanishing), pending[0].name);
+        try testing.expectEqual(Kind.directory, try pending[0].kind);
+        try tmp.dir.deleteTree(testing.io, vanishing);
+        try testing.expectError(error.DescendFailed, walker.next(testing.allocator, testing.io));
+        try testing.expectEqual(DiagnosticKind.open, walker.diagnostic.kind);
+        try testing.expectEqualStrings(vanishing, walker.diagnostic.path);
+        try testing.expectEqual(error.FileNotFound, walker.diagnostic.cause.?);
+    }
+}
+
+test "lookalike scratch path with ordinary source is discovered" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "tmp/xsh-test-lookalike");
+    const file = "tmp/xsh-test-lookalike/real_source.xsh";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = file, .data = "print 42\n" });
+    const abs = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(abs);
+    const root = try rootfs.Root.open(abs);
+    defer root.close();
+    var walker = try Walker.init(testing.allocator, testing.io, root, ".", .{ .emit = .files, .exts = &.{"xsh"} });
+    defer walker.deinit(testing.allocator, testing.io);
+    const entry = (try walker.next(testing.allocator, testing.io)).?;
+    try testing.expectEqualStrings(file, entry.path);
+    try testing.expectEqual(null, try walker.next(testing.allocator, testing.io));
+}
