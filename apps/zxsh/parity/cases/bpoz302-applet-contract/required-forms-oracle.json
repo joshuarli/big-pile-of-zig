@@ -1,0 +1,203 @@
+{
+  "reference_b293": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_6aa5": "6aa5a740ab1fb218bad6ec161c96edbfda9d99c8",
+  "candidate_source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "note": "Both reference lint and fresh candidate's empty applet CLI parser; no run command executed; case roots normalized.",
+  "rows": [
+    {
+      "id": "both",
+      "mode": "b293-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file --count 2\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file",
+        "--count",
+        "2"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "2c7aebf0426f6c0c4238f4d70e1c95f226d7d24c48f56711b8e6b74cf2c9ddbf"
+    },
+    {
+      "id": "both",
+      "mode": "6aa5-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file --count 2\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file",
+        "--count",
+        "2"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "30ae68b277a1adf47160ba1ce32fa747d1551b3c535d645e0fa254f516d5f453"
+    },
+    {
+      "id": "both",
+      "mode": "fresh-native-cli",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file --count 2\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file",
+        "--count",
+        "2"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "missing-positional",
+      "mode": "b293-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl --count 2\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "2"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: missing required argument FILE\n  <case-root>/command.xsh:2:14\n    run toyctl --count 2\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "b7e98a4aea857cd0b40cff1ac17fa84c175271c60d1cea18fb1ddd3d862b8828"
+    },
+    {
+      "id": "missing-positional",
+      "mode": "6aa5-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl --count 2\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "2"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: missing required argument FILE\n  <case-root>/command.xsh:2:14\n    run toyctl --count 2\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "b7e98a4aea857cd0b40cff1ac17fa84c175271c60d1cea18fb1ddd3d862b8828"
+    },
+    {
+      "id": "missing-positional",
+      "mode": "fresh-native-cli",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl --count 2\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "2"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "missing required argument FILE\n\nEmpty body.\n\nusage: applet FILE [OPTIONS]\n\noptions:\n  --count N\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "0c021745028bdb5e45b0d85ca6bfcc614dc0d52f31cde9ac7fd9431e60ec36a3"
+    },
+    {
+      "id": "missing-required-option",
+      "mode": "b293-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: missing required argument --count\n  <case-root>/command.xsh:2:14\n    run toyctl file\n               ^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "17cef86c7e9cedf2cee83de4941eafa409bd6d1c77049adb6b4d52017c9d4c93"
+    },
+    {
+      "id": "missing-required-option",
+      "mode": "6aa5-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: missing required argument --count\n  <case-root>/command.xsh:2:14\n    run toyctl file\n               ^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.04s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "ba8be9af524a1f031415e4b690f8f289ec3dacf4bfd2b295b873705c232ee853"
+    },
+    {
+      "id": "missing-required-option",
+      "mode": "fresh-native-cli",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "missing required argument --count\n\nEmpty body.\n\nusage: applet FILE [OPTIONS]\n\noptions:\n  --count N\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e810fb70731f7ee0bee3215dbd18667fc6df57dc2b23917a534caa524d39d10d"
+    },
+    {
+      "id": "invalid-required-option",
+      "mode": "b293-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file --count bad\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file",
+        "--count",
+        "bad"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --count expects Int at argv[2], got `bad`\n  <case-root>/command.xsh:2:14\n    run toyctl file --count bad\n               ^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "ee2ec31e8172154e705f9e2344d30d6efc20ee9a65775457bdca8f0f6ba8da14"
+    },
+    {
+      "id": "invalid-required-option",
+      "mode": "6aa5-lint",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file --count bad\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file",
+        "--count",
+        "bad"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --count expects Int at argv[2], got `bad`\n  <case-root>/command.xsh:2:14\n    run toyctl file --count bad\n               ^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "ee2ec31e8172154e705f9e2344d30d6efc20ee9a65775457bdca8f0f6ba8da14"
+    },
+    {
+      "id": "invalid-required-option",
+      "mode": "fresh-native-cli",
+      "applet": "##! Empty parser fixture.\n## Empty body.\ncli main(path: Path, count: Int) with {parameters: {path: {form: \"FILE\"}, count: {form: \"--count N\"}}} {}\n",
+      "source": "proc main() {\n  run toyctl file --count bad\n}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "file",
+        "--count",
+        "bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "option --count expects Int at argv[2], got `bad`\n\nEmpty body.\n\nusage: applet FILE [OPTIONS]\n\noptions:\n  --count N\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "b325819513d3f14b008cf912f1de4f516ac611d5c22a529cd4ca114784f5d2a2"
+    }
+  ]
+}

@@ -1,0 +1,243 @@
+{
+  "source": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34 published witness (not source-built oracle)",
+  "binary_sha256": {
+    "rust": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+    "zig": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294"
+  },
+  "fixtures": {
+    "cli-route.xsh": "532896db3e7c6c379e7ff95563ca5b93f2ede5c1084f888bdd05cc1c7f286480",
+    "cli-options.xsh": "b43f18d04252a075278b7a95ce89a2908c8ed98b609aa631cae033341384c104",
+    "status-equality.xsh": "e5e36bf53440318ef776acb74dc599e79c254a9e8ea9251e8aa596639dee5515",
+    "command-question-words.xsh": "5491392246e06fd3f2dd746f0236a7a9178218cf40eba7f26f1ba3efeaa12dd4"
+  },
+  "rows": [
+    {
+      "fixture": "command-question-words",
+      "args": [],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "[a ?? zz]\n[a?? b??c ??]\na ?? b ??\nv?? q?? l m ?? v ??\n??\na ??\nv ?? 3\nfalse\na ?? b\nspawned ?? c\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `run` is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:6:16\n  let trimmed = (run.text /bin/echo a?? b??c ?? ?).trim()\n                 ^^^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:8:9\n  print a ?? \"b\" ??\n          ^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:9:19\n  run /bin/echo ${x}?? \"q\"?? @parts?? (x)??\n                    ^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:10:15\n  run /bin/echo ?? ?\n                ^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:11:17\n  run /bin/echo a ?? | run cat\n                  ^ unsupported\n\nerr[zxsh.unsupported]: `run` is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:14:13\n  for line in run.stream --text /bin/echo a ?? b { print $line }\n              ^^^ unsupported\n"
+        }
+      },
+      "equal": false
+    },
+    {
+      "fixture": "status-equality",
+      "args": [],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "true false true true false\ntrue false true false\ntrue false false\nfalse false\ntrue false\ntrue true\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 0,
+          "stdout": "true true false true true\ntrue true true true\ntrue true true\nfalse true\ntrue true\ntrue true\n",
+          "stderr": ""
+        }
+      },
+      "equal": false
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--max-items=4",
+        "--run-n=5"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "4:5\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 0,
+          "stdout": "4:5\n",
+          "stderr": ""
+        }
+      },
+      "equal": true
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--max_items=4",
+        "--run_n=5"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "4:5\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "unknown argument at argv[0]: --max_items\n\nusage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX-ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n"
+        }
+      },
+      "equal": false
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "-n4"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "3:4\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 0,
+          "stdout": "3:4\n",
+          "stderr": ""
+        }
+      },
+      "equal": true
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--run=4"
+      ],
+      "result": {
+        "rust": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "unknown argument at argv[0]: --run\n\nusage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX_ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n"
+        },
+        "zig": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "unknown argument at argv[0]: --run\n\nusage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX-ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n"
+        }
+      },
+      "equal": false
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--help"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "usage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX_ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 0,
+          "stdout": "usage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX-ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n",
+          "stderr": ""
+        }
+      },
+      "equal": false
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo",
+        "--nosuch"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "todo|--nosuch\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "unknown subcommand `--nosuch`\n\nusage: cli-route todo COMMAND [ARGS]...\n\ncommands:\n  sync\n\nRun `cli-route todo COMMAND --help` for the arguments of a command.\n"
+        }
+      },
+      "equal": false
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "todo\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "missing subcommand\n\nusage: cli-route todo COMMAND [ARGS]...\n\ncommands:\n  sync\n\nRun `cli-route todo COMMAND --help` for the arguments of a command.\n"
+        }
+      },
+      "equal": false
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo",
+        "sync"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "sync\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 0,
+          "stdout": "sync\n",
+          "stderr": ""
+        }
+      },
+      "equal": true
+    },
+    {
+      "fixture": "cli-route",
+      "args": [],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 0,
+          "stdout": "\n",
+          "stderr": ""
+        }
+      },
+      "equal": true
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo",
+        "--help"
+      ],
+      "result": {
+        "rust": {
+          "status": 0,
+          "stdout": "usage: cli-route todo COMMAND [ARGS]...\n\ncommands:\n  sync\n\nRun `cli-route todo COMMAND --help` for the arguments of a command.\n",
+          "stderr": ""
+        },
+        "zig": {
+          "status": 0,
+          "stdout": "usage: cli-route todo COMMAND [ARGS]...\n\ncommands:\n  sync\n\nRun `cli-route todo COMMAND --help` for the arguments of a command.\n",
+          "stderr": ""
+        }
+      },
+      "equal": true
+    }
+  ]
+}

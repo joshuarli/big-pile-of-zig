@@ -1,0 +1,289 @@
+{
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "post218": "984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1"
+  },
+  "memory_ceiling_kib": 786432,
+  "cases": [
+    {
+      "product": "b293",
+      "command": [
+        "fmt",
+        "large.xsh"
+      ],
+      "signal": "SIGTERM",
+      "fixture_count": 100000,
+      "files": 1,
+      "source_size": 10888909,
+      "source_sha": "13e95e2003a5b96830c21480abef2510713d6a23406eb954cb52032e0977cbfb",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": 143,
+      "elapsed_after_signal_s": 0.021094418989378028,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 41024,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": "xsht: interrupted by SIGTERM\n"
+    },
+    {
+      "product": "b293",
+      "command": [
+        "fmt",
+        "large.xsh"
+      ],
+      "signal": "SIGINT",
+      "fixture_count": 100000,
+      "files": 1,
+      "source_size": 10888909,
+      "source_sha": "13e95e2003a5b96830c21480abef2510713d6a23406eb954cb52032e0977cbfb",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": 130,
+      "elapsed_after_signal_s": 0.010385471003246494,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 54752,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": "xsht: interrupted by SIGINT\n"
+    },
+    {
+      "product": "b293",
+      "command": [
+        "lint",
+        "--fix",
+        "."
+      ],
+      "signal": "SIGTERM",
+      "fixture_count": 1000,
+      "files": 96,
+      "source_size": 104909,
+      "source_sha": "66bed5e8540a1b3b9f99a8752cb8fb6dbe443355b4a0c89533064c3e0c03b673",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": 143,
+      "elapsed_after_signal_s": 0.005225840999628417,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 13540,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": "xsht: interrupted by SIGTERM\n"
+    },
+    {
+      "product": "b293",
+      "command": [
+        "lint",
+        "--fix",
+        "."
+      ],
+      "signal": "SIGINT",
+      "fixture_count": 1000,
+      "files": 96,
+      "source_size": 104909,
+      "source_sha": "66bed5e8540a1b3b9f99a8752cb8fb6dbe443355b4a0c89533064c3e0c03b673",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": 130,
+      "elapsed_after_signal_s": 0.005229425005381927,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 13532,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": "xsht: interrupted by SIGINT\n"
+    },
+    {
+      "product": "post218",
+      "command": [
+        "fmt",
+        "large.xsh"
+      ],
+      "signal": "SIGTERM",
+      "fixture_count": 100000,
+      "files": 1,
+      "source_size": 10888909,
+      "source_sha": "13e95e2003a5b96830c21480abef2510713d6a23406eb954cb52032e0977cbfb",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": -15,
+      "elapsed_after_signal_s": 0.018931245998828672,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 79852,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "product": "post218",
+      "command": [
+        "fmt",
+        "large.xsh"
+      ],
+      "signal": "SIGINT",
+      "fixture_count": 100000,
+      "files": 1,
+      "source_size": 10888909,
+      "source_sha": "13e95e2003a5b96830c21480abef2510713d6a23406eb954cb52032e0977cbfb",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": -2,
+      "elapsed_after_signal_s": 0.005268125998554751,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 39132,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "product": "post218",
+      "command": [
+        "lint",
+        "--fix",
+        "."
+      ],
+      "signal": "SIGTERM",
+      "fixture_count": 1000,
+      "files": 96,
+      "source_size": 104909,
+      "source_sha": "66bed5e8540a1b3b9f99a8752cb8fb6dbe443355b4a0c89533064c3e0c03b673",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": -15,
+      "elapsed_after_signal_s": 0.005256904012640007,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 9396,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "product": "post218",
+      "command": [
+        "lint",
+        "--fix",
+        "."
+      ],
+      "signal": "SIGINT",
+      "fixture_count": 1000,
+      "files": 96,
+      "source_size": 104909,
+      "source_sha": "66bed5e8540a1b3b9f99a8752cb8fb6dbe443355b4a0c89533064c3e0c03b673",
+      "warmup": 0,
+      "live_at_300ms": true,
+      "signal_sent": true,
+      "status": -2,
+      "elapsed_after_signal_s": 0.005226597000728361,
+      "memory_refused": false,
+      "timed_out": false,
+      "peak_observed_rss_kib": 9396,
+      "changed_files": [],
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "ordinary_controls": [
+    {
+      "product": "b293",
+      "args": [
+        "fmt",
+        "control.xsh"
+      ],
+      "original": "pure pick_0(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen   + 1\n}\n\npure pick_1(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen   + 1\n}\n\nprint ${pick_0(1)}\n",
+      "runs": [
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "",
+          "file": "pure pick_0(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\npure pick_1(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\nprint ${pick_0(1)}\n"
+        },
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "",
+          "file": "pure pick_0(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\npure pick_1(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\nprint ${pick_0(1)}\n"
+        }
+      ]
+    },
+    {
+      "product": "b293",
+      "args": [
+        "lint",
+        "--fix",
+        "control.xsh"
+      ],
+      "original": "const count: Int = 1\nprint $count\n",
+      "runs": [
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+          "file": "const count = 1\nprint $count\n"
+        },
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+          "file": "const count = 1\nprint $count\n"
+        }
+      ]
+    },
+    {
+      "product": "post218",
+      "args": [
+        "fmt",
+        "control.xsh"
+      ],
+      "original": "pure pick_0(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen   + 1\n}\n\npure pick_1(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen   + 1\n}\n\nprint ${pick_0(1)}\n",
+      "runs": [
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "",
+          "file": "pure pick_0(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\npure pick_1(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\nprint ${pick_0(1)}\n"
+        },
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "",
+          "file": "pure pick_0(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\npure pick_1(n: Int) -> Int {\n  let chosen = match n {\n    1 => 10,\n    else => 20,\n  }\n  chosen + 1\n}\n\nprint ${pick_0(1)}\n"
+        }
+      ]
+    },
+    {
+      "product": "post218",
+      "args": [
+        "lint",
+        "--fix",
+        "control.xsh"
+      ],
+      "original": "const count: Int = 1\nprint $count\n",
+      "runs": [
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.01s)\n",
+          "file": "const count = 1\nprint $count\n"
+        },
+        {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix 0.00s)\n",
+          "file": "const count = 1\nprint $count\n"
+        }
+      ]
+    }
+  ]
+}

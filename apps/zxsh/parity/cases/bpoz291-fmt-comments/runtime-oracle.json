@@ -1,0 +1,755 @@
+{
+  "cases": [
+    [
+      "serial-pure",
+      {
+        "script.xsh": "pure inc(value: Int) -> Int { value + 1 }\nlet xs = [1, 2, 3] |> map { |x| inc(x) }\nprint ${xs.len()}\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "serial-no-alloc",
+      {
+        "script.xsh": "print \"hello\"\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "nonzero",
+      {
+        "script.xsh": "print \"before\"\neprint \"err\"\nexit 7\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "type-error",
+      {
+        "script.xsh": "let n: Int = \"wrong\"\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "missing-script",
+      {},
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "missing.xsh"
+      ]
+    ],
+    [
+      "missing-json",
+      {
+        "script.xsh": "print \"hello\"\n"
+      },
+      [
+        "runtime-stats",
+        "script.xsh"
+      ]
+    ],
+    [
+      "unknown",
+      {
+        "script.xsh": "print \"hello\"\n"
+      },
+      [
+        "runtime-stats",
+        "--nonsense",
+        "report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "report-failure",
+      {
+        "script.xsh": "print \"before\"\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "absent/report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "args",
+      {
+        "script.xsh": "print $args[0]\nprint process.script_path()?.display()\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ]
+    ],
+    [
+      "parallel",
+      {
+        "script.xsh": "let values = [0] |> range(0, 100)\nlet total = values |> par-map(jobs: 2) { |value| value * 2 } |> sum\nprint $total\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "parallel-empty",
+      {
+        "script.xsh": "let values: List[Int] = []\nlet total = values |> par-map(jobs: 2) { |value| value * 2 } |> sum\nprint $total\n"
+      },
+      [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ]
+    ],
+    [
+      "help",
+      {},
+      [
+        "runtime-stats",
+        "--help"
+      ]
+    ]
+  ],
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "6aa5": "0ff6b21691ebf308fc036db54ca31915f60fc1f3eb64af1935e09b4791c7d5ab",
+    "candidate": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e"
+  },
+  "results": [
+    {
+      "case": "serial-pure",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "3\n",
+      "stderr": "",
+      "out_sha": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":2,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1176054,\"peak_bytes\":1229963,\"alloc_count\":15470,\"alloc_bytes\":1848542},\"controller\":{\"live_bytes\":1163267,\"peak_bytes\":1178710,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":15741,\"alloc_count\":281,\"alloc_bytes\":19107},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":58631083,\"project_parse_load_exclusive\":11340886,\"check_solve_fact_build_exclusive\":32167349,\"declaration_publication_exclusive\":409365,\"lower_verify_install_exclusive\":12088143,\"preparation_other_exclusive\":2625340,\"execution_finish_exclusive\":24189868,\"execution_exclusive\":24120058,\"finish_exclusive\":69810,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":83083660,\"unattributed\":262709},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":41870101,\"project_parse_load_exclusive\":9898924,\"check_solve_fact_build_exclusive\":17569490,\"declaration_publication_exclusive\":408822,\"lower_verify_install_exclusive\":12090392,\"preparation_other_exclusive\":1902473,\"execution_finish_exclusive\":24663057,\"execution_exclusive\":24594767,\"finish_exclusive\":68290,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":66779270,\"unattributed\":246112}}\n",
+      "report_sha": "ead6136c632823c923b36b09c5b215f0767d26f172760040a8e8179236aa1d79"
+    },
+    {
+      "case": "serial-pure",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "3\n",
+      "stderr": "",
+      "out_sha": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":2,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1085359,\"peak_bytes\":1140022,\"alloc_count\":14341,\"alloc_bytes\":1741496},\"controller\":{\"live_bytes\":1072697,\"peak_bytes\":1088071,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":15869,\"alloc_count\":281,\"alloc_bytes\":19574},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":122788167,\"project_parse_load_exclusive\":31736933,\"check_solve_fact_build_exclusive\":52652671,\"declaration_publication_exclusive\":1992566,\"lower_verify_install_exclusive\":31743903,\"preparation_other_exclusive\":4662094,\"execution_finish_exclusive\":29050397,\"execution_exclusive\":28936118,\"finish_exclusive\":114279,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":152744044,\"unattributed\":905480},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":122791358,\"project_parse_load_exclusive\":31737652,\"check_solve_fact_build_exclusive\":52657600,\"declaration_publication_exclusive\":1994028,\"lower_verify_install_exclusive\":31748179,\"preparation_other_exclusive\":4653899,\"execution_finish_exclusive\":28369578,\"execution_exclusive\":28257244,\"finish_exclusive\":112334,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":151930356,\"unattributed\":769420}}\n",
+      "report_sha": "5f493c3e55bc9c6e135fca842bffe119ec617255a820636ad93b2f05a29a7f4a"
+    },
+    {
+      "case": "serial-pure",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "serial-no-alloc",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "hello\n",
+      "stderr": "",
+      "out_sha": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":6,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":52796,\"peak_bytes\":65550,\"alloc_count\":1403,\"alloc_bytes\":198986},\"controller\":{\"live_bytes\":40076,\"peak_bytes\":55452,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13169,\"alloc_count\":238,\"alloc_bytes\":13601},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":8010447,\"project_parse_load_exclusive\":973438,\"check_solve_fact_build_exclusive\":3056026,\"declaration_publication_exclusive\":40973,\"lower_verify_install_exclusive\":3569901,\"preparation_other_exclusive\":370109,\"execution_finish_exclusive\":1185001,\"execution_exclusive\":1168581,\"finish_exclusive\":16420,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":9287155,\"unattributed\":91707},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":7864339,\"project_parse_load_exclusive\":974882,\"check_solve_fact_build_exclusive\":2911980,\"declaration_publication_exclusive\":40862,\"lower_verify_install_exclusive\":3571320,\"preparation_other_exclusive\":365295,\"execution_finish_exclusive\":1365430,\"execution_exclusive\":1349945,\"finish_exclusive\":15485,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":9320225,\"unattributed\":90456}}\n",
+      "report_sha": "dbdc9ee7e6a886436e3d2d1c24fbe07139120ce4a66909a04fcf1ee9823e5f0a"
+    },
+    {
+      "case": "serial-no-alloc",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "hello\n",
+      "stderr": "",
+      "out_sha": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":6,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":47767,\"peak_bytes\":65550,\"alloc_count\":1264,\"alloc_bytes\":183446},\"controller\":{\"live_bytes\":35176,\"peak_bytes\":50479,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":13169,\"alloc_count\":238,\"alloc_bytes\":13601},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":4676355,\"project_parse_load_exclusive\":805131,\"check_solve_fact_build_exclusive\":1974161,\"declaration_publication_exclusive\":87328,\"lower_verify_install_exclusive\":710201,\"preparation_other_exclusive\":1099534,\"execution_finish_exclusive\":1461017,\"execution_exclusive\":1412331,\"finish_exclusive\":48686,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":6634619,\"unattributed\":497247},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":4675858,\"project_parse_load_exclusive\":805037,\"check_solve_fact_build_exclusive\":1975526,\"declaration_publication_exclusive\":87162,\"lower_verify_install_exclusive\":710841,\"preparation_other_exclusive\":1097292,\"execution_finish_exclusive\":721968,\"execution_exclusive\":673844,\"finish_exclusive\":48124,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":5854553,\"unattributed\":456727}}\n",
+      "report_sha": "917a0304059d0db933ec9d7254f9fb4a36703cddbf2a95bbaf69e1ca6d46995a"
+    },
+    {
+      "case": "serial-no-alloc",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "nonzero",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 7,
+      "stdout": "before\n",
+      "stderr": "err\n",
+      "out_sha": "9160d4be34c8695bd172a76c7c7966587ea5a4d991ad22c87b2b91af54aa9ebb",
+      "err_sha": "2ccde4875ec595757efdf23d7b1336fcd69cf0fb869310b12a0d219c52817b20",
+      "report": "{\"tracking_active\":true,\"status\":7,\"stdout_bytes\":7,\"stderr_bytes\":4,\"construction\":{\"live_bytes\":53325,\"peak_bytes\":72652,\"alloc_count\":1520,\"alloc_bytes\":212611},\"controller\":{\"live_bytes\":40624,\"peak_bytes\":55981,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":12761,\"alloc_count\":259,\"alloc_bytes\":16334},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":13064414,\"project_parse_load_exclusive\":445978,\"check_solve_fact_build_exclusive\":3143807,\"declaration_publication_exclusive\":59453,\"lower_verify_install_exclusive\":2962433,\"preparation_other_exclusive\":6452743,\"execution_finish_exclusive\":3801873,\"execution_exclusive\":3782300,\"finish_exclusive\":19573,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":16969194,\"unattributed\":102907},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":13064412,\"project_parse_load_exclusive\":445944,\"check_solve_fact_build_exclusive\":3145637,\"declaration_publication_exclusive\":58339,\"lower_verify_install_exclusive\":2964265,\"preparation_other_exclusive\":6450227,\"execution_finish_exclusive\":2783338,\"execution_exclusive\":2764731,\"finish_exclusive\":18607,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":15950121,\"unattributed\":102371}}\n",
+      "report_sha": "d64d2df31bebafd7296e914858111e3eb4aef5cb1c54de561f5150b089718e77"
+    },
+    {
+      "case": "nonzero",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 7,
+      "stdout": "before\n",
+      "stderr": "err\n",
+      "out_sha": "9160d4be34c8695bd172a76c7c7966587ea5a4d991ad22c87b2b91af54aa9ebb",
+      "err_sha": "2ccde4875ec595757efdf23d7b1336fcd69cf0fb869310b12a0d219c52817b20",
+      "report": "{\"tracking_active\":true,\"status\":7,\"stdout_bytes\":7,\"stderr_bytes\":4,\"construction\":{\"live_bytes\":48300,\"peak_bytes\":68433,\"alloc_count\":1381,\"alloc_bytes\":197019},\"controller\":{\"live_bytes\":35720,\"peak_bytes\":51012,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":12761,\"alloc_count\":259,\"alloc_bytes\":16334},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":3772514,\"project_parse_load_exclusive\":595581,\"check_solve_fact_build_exclusive\":2064315,\"declaration_publication_exclusive\":51400,\"lower_verify_install_exclusive\":580615,\"preparation_other_exclusive\":480603,\"execution_finish_exclusive\":1265510,\"execution_exclusive\":1252247,\"finish_exclusive\":13263,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":5199414,\"unattributed\":161390},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":3772452,\"project_parse_load_exclusive\":596114,\"check_solve_fact_build_exclusive\":2065448,\"declaration_publication_exclusive\":51277,\"lower_verify_install_exclusive\":581085,\"preparation_other_exclusive\":478528,\"execution_finish_exclusive\":1185330,\"execution_exclusive\":1172524,\"finish_exclusive\":12806,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":5086522,\"unattributed\":128740}}\n",
+      "report_sha": "f067c9494191d12a1ba814dd7aa8d0fc4366f679fddc6c3514cfb4fab7089cfc"
+    },
+    {
+      "case": "nonzero",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "type-error",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  script.xsh:1:14\n  let n: Int = \"wrong\"\n               ^^^^^^^ expected Int, found Str\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "235682ec8279628275ac3bf9ea6135abcce0a48f407ef2964253a5ee760229f8",
+      "report": "{\"tracking_active\":true,\"status\":2,\"stdout_bytes\":0,\"stderr_bytes\":128,\"construction\":{\"live_bytes\":34524,\"peak_bytes\":65557,\"alloc_count\":873,\"alloc_bytes\":158274},\"controller\":{\"live_bytes\":34524,\"peak_bytes\":34524,\"alloc_count\":0,\"alloc_bytes\":0},\"execution\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":2251186,\"project_parse_load_exclusive\":348975,\"check_solve_fact_build_exclusive\":1332927,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":569284,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":851,\"run_inclusive\":2344372,\"unattributed\":92335},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":2251406,\"project_parse_load_exclusive\":348824,\"check_solve_fact_build_exclusive\":1334532,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":568050,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":769,\"run_inclusive\":2343521,\"unattributed\":91346}}\n",
+      "report_sha": "bafca07df0f3fff165e8ae9024a0f195ca72743885b267f529d3b9a282ee820a"
+    },
+    {
+      "case": "type-error",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  script.xsh:1:14\n  let n: Int = \"wrong\"\n               ^^^^^^^ expected Int, found Str\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "235682ec8279628275ac3bf9ea6135abcce0a48f407ef2964253a5ee760229f8",
+      "report": "{\"tracking_active\":true,\"status\":2,\"stdout_bytes\":0,\"stderr_bytes\":128,\"construction\":{\"live_bytes\":29804,\"peak_bytes\":65557,\"alloc_count\":734,\"alloc_bytes\":142026},\"controller\":{\"live_bytes\":29804,\"peak_bytes\":29804,\"alloc_count\":0,\"alloc_bytes\":0},\"execution\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":2716599,\"project_parse_load_exclusive\":410833,\"check_solve_fact_build_exclusive\":1697675,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":608091,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":772,\"run_inclusive\":2843903,\"unattributed\":126532},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":2716417,\"project_parse_load_exclusive\":410947,\"check_solve_fact_build_exclusive\":1699109,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":606361,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":755,\"run_inclusive\":2797031,\"unattributed\":79859}}\n",
+      "report_sha": "1258699b5bbe0e2ec9a0f88fe86c00de422d49482c16ba25fcbfcc0fea3e860f"
+    },
+    {
+      "case": "type-error",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "missing-script",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "missing.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsh: failed to read 'missing.xsh': No such file or directory (os error 2)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "f7c25d4dfc7965945624bdb0872c659e6a416b2ad6f0be028f815fcc0d8be56e",
+      "report": "{\"tracking_active\":true,\"status\":2,\"stdout_bytes\":0,\"stderr_bytes\":74,\"construction\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"controller\":{\"live_bytes\":100,\"peak_bytes\":100,\"alloc_count\":2,\"alloc_bytes\":100},\"execution\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":26909,\"project_parse_load_exclusive\":null,\"check_solve_fact_build_exclusive\":null,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":26909,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":59784,\"run_inclusive\":204929,\"unattributed\":118236},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":26517,\"project_parse_load_exclusive\":null,\"check_solve_fact_build_exclusive\":null,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":26517,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":59816,\"run_inclusive\":203906,\"unattributed\":117573}}\n",
+      "report_sha": "443cc9a9ce8694cadc12ef2fae317a320d01a9f38e5dc52cdf4602465d80ed58"
+    },
+    {
+      "case": "missing-script",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "missing.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsh: failed to read 'missing.xsh': No such file or directory (os error 2)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "f7c25d4dfc7965945624bdb0872c659e6a416b2ad6f0be028f815fcc0d8be56e",
+      "report": "{\"tracking_active\":true,\"status\":2,\"stdout_bytes\":0,\"stderr_bytes\":74,\"construction\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"controller\":{\"live_bytes\":100,\"peak_bytes\":100,\"alloc_count\":2,\"alloc_bytes\":100},\"execution\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":61423,\"project_parse_load_exclusive\":null,\"check_solve_fact_build_exclusive\":null,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":61423,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":139345,\"run_inclusive\":295427,\"unattributed\":94659},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":61377,\"project_parse_load_exclusive\":null,\"check_solve_fact_build_exclusive\":null,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":61377,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":139449,\"run_inclusive\":266103,\"unattributed\":65277}}\n",
+      "report_sha": "ab6b083a39b74e37471cffff1c1d81413968e69f2300a1c3defe1c426f8ea7ea"
+    },
+    {
+      "case": "missing-script",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "missing.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "missing-json",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "missing-json",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "missing-json",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "unknown",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--nonsense",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "unknown",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--nonsense",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT is required\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "d6d533aa956d69ebfa7a4eb5a9f0fa738caa70b20a5fd11c8f7c7aad87b878db",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "unknown",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--nonsense",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "report-failure",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "absent/report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "before\n",
+      "stderr": "xsht runtime-stats: failed to write 'absent/report.json': No such file or directory (os error 2)\n",
+      "out_sha": "9160d4be34c8695bd172a76c7c7966587ea5a4d991ad22c87b2b91af54aa9ebb",
+      "err_sha": "f307dbdb719abfb8a8757fe7712518092486bf3474f8ac64ef65a228bfdb01de",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "report-failure",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "absent/report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "before\n",
+      "stderr": "xsht runtime-stats: failed to write 'absent/report.json': No such file or directory (os error 2)\n",
+      "out_sha": "9160d4be34c8695bd172a76c7c7966587ea5a4d991ad22c87b2b91af54aa9ebb",
+      "err_sha": "f307dbdb719abfb8a8757fe7712518092486bf3474f8ac64ef65a228bfdb01de",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "report-failure",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "absent/report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "args",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[check.argv-conversion]: value of type `List[Str]` cannot convert to one command word\n  /tmp/bpoz291-runtime-stats.nKagAi/args/b293/script.xsh:1:7\n  print $args[0]\n        ^^^^^ this value is `List[Str]`\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "08b08cf410169b8c23e8263bd3f37a1768b6a7218ba1137e6a13e0f773cff24c",
+      "report": "{\"tracking_active\":true,\"status\":2,\"stdout_bytes\":0,\"stderr_bytes\":207,\"construction\":{\"live_bytes\":1130309,\"peak_bytes\":1156805,\"alloc_count\":13737,\"alloc_bytes\":1631056},\"controller\":{\"live_bytes\":1130309,\"peak_bytes\":1130309,\"alloc_count\":0,\"alloc_bytes\":0},\"execution\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":6566006,\"project_parse_load_exclusive\":3803717,\"check_solve_fact_build_exclusive\":2627272,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":135017,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":713,\"run_inclusive\":6594624,\"unattributed\":27905},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":6565936,\"project_parse_load_exclusive\":3805578,\"check_solve_fact_build_exclusive\":2628695,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":131663,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":688,\"run_inclusive\":6593929,\"unattributed\":27305}}\n",
+      "report_sha": "9cba290e29448c948355362088b4de59edce8f141760ca33485e860a221b0234"
+    },
+    {
+      "case": "args",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[check.argv-conversion]: value of type `List[Str]` cannot convert to one command word\n  /tmp/bpoz291-runtime-stats.nKagAi/args/6aa5/script.xsh:1:7\n  print $args[0]\n        ^^^^^ this value is `List[Str]`\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "683b5ea998ec1fddd7c88bf9aa4796f9a25148949017981f4826f29fb88fc7a4",
+      "report": "{\"tracking_active\":true,\"status\":2,\"stdout_bytes\":0,\"stderr_bytes\":207,\"construction\":{\"live_bytes\":1043747,\"peak_bytes\":1069453,\"alloc_count\":12674,\"alloc_bytes\":1530323},\"controller\":{\"live_bytes\":1043747,\"peak_bytes\":1043747,\"alloc_count\":0,\"alloc_bytes\":0},\"execution\":{\"live_bytes\":0,\"peak_bytes\":0,\"alloc_count\":0,\"alloc_bytes\":0},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":18496285,\"project_parse_load_exclusive\":13643559,\"check_solve_fact_build_exclusive\":4374824,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":477902,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":580,\"run_inclusive\":18610060,\"unattributed\":113195},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":18497089,\"project_parse_load_exclusive\":13645587,\"check_solve_fact_build_exclusive\":4376667,\"declaration_publication_exclusive\":null,\"lower_verify_install_exclusive\":null,\"preparation_other_exclusive\":474835,\"execution_finish_exclusive\":null,\"execution_exclusive\":null,\"finish_exclusive\":null,\"diagnostic_finish_exclusive\":594,\"run_inclusive\":18582960,\"unattributed\":85277}}\n",
+      "report_sha": "b03f7c070fa1b1a6597cd8bff106ef4fd92c034547fc538ebc8e74b00ea11b07"
+    },
+    {
+      "case": "args",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "./script.xsh",
+        "--",
+        "word"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "parallel",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "9900\n",
+      "stderr": "",
+      "out_sha": "12773fea9e99b880a17efdc6a46b4838f2353a64af6b6a63078b576da3ce007d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":5,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1150413,\"peak_bytes\":1197725,\"alloc_count\":14810,\"alloc_bytes\":1743455},\"controller\":{\"live_bytes\":1137627,\"peak_bytes\":1153069,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":58152,\"alloc_count\":320,\"alloc_bytes\":81526},\"workers\":{\"stage_count\":2,\"alloc_count\":28,\"alloc_bytes\":45056,\"peak_thread_bytes\":45056,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":22,\"alloc_bytes\":1744},{\"scope\":\"par_map_results\",\"alloc_count\":2,\"alloc_bytes\":43200},{\"scope\":\"par_map_item\",\"alloc_count\":2,\"alloc_bytes\":48},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":7813429,\"project_parse_load_exclusive\":3683678,\"check_solve_fact_build_exclusive\":1825902,\"declaration_publication_exclusive\":66116,\"lower_verify_install_exclusive\":1966177,\"preparation_other_exclusive\":271556,\"execution_finish_exclusive\":4545413,\"execution_exclusive\":4519731,\"finish_exclusive\":25682,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":12396716,\"unattributed\":37874},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":7813363,\"project_parse_load_exclusive\":3685395,\"check_solve_fact_build_exclusive\":1827207,\"declaration_publication_exclusive\":65812,\"lower_verify_install_exclusive\":1967401,\"preparation_other_exclusive\":267548,\"execution_finish_exclusive\":3013944,\"execution_exclusive\":2988921,\"finish_exclusive\":25023,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":10864559,\"unattributed\":37252}}\n",
+      "report_sha": "5f28e1df68e1296dd5b8a59df19ecf6db96d8eb08788d6c4bb9d0edb0cff7d38"
+    },
+    {
+      "case": "parallel",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "9900\n",
+      "stderr": "",
+      "out_sha": "12773fea9e99b880a17efdc6a46b4838f2353a64af6b6a63078b576da3ce007d",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":5,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1063388,\"peak_bytes\":1108955,\"alloc_count\":13686,\"alloc_bytes\":1632983},\"controller\":{\"live_bytes\":1050724,\"peak_bytes\":1066100,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":68890,\"alloc_count\":537,\"alloc_bytes\":92327},\"workers\":{\"stage_count\":2,\"alloc_count\":481,\"alloc_bytes\":91124,\"peak_thread_bytes\":91124,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":476,\"alloc_bytes\":26276},{\"scope\":\"par_map_results\",\"alloc_count\":2,\"alloc_bytes\":43200},{\"scope\":\"par_map_item\",\"alloc_count\":3,\"alloc_bytes\":21648},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":11509791,\"project_parse_load_exclusive\":7206875,\"check_solve_fact_build_exclusive\":990191,\"declaration_publication_exclusive\":54031,\"lower_verify_install_exclusive\":3013246,\"preparation_other_exclusive\":245448,\"execution_finish_exclusive\":3872216,\"execution_exclusive\":3851118,\"finish_exclusive\":21098,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":15426060,\"unattributed\":44053},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":11509847,\"project_parse_load_exclusive\":7209332,\"check_solve_fact_build_exclusive\":991413,\"declaration_publication_exclusive\":53950,\"lower_verify_install_exclusive\":3015593,\"preparation_other_exclusive\":239559,\"execution_finish_exclusive\":3993263,\"execution_exclusive\":3973019,\"finish_exclusive\":20244,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":15532787,\"unattributed\":29677}}\n",
+      "report_sha": "cab4db44d1783166a5f5343db9932d656fdba1e2848dcb8be663815d0b8551d6"
+    },
+    {
+      "case": "parallel",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "parallel-empty",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "0\n",
+      "stderr": "",
+      "out_sha": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":2,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1150018,\"peak_bytes\":1185766,\"alloc_count\":14707,\"alloc_bytes\":1721626},\"controller\":{\"live_bytes\":1137209,\"peak_bytes\":1152674,\"alloc_count\":4,\"alloc_bytes\":2656},\"execution\":{\"live_bytes\":0,\"peak_bytes\":14038,\"alloc_count\":270,\"alloc_bytes\":17914},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":7802382,\"project_parse_load_exclusive\":5209141,\"check_solve_fact_build_exclusive\":1024188,\"declaration_publication_exclusive\":47113,\"lower_verify_install_exclusive\":1354519,\"preparation_other_exclusive\":167421,\"execution_finish_exclusive\":996764,\"execution_exclusive\":954222,\"finish_exclusive\":42542,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":8836068,\"unattributed\":36922},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":7802284,\"project_parse_load_exclusive\":5210543,\"check_solve_fact_build_exclusive\":1025785,\"declaration_publication_exclusive\":47054,\"lower_verify_install_exclusive\":1355836,\"preparation_other_exclusive\":163066,\"execution_finish_exclusive\":1231654,\"execution_exclusive\":1189603,\"finish_exclusive\":42051,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":9070124,\"unattributed\":36186}}\n",
+      "report_sha": "a114f7e408a385f5622a1488e1647e19ff99289595129fb446b3b46195132806"
+    },
+    {
+      "case": "parallel-empty",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 0,
+      "stdout": "0\n",
+      "stderr": "",
+      "out_sha": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": "{\"tracking_active\":true,\"status\":0,\"stdout_bytes\":2,\"stderr_bytes\":0,\"construction\":{\"live_bytes\":1062995,\"peak_bytes\":1097654,\"alloc_count\":13612,\"alloc_bytes\":1616484},\"controller\":{\"live_bytes\":1050314,\"peak_bytes\":1065707,\"alloc_count\":4,\"alloc_bytes\":2712},\"execution\":{\"live_bytes\":0,\"peak_bytes\":14038,\"alloc_count\":269,\"alloc_bytes\":17853},\"workers\":{\"stage_count\":0,\"alloc_count\":0,\"alloc_bytes\":0,\"peak_thread_bytes\":0,\"attributions\":[{\"scope\":\"worker_setup\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_results\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"par_map_item\",\"alloc_count\":0,\"alloc_bytes\":0},{\"scope\":\"fused_reduce_item\",\"alloc_count\":0,\"alloc_bytes\":0}]},\"wall_time_ns\":{\"clock\":\"monotonic_wall\",\"preparation_inclusive\":7611587,\"project_parse_load_exclusive\":4576741,\"check_solve_fact_build_exclusive\":1051310,\"declaration_publication_exclusive\":50911,\"lower_verify_install_exclusive\":1709247,\"preparation_other_exclusive\":223378,\"execution_finish_exclusive\":1191644,\"execution_exclusive\":1168701,\"finish_exclusive\":22943,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":8844445,\"unattributed\":41214},\"cpu_time_ns\":{\"clock\":\"process_cpu\",\"preparation_inclusive\":7611891,\"project_parse_load_exclusive\":4578489,\"check_solve_fact_build_exclusive\":1052867,\"declaration_publication_exclusive\":50812,\"lower_verify_install_exclusive\":1711200,\"preparation_other_exclusive\":218523,\"execution_finish_exclusive\":1057378,\"execution_exclusive\":1034828,\"finish_exclusive\":22550,\"diagnostic_finish_exclusive\":null,\"run_inclusive\":8695567,\"unattributed\":26298}}\n",
+      "report_sha": "ce79b59eb7ceeec127301edcccb998cc5e308310ce2e51447ecef1214cd4a37c"
+    },
+    {
+      "case": "parallel-empty",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--json",
+        "report.json",
+        "script.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "help",
+      "product": "b293",
+      "argv": [
+        "runtime-stats",
+        "--help"
+      ],
+      "rc": 0,
+      "stdout": "xsht runtime-stats\n\nUsage:\n  xsht runtime-stats --json REPORT SCRIPT [-- ARGS...]\n\nRuns one ordinary indexed script and writes thread-attributed allocation traffic\nto REPORT. Script stdout and stderr are preserved; the report is never mixed\ninto stdout. process.script_path() returns SCRIPT as written, also a relative\npath or a symlink alias. In phase records, live_bytes and peak_bytes track a\nsaturating thread-local balance and its peak. Neither is a phase delta, live\nprocess heap bytes, or RSS. A cross-thread free may be missed or debited to\nthe freeing thread. alloc_count and alloc_bytes measure allocation requests,\nnot retained bytes. Worker peaks also reflect thread-local allocation pressure,\nnot exact concurrent live bytes. Worker attribution covers setup, result\nbuffering, item evaluation, and fused reduction.\nThe wall_time_ns object records diagnostic monotonic wall time\nfor actual preparation and execution boundaries. The cpu_time_ns object records\nprocess CPU across all XSH threads at the same boundaries, excluding descendants\nand blocking or scheduled-out time. Parallel CPU may exceed wall time; their\ndifference is not wait time. Combined check/solve/fact-build\nand lower/verify/install phases are not split. Null means a phase was not reached.\nThese instrumented durations are not performance samples or first-output latency.\n",
+      "stderr": "",
+      "out_sha": "05dd6265aa342c2665b40a62b7ec61dc5dc50337b2803372ca5754678ef4e2d3",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "help",
+      "product": "6aa5",
+      "argv": [
+        "runtime-stats",
+        "--help"
+      ],
+      "rc": 0,
+      "stdout": "xsht runtime-stats\n\nUsage:\n  xsht runtime-stats --json REPORT SCRIPT [-- ARGS...]\n\nRuns one ordinary indexed script and writes thread-attributed allocation traffic\nto REPORT. Script stdout and stderr are preserved; the report is never mixed\ninto stdout. process.script_path() returns SCRIPT as written, also a relative\npath or a symlink alias. Worker peaks are thread-local allocation-pressure evidence, not\nprocess RSS or an exact concurrent-live total. The report separately attributes\nworker allocation traffic to setup, result buffering, item evaluation, and\nfused reduction. The wall_time_ns object records diagnostic monotonic wall time\nfor actual preparation and execution boundaries. The cpu_time_ns object records\nprocess CPU across all XSH threads at the same boundaries, excluding descendants\nand blocking or scheduled-out time. Parallel CPU may exceed wall time; their\ndifference is not wait time. Combined check/solve/fact-build\nand lower/verify/install phases are not split. Null means a phase was not reached.\nThese instrumented durations are not performance samples or first-output latency.\n",
+      "stderr": "",
+      "out_sha": "1217508ffb815e125948e2951fc91c2cf5e3e38be77736f36b9980aadcb75020",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "report": null,
+      "report_sha": null
+    },
+    {
+      "case": "help",
+      "product": "candidate",
+      "argv": [
+        "runtime-stats",
+        "--help"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "852ddd611024c63242201f2c88fb1622e90bd29331a47ba7e2fbc8e5bf676ccb",
+      "report": null,
+      "report_sha": null
+    }
+  ]
+}

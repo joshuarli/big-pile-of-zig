@@ -1,0 +1,4 @@
+1/3 edit_cancel.test.an edit interruption before replacement cannot admit a file...OK
+2/3 edit_cancel.test.an admitted atomic replacement retires before observing first signal...OK
+3/3 edit_cancel.test.ordinary edits can replace multiple files and inactive users remain unchanged...OK
+All 3 tests passed.
