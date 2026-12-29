@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "scope": "unwired native descriptor-qualified scratch ownership and walk pruning seam, not a fix claimed for known ENOENT or any case",
+  "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "base_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+  "prior_hold": "bda221a984611a54f7acb7d09c31504a16f95eb6",
+  "raw_failure": {
+    "ids": [
+      "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections"
+    ],
+    "artifacts": [
+      18160933269,
+      18162302390
+    ],
+    "note": "both hosted sibling temp root ENOENT; prior independent local probes instead hit conservative static plan refusal, race not reproduced"
+  },
+  "source_hashes": {
+    "libs/walk/src/owned_directory.zig": "48ec50eea179cd4b25c6259864c0efc501848adaeb2c2a207d1869ea9d22f86f",
+    "libs/walk/src/xsh.zig": "b9ac2b004072ae9f9f6c63f03e0e1fe3e157d501b86684b82c616ba98f7c54e6"
+  },
+  "rootfs_exact_blobs": {
+    "root.zig": "427291837168904e7a7d79380762cd2470a084c7",
+    "Rooted.zig": "fa858004f45558280d0e8127c0fb3d4a1c88bacb",
+    "confine.zig": "f678bb6cdb750429de003a410ca00c861bfa006c",
+    "sysstat.zig": "c749aed1f3104f9aa19e5954597698c9a5c531dd"
+  },
+  "native_standalone": {
+    "toolchain": "Zig 0.17.1 x86_64-linux-musl; executable sha256 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "command": "zig test -O Debug -target x86_64-linux-musl -lc --dep rootfs -Mroot=owned_directory.zig -Mrootfs=libs/rootfs/src/root.zig",
+    "timeout_sec": 85,
+    "status": 0,
+    "raw": "1/3 owned_directory.test.each invocation creates a distinct private descriptor-owned scope...OK\n2/3 owned_directory.test.only the private held inode is a pruning capability...OK\n3/3 owned_directory.test.nonprivate descriptor is not an owned directory...OK\nAll 3 tests passed.\n",
+    "controls": [
+      "two exclusive actual random-created private scopes have distinct identities; cross-invocation binding rejected",
+      "unsafe nonsticky writable base rejected",
+      "exact held inode accepted; lookalike, mismatched descriptor, root/./../spellings refused",
+      "replaced and vanished path refused even though held inode remains live; symlink to genuine held inode refused",
+      "nonprivate directory mode refused"
+    ],
+    "fmt_check_status": 0,
+    "not_run": [
+      "walk-module controls (actual nested project and lookalike retained; stale replacement retained; buffered ordinary required source disappearance remains DescendFailed/open/FileNotFound)",
+      "full native product or original nested fixture",
+      "Darwin branch"
+    ]
+  },
+  "source_invariants": [
+    "No public CLI, ambient TMPDIR path, marker, config, name prefix, glob or global ENOENT suppression can populate the optional walker capability.",
+    "PrivateScope creates an exclusive random-named mode0700 directory under already-confined temporary base, refuses unsafe shared nonsticky parent, retains exact descriptor+device/inode. Name is never pruning authority. Linux statx requires actual returned TYPE, MODE, UID, INO. Wrong permissions, unavailable identity, stale handle, replacement, symlink all return to ordinary walk/error policy.",
+    "Only strict descendant of actual walk root can be bound. At exact descent leaf, reopen using rootfs confined no-symlink path, check actual private inode against initial held descriptor. Do not suppress any other path or ordinary error. Default Walker options unchanged.",
+    "This patch does not activate the capability. fromValidatedOwner is an internal trusted boundary requiring authenticated runner invocation; arbitrary user-provided descriptors cannot be admitted by future CLI. The creator closes only its own FD; no recursive cleanup or replacement deletion added."
+  ],
+  "resumption": {
+    "status": "HOLD_AUTHENTICATED_TRANSPORT",
+    "plan": [
+      "In main_xsht supervisor, normalize actual TMPDIR against current process CWD and open its canonical base as rootfs.Root. Construct one PrivateScope per run before admitting workers, retain its descriptor and canonical absolute path. Manufacture all xsh-test-* per-case roots below this preexisting private ancestor using existing per-case semantics. Keep ancestor through worker/descendant joins; --keep-temp leaves it. For failures of namespace admission, retain old behavior without pruning or fail as existing error, never suppress source. Cleanup only owned empty ancestor after join and exact identity verification, retain/fail on replacement; never recursively delete a guessed path.",
+      "Worker startup already receives an inherited dedicated socketpair (main_xsht.spawnWorker, testWorker). Add a bounded versioned control frame on this private protocol before cases. Send the actual scope descriptor via SCM_RIGHTS alongside canonical path, creator/run identity and expected metadata. Verify peer UID/PID is the actual supervisor (not caller-provided text), validate same scope root descriptor identity and stable private mode, set CLOEXEC. No ambient env path or stale marker. On inability to verify, do not install scope. Preserve observation socket and existing test result contract.",
+      "For direct nested xsht only, use existing resolved executable sameExecutable identity path in eval.runProcess (same actual runner binary/alias), not the raw command name. Child spawn currently has exactly one inherited_file and uses it for preparation-observation FD in the qualification route, so extend the existing post_fork bounded descriptor transfer with a second authenticated private FD or exact SCM_RIGHTS socket channel. Do not replace/drop current preparation observation. Private startup payload is consumed before normal CLI/env, authenticates actual parent runner executable and immediate caller UID/PID, same scope descriptor and canonical ancestor, sets CLOEXEC before executing further child. Untrusted argv/ambient env alone never authorize skipping. Indirect shell/process child route remains ordinary discovery until separately authenticated.",
+      "In Discovery.collect, only pass owned_directory for default project discovery root that is a strict ancestor of verified canonical scope. No option when cwd is inside scope, equal, outside, or explicit configured include/path is named. Confined no-follow candidate must still be same inode at descent. Keep required include stat and errors, other ignore behavior, ordinary source discovery intact. Do not suppress ENOENT or reuse stale scope inventory.",
+      "Use exact b293/final600 fixture with TMPDIR inside isolated project and two simultaneous test workers; verify actual current source scope including ordinary lookalike and added unselected files, exact required include error, nested project inside scope, --keep-temp, two concurrent runner invocations distinct scope identities, stale/forged payload, replaced directory, symlink, all native preparation observation traces still authentic and original source IDs unchanged. Then qualify root exclusion repair independently and actual original nested cov fixture; generalized source plans/child wire still separate."
+    ],
+    "blocked_executable_transport": "process.Child.spawn accepts only a single inherited_file, threaded into post_fork.Setup.inherited_fd. The native frontier runner already uses this for its preparation observation. No unsafe FD inheritance workaround or broad process changes staged."
+  },
+  "disposition": "HOLD_SOURCE_FOUNDATION_ONLY"
+}
