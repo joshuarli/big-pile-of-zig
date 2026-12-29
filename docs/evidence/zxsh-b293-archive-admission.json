@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "scope": "Offline two-fixture archive admission; proof-only isolated source. Actual source 600 remains HOLD; no native qualification, production promotion or canonical writer.",
+  "lock_sha256": "147a7a411301b1a143bf2b5dfff9200d24cd43aaffb1ea1b4861df6544775850",
+  "lock_provenance": "Archive IDs, SHA-256, and sizes independently read from authenticated GitHub listings and source artifact acquisition; workflow runner/job identities, original source archive and receipt identities independently authenticated in run 52557248060 and evidence a9426803569236b40a73d6c6834527de80b42ac9. The rounded UTC job log start/end boundaries bracket both native receipt intervals. Do not construct a trust lock from untrusted inputs.",
+  "inputs_from_exact_source": {
+    "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "tests.tsv": "apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv",
+    "reference.json": "apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json",
+    "passing.txt": "apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt",
+    "prior-gaps.json": "docs/evidence/zxsh-reference-observed-native-gaps.json"
+  },
+  "usage": {
+    "prepare": "Download the seven exact artifact IDs in the lock using authorized GitHub artifact acquisition and put them in a fresh directory under their locked filenames. Copy the four exact frozen source files under the names above, then copy the lock into the directory as lock.json. Authenticate the independent lock SHA-256 separately against this source record.",
+    "admit": "python3 -I .github/proof/zxsh-native-archive-proposal.py INPUT_DIRECTORY --lock-sha256 147a7a411301b1a143bf2b5dfff9200d24cd43aaffb1ea1b4861df6544775850",
+    "controls": "python3 -I .github/proof/zxsh-native-archive-proposal-test.py INPUT_DIRECTORY --lock-sha256 147a7a411301b1a143bf2b5dfff9200d24cd43aaffb1ea1b4861df6544775850",
+    "proposal": "Optional --proposal permits the existing passing_ratchet writer only on a freshly allocated private scratch copy when no changed gaps remain. No canonical write or owner decision is inferred. Exit 0 = native proposal eligible, 1 = authenticated but held, 2 = refused."
+  },
+  "actual_admission": {
+    "schema": 1,
+    "admission": "verified",
+    "disposition": "hold_changed_gaps",
+    "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+    "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "fixtures": [
+      {
+        "mode": "first",
+        "native_run": "20261229T155554Z-native-67",
+        "native_receipt_sha256": "0f19490180c4b6c296aec07c0339dd70e5c29f6519eb5e3d2ace2aff34554d82",
+        "report_artifact": 18163974600,
+        "oracle_artifact": 17962940897,
+        "oracle_events_sha256": "181a11fb902679fe6dd32ae4dd3b84e3704551f18672a84d93bd7f45bef84e75",
+        "raw_gates": {
+          "artifact-admission": 0,
+          "native": 1,
+          "frontier": 1,
+          "controls": 0,
+          "paired": 0,
+          "sweep": 1,
+          "archive": 0,
+          "zxsh-archive": 0,
+          "endings": 0
+        }
+      },
+      {
+        "mode": "second",
+        "native_run": "20261229T155536Z-native-55",
+        "native_receipt_sha256": "31abccd3ff5450743b3773f097b6bdac9bd61f56760eff963c5c929745d130da",
+        "report_artifact": 18164531964,
+        "oracle_artifact": 17962114493,
+        "oracle_events_sha256": "57b19b5ea14a374b1a8f49f4949eaaa49b02a993b59fb953b62751b4010c22db",
+        "raw_gates": {
+          "artifact-admission": 0,
+          "native": 1,
+          "frontier": 1,
+          "workflow-lint": 0,
+          "buildlib": 0,
+          "repomod": 0
+        }
+      }
+    ],
+    "native_ids": 18939,
+    "protected": 17774,
+    "protected_lost": 0,
+    "prospective": 17931,
+    "prospective_ids_sha256": "c4a9720479cce062d404a31a324e1a16bd6152cfbfe08e41d5c1fb3873b20d89",
+    "gaps": {
+      "unsupported": 934,
+      "differ": 69,
+      "needs_environment": 1,
+      "spurious": 4
+    },
+    "changed_gaps": [
+      {
+        "id": "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks",
+        "previous": "unsupported",
+        "observed": "differ"
+      },
+      {
+        "id": "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+        "previous": "differ",
+        "observed": "unsupported"
+      },
+      {
+        "id": "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+        "previous": "unsupported",
+        "observed": "differ"
+      },
+      {
+        "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+        "previous": "unsupported",
+        "observed": "differ"
+      },
+      {
+        "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+        "previous": "unsupported",
+        "observed": "differ"
+      },
+      {
+        "id": "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts",
+        "previous": "differ",
+        "observed": "spurious"
+      },
+      {
+        "id": "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+        "previous": "unsupported",
+        "observed": "differ"
+      },
+      {
+        "id": "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+        "previous": "unsupported",
+        "observed": "differ"
+      }
+    ],
+    "canonical_write": false,
+    "proposal": null
+  },
+  "final_offline_controls": {
+    "scratch_writer_synthetic": true,
+    "actual_admission": "hold_changed_gaps",
+    "changed_gaps": 8,
+    "legacy_controls": 49,
+    "negative_controls": 31,
+    "controls": [
+      "artifact-digest-mismatch",
+      "archive-trailing-data",
+      "archive-duplicate-name",
+      "duplicate-json-key",
+      "incomplete-manifest",
+      "tar-trailing-data",
+      "wrong-source",
+      "wrong-tree",
+      "wrong-pin",
+      "wrong-product",
+      "wrong-schema",
+      "wrong-cohort",
+      "wrong-native-host",
+      "wrong-timing",
+      "wrong-receipt",
+      "reused-runner",
+      "reused-fixture",
+      "reused-job",
+      "reused-oracle-artifact",
+      "reused-oracle-bytes",
+      "missing-gate-status",
+      "ordinary-sequential-overlap",
+      "duplicate-native-receipt",
+      "duplicate-native-file",
+      "missing-native-ID",
+      "wrong-native-count",
+      "invalid-receipt-completion",
+      "different-host-provenance",
+      "different-candidate-provenance",
+      "independent-native-map-disagreement",
+      "protected-loss-despite-agreement"
+    ],
+    "canonical_unchanged": true,
+    "proposal": null
+  },
+  "canonical_input_sha256_before_after": "8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f",
+  "notes": [
+    "Both original event streams are distinct and complete, exactly matching canonical reference outcomes. No same-fixture chronological provenance fabricated.",
+    "Ordinary --promote-native still uses the original same-provenance chronological rule. Only the separate proof adapter passes independently authenticated per-fixture expected provenance.",
+    "All raw statuses and the eight changed existing gaps stay visible. No generic exception to changed gaps, no comparator edits, no actual native proposal, no new workflow or matrix.",
+    "The writer's positive test used only a synthetic two-ID disposable input and deleted its scratch output; the actual 600 product never reached the writer."
+  ]
+}

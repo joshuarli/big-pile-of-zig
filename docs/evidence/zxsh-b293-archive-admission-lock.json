@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+  "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "optimize": "ReleaseSafe",
+  "workflow_run": 52557248060,
+  "attempt": "1",
+  "graph": {
+    "artifact": 18159263094,
+    "sha256": "c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
+    "size": 54418067,
+    "file": "graph.zip"
+  },
+  "products": {
+    "zxsh": "d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
+    "zxsht": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+    "xsh-test-helper": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"
+  },
+  "inputs": {
+    "tests.tsv": {
+      "sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+      "size": 1668113
+    },
+    "reference.json": {
+      "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c",
+      "size": 2782
+    },
+    "passing.txt": {
+      "sha256": "8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f",
+      "size": 1412541
+    },
+    "prior-gaps.json": {
+      "sha256": "37fd1380f2c576c58d73a0a21f894b86ada07b36b6d1e306d6d63e9f94e26b45",
+      "size": 174243
+    }
+  },
+  "fixtures": {
+    "first": {
+      "admission": {
+        "artifact": 18161170146,
+        "sha256": "f838827e8f0b511c38f1e83e366de8c6c0e01699c51dd7078c0af526163ddd7f",
+        "size": 54419905,
+        "file": "first-admission.zip"
+      },
+      "report": {
+        "artifact": 18163974600,
+        "sha256": "bf166652a36d429f3e2e9ab61cb279541f7e9983fa01f40139c342a4f1925e7c",
+        "size": 2235581,
+        "file": "first-report.zip"
+      },
+      "oracle": {
+        "artifact": 17962940897,
+        "sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+        "size": 48601123,
+        "file": "first-reference.zip"
+      },
+      "runner": "GitHub Actions 1000074608",
+      "fixture": "1073c1a52d2a2cb44b5d74244abee68145310a2211ec133a05c7e468b32144ff",
+      "job": 162614851243,
+      "started": "2026-12-29T15:54:27Z",
+      "finished": "2026-12-29T17:11:41Z",
+      "host": {
+        "system": "Linux",
+        "release": "7.0.0-1024-azure",
+        "machine": "x86_64"
+      },
+      "native_receipt_sha256": "0f19490180c4b6c296aec07c0339dd70e5c29f6519eb5e3d2ace2aff34554d82",
+      "fixture_tools": {
+        "python3": {
+          "path": "/opt/laputa/cpython/bin/python3.15",
+          "version": "Python 3.15.1"
+        },
+        "python3.15": {
+          "path": "/opt/laputa/cpython/bin/python3.15",
+          "version": "Python 3.15.1"
+        },
+        "openssl": {
+          "path": "/usr/bin/openssl",
+          "version": "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)"
+        }
+      }
+    },
+    "second": {
+      "admission": {
+        "artifact": 18160081891,
+        "sha256": "21ef6dafa4e6189d392fbcae3ca096d234891d78950cd7a96d2083ef84f55e13",
+        "size": 54419910,
+        "file": "second-admission.zip"
+      },
+      "report": {
+        "artifact": 18164531964,
+        "sha256": "68aaacd8333ab7024928b084ec30f19357a9562b4136bb913ce5f0923e8948f9",
+        "size": 2208353,
+        "file": "second-report.zip"
+      },
+      "oracle": {
+        "artifact": 17962114493,
+        "sha256": "07b94450ef87c6b143ec04d696c772ac580420223a00113c1df58467af32f754",
+        "size": 48599220,
+        "file": "second-reference.zip"
+      },
+      "runner": "GitHub Actions 1000074603",
+      "fixture": "dc92ae9a79d2f1ea3c126f2472133ca178c8ea261fd6fc739ccb477a4cbfb6eb",
+      "job": 162614850638,
+      "started": "2026-12-29T15:53:43Z",
+      "finished": "2026-12-29T16:53:27Z",
+      "host": {
+        "system": "Linux",
+        "release": "7.0.0-1024-azure",
+        "machine": "x86_64"
+      },
+      "native_receipt_sha256": "31abccd3ff5450743b3773f097b6bdac9bd61f56760eff963c5c929745d130da",
+      "fixture_tools": {
+        "python3": {
+          "path": "/opt/laputa/cpython/bin/python3.15",
+          "version": "Python 3.15.1"
+        },
+        "python3.15": {
+          "path": "/opt/laputa/cpython/bin/python3.15",
+          "version": "Python 3.15.1"
+        },
+        "openssl": {
+          "path": "/usr/bin/openssl",
+          "version": "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)"
+        }
+      }
+    }
+  }
+}

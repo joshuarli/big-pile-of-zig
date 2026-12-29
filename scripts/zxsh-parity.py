@@ -2801,16 +2801,24 @@ def read_lines(path: Path) -> list[str]:
 
 
 def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str],
-                  *, initial: bool = False) -> set[str]:
+                  *, initial: bool = False, independent_expected: list[dict] | None = None) -> set[str]:
     previous = None
     matched_failures = None
     finished = None
-    for run in runs:
-        if any(run[key] != value for key, value in expected.items()):
+    # Ordinary live promotion remains sequential with one common fixture.
+    # Only the archive admission caller supplies independently authenticated
+    # complete provenance for each fixture; never synthesize or rewrite it.
+    if independent_expected is not None and (
+            len(runs) != 2 or len(independent_expected) != 2
+            or runs[0]['run'] == runs[1]['run']):
+        raise ValueError('need two distinct independently authenticated native runs')
+    per_run = [expected] * len(runs) if independent_expected is None else independent_expected
+    for run, provenance in zip(runs, per_run, strict=True):
+        if any(run[key] != value for key, value in provenance.items()):
             raise ValueError('native qualification provenance mismatch')
         start = datetime.datetime.strptime(run['run'].split('-')[0], '%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
         end = datetime.datetime.fromisoformat(run['finished'])
-        if end <= start or (finished and start <= finished):
+        if end <= start or (independent_expected is None and finished and start <= finished):
             raise ValueError('need two distinct completed native runs in chronological order')
         finished = end
         verdicts = {}
