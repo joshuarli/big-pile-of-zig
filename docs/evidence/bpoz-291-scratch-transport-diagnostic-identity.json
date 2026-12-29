@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "source_revision": "4d980e77eb37efcbb09c9cbf4eb6a361e08509ed",
+  "source_tree": "f6d3fbd296eeb231fa02a6317ef5e57372086c78",
+  "source_sha256": "25b355594a9cf60a55c1b797c8d46078a45d6a63b59778a876d9a29ae5a35adf",
+  "diagnostic_patch": "docs/evidence/bpoz-291-scratch-transport-diagnose.diff.txt",
+  "diagnostic_patch_sha256": "ba68cddfbae27f571d35ea60703a76345738ad5c7c4d0e73888ecaed286768c8",
+  "patched_source_sha256": "0375c4a36546ad7e828f52915c6b41dd54831c7549b223fe6792fab5982b596f",
+  "scope": "diagnostic-only copy of exact red transport helper; never a product, no active caller, no auth changes",
+  "actual_failure_evidence": "docs/evidence/bpoz-291-scratch-transport-red.json at 4d980e77; actual standalone Zig nested raw wait4608 and extra-rights/FD-count green; subsequent diagnostic build ENOSPC before execution; independent Python two-hop mechanism green",
+  "instrumentation": "Capture actual SO_PEERCRED get/size/pid/uid and actual parent/native-executable predicate, actual SCM_RIGHTS message/control bytes/flags/count and accepted CLOEXEC predicate, actual frame creator/device/inode, actual peer PPid read result/error and creator executable, actual canonical scope and confined private FD identity, final reparent/executable predicates, precise raw waitpid return/status/errno and nested receive failure. No trust or timeout changes. Original waitpid failure remains rejection; if original waitpid interrupted, cleanup-only wait reaps owned child but does not turn it into success.",
+  "readiness": "unexecuted diagnostic only; one bounded native filtered test may run after parent review. No repro is HOLD, not qualification."
+}

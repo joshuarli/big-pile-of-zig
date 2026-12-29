@@ -1,55 +1,187 @@
 --- a/runner_scratch.zig
 +++ b/runner_scratch.zig
-@@ -315,8 +315,10 @@
+@@ -89,23 +89,39 @@
+     if (comptime !available) return error.UntrustedScratch;
+     var cred: Credentials = undefined;
+     var size: c.socklen_t = @sizeOf(Credentials);
+-    if (c.getsockopt(channel, c.SOL.SOCKET, linux.SO.PEERCRED, &cred, &size) != 0 or size != @sizeOf(Credentials))
+-        return error.UntrustedScratch;
+-    if (cred.pid != c.getppid() or cred.uid != c.geteuid() or !nativePid(cred.pid))
++    const credential_status = c.getsockopt(channel, c.SOL.SOCKET, linux.SO.PEERCRED, &cred, &size);
++    if (credential_status != 0 or size != @sizeOf(Credentials)) {
++        std.debug.print("AUTH getsockopt={d} len={d} expected={d}\n", .{ credential_status, size, @sizeOf(Credentials) });
+         return error.UntrustedScratch;
++    }
++    const observed_parent = c.getppid();
++    const observed_uid = c.geteuid();
++    const parent_ok = cred.pid == observed_parent and cred.uid == observed_uid;
++    const executable_ok = parent_ok and nativePid(cred.pid);
++    std.debug.print("AUTH self={d} peer={d} ppid={d} peeruid={d} euid={d} parent_ok={any} executable_ok={any}\n", .{ c.getpid(), cred.pid, observed_parent, cred.uid, observed_uid, parent_ok, executable_ok });
++    if (!parent_ok or !executable_ok) return error.UntrustedScratch;
+     return cred.pid;
+ }
+ 
+ fn parentOf(arena: std.mem.Allocator, io: std.Io, pid: pid_t) ?pid_t {
+     var path: [64]u8 = undefined;
+     const status = std.fmt.bufPrint(&path, "/proc/{d}/status", .{pid}) catch return null;
+-    const text = std.Io.Dir.cwd().readFileAlloc(io, status, arena, .limited(64 * 1024)) catch return null;
++    const text = std.Io.Dir.cwd().readFileAlloc(io, status, arena, .limited(64 * 1024)) catch |failure| {
++        std.debug.print("ANCESTRY read pid={d} error={s}\n", .{ pid, @errorName(failure) });
++        return null;
++    };
+     defer arena.free(text);
+     var lines = std.mem.splitScalar(u8, text, '\n');
+     while (lines.next()) |line| {
+         if (!std.mem.startsWith(u8, line, "PPid:")) continue;
+-        return std.fmt.parseInt(pid_t, std.mem.trim(u8, line[5..], " \t\r"), 10) catch null;
++        const parsed = std.fmt.parseInt(pid_t, std.mem.trim(u8, line[5..], " \t\r"), 10) catch {
++            std.debug.print("ANCESTRY pid={d} invalid PPid line={s}\n", .{ pid, line });
++            return null;
++        };
++        std.debug.print("ANCESTRY pid={d} parent={d}\n", .{ pid, parsed });
++        return parsed;
+     }
++    std.debug.print("ANCESTRY pid={d} missing PPid, bytes={d}\n", .{ pid, text.len });
+     return null;
+ }
+ 
+@@ -119,18 +135,36 @@
+ 
+ fn verifyScope(arena: std.mem.Allocator, io: std.Io, path: []const u8, fd: fd_t) !Metadata {
+     if (!std.fs.path.isAbsolute(path) or path.len > max_path or std.mem.indexOfScalar(u8, path, 0) != null or
+-        !validScopeName(path) or fd < 3 or !isCloexec(fd)) return error.UntrustedScratch;
+-    const held = metadata(fd) orelse return error.UntrustedScratch;
+-    if (!private(held)) return error.UntrustedScratch;
++        !validScopeName(path) or fd < 3 or !isCloexec(fd)) {
++        std.debug.print("SCOPE shape refused path_len={d} fd={d}\n", .{ path.len, fd });
++        return error.UntrustedScratch;
++    }
++    const held = metadata(fd) orelse {
++        std.debug.print("SCOPE held metadata unavailable fd={d}\n", .{fd});
++        return error.UntrustedScratch;
++    };
++    if (!private(held)) {
++        std.debug.print("SCOPE held not private metadata={any}\n", .{held});
++        return error.UntrustedScratch;
++    }
++    std.debug.print("SCOPE held private metadata={any} path={s}\n", .{ held, path });
+     const canonical = try std.Io.Dir.cwd().realPathFileAlloc(io, path, arena);
+     defer arena.free(canonical);
+-    if (!std.mem.eql(u8, canonical, path)) return error.UntrustedScratch;
++    if (!std.mem.eql(u8, canonical, path)) {
++        std.debug.print("SCOPE canonical mismatch canonical={s}\n", .{canonical});
++        return error.UntrustedScratch;
++    }
+     const parent = try rootfs.Root.open(std.Io.Dir.path.dirname(path) orelse return error.UntrustedScratch);
+     defer parent.close();
+     const actual_fd = try rootfs.confine.open(parent.fd, std.Io.Dir.path.basename(path), .dir, 0, true);
+     defer closeFd(actual_fd);
+-    const actual = metadata(actual_fd) orelse return error.UntrustedScratch;
+-    if (!private(actual) or !held.same(actual)) return error.UntrustedScratch;
++    const actual = metadata(actual_fd) orelse {
++        std.debug.print("SCOPE confined lookup metadata unavailable\n", .{});
++        return error.UntrustedScratch;
++    };
++    const actual_ok = private(actual) and held.same(actual);
++    std.debug.print("SCOPE confined metadata={any} same_private={any}\n", .{ actual, actual_ok });
++    if (!actual_ok) return error.UntrustedScratch;
+     return held;
+ }
+ 
+@@ -259,7 +293,9 @@
+         }
+         offset += @min(std.mem.alignForward(usize, header.len, linux.cmsg_align), used - offset);
+     }
+-    if (invalid or count != 1 or received[0] < 3 or !isCloexec(received[0])) {
++    const rights_ok = !invalid and count == 1 and received[0] >= 3 and isCloexec(received[0]);
++    std.debug.print("RIGHTS message_bytes={d} control_bytes={d} flags={x} count={d} invalid={any} accepted={any}\n", .{ result, used, msg.flags, count, invalid, rights_ok });
++    if (!rights_ok) {
+         for (received[0..count]) |fd| closeFd(fd);
+         return error.UntrustedScratch;
+     }
+@@ -315,6 +351,7 @@
      if (comptime !available) return error.UntrustedScratch;
      if (channel < 3 or c.fcntl(channel, c.F.SETFD, @as(c_int, c.FD_CLOEXEC)) < 0) return error.UntrustedScratch;
      const peer = try authenticatedParent(channel);
-+    std.debug.print("scope receive hop={s} self={d} peer={d} ppid={d}\n", .{ @tagName(hop), c.getpid(), peer, c.getppid() });
++    std.debug.print("RECEIVE hop={s} self={d} peer={d}\n", .{ @tagName(hop), c.getpid(), peer });
      const deadline = Deadline.init(io);
      const descriptor = try receiveDescriptor(deadline, channel);
-+    std.debug.print("scope rights fd={d} cloexec={any} metadata={any}\n", .{ descriptor, isCloexec(descriptor), metadata(descriptor) });
      errdefer closeFd(descriptor);
-     var frame: [32]u8 = undefined;
-     try receiveBytes(deadline, channel, &frame);
-@@ -325,6 +327,7 @@
+@@ -325,17 +362,26 @@
      const creator = std.mem.readInt(i32, frame[12..16], .little);
      const device = std.mem.readInt(u64, frame[16..24], .little);
      const inode = std.mem.readInt(u64, frame[24..32], .little);
-+    std.debug.print("scope frame length={d} creator={d} dev={d} inode={d} peerParent={any} nativeCreator={any}\n", .{ length, creator, device, inode, parentOf(arena, io, peer), nativePid(creator) });
++    std.debug.print("FRAME length={d} creator={d} device={d} inode={d}\n", .{ length, creator, device, inode });
      if (length == 0 or length > max_path or creator <= 1) return error.UntrustedScratch;
      switch (hop) {
          .worker => if (creator != peer) return error.UntrustedScratch,
-@@ -333,7 +336,9 @@
+-        .nested => if (parentOf(arena, io, peer) != creator or !nativePid(creator)) return error.UntrustedScratch,
++        .nested => {
++            const observed_creator = parentOf(arena, io, peer);
++            const native_creator = observed_creator == creator and nativePid(creator);
++            std.debug.print("NESTED creator_parent={any} expected={d} native_creator={any}\n", .{ observed_creator, creator, native_creator });
++            if (observed_creator != creator or !native_creator) return error.UntrustedScratch;
++        },
+     }
      const path = try arena.alloc(u8, length);
      errdefer arena.free(path);
      try receiveBytes(deadline, channel, path);
-+    std.debug.print("scope path={s} before verify\n", .{path});
      const actual = try verifyScope(arena, io, path, descriptor);
-+    std.debug.print("scope verified dev={d} inode={d} ppid={d} nativePeer={any}\n", .{ actual.device, actual.inode, c.getppid(), nativePid(peer) });
-     if (device != actual.device or inode != actual.inode or c.getppid() != peer or !nativePid(peer))
-         return error.UntrustedScratch;
+-    if (device != actual.device or inode != actual.inode or c.getppid() != peer or !nativePid(peer))
+-        return error.UntrustedScratch;
++    const identity_ok = device == actual.device and inode == actual.inode;
++    const parent_ok = identity_ok and c.getppid() == peer;
++    const executable_ok = parent_ok and nativePid(peer);
++    std.debug.print("FINAL identity_ok={any} parent_ok={any} executable_ok={any}\n", .{ identity_ok, parent_ok, executable_ok });
++    if (!identity_ok or !parent_ok or !executable_ok) return error.UntrustedScratch;
      return .{ .path = path, .fd = descriptor, .creator = creator, .device = device, .inode = inode };
-@@ -386,7 +391,10 @@
+ }
+ 
+@@ -386,7 +432,10 @@
              closeFd(nested_pair[0]);
              var nested_threaded = std.Io.Threaded.init(std.heap.page_allocator, .{});
              var nested_memory: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
 -            const nested = receive(nested_memory.allocator(), nested_threaded.io(), nested_pair[1], .nested) catch c._exit(14);
 +            const nested = receive(nested_memory.allocator(), nested_threaded.io(), nested_pair[1], .nested) catch |failure| {
-+                std.debug.print("nested receive failed {s}; pid={d} ppid={d}\n", .{ @errorName(failure), c.getpid(), c.getppid() });
++                std.debug.print("NESTED_FAIL error={s}\n", .{@errorName(failure)});
 +                c._exit(14);
 +            };
              closeFd(nested_pair[1]);
              if (nested.creator != context.creator or nested.device != id.device or nested.inode != id.inode or !isCloexec(nested.fd))
                  c._exit(15);
-@@ -403,7 +411,10 @@
+@@ -403,7 +452,18 @@
          };
          closeFd(nested_pair[0]);
          var nested_status: c_int = 0;
 -        if (c.waitpid(nested_pid, &nested_status, 0) != nested_pid or nested_status != 0) c._exit(18);
-+        if (c.waitpid(nested_pid, &nested_status, 0) != nested_pid or nested_status != 0) {
-+            std.debug.print("nested exact waitpid status={d}\n", .{nested_status});
++        const first_wait = c.waitpid(nested_pid, &nested_status, 0);
++        const first_errno = if (first_wait < 0) c.errno(first_wait) else .SUCCESS;
++        std.debug.print("WAIT nested first={d} expected={d} raw_status={d} errno={s}\n", .{ first_wait, nested_pid, nested_status, @tagName(first_errno) });
++        if (first_wait != nested_pid or nested_status != 0) {
++            // Preserve the original rejection even if EINTR was the cause;
++            // a cleanup-only retry ensures our owned child is reaped.
++            if (first_wait < 0 and first_errno == .INTR) {
++                var ignored: c_int = 0;
++                while (c.waitpid(nested_pid, &ignored, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
++            }
 +            c._exit(18);
 +        }
          worker.close();
          c._exit(0);
      }
+@@ -411,7 +471,14 @@
+     var result: c_int = 0;
+     // Always reap the owned child, even if a failed send causes rejection.
+     const sent = send(testing.io, pair[0], context);
+-    try testing.expectEqual(pid, c.waitpid(pid, &result, 0));
++    const first_wait = c.waitpid(pid, &result, 0);
++    const first_errno = if (first_wait < 0) c.errno(first_wait) else .SUCCESS;
++    std.debug.print("WAIT worker first={d} expected={d} raw_status={d} errno={s}\n", .{ first_wait, pid, result, @tagName(first_errno) });
++    if (first_wait < 0 and first_errno == .INTR) {
++        var ignored: c_int = 0;
++        while (c.waitpid(pid, &ignored, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
++    }
++    try testing.expectEqual(pid, first_wait);
+     try sent;
+     try testing.expectEqual(@as(c_int, 0), result);
+ }
