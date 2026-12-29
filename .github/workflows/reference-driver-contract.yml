@@ -1,0 +1,35 @@
+name: ZXSH reference driver contract
+on:
+  push:
+    branches: [dot/bpoz224-reference-driver-proof]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: bpoz
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+          path: reference
+          persist-credentials: false
+      - name: Pinned checker and structural proof
+        run: |
+          policy/fleet/xsht check bpoz/scripts/zxsh-reference.xsh
+          policy/fleet/xsht lint bpoz/scripts/zxsh-reference.xsh
+          policy/fleet/xsht fmt --check bpoz/scripts/zxsh-reference.xsh
+          policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh self-check
+      - name: Exact native fixture comparison
+        run: policy/fleet/xsh bpoz/.github/proof/reference-driver-contract.xsh "$GITHUB_WORKSPACE/reference" "$GITHUB_WORKSPACE/bpoz/scripts/zxsh-reference.xsh"
