@@ -1,0 +1,344 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-17",
+  "issue": 61,
+  "status": "source_staged_review_pending",
+  "base": "a1ef53b42c587501eae3e49b3c5339f82864cd2c",
+  "base_tree": "31a4840528a7f234381ac04dc998ff2ced633a99",
+  "candidate": "4c6befa367f5c8c2292fc3040ef06ce9c01805dd",
+  "candidate_tree": "8cfd1cd6f8c86f5e7a9c96becacd3bfcd1e2d2ec",
+  "scope": {
+    "source_paths": 26,
+    "reserved": [
+      {
+        "path": "apps/zxsh/src/loader.zig",
+        "unchanged_blob": "586cf3fa9800fa39591e379b8624d15df79820b0",
+        "prior_qualified_blob": "79ae4df210ce2160b1c47d26fded24dd942b7b16",
+        "reason": "active acf module graph/d507 prepared-cache/W9 integration"
+      },
+      {
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "unchanged_blob": "8d27429c342dbef21dfa8667897df90ff0683fe1",
+        "prior_qualified_blob": "9f3ab30b6fde5b0c0e45d39ea5b2d01e0a16c16e",
+        "reason": "active acf module graph/d507 prepared-cache/W9 integration"
+      }
+    ],
+    "third_hold": {
+      "source": "a8866ceda2249bce4cd56c05aa799382b50fd713",
+      "receipt": "1ac099f935ad783279ff4485aa5053782fdebaa7",
+      "source_lint_removed": 117,
+      "native": "not qualified; no source imported"
+    },
+    "debt_catalog": "unchanged"
+  },
+  "source_identity": [
+    {
+      "path": "apps/zxsh/src/archive_codec.zig",
+      "base_blob": "1528c7016d643b081248032cec514133bf2cd7c8",
+      "qualified_blob": "4083f278635db2e63a0a4ad45f9671e14bad36ea",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 8
+    },
+    {
+      "path": "apps/zxsh/src/archive_create.zig",
+      "base_blob": "926710854adc92bce5c7337df0822b106057d73a",
+      "qualified_blob": "8abea7b0174c41cbc97a1bafc143f6b19c8838c0",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 7
+    },
+    {
+      "path": "apps/zxsh/src/archive_extract.zig",
+      "base_blob": "fa6872cfee8e6d9728c37464ba72fadaab5baccd",
+      "qualified_blob": "82a0e5c02ecae8010a878f83160fe4fa6d3941fb",
+      "prior_proof": "db06fabba03d2838564a1a22e1761e0518896214",
+      "historical_removed": 51
+    },
+    {
+      "path": "apps/zxsh/src/base_encoding.zig",
+      "base_blob": "7f7699631a5491418aee57f6249672e8ae01a75c",
+      "qualified_blob": "cb1a695b85c0f79c4dcf53f26428e91354e2b789",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 2
+    },
+    {
+      "path": "apps/zxsh/src/close_matches.zig",
+      "base_blob": "f78aa49efe08089483022bc950e3c9fb8e9164b3",
+      "qualified_blob": "2ce00fbc930e5098ba8534eebde557aad8481c7a",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 1
+    },
+    {
+      "path": "apps/zxsh/src/compression.zig",
+      "base_blob": "67109765df17eb35f1122b38832164fb01263d34",
+      "qualified_blob": "87eb3dde1814ebbe998fe19bb82f0adc21def9f7",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 10
+    },
+    {
+      "path": "apps/zxsh/src/host_accounts.zig",
+      "base_blob": "04ab96b280d6d6d2408bab41577efd7fe0aaae1f",
+      "qualified_blob": "60b2032c98b223d9dfa9e2d7baae672c8053d8c1",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 2
+    },
+    {
+      "path": "apps/zxsh/src/host_cpu.zig",
+      "base_blob": "c7d31c8020ebf530fe41524a1e2a4d84894300ed",
+      "qualified_blob": "ef73245b6ddd53577a1e496d5083f26f42a702d1",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 2
+    },
+    {
+      "path": "apps/zxsh/src/host_csv.zig",
+      "base_blob": "f9202c9931cf4a8c4b04303b5a643c12812639e2",
+      "qualified_blob": "7872336cd7cca72672e605c9d4576509c598fd26",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 12
+    },
+    {
+      "path": "apps/zxsh/src/host_dns.zig",
+      "base_blob": "ae7980254598efd82eac4ee1192823f7867429e6",
+      "qualified_blob": "061a4502db8d0f298bb466fbf8fcd2462b463a18",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 4
+    },
+    {
+      "path": "apps/zxsh/src/host_elf.zig",
+      "base_blob": "98719132a19748a39670c328ffff000f1ba85fce",
+      "qualified_blob": "e67191b2c91f89810e0f29c2ab9b780b40dc4d8f",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 4
+    },
+    {
+      "path": "apps/zxsh/src/host_http.zig",
+      "base_blob": "39f7e1c667feee444da1bea778225f88c4def44b",
+      "qualified_blob": "aba15d2dd6be60ba6fc97b48e911e4795f67df4d",
+      "prior_proof": "db06fabba03d2838564a1a22e1761e0518896214",
+      "historical_removed": 44
+    },
+    {
+      "path": "apps/zxsh/src/host_identity.zig",
+      "base_blob": "91d9b195d7f6761941729155c7e03ab53475795c",
+      "qualified_blob": "072e5f71590450616ebaeb7f15c173b6faf41a3a",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 5
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_modinfo.zig",
+      "base_blob": "eb42bee5441a4f7a1ae7537c04220f2ca0cc771e",
+      "qualified_blob": "1bc5274084438583d6d2d0fce8b2e8e71b857bd1",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 5
+    },
+    {
+      "path": "apps/zxsh/src/host_mime.zig",
+      "base_blob": "95cdc15c397c6731c637de6d6752ade6c78af70c",
+      "qualified_blob": "1ab5c8487e7a35f4d25d1421870f0280fc54c7ee",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 6
+    },
+    {
+      "path": "apps/zxsh/src/host_process.zig",
+      "base_blob": "dbe1c6302bcdccd015fc6f2e0910c03384854822",
+      "qualified_blob": "f7f36d85b9156aa214ecc32cfcf1306bcbb76e87",
+      "prior_proof": "db06fabba03d2838564a1a22e1761e0518896214",
+      "historical_removed": 29
+    },
+    {
+      "path": "apps/zxsh/src/host_scalar.zig",
+      "base_blob": "0d52e2ef91751432b931e7fbd933cd7c546ab607",
+      "qualified_blob": "7637d5286aad128eb7295cbab00cf8de7a34f155",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 2
+    },
+    {
+      "path": "apps/zxsh/src/host_stat.zig",
+      "base_blob": "7a19c9090aadda329f4a2848a68ad762d07aed03",
+      "qualified_blob": "0f3feb8e8ff639133828954f12c0163b5ae6ba3b",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 1
+    },
+    {
+      "path": "apps/zxsh/src/host_system.zig",
+      "base_blob": "d7658cb8df514383ea03a7b1f5b4a20b1415d77e",
+      "qualified_blob": "8d164fabb4de20cba9490d3323e85395390f028e",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 8
+    },
+    {
+      "path": "apps/zxsh/src/host_tui.zig",
+      "base_blob": "4eb427eae7cba2af159b0254757683eb23f07d95",
+      "qualified_blob": "28e42cf7afc9192ae50ac35e0ef566a1cfa668ec",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 1
+    },
+    {
+      "path": "apps/zxsh/src/host_user_dirs.zig",
+      "base_blob": "20c08c150dff07ff2ef4fb1f3c067e4c9d34e40e",
+      "qualified_blob": "475bab048721361c5751bb94db931200003e2658",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 2
+    },
+    {
+      "path": "apps/zxsh/src/linux_storage_candidates.zig",
+      "base_blob": "5cf230a11248e9f00c2e66ec5eebb9fa504a6f6b",
+      "qualified_blob": "ee8d457e680d1aab64bd70fc59908468b54c85d7",
+      "prior_proof": "db06fabba03d2838564a1a22e1761e0518896214",
+      "historical_removed": 8
+    },
+    {
+      "path": "apps/zxsh/src/net_job.zig",
+      "base_blob": "bf54a92fc713f89e81e32dcedaa5f4fa3541e344",
+      "qualified_blob": "6c6f180b6dca67ebaeaa91d33647234e72f248c5",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 1
+    },
+    {
+      "path": "apps/zxsh/src/regex_literal.zig",
+      "base_blob": "4688581be6d84c29086260254c387d601c3f8b92",
+      "qualified_blob": "9b84c6e032e6ebc6a55a32c9a546280cf38c473b",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 7
+    },
+    {
+      "path": "apps/zxsh/src/table.zig",
+      "base_blob": "39a593090e421f76db59e568ba56afef0b502ccf",
+      "qualified_blob": "eaa6799bef675595e756967f130b0dcac5974cb0",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 1
+    },
+    {
+      "path": "apps/zxsh/src/temp_root.zig",
+      "base_blob": "a86588bff7be83f6249188ad551847369eaa10a1",
+      "qualified_blob": "cd4c6027545485abef0574cb1c17181f03cb9f69",
+      "prior_proof": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "historical_removed": 6
+    }
+  ],
+  "overlap": {
+    "main_compare": {
+      "base": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "head": "a1ef53b42c587501eae3e49b3c5339f82864cd2c",
+      "paths": 79,
+      "retained_overlap": []
+    },
+    "pr212": {
+      "exact_recovery": "a31ca75c704ba27ea425cf7ff8f989376296a27a",
+      "comparison_base": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "paths": 88,
+      "retained_overlap": []
+    },
+    "pr226": {
+      "full_paginated_paths": 622,
+      "retained_overlap": []
+    },
+    "pr239": {
+      "head": "efdca5eb098eb753e9a925365845882127f9b7de",
+      "paths": 11,
+      "retained_overlap": []
+    }
+  },
+  "prior_historical_lint": {
+    "pinned_linter_sha256": "a7e8f5b2ad7b8a2374286c96cd8fc5446e776af1319522fe7bcf4a7f06c02ccb",
+    "pinned_zig_payload": "aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051",
+    "first": {
+      "removed": 97,
+      "by_rule": {
+        "Z011": 92,
+        "Z039": 4,
+        "Z012": 1
+      },
+      "baseline_log": "4f7a6b0e70840deca22a9ab8ef52cd1aff6c5f4634ace837d64e1cb4e2d2a39a",
+      "candidate_log": "1ac49b38630dd72dd7f49fa8d7872d104e45c8bfc6610a332fbf9fd4f3880ab3"
+    },
+    "second_retained": {
+      "removed": 132,
+      "by_rule": {
+        "Z011": 132
+      },
+      "full_historical_baseline_log": "1b5380f3e3006f21a52aa34b33448ff5f5204d882441165c2496aee8221fbd05",
+      "full_historical_candidate_log": "582029483c5ccacaedfe22708ce7516e267a801a084e917c60f1d2b356dc19b6",
+      "reserved_removed": 68
+    },
+    "total_retained_removed": 229,
+    "total_retained_by_rule": {
+      "Z011": 224,
+      "Z039": 4,
+      "Z012": 1
+    },
+    "new_findings_historical": 0,
+    "note": "Computed again from exact prior raw normalized lint multisets. This is historical exact changed-file evidence, not a fresh lint result on the current combined candidate."
+  },
+  "prior_native": {
+    "first": {
+      "source": "bfb8db474cdc4ee0e4921d19fd021799d2567ad4",
+      "receipt": "40c95ee7a1daa896c2e7dc0764033c5c0a054061",
+      "actual_build": "16/16;31/31",
+      "actual_elf_sha256": "43d8f9701abeb823710428883d29d0147e20b381c7fc8c597d898644c4b15a25",
+      "build_log_sha256": "04d9881b6973603ea46719c05b92cafb94fa5ea7b0b0a1ba0357883c0413c15c",
+      "raw_replay_sha256": "3d644d170b80c592030fa045adacaec94883ccaea894ce0dabe0bbb4d31c891b",
+      "retained_actual_test_names": [
+        "bpoz17-leaf.test.typed score and native feature bounds",
+        "bpoz17-leaf.test.synthetic account delimiters and exact shadow field",
+        "bpoz17-leaf.test.native duration formatting and ordinary bad ELF identity",
+        "src.archive_codec.test.gzip preserves the last archive block across flush and streaming boundaries",
+        "src.archive_codec.test.archive decompress bounds working memory and discards unpublished output",
+        "src.archive_create.test.gnuPath keeps what the tar crate keeps of a path",
+        "src.archive_create.test.the destination's parent and final name follow Rust's Path",
+        "src.archive_create.test.Auto compression follows the destination's suffix",
+        "src.archive_create.test.member names are normalized or refused",
+        "src.base_encoding.test.base64 decoding matches data-encoding behavior",
+        "src.base_encoding.test.base32 decoding filters whitespace and folds lowercase",
+        "src.base_encoding.test.decode releases partial allocations",
+        "src.compression.test.a detected lzma header must name a standard dictionary; a named one need not",
+        "src.compression.test.format lists detect only when decoding and reject auto or empty members",
+        "src.compression.test.every codec round-trips a file, and a gzip header keeps the source name",
+        "src.host_dns.test.dns arguments fail in XSH's order with its kinds",
+        "src.host_dns.test.an IP literal answers lookup and resolve_host without a resolver",
+        "src.host_mime.test.lookups normalize the query and prefer the longest known suffix",
+        "src.host_stat.test.a probe tells directories, other files, links and nothing apart",
+        "src.net_job.test.admission counts live jobs and reserved bytes",
+        "src.net_job.test.a job is consumed once and releases its admission",
+        "src.regex_literal.test.character class ranges refuse unsupported operations and malformed patterns",
+        "src.host_csv.test.csv decodes quoted fields and reports the reference's failures",
+        "src.host_csv.test.single null and empty text have distinct CSV and TSV record encodings",
+        "src.host_scalar.test.utf8Failure matches Rust's Utf8Error positions",
+        "src.host_scalar.test.Words splits at Unicode white space",
+        "src.host_tui.test.single line sanitization retains whole UTF-8 scalars",
+        "src.host_user_dirs.test.user directory entries follow the XDG file",
+        "src.host_user_dirs.test.project directories use the application name and absolute XDG variables",
+        "src.host_user_dirs.test.project names preserve complete UTF-8 units while filtering Unicode whitespace",
+        "src.table.test.table sanitization retains UTF-8 slices and escapes controls"
+      ]
+    },
+    "second": {
+      "source": "db06fabba03d2838564a1a22e1761e0518896214",
+      "receipt": "679655e8ca1396585f07783d7dedd117fefe052a",
+      "actual_build": "16/16;47/47 original six-leaf batch; retained subset only 30",
+      "actual_elf_sha256": "de150f0265d671c0313cab5773435379686a215dbe5cf1fa0c7e0ecf6d1355a4",
+      "build_log_sha256": "55d59f97d0719ec186864425fbc76cbf044e4e4a2163e4ab053d273e73ebdb09",
+      "raw_replay_sha256": "bf977950063c7aeb07a289f1fae59e2d4f173ec4ae2defd12da338a1c47ed3d0",
+      "excluded_named_or_import_tests": 17
+    },
+    "verified_actual_archive_and_log_hashes": true,
+    "total_related_historical_named_tests": 61,
+    "note": "Actual historical retained compressed ELFs independently streamed/decompressed to SHA; exact build and replay log SHA matched. Not a native test result on new candidate tree."
+  },
+  "current_proof": {
+    "status": "not_executed",
+    "main_recheck": "before integration re-read main, verify same26 source preimages and update exact base if unrelated commits land",
+    "required": [
+      "actual paired full-rule native app source lint with pinned linter and stdlib; same flags, normalized path/rule/message multiset; require exactly229 removed from chosen 26, zero added and no changed diagnostics elsewhere; report residual debt, don't drop catalog",
+      "one bounded native leaf-test graph, reproduce union of prior 22+4 selected leaf imports and synthetic controls from exact harnesses, no shipping executables/test_paths; same pinned Zig 0.17.1 Debug x86_64-linux-musl; require exact historical intended 61 named results and only genuinely documented anonymous imports, zero skip/fail, full raw output from same ELF; exact source/tree/blobs and toolchain/ELF hashes",
+      "preserve reference/passing ratchet and normal integration gates; do not remove BPOZ17 catalog exemption until full actual import graph lint is green"
+    ],
+    "no_hosted_run": true,
+    "no_shipping_build": true,
+    "no_main_change": true,
+    "commands": {
+      "lint": "From apps/zxsh in both clean pinned revision worktrees: NO_COLOR=1 ziglint --zig-lib-path PINNED_ZIG_LIB --verbose src; expected exit 1 due historical debt, exact diagnostic multiset not status alone.",
+      "native_graph": "Use exact temporary build snippets and test roots in docs/evidence/bpoz-17-zxsh-leaf-post224.md at 40c95ee7 and bpoz-17-zxsh-six-leaves.md at 679655e8. Preserve original build dependency definitions and all four synthetic test bodies, import 26 retained leaf modules, keep exact predecessor host_system blob d7658cb8df514383ea03a7b1f5b4a20b1415d77e for differential. Use one filtered native root selecting root test bodies and module.test. for all retained leaves; do not import reserved loader/prepared_cache or shipping test_paths artificially. Actual test names must match retained 61 named inventory after normalizing only temporary test-root module name; distinguish any unavoidable anonymous import test through actual inventory/calibration.",
+      "native": "./zig build --build-file apps/zxsh/bpoz17-delivery-leaf-build.zig -Dtarget=x86_64-linux-musl -Doptimize=Debug -j1 --summary all test; run the same retained ELF once from fresh private working directory with predeclared seed, no extra compile/shipping. Record exact toolchain archive/payload/compiler and product hashes."
+    }
+  }
+}

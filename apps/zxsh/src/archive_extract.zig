@@ -123,13 +123,13 @@ const Run = struct {
     stage_name: ?[:0]const u8 = null,
     stage: posix.fd_t = no_fd,
     known_dirs: std.StringHashMapUnmanaged(void) = .empty,
-    explicit_dirs: std.StringArrayHashMapUnmanaged(u32) = .empty,
-    implicit_dirs: std.StringArrayHashMapUnmanaged(void) = .empty,
+    explicit_dirs: std.array_hash_map.String(u32) = .empty,
+    implicit_dirs: std.array_hash_map.String(void) = .empty,
     seen: std.StringHashMapUnmanaged(void) = .empty,
     files: std.StringHashMapUnmanaged(void) = .empty,
     /// The symbolic links to stage. They are created after their check, so a
     /// killed extraction leaves none that leads out.
-    links: std.StringArrayHashMapUnmanaged(archive_list.Meta) = .empty,
+    links: std.array_hash_map.String(archive_list.Meta) = .empty,
     /// Whether the links are created, so that the stage has them.
     links_staged: bool = false,
     /// What the merge has changed, so that it can put it back.
@@ -154,7 +154,7 @@ const Run = struct {
     fn fail(self: *Run, kind: archive_codec.ErrorKind, entry: ?[]const u8, comptime format: []const u8, args: anytype) Error {
         self.failure = .{
             .kind = kind,
-            .message = try std.fmt.allocPrint(self.arena, format, args),
+            .message = try self.arena.print(format, args),
             .entry = if (entry) |bytes| try self.arena.dupe(u8, bytes) else null,
         };
         return error.Failed;
@@ -164,7 +164,7 @@ const Run = struct {
         const text = try osMessage(self.arena, code);
         self.failure = .{
             .kind = kind,
-            .message = if (context) |prefix| try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ prefix, text }) else text,
+            .message = if (context) |prefix| try self.arena.print("{s}: {s}", .{ prefix, text }) else text,
             .errno = code,
             .entry = if (entry) |bytes| try self.arena.dupe(u8, bytes) else null,
         };
@@ -202,7 +202,7 @@ const Run = struct {
             const primary = self.failure;
             if (try self.abort()) |cleanup| {
                 self.failure = primary;
-                self.failure.message = try std.fmt.allocPrint(self.arena, "{s}; cleanup failed: {s}", .{ primary.message, cleanup });
+                self.failure.message = try self.arena.print("{s}; cleanup failed: {s}", .{ primary.message, cleanup });
             } else self.failure = primary;
             return error.Failed;
         };
@@ -231,7 +231,7 @@ const Run = struct {
         while (it.next()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             if (std.mem.eql(u8, part, "..")) return self.fail(.Unsafe, name, "member name contains \x60..\x60", .{});
-            if (std.mem.indexOfScalar(u8, part, 0) != null) return self.fail(.Unsafe, name, "member name contains a NUL byte", .{});
+            if (std.mem.findScalar(u8, part, 0) != null) return self.fail(.Unsafe, name, "member name contains a NUL byte", .{});
             try parts.append(self.state(), try self.state().dupe(u8, part));
         }
         return parts.items;
@@ -381,7 +381,7 @@ const Run = struct {
             error.EntropyUnavailable => return self.fail(.Io, null, "the system gave no random bytes for a temporary name", .{}),
             error.Canceled => return self.fail(.Canceled, null, "operation canceled", .{}),
         };
-        return std.fmt.allocPrintSentinel(self.state(), ".xsh-archive-{s}{x}", .{ kind, &random }, 0);
+        return self.state().printSentinel(".xsh-archive-{s}{x}", .{ kind, &random }, 0);
     }
 
     fn openStage(self: *Run) Error!void {
@@ -628,7 +628,7 @@ const Run = struct {
             .Contained => try self.contained(meta.name, components, target),
             .Verbatim => {},
         }
-        if (std.mem.indexOfScalar(u8, target, 0) != null) return self.fail(.Unsafe, meta.name, "link target contains a NUL byte", .{});
+        if (std.mem.findScalar(u8, target, 0) != null) return self.fail(.Unsafe, meta.name, "link target contains a NUL byte", .{});
         _ = try self.prepareLeaf(meta, components);
         const key = try joinPath(self.state(), components);
         try self.files.put(self.state(), key, {});
@@ -771,7 +771,7 @@ const Run = struct {
             const parent = reached.items.len;
             if (std.mem.eql(u8, part, "..")) {
                 if (parent == 0) return true;
-                reached.shrinkRetainingCapacity(std.mem.lastIndexOfScalar(u8, reached.items, '/') orelse 0);
+                reached.shrinkRetainingCapacity(std.mem.findScalarLast(u8, reached.items, '/') orelse 0);
                 if (stopped) |end| if (reached.items.len < end) {
                     stopped = null;
                 };
@@ -845,7 +845,7 @@ const Run = struct {
     fn readLink(self: *Run, root: posix.fd_t, path: []const u8, entry: []const u8) Error![]const u8 {
         const at = try self.atPath(root, path);
         defer at.close();
-        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const count = c.readlinkat(at.dir, at.leaf, &buffer, buffer.len);
         const code = posix.errno(count);
         if (code != .SUCCESS) return self.failOs(.Io, code, entry, null);
@@ -1193,12 +1193,12 @@ const Run = struct {
         }
         const cause = self.failure.message;
         const name = kept orelse {
-            self.failure.message = try std.fmt.allocPrint(self.arena, "entries that could not be put back: {d}: {s}", .{ failed, cause });
+            self.failure.message = try self.arena.print("entries that could not be put back: {d}: {s}", .{ failed, cause });
             return;
         };
         const code = try self.keepOnlyReplaced(name);
-        const warning = if (code == .SUCCESS) "" else try std.fmt.allocPrint(self.arena, ", with new entries whose links can lead out of it ({s})", .{try osMessage(self.arena, code)});
-        self.failure.message = try std.fmt.allocPrint(self.arena, "entries that could not be put back: {d}; what they replaced is in {s} in the destination{s}: {s}", .{ failed, name, warning, cause });
+        const warning = if (code == .SUCCESS) "" else try self.arena.print(", with new entries whose links can lead out of it ({s})", .{try osMessage(self.arena, code)});
+        self.failure.message = try self.arena.print("entries that could not be put back: {d}; what they replaced is in {s} in the destination{s}: {s}", .{ failed, name, warning, cause });
     }
 
     /// Leaves only what was replaced in the stage, each at its old path. The
@@ -1285,7 +1285,7 @@ const Run = struct {
 
     /// The opened parent of path and its last name, without an allocation.
     fn parentOf(base: posix.fd_t, path: [:0]const u8) union(enum) { at: At, errno: posix.E } {
-        const split = std.mem.lastIndexOfScalar(u8, path, '/') orelse return .{ .at = .{ .dir = base, .owned = false, .leaf = path } };
+        const split = std.mem.findScalarLast(u8, path, '/') orelse return .{ .at = .{ .dir = base, .owned = false, .leaf = path } };
         return switch (rootfs.confine.openObservation(base, path[0..split], .directory_no_symlinks)) {
             .fd => |fd| .{ .at = .{ .dir = fd, .owned = true, .leaf = path[split + 1 ..] } },
             .errno => |code| .{ .errno = code },
@@ -1413,7 +1413,7 @@ fn splitLast(path: []const u8) ?Split {
     var end = path.len;
     while (true) {
         while (end > 1 and path[end - 1] == '/') end -= 1;
-        const start = if (std.mem.lastIndexOfScalar(u8, path[0..end], '/')) |slash| slash + 1 else 0;
+        const start = if (std.mem.findScalarLast(u8, path[0..end], '/')) |slash| slash + 1 else 0;
         const name = path[start..end];
         if (name.len == 0 or std.mem.eql(u8, name, "..")) return null;
         var parent_end = start;
@@ -1434,7 +1434,7 @@ fn joinPath(arena: Allocator, components: []const []const u8) error{OutOfMemory}
 fn joinTwo(arena: Allocator, base: []const u8, name: []const u8) error{OutOfMemory}![]const u8 {
     if (base.len == 0) return arena.dupe(u8, name);
     if (name.len == 0) return arena.dupe(u8, base);
-    return std.fmt.allocPrint(arena, "{s}/{s}", .{ base, name });
+    return arena.print("{s}/{s}", .{ base, name });
 }
 
 fn depthOf(path: []const u8) usize {
@@ -1495,7 +1495,7 @@ extern "c" fn strerror(c_int) [*:0]const u8;
 
 fn osMessage(arena: Allocator, code: posix.E) error{OutOfMemory}![]const u8 {
     const number = @intFromEnum(code);
-    return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
+    return arena.print("{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
 
 fn testTar(gpa: Allocator, members: []const struct { []const u8, u8, []const u8, []const u8 }) ![]u8 {
@@ -1504,11 +1504,11 @@ fn testTar(gpa: Allocator, members: []const struct { []const u8, u8, []const u8,
     for (members) |member| {
         var header: [512]u8 = @splat(0);
         @memcpy(header[0..member[0].len], member[0]);
-        _ = try std.fmt.bufPrint(header[100..108], "{o:0>7}", .{@as(u32, if (member[1] == '5') 0o755 else 0o644)});
-        _ = try std.fmt.bufPrint(header[108..116], "{o:0>7}", .{0});
-        _ = try std.fmt.bufPrint(header[116..124], "{o:0>7}", .{0});
-        _ = try std.fmt.bufPrint(header[124..136], "{o:0>11}", .{member[3].len});
-        _ = try std.fmt.bufPrint(header[136..148], "{o:0>11}", .{0});
+        _ = try std.mem.print(header[100..108], "{o:0>7}", .{@as(u32, if (member[1] == '5') 0o755 else 0o644)});
+        _ = try std.mem.print(header[108..116], "{o:0>7}", .{0});
+        _ = try std.mem.print(header[116..124], "{o:0>7}", .{0});
+        _ = try std.mem.print(header[124..136], "{o:0>11}", .{member[3].len});
+        _ = try std.mem.print(header[136..148], "{o:0>11}", .{0});
         header[156] = member[1];
         @memcpy(header[157..][0..member[2].len], member[2]);
         @memcpy(header[257..263], "ustar\x00");
@@ -1516,7 +1516,7 @@ fn testTar(gpa: Allocator, members: []const struct { []const u8, u8, []const u8,
         @memset(header[148..156], ' ');
         var sum: u32 = 0;
         for (header) |byte| sum += byte;
-        _ = try std.fmt.bufPrint(header[148..156], "{o:0>7}\x00", .{sum});
+        _ = try std.mem.print(header[148..156], "{o:0>7}\x00", .{sum});
         try out.appendSlice(gpa, &header);
         try out.appendSlice(gpa, member[3]);
         try out.appendNTimes(gpa, 0, (512 - member[3].len % 512) % 512);
@@ -1589,7 +1589,7 @@ test "parallel archive input rejects a FIFO without waiting for a writer" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     try std.testing.expectEqual(@as(c_int, 0), mkfifoat(tmp.dir.handle, "pipe", 0o600));
-    const pipe = try std.fmt.allocPrintSentinel(arena.allocator(), ".zig-cache/tmp/{s}/pipe", .{tmp.sub_path}, 0);
+    const pipe = try arena.allocator().printSentinel(".zig-cache/tmp/{s}/pipe", .{tmp.sub_path}, 0);
     const failure = try extract(std.testing.allocator, arena.allocator(), std.testing.io, .{
         .source = .{ .path = pipe }, .format = .tar, .dest = "out", .beneath = tmp.dir.handle,
         .limits = .{ .regular_file_only = true },
@@ -1603,20 +1603,20 @@ test "archive extract preserves the inherited set-group-ID bit" {
     const gpa = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const base = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
+    const base = try gpa.printSentinel(".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
     defer gpa.free(base);
     try std.testing.expectEqual(@as(c_int, 0), c.fchmodat(c.AT.FDCWD, base, @intCast(0o2755), 0));
     const tar = try testTar(gpa, &.{
         .{ "pkg/a.txt", '0', "", "alpha\n" },
     });
     defer gpa.free(tar);
-    const out = try std.fmt.allocPrint(gpa, "{s}/new/out", .{base});
+    const out = try gpa.print("{s}/new/out", .{base});
     defer gpa.free(out);
     try std.testing.expectEqual(@as(?Failure, null), try testExtract(tar, out, .{ .source = undefined, .dest = undefined, .format = .tar }));
-    const out_z = try std.fmt.allocPrintSentinel(gpa, "{s}", .{out}, 0);
+    const out_z = try gpa.printSentinel("{s}", .{out}, 0);
     defer gpa.free(out_z);
     try std.testing.expect(lstat(c.AT.FDCWD, out_z).stat.mode & 0o2000 != 0);
-    const member_dir = try std.fmt.allocPrintSentinel(gpa, "{s}/pkg", .{out}, 0);
+    const member_dir = try gpa.printSentinel("{s}/pkg", .{out}, 0);
     defer gpa.free(member_dir);
     try std.testing.expect(lstat(c.AT.FDCWD, member_dir).stat.mode & 0o2000 != 0);
 }
@@ -1625,7 +1625,7 @@ test "archive extract publishes a tree with its hard link and refuses an escape"
     const gpa = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const base = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const base = try gpa.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer gpa.free(base);
     const tar = try testTar(gpa, &.{
         .{ "pkg/a.txt", '0', "", "alpha\n" },
@@ -1633,12 +1633,12 @@ test "archive extract publishes a tree with its hard link and refuses an escape"
         .{ "pkg/link", '2', "a.txt", "" },
     });
     defer gpa.free(tar);
-    const out = try std.fmt.allocPrint(gpa, "{s}/new/out", .{base});
+    const out = try gpa.print("{s}/new/out", .{base});
     defer gpa.free(out);
     try std.testing.expectEqual(@as(?Failure, null), try testExtract(tar, out, .{ .source = undefined, .dest = undefined, .format = .tar, .strip_components = 1 }));
-    const copy = try std.fmt.allocPrintSentinel(gpa, "{s}/b.txt", .{out}, 0);
+    const copy = try gpa.printSentinel("{s}/b.txt", .{out}, 0);
     defer gpa.free(copy);
-    const original = try std.fmt.allocPrintSentinel(gpa, "{s}/a.txt", .{out}, 0);
+    const original = try gpa.printSentinel("{s}/a.txt", .{out}, 0);
     defer gpa.free(original);
     const copy_stat = lstat(c.AT.FDCWD, copy).stat;
     try std.testing.expectEqual(lstat(c.AT.FDCWD, original).stat.inode, copy_stat.inode);
@@ -1646,10 +1646,10 @@ test "archive extract publishes a tree with its hard link and refuses an escape"
 
     const escape = try testTar(gpa, &.{ .{ "ok.txt", '0', "", "fine\n" }, .{ "up", '2', "../outside", "" } });
     defer gpa.free(escape);
-    const refused = try std.fmt.allocPrint(gpa, "{s}/missing/refused", .{base});
+    const refused = try gpa.print("{s}/missing/refused", .{base});
     defer gpa.free(refused);
     try std.testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testExtract(escape, refused, .{ .source = undefined, .dest = undefined, .format = .tar })).?.kind);
-    const parent = try std.fmt.allocPrintSentinel(gpa, "{s}/missing", .{base}, 0);
+    const parent = try gpa.printSentinel("{s}/missing", .{base}, 0);
     defer gpa.free(parent);
     try std.testing.expectEqual(posix.E.NOENT, lstat(c.AT.FDCWD, parent).errno);
 }
@@ -1681,9 +1681,9 @@ fn testTree(tmp: *std.testing.TmpDir, dest: []const u8) ![]u8 {
     while (try walker.next(io)) |entry| {
         var target: [256]u8 = undefined;
         try lines.append(arena, switch (entry.kind) {
-            .directory => try std.fmt.allocPrint(arena, "{s}/\n", .{entry.path}),
-            .sym_link => try std.fmt.allocPrint(arena, "{s}->{s}\n", .{ entry.path, target[0..try dir.readLink(io, entry.path, &target)] }),
-            else => try std.fmt.allocPrint(arena, "{s}={s}\n", .{ entry.path, try dir.readFileAlloc(io, entry.path, arena, .limited(1 << 16)) }),
+            .directory => try arena.print("{s}/\n", .{entry.path}),
+            .sym_link => try arena.print("{s}->{s}\n", .{ entry.path, target[0..try dir.readLink(io, entry.path, &target)] }),
+            else => try arena.print("{s}={s}\n", .{ entry.path, try dir.readFileAlloc(io, entry.path, arena, .limited(1 << 16)) }),
         });
     }
     std.mem.sort([]const u8, lines.items, {}, struct {
@@ -1765,7 +1765,7 @@ test "archive extract takes little memory for many long links" {
         members[0] = .{ "d", '5', "", "" };
         for (&names, 0..) |*name, index| {
             members[1 + 2 * index] = .{ "././@LongLink", 'K', "", long };
-            members[2 + 2 * index] = .{ try std.fmt.bufPrint(name, "l{d}", .{index}), '2', "", "" };
+            members[2 + 2 * index] = .{ try std.mem.print(name, "l{d}", .{index}), '2', "", "" };
         }
         const tar = try testTar(gpa, @ptrCast(&members));
         defer gpa.free(tar);
@@ -1773,7 +1773,7 @@ test "archive extract takes little memory for many long links" {
         try testing.expectEqual(null, try testPublish(peak.allocator(), &tmp, tar, true, .{}));
         errdefer std.debug.print("{d} bytes\n", .{peak.most});
         try testing.expect(peak.most < 3 << 20);
-        var found: [std.fs.max_path_bytes]u8 = undefined;
+        var found: [std.Io.Dir.max_path_bytes]u8 = undefined;
         try testing.expectEqualStrings(target, found[0..try tmp.dir.readLink(testing.io, "out/l99", &found)]);
     }
 }
@@ -1846,10 +1846,10 @@ test "archive extract stages under a name that no archive can hold a link throug
     defer tmp.cleanup();
     for (0..8) |number| {
         var storage: [5][96]u8 = undefined;
-        const name = try std.fmt.bufPrint(&storage[0], ".xsh-archive-{d}-{d}", .{ c.getpid(), number });
-        const climb = try std.fmt.bufPrint(&storage[1], "{s}/../data", .{name});
-        const inside = try std.fmt.bufPrint(&storage[2], "{s}/below", .{name});
-        const dest = try std.fmt.bufPrint(&storage[3], "{d}", .{number});
+        const name = try std.mem.print(&storage[0], ".xsh-archive-{d}-{d}", .{ c.getpid(), number });
+        const climb = try std.mem.print(&storage[1], "{s}/../data", .{name});
+        const inside = try std.mem.print(&storage[2], "{s}/below", .{name});
+        const dest = try std.mem.print(&storage[3], "{d}", .{number});
         try tmp.dir.createDirPath(testing.io, dest);
 
         // A member of that name is an ordinary directory, and it stays.
@@ -1857,7 +1857,7 @@ test "archive extract stages under a name that no archive can hold a link throug
         try testing.expectEqual(null, try testLinks(&tmp, dest, .Refuse, &.{ .{ "data", '0', "", "22" }, .{ "u", '2', climb, "" } }));
         var out = try tmp.dir.openDir(testing.io, dest, .{});
         defer out.close(testing.io);
-        const kept = try std.fmt.bufPrintSentinel(&storage[4], "{s}", .{inside}, 0);
+        const kept = try std.mem.printSentinel(&storage[4], "{s}", .{inside}, 0);
         for ([_][*:0]const u8{ kept, "t", "u" }, [_]u64{ 1, 2, 2 }) |path, size| try testing.expectEqual(size, host_stat.at(out.handle, path, true).stat.size);
         try testing.expectEqual(archive_codec.ErrorKind.Collision, (try testLinks(&tmp, dest, .Refuse, &.{.{ name, '2', ".", "" }})).?);
     }
@@ -2189,9 +2189,9 @@ test "archive extraction keeps the old files when another program is in the way"
                 continue;
             }
             // Its files stay, and only the old ones are left in the stage.
-            const start = std.mem.indexOf(u8, run.failure.message, ".xsh-archive-").?;
+            const start = std.mem.find(u8, run.failure.message, ".xsh-archive-").?;
             const stage = run.failure.message[start..][0..".xsh-archive-0123456789abcdef".len];
-            const text = try std.fmt.allocPrint(arena.allocator(), "entries that could not be put back: {d}; what they replaced is in {s} in the destination: operation canceled", .{ other.taken, stage });
+            const text = try arena.allocator().print("entries that could not be put back: {d}; what they replaced is in {s} in the destination: operation canceled", .{ other.taken, stage });
             try testing.expectEqualStrings(text, run.failure.message);
             var expected: std.ArrayList(u8) = .empty;
             try expected.print(arena.allocator(), "{s}/\n{s}/d/\n", .{ stage, stage });
@@ -2289,16 +2289,16 @@ test "an old GNU sparse member extracts its holes as zeros and stays inside the 
     defer gpa.free(tar);
     const header = tar[0..512];
     header[257..265].* = "ustar  \x00".*;
-    _ = try std.fmt.bufPrint(header[386..410], "{o:0>11}\x00{o:0>11}\x00", .{ 1024, 512 });
-    _ = try std.fmt.bufPrint(header[483..495], "{o:0>11}\x00", .{4096});
+    _ = try std.mem.print(header[386..410], "{o:0>11}\x00{o:0>11}\x00", .{ 1024, 512 });
+    _ = try std.mem.print(header[483..495], "{o:0>11}\x00", .{4096});
     @memset(header[148..156], ' ');
     var sum: u32 = 0;
     for (header) |byte| sum += byte;
-    _ = try std.fmt.bufPrint(header[148..156], "{o:0>7}\x00", .{sum});
+    _ = try std.mem.print(header[148..156], "{o:0>7}\x00", .{sum});
 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dest = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/out", .{tmp.sub_path});
+    const dest = try gpa.print(".zig-cache/tmp/{s}/out", .{tmp.sub_path});
     defer gpa.free(dest);
     const holes = 4096 - 512;
     const refused = try testExtract(tar, dest, .{ .source = undefined, .format = .tar, .dest = undefined, .limits = .{ .total_output = tar.len + holes - 1 } });

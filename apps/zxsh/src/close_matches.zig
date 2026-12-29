@@ -7,7 +7,7 @@ const Allocator = std.mem.Allocator;
 /// `difflib` ignores the frequent characters of a word at least this long.
 const autojunk_min_scalars = 200;
 
-const Scored = struct {
+pub const Scored = struct {
     score: f64,
     text: []const u8,
 
