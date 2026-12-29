@@ -1,4 +1,4 @@
-name: BPOZ-331 native helper bootstrap proof
+name: BPOZ-331 native helper bootstrap corrected verifier
 on:
   push:
     branches: [wip/bpoz-331-sharded-primary]
@@ -115,6 +115,7 @@ jobs:
           printf '%s  %s\n' "$CACHE_SHA" "$cache" | sha256sum -c -
           env -u GH_TOKEN python3 in/bootstrap.py live in "$cache" "$IMAGE_ID" "$ARCH" | tee out/cache-replay.json
       - name: Observe exact musl capability and preserve legacy serialized fields
+        if: always()
         run: |
           cd .work/bootstrap
           tag="bpoz-linux-qualification:$ARCH"
