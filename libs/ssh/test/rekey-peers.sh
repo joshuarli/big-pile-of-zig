@@ -51,6 +51,11 @@ trap 'finish "" INT' INT
 trap 'finish "" TERM' TERM
 trap 'finish "" HUP' HUP
 
+xsh="${XSH:-xsh}"
+if ! command -v "$xsh" >/dev/null 2>&1; then
+    note "UNAVAILABLE XSH is not on PATH; set XSH to the Fleet runtime"
+    exit 1
+fi
 if ! command -v docker >/dev/null 2>&1; then
     note "UNAVAILABLE docker is not on PATH"
     exit 1
@@ -125,8 +130,7 @@ CONFIG
 
 note "generating pinned Dropbear host keys"
 for key in dropbear_host_ed25519 dropbear_rekey_host_ed25519; do
-    if ! timeout 120 docker run --rm --entrypoint dropbearkey -v "$keys:/keys" \
-        "$dropbear_image" -t ed25519 -f "/keys/$key" \
+    if ! "$xsh" "$peers_dir/keygen-dropbear.xsh" -- "$dropbear_image" "$keys" "$key" \
         > "$logs/$key-keygen.log" 2>&1; then
         cat "$logs/$key-keygen.log" >&2
         note "FAIL generating $key"
@@ -150,8 +154,7 @@ if ! timeout 120 docker run -d --rm --name "$dropbear_container" -p 127.0.0.1::2
     exit 1
 fi
 if ! timeout 120 docker run -d --rm --name "$dropbear_rekey_container" -p 127.0.0.1::22 \
-    --entrypoint /usr/sbin/dropbear -v "$keys:/keys:ro" "$dropbear_rekey_image" \
-    -F -E -m -p 22 -r /keys/dropbear_rekey_host_ed25519 -D /keys \
+    -v "$keys:/keys:ro" "$dropbear_rekey_image" dropbear_rekey_host_ed25519 \
     > "$logs/dropbear-rekey-start.log" 2>&1; then
     cat "$logs/dropbear-rekey-start.log" >&2
     note "FAIL starting short-rekey Dropbear peer"

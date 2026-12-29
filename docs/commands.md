@@ -872,7 +872,9 @@ late executor run. `--build-file libs/trust/build.zig test-sanitizer` reruns
 those macOS and job tests with ThreadSanitizer; on a host without that
 sanitizer the step reports a compile error rather than skipping.
 
-`./scripts/verify-ssh-peers.sh` is the SSH interoperability lane. It builds two
+`./scripts/verify-ssh-peers.sh` is the SSH interoperability lane.
+Set `XSH` to the pinned Fleet runtime when it is not on PATH; both peer
+drivers use it to generate and check the disposable Dropbear host key. It builds two
 Docker images from pinned sources — OpenSSH 10.2p1 with LibreSSL 4.2.3 and
 Alpine 3.23 with `dropbear=2025.88-r1` — mounts generated Ed25519 fixtures, starts one server
 of each kind on a loopback port, and drives the exported `ssh` module over real
