@@ -23,7 +23,7 @@ const Entry = struct { tag: i64, value: u64 };
 
 const Reader = struct {
     data: []const u8,
-    endian: std.builtin.Endian,
+    endian: std.lang.Endian,
     message: []const u8 = "truncated ELF data",
 
     fn range(self: *Reader, offset: u64, size: u64) error{Malformed}![]const u8 {
@@ -42,7 +42,7 @@ const Reader = struct {
     fn string(self: *Reader, bytes: []const u8, offset: u64) error{Malformed}![]const u8 {
         const at = std.math.cast(usize, offset) orelse { self.message = "string table offset overflow"; return error.Malformed; };
         if (at >= bytes.len) { self.message = "string table offset is out of range"; return error.Malformed; }
-        const end = if (std.mem.indexOfScalar(u8, bytes[at..], 0)) |n| at + n else bytes.len;
+        const end = if (std.mem.findScalar(u8, bytes[at..], 0)) |n| at + n else bytes.len;
         const text = bytes[at..end];
         if (!std.unicode.utf8ValidateSlice(text)) { self.message = "ELF string is not valid UTF-8"; return error.Malformed; }
         return text;
@@ -83,7 +83,7 @@ fn readInfo(arena: Allocator, r: *Reader) (Allocator.Error || error{Malformed})!
         .machine = switch (machine) { 3 => "i386", 8 => "mips", 20 => "powerpc", 21 => "powerpc64", 40 => "arm", 50 => "ia64", 62 => "x86_64", 183 => "aarch64", 243 => "riscv", else => "unknown" },
         .os_abi = switch (data[7]) { 0 => "sysv", 1 => "hpux", 2 => "netbsd", 3 => "linux", 6 => "solaris", 7 => "aix", 8 => "irix", 9 => "freebsd", 12 => "openbsd", 64 => "arm-eabi", 97 => "arm", else => "unknown" },
     };
-    if (header_flags != 0) try info.flags.append(arena, try std.fmt.allocPrint(arena, "e_flags=0x{x}", .{header_flags}));
+    if (header_flags != 0) try info.flags.append(arena, try arena.print("e_flags=0x{x}", .{header_flags}));
     var programs: std.ArrayList(Program) = .empty;
     if (phoff != 0 and ph_count != 0) {
         if (ph_size < (if (wide) @as(u16, 56) else 32)) { r.message = "program header entry is too small"; return error.Malformed; }
@@ -170,7 +170,7 @@ fn appendFlags(arena: Allocator, flags: *std.ArrayList([]const u8), value: u64, 
     const base = [_]struct { u64, []const u8 }{ .{ 1, "origin" }, .{ 2, "symbolic" }, .{ 4, "textrel" }, .{ 8, "bind-now" }, .{ 16, "static-tls" } };
     const extra = [_]struct { u64, []const u8 }{ .{ 1, "now" }, .{ 2, "global" }, .{ 4, "group" }, .{ 8, "nodelete" }, .{ 16, "loadfltr" }, .{ 32, "initfirst" }, .{ 64, "noopen" }, .{ 128, "origin" }, .{ 256, "direct" }, .{ 1024, "interpose" }, .{ 2048, "nodeflib" }, .{ 4096, "nodump" }, .{ 8192, "confalt" }, .{ 16384, "endfiltee" }, .{ 32768, "dispreldne" }, .{ 65536, "disprelpnd" }, .{ 131072, "nodirect" }, .{ 262144, "ignmuldef" }, .{ 524288, "noksyms" }, .{ 1048576, "nohdr" }, .{ 2097152, "edited" }, .{ 4194304, "noreloc" }, .{ 8388608, "symintpose" }, .{ 16777216, "globalaudit" }, .{ 33554432, "singleton" } };
     const known: []const struct { u64, []const u8 } = if (extended) &extra else &base;
-    for (known) |entry| if (value & entry[0] != 0) try flags.append(arena, try std.fmt.allocPrint(arena, "{s}:{s}", .{ if (extended) "flags_1" else "flags", entry[1] }));
+    for (known) |entry| if (value & entry[0] != 0) try flags.append(arena, try arena.print("{s}:{s}", .{ if (extended) "flags_1" else "flags", entry[1] }));
 }
 
 pub fn inspect(arena: Allocator, bytes: []const u8) Allocator.Error!Outcome {

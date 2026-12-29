@@ -186,7 +186,7 @@ fn finalName(path: []const u8) ?[]const u8 {
     while (true) {
         while (end > 0 and path[end - 1] == '/') end -= 1;
         if (end == 0) return null;
-        const start = if (std.mem.lastIndexOfScalar(u8, path[0..end], '/')) |slash| slash + 1 else 0;
+        const start = if (std.mem.findScalarLast(u8, path[0..end], '/')) |slash| slash + 1 else 0;
         const leaf = path[start..end];
         if (std.mem.eql(u8, leaf, "..")) return null;
         if (!std.mem.eql(u8, leaf, ".")) return leaf;
@@ -198,7 +198,7 @@ fn finalName(path: []const u8) ?[]const u8 {
 fn parentOf(path: []const u8) []const u8 {
     var end = path.len;
     while (end > 0 and path[end - 1] == '/') end -= 1;
-    const slash = std.mem.lastIndexOfScalar(u8, path[0..end], '/') orelse return ".";
+    const slash = std.mem.findScalarLast(u8, path[0..end], '/') orelse return ".";
     if (slash == 0) return "/";
     return path[0..slash];
 }
@@ -211,7 +211,7 @@ pub fn compressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []cons
     const wanted = level orelse 6;
     const range = codec.levelRange();
     if (wanted < range[0] or wanted > range[1]) {
-        const message = try std.fmt.allocPrint(gpa, "{s} level must be between {d} and {d}", .{ @tagName(codec), range[0], range[1] });
+        const message = try gpa.print("{s} level must be between {d} and {d}", .{ @tagName(codec), range[0], range[1] });
         return .{ .failed = .{ .kind = .Options, .message = message, .owned = true } };
     }
     const input = switch (try readSource(gpa, source, canceled)) {
@@ -451,7 +451,7 @@ const Pending = struct {
         const dir = std.Io.Dir.cwd().openDir(io, parentOf(dest), .{}) catch |err| return .{ .failed = .{ .kind = .Open, .os = err } };
         var pending: Pending = .{ .dir = dir, .file = undefined, .leaf = leaf, .temp_buffer = undefined, .temp_len = 0 };
         for (0..16) |_| {
-            const name = std.fmt.bufPrint(&pending.temp_buffer, ".xsh-archive-out-{d}-{d}", .{ std.c.getpid(), temp_counter.fetchAdd(1, .monotonic) }) catch unreachable;
+            const name = std.mem.print(&pending.temp_buffer, ".xsh-archive-out-{d}-{d}", .{ std.c.getpid(), temp_counter.fetchAdd(1, .monotonic) }) catch unreachable;
             pending.temp_len = name.len;
             pending.file = dir.createFile(io, name, .{ .exclusive = true, .truncate = true }) catch |err| switch (err) {
                 error.PathAlreadyExists => continue,
@@ -562,7 +562,7 @@ pub const Encoder = struct {
         const wanted = level orelse 6;
         const range = codec.levelRange();
         if (wanted >= range[0] and wanted <= range[1]) return null;
-        const message = try std.fmt.allocPrint(gpa, "{s} level must be between {d} and {d}", .{ @tagName(codec), range[0], range[1] });
+        const message = try gpa.print("{s} level must be between {d} and {d}", .{ @tagName(codec), range[0], range[1] });
         return message;
     }
 
@@ -748,7 +748,7 @@ fn decodeFailure(kind: ErrorKind, message: []const u8) Failure {
 }
 
 fn limitFailure(gpa: Allocator, limit: u64) error{OutOfMemory}!Failure {
-    return .{ .kind = .Limit, .message = try std.fmt.allocPrint(gpa, "decoded output exceeds {d} bytes", .{limit}), .owned = true };
+    return .{ .kind = .Limit, .message = try gpa.print("decoded output exceeds {d} bytes", .{limit}), .owned = true };
 }
 
 pub const StreamDecoder = struct {
@@ -1019,9 +1019,9 @@ test "archive decompress bounds working memory and discards unpublished output" 
 
     const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
     defer gpa.free(base);
-    const source = try std.fs.path.join(gpa, &.{ base, "source.gz" });
+    const source = try std.Io.Dir.path.join(gpa, &.{ base, "source.gz" });
     defer gpa.free(source);
-    const dest = try std.fs.path.join(gpa, &.{ base, "decoded" });
+    const dest = try std.Io.Dir.path.join(gpa, &.{ base, "decoded" });
     defer gpa.free(dest);
 
     const size = 8 * 1024 * 1024;

@@ -58,7 +58,7 @@ pub fn userByUid(arena: std.mem.Allocator, uid: u32) error{OutOfMemory}!Lookup(U
 }
 
 pub fn userByName(arena: std.mem.Allocator, name: []const u8) error{OutOfMemory}!Lookup(User) {
-    if (std.mem.indexOfScalar(u8, name, 0) != null) return .{ .failure = .{ .kind = "user-name", .message = "user name cannot contain NUL" } };
+    if (std.mem.findScalar(u8, name, 0) != null) return .{ .failure = .{ .kind = "user-name", .message = "user name cannot contain NUL" } };
     const name_z = try arena.dupeSentinel(u8, name, 0);
     var entry: std.c.passwd = undefined;
     var found: ?*std.c.passwd = null;
@@ -85,7 +85,7 @@ pub fn groupByGid(arena: std.mem.Allocator, gid: u32) error{OutOfMemory}!Lookup(
 }
 
 pub fn groupByName(arena: std.mem.Allocator, name: []const u8) error{OutOfMemory}!Lookup(Group) {
-    if (std.mem.indexOfScalar(u8, name, 0) != null) return .{ .failure = .{ .kind = "group-name", .message = "group name cannot contain NUL" } };
+    if (std.mem.findScalar(u8, name, 0) != null) return .{ .failure = .{ .kind = "group-name", .message = "group name cannot contain NUL" } };
     const name_z = try arena.dupeSentinel(u8, name, 0);
     var entry: std.c.group = undefined;
     var found: ?*std.c.group = null;
@@ -142,7 +142,7 @@ pub fn memberships(arena: std.mem.Allocator, name: []const u8, primary_gid: ?i64
 }
 
 pub fn supplementaryFor(arena: std.mem.Allocator, name: []const u8, primary: u32) error{OutOfMemory}!Lookup([]const u32) {
-    if (std.mem.indexOfScalar(u8, name, 0) != null) return .{ .failure = .{ .kind = "user-name", .message = "user name cannot contain NUL" } };
+    if (std.mem.findScalar(u8, name, 0) != null) return .{ .failure = .{ .kind = "user-name", .message = "user name cannot contain NUL" } };
     const name_z = try arena.dupeSentinel(u8, name, 0);
     var groups = try arena.alloc(std.c.gid_t, 16);
     while (true) {
@@ -213,11 +213,11 @@ fn groupName(arena: std.mem.Allocator, gid: u32) error{OutOfMemory}!Lookup([]con
                 buffer = try arena.realloc(buffer, buffer.len *| 2);
                 continue;
             },
-            .NOENT => return .{ .found = try std.fmt.allocPrint(arena, "{d}", .{gid}) },
+            .NOENT => return .{ .found = try arena.print("{d}", .{gid}) },
             .SUCCESS => {},
             else => return .{ .failure = .{ .kind = "unix-id", .code = code } },
         }
-        const record = found orelse return .{ .found = try std.fmt.allocPrint(arena, "{d}", .{gid}) };
+        const record = found orelse return .{ .found = try arena.print("{d}", .{gid}) };
         return .{ .found = try text(arena, record.name) };
     }
 }
