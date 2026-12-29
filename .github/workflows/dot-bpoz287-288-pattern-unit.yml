@@ -1,0 +1,296 @@
+name: BPOZ-287/288 structural pattern diagnostics
+
+# This exact driver is inert until the coordinator creates the reviewed ref.
+# This is one native in-process test executable, not a shipping product graph.
+on:
+  push:
+    branches: [dot/run-bpoz287-288-pattern-diagnostic-unit]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  unit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      SOURCE_REVISION: 4fa3756a1c0f07a1f6255a6cf186cb86ee0e06d4
+      SOURCE_TREE: 883aa6bd85870b7d5c46d43780efa134ceac2c42
+      CANDIDATE_REVISION: 11112067367fe3aa23583dceb9c13282f40b0376
+      ARCHIVE_SHA256: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+      COMPILER_SHA256: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+      RECEIPT: ${{ github.workspace }}/bpoz287-288-pattern-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Initialize exact receipt and frozen selection
+        run: |
+          mkdir -p "$RECEIPT"
+          printf '%s\n' "$SOURCE_REVISION" > "$RECEIPT/source.expected"
+          printf '%s\n' "$SOURCE_TREE" > "$RECEIPT/tree.expected"
+          printf '%s\n' "$CANDIDATE_REVISION" > "$RECEIPT/candidate.expected"
+          printf '%s\n' 'not-run' > "$RECEIPT/build.status"
+          printf '%s\n' 'not-admitted' > "$RECEIPT/unit.status"
+          printf '%s\n' 'not-run' > "$RECEIPT/direct.status"
+          cat > "$RECEIPT/filters.expected" <<'FILTERS'
+          structural final arms and record rest obey complete match and capture contracts
+          FILTERS
+          cat > "$RECEIPT/named.expected" <<'NAMED'
+          apps/zxsh/src/tests.zig:33993:test "structural final arms and record rest obey complete match and capture contracts" {
+          NAMED
+          cat > "$RECEIPT/anonymous.expected" <<'ANON'
+          apps/zxsh/src/tests.zig:2321:test {
+          apps/zxsh/src/zxsh.zig:19:test {
+          ANON
+          cat > "$RECEIPT/source.expected.sha256" <<'SOURCE_HASHES'
+          abfe081deb6c3c29e3e558e2fbf76426c39282cf9f55e76113f47b4797a28044  zig
+          e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454  toolchain/SHA256SUMS
+          145594d88608bf6c9943228c9de5fb916beafe898f56bd2744397e143fffcb80  apps/zxsh/build.zig
+          c770077b72281b50e8a618cb50f31548dc77dabc0505c8c33b29e3cdf86acd79  apps/zxsh/src/ast.zig
+          6efc9bd196d64fa67c920c34d12e3e4aecd2c72c7028d363540cc06ef506ba2a  apps/zxsh/src/check.zig
+          c3bcb53ff84568c7404a73b39a4fd67e4e3dbd52a344b0902ba2031628774cd2  apps/zxsh/src/eval.zig
+          fa73172d03d5b5f987e0783ca31b6391239557ea83d847240c8356e4585ba5ce  apps/zxsh/src/ir.zig
+          c3d91550529e2eb6467a0f359f7e43d02bf878e1a96529835f26d8f26275403a  apps/zxsh/src/lower.zig
+          4470f629c1d1d2ad9c8d689f95e3438a923d99cfa3dcf47e8046df785d36061c  apps/zxsh/src/parser.zig
+          68dd35cc590c01bb572ad22178e29a83d379ee77fce610293b30cc77a6d93417  apps/zxsh/src/tests.zig
+          1b10b2710824e6890d249f1393216ee85312ce1a33a5da5e1680f2099499dccf  apps/zxsh/src/types.zig
+          eab97d324e59e25c6c5409250e02568d9980c290c6588573920ad2709ed0837e  apps/zxsh/src/verify.zig
+          49277ee5ff5f9b9ff12631d3e2f142dfc068a432e1a6847678c903c4b2ab0622  apps/zxsh/src/xsht_grep_match.zig
+          3766b4370801799da63976d70280acfabd8de8f38d4f55175d6e61e66797fc60  apps/zxsh/src/zxsh.zig
+          SOURCE_HASHES
+          test "$(wc -l < "$RECEIPT/filters.expected")" -eq 1
+          test "$(LC_ALL=C sort -u "$RECEIPT/filters.expected" | wc -l)" -eq 1
+          test "$(wc -l < "$RECEIPT/named.expected")" -eq 1
+          test "$(wc -l < "$RECEIPT/anonymous.expected")" -eq 2
+          printf '%s\n' '1 named + 2 anonymous = 3 expected; pinned Zig 0.17.1' > "$RECEIPT/count.expected"
+          printf '%s\n' 'not-localized' > "$RECEIPT/diagnostic.status"
+          cat > "$RECEIPT/rows.expected" <<'ROWS'
+          1 f010c48cb4b54b904b8c580433ad3ce732093b5c20bd503aeaea718221963074 last-exhaustive-alternative 0 none
+          2 a5e8796ac4dd6a5bfd7276977f198fec059105f3174d29b8de70cd46e9105e20 last-exhaustive-moved-tail 0 none
+          3 655471066bcc55bb1173f448e4a883b2a1dff29d5e3e96b7bd6e92de2d066dc7 last-exhaustive-length 0 none
+          4 7660c15ad43bbac7e7a71f9d932e057505b28fa5c8fd00d4de84d88624dbec9a last-incomplete-literal 2 check.non-exhaustive-match
+          5 287210ee02d9716bedae6ddadea270359d1f731f4b596f4c0cf14d76e5b6dc04 last-incomplete-guard 2 check.non-exhaustive-match
+          6 f34ca349c6a368a7e93c3f9fc12be588647e9013a3513ddf96aa806214ae8df2 last-dynamic-not-exhaustive 2 check.match-value-exhaustive
+          7 f1666f8cf3115cfcb06f7d49460d5f7042d5c645517ad70c2e350ff7650b00ff last-dynamic-else 0 none
+          8 9f8f5970ebe4923b4a194692896a60197bf196095b56ef7dff2623fd4b7011d8 last-dynamic-miss-statement 3 none
+          9 45ba4a04d6f633656bf64c67f4533f7d5bda4cd280674a76bd11b4b595d6e127 duplicate-alt-capture 2 check.pattern-binding
+          10 69742eb3eaf887ac286e0d58a948369a12b3b385cf1dab5bef937bbf3f1c85b9 duplicate-alt-later 2 check.pattern-binding
+          11 72e93f47e995358043effe397ac5be176dd22dc885ccdc5008f2d1e343d2ebab duplicate-root-alias 2 check.pattern-binding
+          12 18f38a802237c8b5c26f57d7afa20426da0990b560a9ffd039facc8017132e26 duplicate-record-alias 2 check.pattern-binding
+          13 55ebbab5f272278dbf7198b47ad7457610adf397bc5a3ffd02bf498ed0aed98b record-no-rest 0 none
+          14 6dddee05dc4efd50ceca16a3cb81f98afe535b525df654135d3fdea0f546a2c4 record-rest 0 none
+          15 075c922eadda34beab653a1cac7510a31eff3d8acc401817f71672863ccfa61d record-empty 0 none
+          16 c23c127eec91176aef563e35fd9a6c54127bf46129893bcf2fc74662b0f6f460 record-unknown 2 check.pattern-field
+          17 f575f57bc08505fce52b4004a8f5b1ca0b7d8933abbec18080c845c4852335aa record-duplicate 2 check.pattern-field
+          18 c8bba982189179222e7088691a69341eff4c35a4dbdb2f61819a14c9e38cdf1b record-rest-middle 0 none
+          19 4a965ae9a8306dd1eb4463bdf6f7c738a52476b0789fb6a42b3b4ca061d64574 record-rest-duplicate 0 none
+          20 1565c54fe7ec89a3283cf03ce2c7742bbbd6cc882c7036761cd8ffff6d9b685b record-rest-named 2 parse.expected-token
+          21 597e8986df702f47d54fc0d806ea2db2156cc42f37c8582e90dcbe25f5891b88 record-rest-only-tail-comma 0 none
+          22 a8152c4b944d6d850d9a5528ac85f47a4051bc382a9dc646ed23a6b71cd21475 outer-alias-shadow 0 none
+          23 cfb4678e8f7770bd489e40da8be89ee69c84c896eb6431b5c287ce031bafa104 typed-alt-mismatch 2 check.pattern-alternative-binding
+          24 b2abe9f750e44da6a2de4ac0eccbcd1fb40a90386d499f1bd62d2d65b38290f2 dynamic-wrong-shapes 0 none
+          25 bca7d519d9592af7075988eb676a0d1ec61f5fc20d9e520706c5088b292a791d dynamic-verifier-control 0 none
+          26 6e0ff8cf41d160eb7f38c59f31335d44037d9f3f492d34c905387f16f0369d04 duplicate-typed-binding 2 check.pattern-binding
+          27 dfcac7a94ff6c5ae2ff058b0e11ef50a18be08e49d4006009d2448bb843953a6 duplicate-tail-binding 2 check.pattern-binding
+          ROWS
+          test "$(wc -l < "$RECEIPT/rows.expected")" -eq 27
+          printf '%s  %s\n' e3065c548cc3f66a41950cd2033abb2a0e6d09007d95666892bd750574f3a92f "$RECEIPT/rows.expected" | sha256sum -c -
+
+      - uses: actions/checkout@v7.0.1
+        timeout-minutes: 6
+        with:
+          ref: 4fa3756a1c0f07a1f6255a6cf186cb86ee0e06d4
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /.zig-version
+            /zig
+            /apps/zxsh/
+            /libs/
+            /vendor/
+            /build/
+            /tests/xsh-contract/
+            /toolchain/SHA256SUMS
+            /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+
+      - name: Authenticate native source, compiler, and named declarations
+        timeout-minutes: 5
+        working-directory: source
+        run: |
+          exec > >(tee "$RECEIPT/preflight.log") 2>&1
+          git rev-parse HEAD | tee "$RECEIPT/source.actual"
+          git rev-parse 'HEAD^{tree}' | tee "$RECEIPT/tree.actual"
+          git cat-file -p HEAD | sed -n 's/^parent //p' | tee "$RECEIPT/candidate.actual"
+          cmp "$RECEIPT/source.expected" "$RECEIPT/source.actual"
+          cmp "$RECEIPT/tree.expected" "$RECEIPT/tree.actual"
+          cmp "$RECEIPT/candidate.expected" "$RECEIPT/candidate.actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          uname -srm | tee "$RECEIPT/host.txt"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          sha256sum -c "$RECEIPT/source.expected.sha256"
+          while IFS= read -r row; do sha256sum "${row#*  }"; done < "$RECEIPT/source.expected.sha256" > "$RECEIPT/source.sha256"
+          cmp "$RECEIPT/source.expected.sha256" "$RECEIPT/source.sha256"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c -
+          ./zig version | tee "$RECEIPT/zig.version"
+          test "$(cat "$RECEIPT/zig.version")" = 0.17.1
+          compiler="$PWD/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+          printf '%s  %s\n' "$COMPILER_SHA256" "$compiler" | sha256sum -c -
+          sha256sum "$compiler" > "$RECEIPT/compiler.sha256"
+          # All declarations actually visible in the app and its checked-out dependencies.
+          git grep -n -E '^[[:space:]]*test[[:space:]]+"' -- apps/zxsh/src libs vendor > "$RUNNER_TEMP/bpoz-pattern-names.txt"
+          : > "$RECEIPT/named.actual"
+          while IFS= read -r filter; do
+            grep -F -- "$filter" "$RUNNER_TEMP/bpoz-pattern-names.txt" > "$RUNNER_TEMP/bpoz-pattern-filter.txt"
+            test "$(wc -l < "$RUNNER_TEMP/bpoz-pattern-filter.txt")" -eq 1
+            cat "$RUNNER_TEMP/bpoz-pattern-filter.txt" >> "$RECEIPT/named.actual"
+          done < "$RECEIPT/filters.expected"
+          cmp "$RECEIPT/named.expected" "$RECEIPT/named.actual"
+          git grep -n -E '^[[:space:]]*test[[:space:]]*\{' -- apps/zxsh/src > "$RECEIPT/anonymous.actual"
+          cmp "$RECEIPT/anonymous.expected" "$RECEIPT/anonymous.actual"
+          grep -F 'const zxsh = @import("zxsh.zig");' apps/zxsh/src/tests.zig
+          grep -F '_ = @import("xsht_grep_match.zig");' apps/zxsh/src/tests.zig
+          grep -F 'else return error.NoMatchingZxshTests;' apps/zxsh/src/tests.zig
+          grep -F '_ = prepared_cache;' apps/zxsh/src/zxsh.zig
+          printf '%s\n' 'authenticated' > "$RECEIPT/preflight.status"
+
+      - name: Run only selected in-process native units
+        timeout-minutes: 25
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/bpoz-pattern-diagnostic-zig-global"
+          export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/bpoz-pattern-diagnostic-zig-local"
+          args=(../../zig build test-pattern-diagnostic-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false "-Dsource-revision=$CANDIDATE_REVISION" -j1 --summary all --color off --verbose)
+          printf '%q ' "${args[@]}" > "$RECEIPT/argv.txt"
+          printf '\n' >> "$RECEIPT/argv.txt"
+          set +e
+          timeout --signal=TERM --kill-after=30s 20m "${args[@]}" 2>&1 | tee "$RECEIPT/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/build.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/tee.status"
+          test "${statuses[1]}" -eq 0
+          # The original test may genuinely fail. Only replay a compiled,
+          # actually invoked native unit binary, never retry a failed build.
+          [[ "${statuses[0]}" == 0 || "${statuses[0]}" == 1 ]]
+          # Verify the actual compiler command, not mere mentions in summary logs.
+          grep -E '^info\(verbose\): .*/bin/zig test ' "$RECEIPT/build.log" > "$RECEIPT/compiler.argv"
+          test "$(wc -l < "$RECEIPT/compiler.argv")" -eq 1
+          grep -F -- ' -Mroot=src/tests.zig ' "$RECEIPT/compiler.argv"
+          grep -F -- '/source/.work/toolchain/linux-x86_64-'"$ARCHIVE_SHA256"'/bin/zig test -Osafe -target x86_64-linux-musl ' "$RECEIPT/compiler.argv"
+          test "$(grep -o -- '--test-filter' "$RECEIPT/compiler.argv" | wc -l)" -eq 1
+          grep -oE -- '--test-filter "[^"]+"' "$RECEIPT/compiler.argv" | sed -E 's/^--test-filter "(.*)"$/\1/' > "$RECEIPT/filters.actual"
+          cmp "$RECEIPT/filters.expected" "$RECEIPT/filters.actual"
+          if grep -Eq -- ' -Mtest_paths=| --dep test_paths( |$)' "$RECEIPT/compiler.argv"; then
+            echo 'Refusing test_paths dependency' >&2
+            exit 1
+          fi
+          if grep -Eq 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|^info\(verbose\): .*/bin/zig build-exe .*--name (zxsh|zxsht|xsh-test-helper)( |$)' "$RECEIPT/build.log"; then
+            echo 'Refusing shipping product prerequisite in unit-only proof' >&2
+            exit 1
+          fi
+          grep -E '^info\(verbose\): .*/test --cache-dir=.* --seed=0x[0-9a-f]+ --listen=-$' "$RECEIPT/build.log" > "$RECEIPT/native.argv"
+          test "$(wc -l < "$RECEIPT/native.argv")" -eq 1
+          grep -E 'compile test safe x86_64-linux-musl success( |$)' "$RECEIPT/build.log" > "$RECEIPT/compile-success.actual"
+          test "$(wc -l < "$RECEIPT/compile-success.actual")" -eq 1
+          if test "${statuses[0]}" -eq 0; then
+            grep -F 'test-pattern-diagnostic-unit success' "$RECEIPT/build.log"
+            grep -E '^Build Summary: ([0-9]+)/\1 steps succeeded; 3/3 tests passed$' "$RECEIPT/build.log" > "$RECEIPT/summary.actual"
+            grep -F 'run test 3 pass (3 total)' "$RECEIPT/build.log" > "$RECEIPT/native.count.actual"
+          else
+            grep -E '^Build Summary: [0-9]+/[0-9]+ steps succeeded \(1 failed\); 2/3 tests passed \(1 failed\)$' "$RECEIPT/build.log" > "$RECEIPT/summary.actual"
+            grep -F 'run test 2 pass, 1 fail (3 total)' "$RECEIPT/build.log" > "$RECEIPT/native.count.actual"
+            grep -F "error: 'tests.test.structural final arms and record rest obey complete match and capture contracts' failed" "$RECEIPT/build.log"
+            test "$(grep -Fxc "failed command: $(sed 's/^info(verbose): //' "$RECEIPT/native.argv")" "$RECEIPT/build.log")" -eq 1
+          fi
+          test "$(wc -l < "$RECEIPT/summary.actual")" -eq 1
+          test "$(LC_ALL=C sort -u "$RECEIPT/native.count.actual" | wc -l)" -eq 1
+          # Authenticate the real generated build options consumed by that compiler.
+          grep -oE -- ' -Mzxsh_options=[^ ]+' "$RECEIPT/compiler.argv" | sed 's/^ -Mzxsh_options=//' > "$RECEIPT/build-options.path"
+          test "$(wc -l < "$RECEIPT/build-options.path")" -eq 1
+          build_options="$(cat "$RECEIPT/build-options.path")"
+          test -f "$build_options"
+          test ! -L "$build_options"
+          [[ "$(realpath -e "$build_options")" == "$ZIG_LOCAL_CACHE_DIR/"* ]]
+          cp "$build_options" "$RECEIPT/build-options.zig"
+          sha256sum "$build_options" > "$RECEIPT/build-options.sha256"
+          grep -Fx 'pub const native_tests: bool = false;' "$RECEIPT/build-options.zig"
+          grep -F 'pub const source_revision:' "$RECEIPT/build-options.zig" | grep -F "\"$CANDIDATE_REVISION\";"
+          printf '%s\n' 'one authenticated native executable; diagnostic replay pending' > "$RECEIPT/build-admission.status"
+          # Replay that exact emitted test executable, not another compile or a
+          # different test selection. Strip only the build runner protocol flag.
+          native_line="$(cat "$RECEIPT/native.argv")"
+          read -r -a native_args <<< "${native_line#info(verbose): }"
+          test "${#native_args[@]}" -eq 4
+          test "${native_args[3]}" = '--listen=-'
+          binary="${native_args[0]}"
+          [[ "${native_args[1]}" == --cache-dir="$ZIG_LOCAL_CACHE_DIR/"* ]]
+          [[ "${native_args[2]}" =~ ^--seed=0x[0-9a-f]+$ ]]
+          test -f "$binary"
+          test -x "$binary"
+          test ! -L "$binary"
+          [[ "$binary" == "$ZIG_LOCAL_CACHE_DIR/"*/o/*/test ]]
+          test "$(realpath -e "$binary")" = "$binary"
+          sha256sum "$binary" > "$RECEIPT/unit-binary.sha256"
+          direct=("${native_args[@]:0:3}")
+          printf '%q ' "${direct[@]}" > "$RECEIPT/direct-command"
+          printf '\n' >> "$RECEIPT/direct-command"
+          set +e
+          timeout --signal=TERM --kill-after=15s 3m "${direct[@]}" 2>&1 | tee "$RECEIPT/direct.log"
+          direct_status=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${direct_status[0]}" > "$RECEIPT/direct.status"
+          printf '%s\n' "${direct_status[1]}" > "$RECEIPT/direct-tee.status"
+          test "${direct_status[1]}" -eq 0
+          [[ "${direct_status[0]}" == 0 || "${direct_status[0]}" == 1 ]]
+          sha256sum -c "$RECEIPT/unit-binary.sha256"
+          # Observe actual three direct test headers despite intervening raw
+          # diagnostic/runtime log lines from the one instrumented test.
+          grep -E '^[1-3]/3 (tests\.test_0|zxsh\.test_0|tests\.test\.structural final arms and record rest obey complete match and capture contracts)\.\.\.' "$RECEIPT/direct.log" > "$RECEIPT/direct-headers.actual"
+          test "$(wc -l < "$RECEIPT/direct-headers.actual")" -eq 3
+          sed -E 's@^([1-3])/3 .*@\1@' "$RECEIPT/direct-headers.actual" > "$RECEIPT/direct-ordinals.actual"
+          seq 1 3 > "$RECEIPT/direct-ordinals.expected"
+          cmp "$RECEIPT/direct-ordinals.expected" "$RECEIPT/direct-ordinals.actual"
+          test "$(grep -Ec '^[1-3]/3 tests\.test_0\.\.\.OK$' "$RECEIPT/direct-headers.actual")" -eq 1
+          test "$(grep -Ec '^[1-3]/3 zxsh\.test_0\.\.\.OK$' "$RECEIPT/direct-headers.actual")" -eq 1
+          test "$(grep -Fc 'tests.test.structural final arms and record rest obey complete match and capture contracts...' "$RECEIPT/direct-headers.actual")" -eq 1
+          # Every original fixture must actually enter and produce a result.
+          # Authenticate the exact ordered per-row source hash and original
+          # expected status/code, not mere total count or synthetic rows.
+          awk '{print "BPOZ_PATTERN_BEGIN",$1,$2,"expected-status="$4,"expected-diagnostic="$5}' "$RECEIPT/rows.expected" > "$RECEIPT/row-begins.expected"
+          grep -E '^BPOZ_PATTERN_BEGIN [0-9]+ [0-9a-f]{64} expected-status=[0-9]+ expected-diagnostic=[^ ]+$' "$RECEIPT/direct.log" > "$RECEIPT/row-begins.actual"
+          cmp "$RECEIPT/row-begins.expected" "$RECEIPT/row-begins.actual"
+          grep -E '^BPOZ_PATTERN_RESULT [0-9]+ (PASS|FAIL [A-Za-z0-9_]+)$' "$RECEIPT/direct.log" > "$RECEIPT/row-results.actual"
+          test "$(wc -l < "$RECEIPT/row-results.actual")" -eq 27
+          awk '{print $2}' "$RECEIPT/row-results.actual" > "$RECEIPT/row-ordinals.actual"
+          seq 1 27 > "$RECEIPT/row-ordinals.expected"
+          cmp "$RECEIPT/row-ordinals.expected" "$RECEIPT/row-ordinals.actual"
+          passed="$(awk '$3=="PASS" {n++} END {print n+0}' "$RECEIPT/row-results.actual")"
+          failed="$(awk '$3=="FAIL" {n++} END {print n+0}' "$RECEIPT/row-results.actual")"
+          test "$((passed+failed))" -eq 27
+          test "$(grep -Fxc "BPOZ_PATTERN_SUMMARY $passed/27 fail=$failed" "$RECEIPT/direct.log")" -eq 1
+          awk '$3=="FAIL"' "$RECEIPT/row-results.actual" > "$RECEIPT/row-failures.actual"
+          printf '%s\n' "$passed/27 pass, $failed fail; exact diagnostic replay" > "$RECEIPT/diagnostic.status"
+          if test "$failed" -ne 0; then
+            test "${statuses[0]}" -eq 1
+            test "${direct_status[0]}" -eq 1
+            # Localized semantic failure is still red, not unit qualification.
+            exit 1
+          fi
+          test "${statuses[0]}" -eq 0
+          test "${direct_status[0]}" -eq 0
+          test "$(grep -Fxc 'All 3 tests passed.' "$RECEIPT/direct.log")" -eq 1
+          printf '%s\n' 'instrumented diagnostic test passed all 27 rows; not original 17-unit graph qualification' > "$RECEIPT/unit.status"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz287-288-pattern-diagnostic-native-unit
+          path: ${{ github.workspace }}/bpoz287-288-pattern-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
