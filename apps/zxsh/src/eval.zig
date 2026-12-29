@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const worker_retirement = @import("worker_retirement.zig");
 const datetime = @import("datetime");
 const json_codec = @import("json");
 const posix_regex = @import("posix-regex");
@@ -3391,9 +3392,11 @@ const ParallelWorker = struct {
     /// Where every item starts.
     cwd: []const u8 = ".",
     threaded: std.Io.Threaded = .init_single_threaded,
+    retirement: ?worker_retirement.Identity = null,
 
     fn runCounted(worker: *ParallelWorker, ended: *std.atomic.Value(usize)) void {
         worker.run();
+        worker.retirement = worker_retirement.Identity.current(worker.threaded.io());
         _ = ended.fetchAdd(1, .release);
     }
 
@@ -5666,9 +5669,14 @@ const Machine = struct {
         var started: usize = 0;
         var ended: std.atomic.Value(usize) = .init(0);
         var hook_raised: (Error || error{Failed})!bool = false;
+        var workers_retired = true;
+        const threaded_workers = workers[count - threads.len ..];
         const spawn_failure: ?std.Thread.SpawnError = blk: {
-            defer for (threads[0..started]) |thread| thread.join();
-            for (threads, workers[count - threads.len ..]) |*thread, *worker| {
+            defer {
+                for (threads[0..started]) |thread| thread.join();
+                workers_retired = worker_retirement.wait(ParallelAllocator.sync_io, threaded_workers[0..started]);
+            }
+            for (threads, threaded_workers) |*thread, *worker| {
                 thread.* = std.Thread.spawn(.{}, ParallelWorker.runCounted, .{ worker, &ended }) catch |err| {
                     stage.stop.report(0, .failure);
                     break :blk err;
@@ -5705,6 +5713,7 @@ const Machine = struct {
         // An item that ran in the script itself has looked where it failed.
         if (!single) try self.checkStageWithin(inst.span) else if (!workers[0].propagated and workers[0].failure == null) try self.checkWithin();
         try self.checkWorkerStop();
+        if (!workers_retired) return self.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = "could not retire a joined par-map worker", .span = inst.span } });
         const shared_resources = self.shares_resources;
         self.shares_resources = alone;
         defer self.shares_resources = shared_resources;
