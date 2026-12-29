@@ -1,5 +1,5 @@
-//! Load a checked applet CLI contract without evaluating the applet. This
-//! adapter is separate from command-signature config and lint integration.
+//! Load the checked CLI contract for a command-signature applet without
+//! evaluating it.
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const arguments = @import("command_applet_arguments.zig");
@@ -47,11 +47,24 @@ pub fn load(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map, p
     if (!std.unicode.utf8ValidateSlice(path)) return unsupported(arena, path, "path is not UTF-8");
     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer scratch.deinit();
-    const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch |err| return readFailure(arena, path, err);
+    // Check the opened file, not a potentially different file at its path.
+    // A FIFO must not wait for a writer before we can reject it.
+    const fd = std.c.open(try scratch.allocator().dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true });
+    if (fd < 0) return switch (std.c.errno(fd)) {
+        .NOENT => readFailure(arena, path, error.FileNotFound),
+        .ACCES, .PERM => readFailure(arena, path, error.AccessDenied),
+        else => unsupported(arena, path, "cannot open applet source"),
+    };
+    const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
+    defer file.close(io);
+    const stat = file.stat(io) catch |err| return readFailure(arena, path, err);
     if (stat.kind != .file) return unsupported(arena, path, "applet signature requires a regular source file");
-    const text = std.Io.Dir.cwd().readFileAlloc(io, path, scratch.allocator(), .limited(zxsh.max_source_bytes)) catch |err|
+    if (stat.size > zxsh.max_source_bytes) return unsupported(arena, path, "source exceeds the native checker budget");
+    var buffer: [4096]u8 = undefined;
+    var reader = file.reader(io, &buffer);
+    const source = reader.interface.allocRemaining(scratch.allocator(), .limited(zxsh.max_source_bytes)) catch |err|
         return readFailure(arena, path, err);
-    return fromSource(arena, io, env, path, text);
+    return fromSource(arena, io, env, path, source);
 }
 
 /// Build from the true checked root entry, with the verified native

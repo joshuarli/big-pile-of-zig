@@ -1283,6 +1283,7 @@ fn repairRejectedFiles(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer
         const work = state.allocator();
         var silent: std.Io.Writer.Discarding = .init(&.{});
         var discovery = try Discovery.init(work, io, &silent.writer);
+        // Validate config before writing, but check applet contracts after repair.
         _ = discovery.keyedRules(path, only) catch |failure| switch (failure) {
             error.DiscoveryFailed => continue,
             else => return failure,
@@ -1451,7 +1452,7 @@ fn findingsStatus(findings: []const zxsh.diag.Diagnostic, only: []const []const 
 
 /// `linted` holds the files that the command has linted, in `kept`, with
 /// whether that was as a module.
-fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Discovery, source: zxsh.Source, analysis: *const zxsh.Analysis, notes: []const zxsh.diag.Diagnostic, only: []const []const u8, linted: *std.StringHashMapUnmanaged(bool)) ![]zxsh.diag.Diagnostic {
+fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Discovery, env: *const std.process.Environ.Map, source: zxsh.Source, analysis: *const zxsh.Analysis, notes: []const zxsh.diag.Diagnostic, only: []const []const u8, linted: *std.StringHashMapUnmanaged(bool)) ![]zxsh.diag.Diagnostic {
     const bundle = try xsht_lint.Findings.Bundle.init(arena, source, analysis);
     const explicit_pure = for (only) |rule| {
         if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
@@ -1463,7 +1464,7 @@ fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Dis
         if (index != 0 or !linted.contains(file.absolute)) try linted.put(kept, try kept.dupe(u8, file.absolute), index != 0);
         const path = file.import_path;
         const infer_returns = (try discovery.inferPureReturns(path)) or (explicit_pure and !try discovery.annotateIncludesReturns(path));
-        var keyed = try discovery.keyedRules(path, only);
+        var keyed = try discovery.checkedKeyedRules(env, path, only);
         keyed.imported = index != 0;
         keyed.module = index != 0;
         const inside = try analysis.loaded.?.closure(arena, index);
@@ -1728,7 +1729,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                         }
                         if (r.analysis) |*rejected_analysis| {
                             const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
-                            const findings = lintBundle(work, arena, &discovery, r.source, rejected_analysis, r.diagnostics, only, &linted) catch |failure| switch (failure) {
+                            const findings = lintBundle(work, arena, &discovery, env, r.source, rejected_analysis, r.diagnostics, only, &linted) catch |failure| switch (failure) {
                                 error.DiscoveryFailed => {
                                     status = 2;
                                     break :blk .{ .lint, r.source, lint_diagnostics };
@@ -1782,7 +1783,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 }
                 if (tool == .lint) {
                     const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
-                    const findings = lintBundle(work, arena, &discovery, p.source, &analysis, p.notes, only, &linted) catch |failure| switch (failure) {
+                    const findings = lintBundle(work, arena, &discovery, env, p.source, &analysis, p.notes, only, &linted) catch |failure| switch (failure) {
                         error.DiscoveryFailed => {
                             status = 2;
                             break :blk .{ .lint, p.source, &.{} };

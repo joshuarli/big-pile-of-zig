@@ -5,8 +5,14 @@ const walk = @import("walk").xsh;
 const zxsh = @import("zxsh.zig");
 const xsht_reference = @import("xsht_reference.zig");
 const signature_policy = @import("command_signature.zig");
+const applet = @import("command_applet_contract.zig");
 
 const config_name = "xsht-config.ini";
+
+pub const CheckedCommandSignature = struct {
+    config: signature_policy.Signature,
+    shape: union(enum) { flags: signature_policy.Flags, applet: applet.Contract },
+};
 
 pub const KeyedRules = struct {
     /// The file is judged as a module of the script that is checked, and
@@ -30,7 +36,7 @@ pub const KeyedRules = struct {
     tempdir_scope: bool = false,
     line_width: usize = 120,
     test_file: bool = false,
-    command_signatures: []const signature_policy.Signature = &.{},
+    command_signatures: []const CheckedCommandSignature = &.{},
 };
 pub const Purpose = enum { scripts, formatting };
 
@@ -41,6 +47,7 @@ pub const Discovery = struct {
     cwd: []const u8,
     configs: std.StringHashMapUnmanaged(?ini.Document) = .empty,
     signature_configs: std.StringHashMapUnmanaged([]const signature_policy.Signature) = .empty,
+    applet_contracts: std.StringHashMapUnmanaged(applet.Contract) = .empty,
     graph: ?zxsh.loader.Graph = null,
 
     pub fn init(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer) !Discovery {
@@ -130,22 +137,35 @@ pub const Discovery = struct {
         _ = try self.configForAbsolute(absolute);
     }
 
-    fn commandSignatures(self: *Discovery, path: []const u8, only: []const []const u8) ![]const signature_policy.Signature {
+    fn commandSignatures(self: *Discovery, env: *const std.process.Environ.Map, path: []const u8, only: []const []const u8) ![]const CheckedCommandSignature {
         const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
         const located = (try self.configForAbsolute(absolute)) orelse return &.{};
         const signatures = self.signature_configs.get(located.dir) orelse return &.{};
+        var checked: std.ArrayList(CheckedCommandSignature) = .empty;
         for (signatures) |signature| {
             const selected = only.len == 0 or for (only) |rule| {
                 if (std.mem.eql(u8, rule, signature.code())) break true;
             } else false;
-            if (selected and signature.shape == .applet) {
-                // This flag-only tranche cannot judge a checked applet's
-                // argument-shape contract. Do not imply that it passed.
-                try self.err.print("xsht: [command-signature.{s}] applet: zxsh.unsupported: checked applet command signatures are not yet supported\n", .{signature.name});
-                return error.DiscoveryFailed;
-            }
+            if (!selected) continue;
+            const shape: @FieldType(CheckedCommandSignature, "shape") = switch (signature.shape) {
+                .flags => |flags| .{ .flags = flags },
+                .applet => |name| blk: {
+                    const source = try std.fs.path.resolve(self.arena, &.{ located.dir, name });
+                    if (self.applet_contracts.get(source)) |contract| break :blk .{ .applet = contract };
+                    switch (try applet.load(self.arena, self.io, env, source)) {
+                        .contract => |contract| {
+                            try self.applet_contracts.put(self.arena, source, contract);
+                            break :blk .{ .applet = contract };
+                        },
+                        .rejected => |reason| try self.err.print("xsht: [command-signature.{s}] applet: {s}\n", .{ signature.name, reason }),
+                        .unsupported => |reason| try self.err.print("xsht: [command-signature.{s}] applet: zxsh.unsupported: {s}\n", .{ signature.name, reason }),
+                    }
+                    return error.DiscoveryFailed;
+                },
+            };
+            try checked.append(self.arena, .{ .config = signature, .shape = shape });
         }
-        return signatures;
+        return checked.items;
     }
 
     fn display(self: Discovery, path: []const u8) []const u8 {
@@ -431,8 +451,16 @@ pub const Discovery = struct {
             (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-returns", false));
         rules.line_width = try self.lineWidth(path);
         rules.test_file = (try self.exportOptions(path)).test_file;
-        if (only.len == 0 or selected(only, "lint.command-signature") or selected(only, "lint.command-signature-advisory"))
-            rules.command_signatures = try self.commandSignatures(path, only);
+
+        return rules;
+    }
+
+    /// Load selected applet contracts only after the spelling repair's
+    /// structural configuration preflight. The repair must be able to
+    /// make the configured applet itself check cleanly.
+    pub fn checkedKeyedRules(self: *Discovery, env: *const std.process.Environ.Map, path: []const u8, only: []const []const u8) !KeyedRules {
+        var rules = try self.keyedRules(path, only);
+        rules.command_signatures = try self.commandSignatures(env, path, only);
         return rules;
     }
 

@@ -1127,15 +1127,10 @@ pub const Findings = struct {
     fn lintCommandSignature(self: *Findings, command: ast.Command) !void {
         if (command.kind != .run or command.words.len == 0 or self.keyed.command_signatures.len == 0) return;
         const head = self.signatureWord(command.words[0]) orelse return;
-        const signature = for (self.keyed.command_signatures) |configured| {
-            if (std.mem.eql(u8, configured.name, head)) break configured;
+        const resolved = for (self.keyed.command_signatures) |configured| {
+            if (std.mem.eql(u8, configured.config.name, head)) break configured;
         } else return;
-        // Discovery refuses the selected applet rule rather than treating
-        // an unqualified parser contract as a successful external flag scan.
-        const flags = switch (signature.shape) {
-            .flags => |value| value,
-            .applet => return,
-        };
+        const signature = resolved.config;
         const arguments = try self.arena.alloc(?[]const u8, command.words.len - 1);
         var written: usize = 0;
         for (command.words[1..], arguments) |word, *argument| {
@@ -1143,17 +1138,45 @@ pub const Findings = struct {
             written += 1;
             if (argument.* == null) break;
         }
-        const violations = try command_signature.unknownFlags(self.arena, flags, arguments[0..written]);
-        if (violations.len == 0) return;
-        const label = try signature.advice(self.arena);
-        for (violations) |violation| try self.diagnostics.append(self.arena, .{
-            .severity = if (signature.hard()) .err else .warn,
-            .code = signature.code(),
-            .message = try std.fmt.allocPrint(self.arena, "`{s}` has no listed flag `{s}`", .{ signature.name, violation.flag }),
-            .span = command.words[violation.argument + 1].span,
-            .label = label,
-            .primary_marker = '^',
-        });
+        switch (resolved.shape) {
+            .flags => |flags| {
+                const violations = try command_signature.unknownFlags(self.arena, flags, arguments[0..written]);
+                if (violations.len == 0) return;
+                const label = try signature.advice(self.arena);
+                for (violations) |violation| try self.diagnostics.append(self.arena, .{
+                    .severity = if (signature.hard()) .err else .warn,
+                    .code = signature.code(),
+                    .message = try std.fmt.allocPrint(self.arena, "`{s}` has no listed flag `{s}`", .{ signature.name, violation.flag }),
+                    .span = command.words[violation.argument + 1].span,
+                    .label = label,
+                    .primary_marker = '^',
+                });
+            },
+            .applet => |contract| {
+                const span = if (command.words.len > 1) command.words[1].span else command.words[0].span;
+                switch (try contract.argumentError(self.arena, arguments[0..written])) {
+                    .skipped, .accepted => {},
+                    .rejected => |reason| try self.diagnostics.append(self.arena, .{
+                        .severity = if (signature.hard()) .err else .warn,
+                        .code = signature.code(),
+                        .message = try std.fmt.allocPrint(self.arena, "`{s}` rejects these arguments: {s}", .{ signature.name, reason }),
+                        .span = span,
+                        .label = if (signature.hard())
+                            try std.fmt.allocPrint(self.arena, "the `cli main` contract of `{s}` rejects them", .{signature.name})
+                        else
+                            try signature.advice(self.arena),
+                        .primary_marker = '^',
+                    }),
+                    .unsupported => try self.diagnostics.append(self.arena, .{
+                        .severity = .err,
+                        .code = signature.code(),
+                        .message = try std.fmt.allocPrint(self.arena, "zxsh.unsupported: cannot check arguments to applet `{s}`", .{signature.name}),
+                        .span = span,
+                        .primary_marker = '^',
+                    }),
+                }
+            },
+        }
     }
 
     fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed, VerificationFailed }!void {
