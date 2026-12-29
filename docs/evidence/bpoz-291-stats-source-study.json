@@ -1,0 +1,419 @@
+{
+  "schema": 1,
+  "work": "BPOZ-291",
+  "scope": "actual pinned Rust and pre-union ZXSH command witnesses; independently callable allocation instrumentation primitive, not a stats CLI implementation",
+  "source_basis": {
+    "combined": "acf287828320630b8c121a94069d80538362580b",
+    "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+    "observed_zxsh_product": "3acb61ed7d3a54f0904c8ec551205dfa7f37364a",
+    "observed_zxsht_sha256": "00c7a956b341910912ad129bfffa039d6e2b80025edc314910bdaa839ea33689",
+    "continuity": "acf union changes main_xsht only by applet repair hunks; stats dispatch and ir.zig/eval.zig/prep_profile.zig remain unchanged, no combined-product execution claim"
+  },
+  "rust_oracle": {
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "artifact": 17962940897,
+    "archive_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "stats_cli_blob": "ac0d8d250ec724bb8252964694119c26ea8dc308",
+    "frontend_stats_blob": "52c8810a6c40279d5568f42f9107f16304234053",
+    "runtime_stats_blob": "b9d0a644f688de4562878ea996f2d05a5d9ffe58",
+    "mem_track_blob": "05a91cf6c588bc97f706defc0f8ed1d47dbcf481"
+  },
+  "raw_controls": [
+    {
+      "product": "rust",
+      "args": [
+        "ir-tags"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "a9a827a66859fc8a1b6eafc497bc97b9c2c2919832aab70066467fc30381cdcf",
+      "stdout_bytes": 1971
+    },
+    {
+      "product": "rust",
+      "args": [
+        "ir-tags",
+        "--json"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "7ab16eca2265ca06902028a8b37d00af8a556513e33cc7d2ae8eb0b2728489e5",
+      "stdout_bytes": 2273
+    },
+    {
+      "product": "rust",
+      "args": [
+        "ir-tags",
+        "--json",
+        "x"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht ir-tags` takes no arguments\n"
+    },
+    {
+      "product": "rust",
+      "args": [
+        "ir-tags",
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: unknown `xsht ir-tags` option '--bad'\n"
+    },
+    {
+      "product": "rust",
+      "args": [
+        "ir-tags",
+        "--json=true"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: unknown `xsht ir-tags` option '--json=true'\n"
+    },
+    {
+      "product": "rust",
+      "args": [
+        "ir-tags",
+        "--help"
+      ],
+      "status": 0,
+      "stdout": "xsht ir-tags — List generated full-instruction tags\n\nUsage:\n  xsht ir-tags [--json]\n\n  Names are emitted in full-instruction schema order.\n\n  --json  Print a JSON string array\n\n  Examples:\n    xsht ir-tags --json\n\n  -h, --help  Show help\n\nSee `xsht --help` for every command and help topic.\n",
+      "stderr": ""
+    },
+    {
+      "product": "rust",
+      "args": [
+        "runtime-stats",
+        "--help"
+      ],
+      "status": 0,
+      "stdout": "xsht runtime-stats\n\nUsage:\n  xsht runtime-stats --json REPORT SCRIPT [-- ARGS...]\n\nRuns one ordinary indexed script and writes thread-attributed allocation traffic\nto REPORT. Script stdout and stderr are preserved; the report is never mixed\ninto stdout. process.script_path() returns SCRIPT as written, also a relative\npath or a symlink alias. In phase records, live_bytes and peak_bytes track a\nsaturating thread-local balance and its peak. Neither is a phase delta, live\nprocess heap bytes, or RSS. A cross-thread free may be missed or debited to\nthe freeing thread. alloc_count and alloc_bytes measure allocation requests,\nnot retained bytes. Worker peaks also reflect thread-local allocation pressure,\nnot exact concurrent live bytes. Worker attribution covers setup, result\nbuffering, item evaluation, and fused reduction.\nThe wall_time_ns object records diagnostic monotonic wall time\nfor actual preparation and execution boundaries. The cpu_time_ns object records\nprocess CPU across all XSH threads at the same boundaries, excluding descendants\nand blocking or scheduled-out time. Parallel CPU may exceed wall time; their\ndifference is not wait time. Combined check/solve/fact-build\nand lower/verify/install phases are not split. Null means a phase was not reached.\nThese instrumented durations are not performance samples or first-output latency.\n",
+      "stderr": ""
+    },
+    {
+      "product": "rust",
+      "args": [
+        "runtime-stats"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: --json REPORT and SCRIPT are required; use --help for usage\n"
+    },
+    {
+      "product": "rust",
+      "args": [
+        "runtime-stats",
+        "--json"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht runtime-stats: REPORT is required after --json\n"
+    },
+    {
+      "product": "rust",
+      "args": [
+        "frontend-stats",
+        "--help"
+      ],
+      "status": 0,
+      "stdout": "xsht frontend-stats\n\nUsage:\n  xsht frontend-stats [--json|--text] [ROOT ...]\n\nWith no roots, measures the frontend fixture corpus.\n",
+      "stderr": ""
+    },
+    {
+      "product": "rust",
+      "args": [
+        "frontend-stats",
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht frontend-stats: unknown option `--bad`\n"
+    },
+    {
+      "product": "rust",
+      "args": [
+        "profile"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: `xsht profile` requires SCRIPT\n"
+    },
+    {
+      "product": "rust",
+      "args": [
+        "profile",
+        "--quiet",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 0,
+      "stdout": "1\n",
+      "stderr": ""
+    },
+    {
+      "product": "rust",
+      "args": [
+        "frontend-stats",
+        "--json",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 0,
+      "stderr": "",
+      "report_keys": [
+        "tracking_active",
+        "roots",
+        "files",
+        "totals",
+        "maxima"
+      ]
+    },
+    {
+      "product": "rust",
+      "args": [
+        "runtime-stats",
+        "--json",
+        "<REPORT>",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 0,
+      "stdout": "1\n",
+      "stderr": "",
+      "report_keys": [
+        "tracking_active",
+        "status",
+        "stdout_bytes",
+        "stderr_bytes",
+        "construction",
+        "controller",
+        "execution",
+        "workers",
+        "wall_time_ns",
+        "cpu_time_ns"
+      ]
+    },
+    {
+      "product": "rust",
+      "args": [
+        "profile",
+        "--quiet",
+        "--json",
+        "<REPORT>",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 0,
+      "stdout": "1\n",
+      "stderr": "",
+      "report_keys": [
+        "complete",
+        "execution_status",
+        "format",
+        "completeness",
+        "sites",
+        "edges",
+        "stages",
+        "critical_path",
+        "critical_path_kind",
+        "unobserved"
+      ]
+    },
+    {
+      "product": "zig",
+      "args": [
+        "ir-tags"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht ir-tags` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "ir-tags",
+        "--json"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht ir-tags` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "ir-tags",
+        "--json",
+        "x"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht ir-tags` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "ir-tags",
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht ir-tags` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "ir-tags",
+        "--json=true"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht ir-tags` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "ir-tags",
+        "--help"
+      ],
+      "status": 0,
+      "stdout": "xsht ir-tags — List generated full-instruction tags\n\nUsage:\n  xsht ir-tags [--json]\n\n  Names are emitted in full-instruction schema order.\n\n  --json  Print a JSON string array\n\n  Examples:\n    xsht ir-tags --json\n\n  -h, --help  Show help\n\nSee `xsht --help` for every command and help topic.\n",
+      "stderr": ""
+    },
+    {
+      "product": "zig",
+      "args": [
+        "runtime-stats",
+        "--help"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "runtime-stats"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "runtime-stats",
+        "--json"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "frontend-stats",
+        "--help"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht frontend-stats` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "frontend-stats",
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht frontend-stats` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "profile"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht profile` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "profile",
+        "--quiet",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht profile` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "frontend-stats",
+        "--json",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht frontend-stats` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "runtime-stats",
+        "--json",
+        "<REPORT>",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht runtime-stats` is not supported by zxsh yet\n"
+    },
+    {
+      "product": "zig",
+      "args": [
+        "profile",
+        "--quiet",
+        "--json",
+        "<REPORT>",
+        "<FIXTURE>/main.xsh"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: `xsht profile` is not supported by zxsh yet\n"
+    }
+  ],
+  "ir_tags_disposition": {
+    "reference_ordered_tags": 150,
+    "native_op_enum_lexical_names": 319,
+    "exact_name_overlap": 0,
+    "reference_contract": "enumerates generated full-instruction tags of the Rust evaluator schema, not an abstract vocabulary",
+    "decision": "held; native Zig lowered instructions use different granularities, so no oracle-list shim or misleading native tag claim. Future mapping must define and test actual correspondence."
+  },
+  "instrumentation": {
+    "module": "apps/zxsh/src/stats_traffic.zig",
+    "state": "source candidate, unit tests provided; no native stats command consumed it",
+    "design": "one explicit request allocator boundary, TLS stage counters with fresh/continuing balance, actual successful growth delta, saturating thread-local frees, four worker scopes, constant-storage completed-worker aggregate",
+    "tests": [
+      "real allocation growth/shrink/remap/free and content preservation",
+      "failed allocation/resize/remap excluded",
+      "consecutive stage measured-live reconciliation",
+      "owner guard and nested scope attribution",
+      "cross-thread free saturation and 8192 completed samples",
+      "counter saturation"
+    ],
+    "integration_contract": [
+      "Select stats-only invocation before creating CLI application allocator; do not wrap ordinary execution or introduce a second wrapper at an already instrumented boundary.",
+      "Current eval.Counting records Machine.heap full resized-request size and exact same-thread live balance for existing Stats; preserve its contract until deliberate migration, do not mix it with new delta telemetry.",
+      "Start/finish construction, controller, and execution phases at actual existing prep/run boundaries, measure wall and process CPU clocks as measured values, null only for unreached phases. Audit bypass allocations (page allocator, c allocator, external library allocation) and arena chunk semantics before promising coverage.",
+      "Propagate the one recorder through worker allocator ownership; enter scopes worker_setup, par_map_results, par_map_item, fused_reduce_item at actual allocation sites, sample the worker thread at stage end, aggregate after join. Respect nested work semantics and existing lifecycle fences.",
+      "Profile execution requires real call site entry/exit, blocked waits, module preparation/init and worker attribution; do not convert existing prep-profile CPU/RSS into xsht-profile site data.",
+      "Frontend stats requires native parser/checker/lowering retention counts and request accounting for actual phase boundaries, not Rust-specific table counts synthesized as zero."
+    ]
+  },
+  "limitations": [
+    "Profile compare is separately implemented already; actual profile execution, runtime-stats, frontend-stats, ir-tags remain refused.",
+    "Scope observations include only a simple print script and command grammar, plus source audits and focused instrumentation unit controls; no full parity or performance claims.",
+    "This branch adds no dispatch, runtime, frozen union, existing proof or canonical protection changes."
+  ]
+}
