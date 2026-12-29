@@ -1,0 +1,19 @@
+--- a/libs/process/build.zig
++++ b/libs/process/build.zig
+@@ -64,6 +64,7 @@
+     // Exact native units only; no unrelated process acceptance suites or
+     // shipping artifacts are prerequisites of this focused step.
+     const scratch = b.step("test-private-scratch", "Run private socket and post-fork descriptor controls");
++    const scratch_proof = b.step("emit-private-scratch-proof", "Emit only existing private scratch test binaries");
+     for ([_]struct { root: []const u8, filter: []const u8 }{
+         .{ .root = "src/root.zig", .filter = "private socket requires an owned stream and pinned same native executable" },
+         .{ .root = "tests/post_fork.zig", .filter = "private and ordinary inherited descriptors clear only in the forked child" },
+@@ -77,6 +78,8 @@
+         });
+         const tests = b.addTest(.{ .root_module = mod, .filters = &.{selected.filter} });
+         scratch.dependOn(&b.addRunArtifact(tests).step);
++        const output_name = if (std.mem.eql(u8, selected.root, "src/root.zig")) "scratch-process-admission" else "scratch-process-post-fork";
++        scratch_proof.dependOn(&b.addInstallFile(tests.getEmittedBin(), output_name).step);
+     }
+ 
+     const bench_exe = b.addExecutable(.{
