@@ -28445,9 +28445,18 @@ const Machine = struct {
                 },
                 .store_global => {
                     if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
-                    try self.checkOuterAssignment(s[inst.b], ir.none, inst.span);
-                    try self.transferToGlobal(s[inst.b]);
-                    self.store(&self.globals[inst.a], share(s[inst.b]));
+                    const value = s[inst.b];
+                    const dst = &self.globals[inst.a];
+                    if (value == .int and (dst.* == .int or dst.* == .none)) {
+                        // Neither value can carry a host resource or own a
+                        // reference. Keep the captured-write guard and the
+                        // initialization transition identical to a general store.
+                        dst.* = value;
+                    } else {
+                        try self.checkOuterAssignment(value, ir.none, inst.span);
+                        try self.transferToGlobal(value);
+                        self.store(dst, share(value));
+                    }
                     self.initialized[inst.a] = true;
                 },
                 .check_global_write => try self.checkGlobalWrite(inst.a, inst.span),
