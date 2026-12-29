@@ -14,6 +14,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const worker_retirement = @import("worker_retirement.zig");
 const prepared_cache = @import("prepared_cache.zig");
+const leaf_cache = @import("checked_leaf_cache.zig");
 const datetime = @import("datetime");
 const json_codec = @import("json");
 const posix_regex = @import("posix-regex");
@@ -268,6 +269,7 @@ pub const ModulePreparation = union(enum) {
     rejected: struct { source: Source, diagnostics: []const diag.Diagnostic },
 };
 pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded, ir.ScriptArguments) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
+pub const CheckedModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded, ir.ScriptArguments, *leaf_cache.Cache) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
 
 const Environment = struct {
     base: *const std.process.Environ.Map,
@@ -310,6 +312,7 @@ pub const Host = struct {
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
+    compile_checked_module: ?CheckedModuleCompiler = null,
     /// Only the ordinary script host admits persistence of verified module
     /// programs. Injected compilers and native test preparation do not.
     cache_module_images: bool = false,
@@ -2084,18 +2087,34 @@ test "prepared module cache admission stays with the ordinary root host" {
     };
     const path = "/fixture/module.xsh";
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.host.cache_module_images = true;
     try testing.expect(machine.canCacheModuleImage(path, path));
+    try testing.expect(machine.canUseCheckedLeaves(path, path));
+    {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const observation = try tmp.dir.createFile(testing.io, "observe", .{ .exclusive = true });
+        defer observation.close(testing.io);
+        machine.host.preparation_observation = observation;
+        try testing.expect(!machine.canCacheModuleImage(path, path));
+        try testing.expect(machine.canUseCheckedLeaves(path, path));
+        machine.host.preparation_observation = null;
+    }
     try testing.expect(!machine.canCacheModuleImage("/fixture/link/../module.xsh", path));
+    try testing.expect(!machine.canUseCheckedLeaves("/fixture/link/../module.xsh", path));
     machine.parallel_depth = 1;
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.parallel_depth = 0;
     machine.beside_stage = true;
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.beside_stage = false;
     inline for (.{ "script", "inline_caller", "module_parent", "module_root", "hook_for" }) |field| {
         @field(machine, field) = &machine;
         try testing.expect(!machine.canCacheModuleImage(path, path));
+        try testing.expect(!machine.canUseCheckedLeaves(path, path));
         @field(machine, field) = null;
     }
     var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0, .outer = null, .signal_answered = true };
@@ -2103,28 +2122,35 @@ test "prepared module cache admission stays with the ordinary root host" {
     defer worker.arena.deinit();
     machine.parallel_worker = &worker;
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.parallel_worker = null;
     machine.host.scripts = .{ .xsh_bin = "zxsh", .temp_root = ".", .deadline = .none };
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.host.scripts = null;
     const code = [_]ir.Inst{.{ .op = .const_int }};
     var bits = [_]u8{0};
     machine.host.test_coverage = .{ .code = &code, .bits = &bits };
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.host.test_coverage = null;
     machine.inherited_deadline = Machine.timeoutDeadline(testing.io, 0);
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.inherited_deadline = null;
     try machine.unwinds.append(memory, .{ .owner = 0, .base = 0, .mode = .{ .exit = 3 }, .active = true });
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.unwinds.clearRetainingCapacity();
     machine.hook_frame = 1;
     try testing.expect(!machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canUseCheckedLeaves(path, path));
     machine.hook_frame = null;
     {
         defer shutdown.clear();
         shutdown.record(@intFromEnum(std.posix.SIG.TERM));
         try testing.expect(!machine.canCacheModuleImage(path, path));
+        try testing.expect(!machine.canUseCheckedLeaves(path, path));
     }
     try testing.expect(machine.canCacheModuleImage(path, path));
 }
@@ -3863,6 +3889,7 @@ const Machine = struct {
     /// Borrows the root counter. Join workers and destroy children before the root machine expires.
     shared_temp_paths: ?*std.atomic.Value(u64) = null,
     children: std.ArrayList(*ChildModule) = .empty,
+    checked_leaves: ?leaf_cache.Cache = null,
     module_parent: ?*Machine = null,
     /// Set for the copy that the jobs of a stage read while the script goes on.
     copied_from: ?*const Machine = null,
@@ -4100,6 +4127,7 @@ const Machine = struct {
         if (self.returned) |value| self.release(value);
         for (self.children.items) |child| self.release(.{ .module_handle = child });
         self.children.deinit(self.heap);
+        if (self.checked_leaves) |*leaves| leaves.deinit();
         if (self.spare_success) |box| self.heap.destroy(box);
         var legacy_keys = self.legacy_matches.keyIterator();
         while (legacy_keys.next()) |key| self.heap.free(key.*);
@@ -21896,9 +21924,13 @@ const Machine = struct {
     }
 
     fn canCacheModuleImage(self: *const Machine, host_path: []const u8, absolute: []const u8) bool {
+        return self.host.preparation_observation == null and self.canUseCheckedLeaves(host_path, absolute);
+    }
+
+    fn canUseCheckedLeaves(self: *const Machine, host_path: []const u8, absolute: []const u8) bool {
         if (comptime builtin.os.tag != .linux) return false;
         return self.host.cache_module_images and self.host.scripts == null and self.host.trace == null and
-            self.host.test_coverage == null and self.host.preparation_observation == null and
+            self.host.test_coverage == null and
             self.parallel_worker == null and self.parallel_depth == 0 and self.script == null and
             self.inline_caller == null and !self.beside_stage and self.module_parent == null and
             self.module_root == null and self.module_image == null and self.hook_frame == null and
@@ -21957,7 +21989,16 @@ const Machine = struct {
         while (active) |node| : (active = node.module_parent) {
             if (node.initializing and std.mem.eql(u8, node.module_image.?.path, absolute)) return moduleCycle();
         }
-        const compilation = if (self.canCacheModuleImage(host_path, absolute))
+        const cache_allowed = self.canCacheModuleImage(host_path, absolute);
+        // Keep the separately qualified persistent prepared-IR route intact.
+        // A verified disk image hit performs no checker work and is not a
+        // checked-leaf hit. Parallel, native-test and nested machines do not
+        // share this ordinary root's mutable cache or its trace sink.
+        const checked_compiler = if (self.canUseCheckedLeaves(host_path, absolute) and self.host.env.get("XSH_PREPARED_CACHE") == null and self.host.env.get("XSH_PREPARED_CACHE_RECEIPT") == null) self.host.compile_checked_module else null;
+        const compilation = if (checked_compiler) |compile| blk: {
+            if (self.checked_leaves == null) self.checked_leaves = leaf_cache.Cache.init(self.heap, self.host.io, self.host.env.get("XSH_W9_CACHE_TRACE"));
+            break :blk compile(arena, loaded, self.scriptArguments(), &self.checked_leaves.?);
+        } else if (cache_allowed)
             prepared_cache.prepareModuleCached(arena, self.host.io, self.host.env, self.cwd, self.activeEnv().get("XSH_MODULE_PATH"), loaded, self.scriptArguments(), fingerprint, compiler)
         else
             compiler(arena, loaded, self.scriptArguments());

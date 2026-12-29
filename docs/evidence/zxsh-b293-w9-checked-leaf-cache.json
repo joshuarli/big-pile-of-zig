@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "disposition": "source_staged_held_until_compiler_and_exact_native_W9_qualification",
+  "parent": "d507673f3c3f4ca64fccfc50a9539283544c62c4",
+  "parent_tree": "f6508304a65caf9ed241bf0de01edc049c5a97fe",
+  "baseline": {
+    "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+    "artifact": 18159263094,
+    "artifact_sha256": "c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
+    "zxsh_sha256": "d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
+    "rust_reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "original_test": "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+    "original_test_blob": "d373468b86eba8c44607e1a48b58625c82ab90ce",
+    "actual_direct_reproduction": {
+      "rust": {
+        "rc": 0,
+        "stdout": "42\n42\n42\n42\n42\n",
+        "stderr": "",
+        "trace_exists": true,
+        "rows": 60,
+        "shared_event_counts": {
+          "requested": 5,
+          "prepared": 1,
+          "checked": 1,
+          "reuse": 4,
+          "check_hit": 4
+        },
+        "trace_sha256": "1d5a72cbe5738011817ba0da77e68ceb22d77c4a9c1a43b5503337c29a6cbbbf",
+        "fixture_source_sha256": {
+          "main.xsh": "13450830a4c1d0e07232f8a3b201054a5e3f9a5c250479eb56ffcb24b630ee67",
+          "shared.xsh": "50368024e24b37ad8aaa64c048404caec4c2401bb1976fbfdc0b526768c4ee3d",
+          "a.xsh": "340ef5681ac735851895012ad9777dad5e9bded57a6b609f4942edd2938b1dc6"
+        }
+      },
+      "zig": {
+        "rc": 0,
+        "stdout": "42\n42\n42\n42\n42\n",
+        "stderr": "",
+        "trace_exists": false,
+        "rows": 0,
+        "shared_event_counts": {},
+        "trace_sha256": null,
+        "fixture_source_sha256": {
+          "main.xsh": "1c686488b3518a40d0363e7f593cb4e45da3589c3122324fa1a1d82c2a20d051",
+          "shared.xsh": "50368024e24b37ad8aaa64c048404caec4c2401bb1976fbfdc0b526768c4ee3d",
+          "a.xsh": "340ef5681ac735851895012ad9777dad5e9bded57a6b609f4942edd2938b1dc6"
+        }
+      }
+    },
+    "independent_native_original_receipts": [
+      18163974600,
+      18164531964
+    ]
+  },
+  "rust_semantics": {
+    "trace_blob": "30f367f07319ce0ec1b26b21b8f60969bea58033",
+    "record_blob": "1c56f9c2938e9e14d1c4e280690909f94b019127",
+    "mechanism": "ModuleRecord retains immutable CheckedModuleFacts behind OnceLock in SharedModuleRecords with source/role/args key. Across new dynamic roots, source-owned facts are published and compact imported facts rebased. Events emitted by actual record lookup/prepare/check. Full Rust W9 not replicated here."
+  },
+  "candidate_scope": {
+    "key": "Canonical path + SHA-256 exact source bytes + source size + User/import role (only admitted role) + text/bytes argument domain + statement count.",
+    "admission": "Import-free, nonembedded, named unannotated primitive scalar-literal constant declarations only (Int/UInt/Float/Bool/Duration); no references/aliases/type declarations/callables or compound/type-table indexes.",
+    "bounded": "32 checked leaf entries, at most 32 rows each, path <=4096 and source <=64KiB; evaluator-local ownership, no arenas/initialized exports persisted. Reproject only actual checked primitive rows into fresh expression, constant, declaration and exported-binding indices, restore binding metadata. Preserve prior full check/lower/verify before publish; after reuse verify the entire new compiler product.",
+    "trace": "Explicit XSH_W9_CACHE_TRACE fresh exclusive path, actual shared leaf record IDs and source-local statement range. Emit requested/prepared/checked from genuine newly published checked facts, requested/reuse/check_hit only after genuine checked-row restoration and final verified facts equality. Failed and ineligible checks emit no leaf record claim. Partial scope is not general W9 tracing; no performance claim.",
+    "host": "Optional checked compiler callback, retains original module compiler and persistent preparation route. In-memory only ordinary direct Linux script root with d507 existing no worker/nested/fake/profile/coverage/refusal/deadline rules; native child preparation_observation permitted only for the in-memory route. Persistent/receipt env requests use existing d507 unchanged; no disk cache is used for W9.",
+    "limitations": "Full checked-fact reuse across arbitrary imports, compound types, functions, embedded entries, workers and native test-host evaluation is not claimed. New runtime/compiler source has NOT been built."
+  },
+  "standalone_test": {
+    "toolchain": "Zig 0.17.1 x86_64-unknown-linux-musl distribution",
+    "command": "zig test apps/zxsh/src/checked_leaf_cache.zig -lc",
+    "actual_result": "2/2 passed",
+    "scope": "Real cache records, hit/miss and content/role domain identity, no false hit on unconsumed or inconsistent record, trace fresh path nontruncation, bounded eviction. This standalone test is independent of whole ZXSH."
+  },
+  "staged_controls": [
+    {
+      "file": "apps/zxsh/src/zxsh.zig",
+      "name": "checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+      "intended": "Five differently shaped real module closures including additional imported constant shifting indices; ordinary vs cached full IR equality; source/args/role identity, invalid docs, ineligible composite/import leaf.",
+      "status": "source only not executed"
+    },
+    {
+      "file": "apps/zxsh/src/zxsh.zig",
+      "name": "checked imports trace matches the original W9 assertions with native observation",
+      "intended": "Original 5 distinct plugin script loads, actual stdout 42 x5 and same shared trace checked1/check_hit4 in ordinary runScript and real anonymous native child observation header route. No persistent cache.",
+      "status": "source only not executed"
+    },
+    {
+      "file": "apps/zxsh/src/eval.zig",
+      "name": "prepared module cache admission stays with the ordinary root host",
+      "intended": "Existing persistent guard remains false in native observation context; W9 in-memory true, both false in worker/nested/coverage/deadline/hook etc.",
+      "status": "source only not executed"
+    }
+  ],
+  "syntax": "Pinned zig fmt --stdin successfully parses all touched source; standalone cache formatted. Whole-file fmt --check not represented green: original giant source has pre-existing broad formatting differences, no unrelated reformat applied.",
+  "required_next": "Root review exact source-only delta; run focused compiler-unit and exact unchanged b293 original native test against one corrected product only after approval. Do not close W9 as qualified until both observed and unobserved actual script assertions and negative controls pass."
+}

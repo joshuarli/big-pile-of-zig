@@ -3,6 +3,7 @@
 //! lowering consumes without repeating them.
 
 const std = @import("std");
+const leaf_cache = @import("checked_leaf_cache.zig");
 const cli_form = @import("cli_form.zig");
 const cli_schema = @import("cli_schema.zig");
 const ast = @import("ast.zig");
@@ -1370,19 +1371,120 @@ pub const Purpose = union(enum) { run, check, lint, lint_dead_code, tests, modul
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
 pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose) error{ OutOfMemory, VerificationFailed }!Facts {
+    return checkWithLeaves(arena, source, modules, order, expr_count, diags, purpose, null);
+}
+
+pub fn checkWithLeaves(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
     const reported = diags.items.items.len;
     var lists: script_lists.Lists = .{};
-    const facts = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, null);
+    const facts = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, null, leaves);
     if (lists.literals.items.len == 0) return facts;
     diags.items.shrinkRetainingCapacity(reported);
     lists.pass = .probe;
-    const probed = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, facts.table);
+    const probed = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, facts.table, leaves);
     diags.items.shrinkRetainingCapacity(reported);
     lists.pass = .report;
-    return checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, probed.table);
+    return checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, probed.table, leaves);
 }
 
-fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table) error{ OutOfMemory, VerificationFailed }!Facts {
+/// Only pointer-free literal facts in imported, nonembedded, import-free
+/// leaves can be projected into another closure's fresh checker. All other
+/// syntax, including annotations, references, types and callables, follows
+/// the ordinary checker without a record or trace claim.
+fn leafKey(module: Module, arguments: ir.ScriptArguments) ?leaf_cache.Key {
+    if (module.entry or module.file.embedded != null or module.file.invalid_utf8_offset != null or module.file.imports.len != 0) return null;
+    for (module.program.stmts) |stmt| {
+        if (stmt.kind != .let) return null;
+        const l = stmt.kind.let;
+        if (!l.constant or l.mutable or l.pipeline_input or l.name == null or l.fields != null or l.ty != null or stmt.spelling != .plain) return null;
+        const e = l.value;
+        if (e.propagation_span != null or e.guarded_method_span != null or e.stage_spread_parameter != null or e.grouped_stage_input or e.shorthand_span != null or e.wait_until != null) return null;
+        if (leafLiteral(e) == null) return null;
+    }
+    return leaf_cache.Key.init(module.file.absolute, module.file.text, arguments == .bytes, module.program.stmts.len);
+}
+
+fn leafLiteral(expr: *const ast.Expr) ?leaf_cache.Scalar {
+    return switch (expr.kind) {
+        .int => |v| .{ .int = v },
+        .uint => |v| .{ .uint = v },
+        .float => |v| .{ .float_bits = @bitCast(v) },
+        .boolean => |v| .{ .boolean = v },
+        .duration => |v| .{ .duration = v },
+        else => null,
+    };
+}
+
+fn leafValue(v: ConstValue) ?leaf_cache.Scalar {
+    return switch (v) {
+        .int => |n| .{ .int = n },
+        .uint => |n| .{ .uint = n },
+        .float => |n| .{ .float_bits = @bitCast(n) },
+        .boolean => |n| .{ .boolean = n },
+        .duration => |n| .{ .duration = n },
+        else => null,
+    };
+}
+
+fn leafConstant(v: leaf_cache.Scalar) ConstValue {
+    return switch (v) {
+        .int => |n| .{ .int = n },
+        .uint => |n| .{ .uint = n },
+        .float_bits => |n| .{ .float = @bitCast(n) },
+        .boolean => |n| .{ .boolean = n },
+        .duration => |n| .{ .duration = n },
+    };
+}
+
+/// Read the actual verified checker result; never reconstruct a fact from
+/// the script's output or only its syntax. Reject undeclared side facts and
+/// table-relative types from the reusable projection.
+fn checkedLeafRow(facts: *const Facts, stmt: *const ast.Stmt) ?leaf_cache.Scalar {
+    const l = stmt.kind.let;
+    const index = facts.const_index.get(stmt) orelse return null;
+    const value = facts.constants.items[index];
+    const row = leafValue(value) orelse return null;
+    const ty = value.typeOf();
+    const expr = l.value.id;
+    if (!row.eql(leafLiteral(l.value).?) or facts.constant_types.items[index].bound != ty or
+        facts.constant_types.items[index].value != ty or facts.types[expr] != ty or
+        facts.refs[expr] != .local or facts.refs[expr].local != std.math.maxInt(u32) or
+        facts.calls[expr] != no_call or facts.builtins[expr] != .none or
+        facts.error_variants[expr] != no_call or
+        std.mem.indexOfScalar(u32, facts.top_level_expressions, expr) == null) return null;
+    if (l.exported) {
+        const exported = facts.constant_exports.get(stmt) orelse return null;
+        if (exported.index != index or exported.ty != ty) return null;
+    } else if (facts.constant_exports.contains(stmt)) return null;
+    return row;
+}
+
+/// Capture only facts actually present in the successful full check. The
+/// caller publishes after lowering and IR verification, not while a
+/// provisional inference pass or a rejected closure is being checked.
+pub fn publishCheckedLeaves(cache: *leaf_cache.Cache, modules: []const Module, facts: *const Facts, arguments: ir.ScriptArguments) error{ OutOfMemory, VerificationFailed }!void {
+    next_module: for (modules) |module| {
+        const key = leafKey(module, arguments) orelse continue;
+        const reused = cache.wasUsed(key);
+        var rows: [leaf_cache.max_constants]leaf_cache.Scalar = undefined;
+        for (module.program.stmts, 0..) |stmt, i| {
+            rows[i] = checkedLeafRow(facts, stmt) orelse {
+                if (reused) return error.VerificationFailed;
+                cache.discard(key);
+                continue :next_module;
+            };
+        }
+        // If the checker fell back to a fresh check rather than consume a
+        // prior record, do not pretend that it hit. Re-publish checked facts.
+        if (!reused) cache.discard(key);
+        cache.publish(key, rows[0..key.statements]) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => error.VerificationFailed,
+        };
+    }
+}
+
+fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
     const reported = diags.items.items.len;
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
@@ -1391,6 +1493,7 @@ fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         .diags = diags,
         .dead_code = if (purpose == .module) null else .empty,
         .module_arguments = if (purpose == .module) purpose.module else null,
+        .checked_leaves = if (purpose == .module) leaves else null,
         .check_entry_docs = purpose == .check,
         .script_lists = lists,
         .warn_unreachable_arms = purpose == .check or purpose == .lint,
@@ -1844,6 +1947,7 @@ const Checker = struct {
     /// The statement checked last.
     finished_stmt: ?*const ast.Stmt = null,
     module_arguments: ?ir.ScriptArguments = null,
+    checked_leaves: ?*leaf_cache.Cache = null,
     check_entry_docs: bool = false,
     scope_result_names: std.AutoHashMapUnmanaged(*const ast.Stmt, []const u8) = .empty,
     solver: infer.Solver = undefined,
@@ -2664,6 +2768,49 @@ const Checker = struct {
         return calls.items;
     }
 
+    /// Project only previously published primitive checked facts. Recreate
+    /// module-local binding metadata and every closure-owned index/pointer.
+    /// The outside closure's checker, lowering and verifier still run.
+    fn restoreCheckedLeaf(self: *Checker, module: Module, index: u32) error{OutOfMemory}!bool {
+        const cache = self.checked_leaves orelse return false;
+        const arguments = self.module_arguments orelse return false;
+        const key = leafKey(module, arguments) orelse return false;
+        if (self.diags.has() or self.facts.table.depth_exceeded or self.facts.table.view().malformedFrom(self.validated_types) != null) return false;
+        const rows = cache.peek(key) orelse return false;
+        const stmts = module.program.stmts;
+        if (rows.len != stmts.len) return false;
+        for (rows, stmts) |row, stmt| if (!row.eql(leafLiteral(stmt.kind.let.value).?)) return false;
+        for (rows, stmts) |row, stmt| {
+            const l = stmt.kind.let;
+            const constant: u32 = @intCast(self.constants.items.len);
+            const value = leafConstant(row);
+            const ty = value.typeOf();
+            try self.constants.append(self.arena, .{ .stmt = stmt, .state = .ready, .ty = ty });
+            try self.facts.constants.append(self.arena, value);
+            try self.facts.constant_types.append(self.arena, .{ .bound = ty, .value = ty });
+            try self.const_index.put(self.arena, stmt, constant);
+            try self.scopes.items[0].append(self.arena, .{
+                .name = l.name.?,
+                .ref = .{ .constant = constant },
+                .ty = .poison,
+                .mutable = false,
+                .exported = l.exported,
+            });
+            if (l.exported) try self.facts.constant_exports.put(self.arena, stmt, .{ .index = constant, .ty = ty });
+        }
+        for (rows, stmts, 0..) |row, stmt, i| {
+            self.statement_index = i;
+            self.facts.types[stmt.kind.let.value.id] = leafConstant(row).typeOf();
+            try self.entry_operands.append(self.arena, stmt.kind.let.value.id);
+            try self.noteBindingContext(stmt, self.argumentNesting(stmt.kind.let.value));
+            self.finished_stmt = stmt;
+        }
+        self.validated_types = self.facts.table.view().descs.len;
+        self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
+        cache.used(key);
+        return true;
+    }
+
     fn checkModule(self: *Checker, module: Module, index: u32, list_str: Type) error{OutOfMemory}!void {
         self.module = index;
         self.scope_module = index;
@@ -2698,6 +2845,7 @@ const Checker = struct {
         try self.pushScope();
         self.ctx.func = null;
         try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = list_str, .mutable = false });
+        if (try self.restoreCheckedLeaf(module, index)) return;
         try self.declareImports(module);
         for (self.facts.funcs) |*info| {
             if (info.module != index) continue;
