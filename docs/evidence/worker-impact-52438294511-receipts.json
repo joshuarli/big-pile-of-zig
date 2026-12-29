@@ -1,0 +1,33 @@
+{
+  "raw_sha256": "5a6faa1eb1af30d8fe0151c19cff09e21a1d93b025ace2a5d7ecadc23a5f2e29",
+  "raw_bytes": 123150,
+  "affinity": "0,1,2,3",
+  "kernel": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux",
+  "image": [
+    "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f"
+  ],
+  "hostCPU": [
+    "Model name:                              AMD EPYC 7763 64-Core Processor",
+    "Hypervisor vendor:                       Microsoft"
+  ],
+  "receipts": {
+    "affinity.txt": "3904e7e527755d40523bdf249124c8ce18027ae8a9b7dece2869936af89ebd98",
+    "base.elf": "3fb0c2c8304eb466435deddf93edfa8199c4a2d3488f7a77d231efb63ebdd09c",
+    "base.fixture": "be9d6c8bb07cc7b90273185d53e792bebfd0c29da44674e10d315edfe95f2eae",
+    "base.product-abi.log": "a7df9e37a9931868d53ecb5f34aee3e43ec230c9a22521fdb7e490c3a6a3245e",
+    "base.product.json": "adc5ecea71bea417450e243a668510d99d118959531934aac8678082b5bd60d4",
+    "base.products.sha256": "923010a688d8305af57a68b6b3b8947d9aef873ea0b91a1c0620fe55f4b6743a",
+    "base.zip.check": "cb6da841ad0f3cc2d3440baf855c327a7e91b8f29b7835edb987b69640ac76b6",
+    "fix.elf": "82501c2c9041761169975a39323ff7f0173a9c35ab153e7571a8e09b112ed95b",
+    "fix.fixture": "6cffeb1d445a9fd7c9dce18a23a4a38e2aadfd9d906ad0675e7a45073fc56537",
+    "fix.product-abi.log": "a7df9e37a9931868d53ecb5f34aee3e43ec230c9a22521fdb7e490c3a6a3245e",
+    "fix.product.json": "742c67e0f27c9c59c6d33bbc1eb8506b9744277eb7291b0ad6c5de0fd05e16a6",
+    "fix.products.sha256": "0ed54a7a676663ad32446eef2964033b4d75dbd8084020fc31617703f02a989b",
+    "fix.zip.check": "138e034d2f254e11bec848c77210579cbe74245962df033211dac71b186f496b",
+    "host-kernel.txt": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a",
+    "host-lscpu.txt": "7630af067e8703adb64f6501b9ec80e82044e70f37a3df588a41eedc86b6ca24",
+    "image.json": "bca77e5a0b5e91070968bfba2ea2da683ec19f680161870d901c4944f58fd13e",
+    "samples.jsonl": "5a6faa1eb1af30d8fe0151c19cff09e21a1d93b025ace2a5d7ecadc23a5f2e29",
+    "workloads.lock": "e64b86e86bdd803abcbd79bc20e3fc6eff6acd48ba14b3c5fc0f99bb44d6a157"
+  }
+}
