@@ -584,6 +584,55 @@
         }
       }
     },
-    "disposition": "Both products reject the exact invalid assignment; all distinct diagnostics match byte-for-byte. No source acceptance bug demonstrated. The pinned Rust oracle repeats the same diagnostic. Do not change the runtime to manufacture diagnostic duplication and do not weaken global comparison. Consider an explicit owner-reviewed exact scoped duplicate-only oracle exception; original raw failure stays preserved. No implementation or waiver applied."
+    "disposition": "Both products reject the exact invalid assignment; all distinct diagnostics match byte-for-byte. No source acceptance bug demonstrated. The pinned Rust oracle repeats the same diagnostic. Do not change the runtime to manufacture diagnostic duplication and do not weaken global comparison. Consider an explicit owner-reviewed exact scoped duplicate-only oracle exception; original raw failure stays preserved. No implementation or waiver applied.",
+    "proposed_policy": {
+      "status": "pending owner decision; no policy or active comparator change applied",
+      "scope": {
+        "mode": "sweep",
+        "source": "docs/snippets/spec/rejected/31-rel-path-unvalidated.xsh",
+        "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "source_sha256": "f2b1485f63bc6ce88ee37f11e9ab02444d9459f17287a1789f0af95d827c6e24",
+        "reference_product_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "candidate_product_binding": "Verify against the exact admitted final graph artifact digest before accepting policy disposition"
+      },
+      "expected": {
+        "termination": "both normal exit 2",
+        "stdout": "both empty",
+        "effects": "both empty",
+        "problems": "both empty",
+        "reference_stderr_sha256": "b407d17fcdc479045766549f9bb0b035215884c9d76e88e11bacdb889e9a41d5",
+        "candidate_stderr_sha256": "9cf85163f0035d302de222df95d71349a5ad30d73de17fed5720482c2fa9585b",
+        "full_reference_diagnostic_blocks": 9,
+        "full_candidate_diagnostic_blocks": 8,
+        "duplicate_adjacent_reference_ordinals": [
+          7,
+          8
+        ],
+        "duplicate_block_sha256": "29d73480412e43bd15cf39cc45d008e6ece55de3b0152a763699300178227b8e",
+        "duplicate_block_bytes": 395,
+        "exact_span": "31-rel-path-unvalidated.xsh:14:24",
+        "ordered_equivalence": "Remove exactly one of the two known adjacent byte-identical full reference diagnostic blocks; the resulting bytes must equal the entire unmodified candidate stderr."
+      },
+      "seam": "Keep run_case/differences and raw record unchanged. In sweep only, keep raw `differ`, both evidence files, status, and counts. After owner approval the named policy disposition may be separately verified by the qualification agreement layer; every other difference must fail. No generic diagnostic deduplication, no hidden baseline mutation, no input or diagnostic rewrite.",
+      "inert_predicate_controls": {
+        "exact-positive": true,
+        "wrong-mode": false,
+        "wrong-target": false,
+        "wrong-source": false,
+        "wrong-source-bytes": false,
+        "wrong-oracle": false,
+        "wrong-candidate": false,
+        "unexpected-effects": false,
+        "unexpected-problems": false,
+        "accepted": false,
+        "signal": false,
+        "unexpected-stdout": false,
+        "reference-added": false,
+        "candidate-added": false,
+        "candidate-dropped-more": false,
+        "reference-missing-duplicate": false,
+        "wrong-span": false
+      }
+    }
   }
 }
