@@ -132,6 +132,28 @@ pub fn build(b: *std.Build) void {
     tests.root_module.addOptions("test_paths", test_paths);
     b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
 
+    // Isolated native proof: these tests operate only on their own temporary
+    // directories and in-process compiler/evaluator. No executable products
+    // or external test_paths are dependencies of this step.
+    const module_cache_units = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        }),
+        .filters = &.{
+            "prepared module cache admission stays with the ordinary root host",
+            "prepared module cache real compiler bypass and fail-closed image identity",
+            "prepared_cache is opt-in by default",
+            "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+            "prepared_cache follows redirected module, directory and config links",
+            "prepared_cache takes source text from the inputs it checks",
+            "prepared_cache stores nothing when the loader and the key name different entries",
+        },
+    });
+    b.step("test-module-cache-units", "Run bounded prepared-module cache controls").dependOn(&b.addRunArtifact(module_cache_units).step);
+
     const focused = b.step("test-focused", "Run zxsh tests matching -Dtest-filter");
     const filter = b.option([]const u8, "test-filter", "Test name substring for test-focused") orelse "";
     if (filter.len == 0) {
