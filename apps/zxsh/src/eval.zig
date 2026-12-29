@@ -2091,6 +2091,80 @@ test "scalar dispatch corridor yields at observer and cancellation boundaries" {
     try testing.expectEqual(@as(i64, 42), machine.stack.items[0].int);
 }
 
+test "scalar dispatch corridor splits hot scope events from the cold evaluator" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    var code = [_]ir.Inst{
+        .{ .op = .scope_enter, .checkpoint = true },
+        .{ .op = .inc, .a = 0, .b = 0, .checkpoint = true },
+        .{ .op = .scope_leave, .checkpoint = true },
+    };
+    const functions = [_]ir.Function{.{ .name = "entry", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 2 }, .code = .{ .start = 0, .len = code.len } }};
+    var program: ir.Program = undefined;
+    program.functions = &functions;
+    program.slot_types = &.{ .int, .str };
+    program.code = &code;
+    var machine: Machine = .{
+        .arena = memory, .heap = memory, .p = program,
+        .host = .{
+            .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+            .source = try Source.init(memory, "corridor-scope.xsh", ""), .args = &.{}, .executable = "zxsh",
+        },
+    };
+    try machine.frames.append(memory, .{ .func = 0, .base = 0, .pc = 0, .ret_slot = ir.none, .call_span = ir.none, .cleanup_base = 0 });
+    try machine.stack.append(memory, .{ .int = 40 });
+    try machine.stack.append(memory, .{ .str = .{ .bytes = "label", .obj = null } });
+    try testing.expect(machine.scalarCorridorAllowed());
+    try testing.expect((try machine.runInstructions()) == .next);
+    try testing.expectEqual(@as(u32, 1), machine.frames.items[0].pc);
+    try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+    const hot = try machine.runInstructions();
+    try testing.expect(hot == .scope);
+    try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
+    try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
+    // The hot dispatcher has not popped the cleanup: driveLocal still owns it.
+    try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+    try testing.expect(machine.cleanups.items[0] == .scope);
+
+    // The same unmodified scope transition through the ordinary dispatcher,
+    // with coverage observing every original checkpoint.
+    machine.cleanups.clearRetainingCapacity();
+    machine.frames.items[0].pc = 0;
+    machine.stack.items[0] = .{ .int = 40 };
+    var bits = [_]u8{0};
+    machine.host.test_coverage = .{ .code = &code, .bits = &bits };
+    try testing.expect((try machine.runInstructions()) == .next);
+    try testing.expect((try machine.runInstructions()) == .next);
+    const cold = try machine.runInstructions();
+    try testing.expect(cold == .scope);
+    try testing.expectEqualDeep(hot.scope, cold.scope);
+    try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
+    try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
+    try testing.expectEqual(@as(u8, 0b111), bits[0]);
+    try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+
+    // A labeled entry must not take the thin scope path. Its exact label and
+    // normal cleanup record are preserved by the shared canonical handler.
+    machine.cleanups.clearRetainingCapacity();
+    machine.frames.items[0].pc = 0;
+    machine.stack.items[0] = .{ .int = 40 };
+    machine.host.test_coverage = null;
+    code[0].d = 1;
+    try testing.expect((try machine.runInstructions()) == .next);
+    try testing.expectEqual(@as(u32, 1), machine.frames.items[0].pc);
+    try testing.expectEqual(@as(usize, 1), machine.labeled_scopes);
+    try testing.expectEqualStrings("label", machine.cleanups.items[0].scope.label.?.bytes);
+    const labeled = try machine.runInstructions();
+    try testing.expect(labeled == .scope);
+    try testing.expectEqualDeep(hot.scope, labeled.scope);
+    try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
+    try testing.expectEqual(@as(usize, 1), machine.cleanups.items.len);
+}
+
 test "command and status retain their runtime identities" {
     const testing = std.testing;
     var program: ir.Program = undefined;
@@ -27773,7 +27847,63 @@ const Machine = struct {
         }
     }
 
-    fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
+    // Keep the general evaluator's large cold stack frame out of repeated
+    // scalar-loop entry. The ordinary driver must still observe the same
+    // .next and .scope events, and perform the normal scope unwind itself.
+    noinline fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
+        if (self.scalarCorridorAllowed() and self.hook_for == null and self.labeled_scopes == 0) {
+            self.runScalarCorridor();
+            if (!shutdown.requested()) {
+                const frame = &self.frames.items[self.frames.items.len - 1];
+                const f = self.p.functions[frame.func];
+                const inst = self.p.code[f.code.start + frame.pc];
+                switch (inst.op) {
+                    .scope_enter => if (inst.b == 0 and inst.d == ir.none and inst.c != ir.frame_scope) {
+                        // The original preamble checks within at scope entry,
+                        // before advancing the PC. Admission excludes hooks,
+                        // workers, observers, deadlines, and active unwinds.
+                        try self.checkWithin();
+                        frame.pc += 1;
+                        try self.enterInstructionScope(self.slotsOf(frame.*), inst);
+                        return .next;
+                    },
+                    .scope_leave => if (inst.b != ir.scope_value and inst.c == 0 and inst.d == ir.none) {
+                        frame.pc += 1;
+                        return leaveInstructionScope(self.slotsOf(frame.*), inst);
+                    },
+                    else => {},
+                }
+            }
+        }
+        // A declined instruction has not advanced its PC or changed any
+        // state. All other checkpoints, labels, transfers, and failures run
+        // through the original general evaluator below.
+        return self.runColdInstructions();
+    }
+
+    noinline fn enterInstructionScope(self: *Machine, s: []Slot, inst: ir.Inst) Error!void {
+        try self.cleanups.ensureUnusedCapacity(self.heap, 1 + @as(usize, inst.b));
+        const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
+        const cleanup: Cleanup = .{ .scope = .{ .label = label, .label_span = inst.span } };
+        self.notePushedCleanup(cleanup);
+        self.cleanups.appendAssumeCapacity(cleanup);
+        if (inst.b != 0) {
+            self.parallel_depth += 1;
+            self.cleanups.appendAssumeCapacity(.{ .parallel_item = s[inst.a].int });
+        }
+    }
+
+    fn leaveInstructionScope(s: []const Slot, inst: ir.Inst) Step {
+        return .{ .scope = .{
+            .value = if (inst.c != 0) ir.none else inst.d,
+            .result = if (inst.b == ir.scope_value or inst.c != 0) ir.none else inst.d,
+            .failing = inst.c != 0 and inst.d != ir.none and s[inst.d] == .result_fail,
+            .transfer = inst.c != 0,
+            .returning = inst.c == ir.scope_return,
+        } };
+    }
+
+    noinline fn runColdInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
             self.runScalarCorridor();
             if (self.wait_stopped) {
@@ -28967,23 +29097,9 @@ const Machine = struct {
                 },
                 .scope_enter => {
                     if (inst.c == ir.frame_scope) continue;
-                    try self.cleanups.ensureUnusedCapacity(self.heap, 1 + @as(usize, inst.b));
-                    const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
-                    const cleanup: Cleanup = .{ .scope = .{ .label = label, .label_span = inst.span } };
-                    self.notePushedCleanup(cleanup);
-                    self.cleanups.appendAssumeCapacity(cleanup);
-                    if (inst.b != 0) {
-                        self.parallel_depth += 1;
-                        self.cleanups.appendAssumeCapacity(.{ .parallel_item = s[inst.a].int });
-                    }
+                    try self.enterInstructionScope(s, inst);
                 },
-                .scope_leave => return .{ .scope = .{
-                    .value = if (inst.c != 0) ir.none else inst.d,
-                    .result = if (inst.b == ir.scope_value or inst.c != 0) ir.none else inst.d,
-                    .failing = inst.c != 0 and inst.d != ir.none and s[inst.d] == .result_fail,
-                    .transfer = inst.c != 0,
-                    .returning = inst.c == ir.scope_return,
-                } },
+                .scope_leave => return leaveInstructionScope(s, inst),
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = frame.pc - 1 } else .{ .action = frame.pc - 1 }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => self.enterEnvironment(s[inst.a], self.p.slot_types[f.slots.start + inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
