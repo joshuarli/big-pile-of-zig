@@ -79,6 +79,11 @@ jobs:
           W9 trace preflight follows the parser boundary and preserves existing paths
           prepared module cache admission stays with the ordinary root host
           EOF
+          # The tested implementation is CANDIDATE; REVISION is precisely
+          # that source with one proof-only build target. Stamp CANDIDATE
+          # consistently with the existing source-bound prepared-cache proof.
+          printf '%s\n' "$CANDIDATE" > "$PROOF/evidence/implementation-revision"
+          printf '%s\n' "$REVISION" > "$PROOF/evidence/proof-driver-revision"
           status=0
           cmd=(../../zig build test-w9-leaf-units -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false "-Dsource-revision=$CANDIDATE" -j1 --summary all --verbose)
           printf '%q ' "${cmd[@]}" > "$PROOF/evidence/command"
@@ -126,21 +131,11 @@ jobs:
           # actual runner output. Never infer a fabricated named outcome.
           grep -n '^test {$' src/tests.zig src/zxsh.zig > "$PROOF/evidence/anonymous-declarations"
           test "$(wc -l < "$PROOF/evidence/anonymous-declarations")" = 2
+          grep -E '^[0-9]+/[0-9]+ [^ ]+\.test_[0-9]+\.{3}OK$' "$PROOF/evidence/direct.log" > "$PROOF/evidence/anonymous-outcomes"
+          test "$(wc -l < "$PROOF/evidence/anonymous-outcomes")" = "$(wc -l < "$PROOF/evidence/anonymous-declarations")"
           expected=$(( $(wc -l < "$PROOF/evidence/filters") + $(wc -l < "$PROOF/evidence/anonymous-declarations") ))
           test "$(cat "$PROOF/evidence/direct-test-count")" -eq "$expected"
           git rev-parse HEAD:apps/zxsh/src/tests.zig HEAD:apps/zxsh/src/zxsh.zig > "$PROOF/evidence/anonymous-source-identities"
-          # Ordinary test-focused used to pull all three shipping products
-          # through test_paths. This isolated build is required not to.
-          ! grep -E 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|--name (zxsh|zxsht|xsh-test-helper)( |$)' "$PROOF/evidence/unit.log"
-      - name: retain all actual focused proof or failure evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: bpoz-w9-checked-leaf-focused-units-00062af
-          path: ${{ env.PROOF }}/evidence/
-          if-no-files-found: error
- "$PROOF/evidence/direct.log"
-          ! grep -E 'SKIP|FAIL|skipped|failed' "$PROOF/evidence/direct.log"
           # Ordinary test-focused used to pull all three shipping products
           # through test_paths. This isolated build is required not to.
           ! grep -E 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|--name (zxsh|zxsht|xsh-test-helper)( |$)' "$PROOF/evidence/unit.log"
