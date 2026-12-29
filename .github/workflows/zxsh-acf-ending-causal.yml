@@ -23,8 +23,8 @@ env:
   REVISION: acf287828320630b8c121a94069d80538362580b
   TREE: ca0fd33bce7c82e5914357bf9a029991d834e684
   F95: f95f0d4047e7d72aabe1813d836346b7701e498c
-  DIAGNOSTIC_REVISION: b9469d57cfbd8aeb95905f7d9b4b55c2362e9789
-  DIAGNOSTIC_TREE: de3414db2bcf4cfd66756a95b93fff3a66791f11
+  DIAGNOSTIC_REVISION: ed2aa8385560bf1479983ed2f2eca77149e129a1
+  DIAGNOSTIC_TREE: 998b27e0ee32d9150c50765446dafc9faddd84e2
   XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
   FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
   FIXTURE: zxsh-acf-ending-causal
@@ -114,7 +114,7 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = "$DIAGNOSTIC_TREE"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
-          test "$(git hash-object apps/zxsh/src/ending_timing_diagnostic.zig)" = 95c263fb10b0d26943f446a3a9b11be06f85effe
+          test "$(git hash-object apps/zxsh/src/ending_timing_diagnostic.zig)" = f3493b65337fc761f84497927d4e6b6bfbee4aeb
           test "$(git hash-object apps/zxsh/src/eval.zig)" = 92144f14fd95e2f8e0e623128cdadbeef8dc0770
           test "$(git hash-object apps/zxsh/src/zxsh.zig)" = 632521b77ce88ace84f1f02cec1d0b752ba720df
           test "$(git hash-object libs/process/src/root.zig)" = 8430ecba4286842b06ea085f130ea8daf3040529
