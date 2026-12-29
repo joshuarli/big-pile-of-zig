@@ -76,11 +76,11 @@ cp "$reference" "$root/evidence/reference-receipt.json"
 cp "$(dirname "$reference")/tests.tsv" "$root/evidence/reference-tests.tsv"
 
 # Both fresh execution runners authenticate the original graph-built ZIP.
-candidate_zip_sha=42f46bcb505df7e692ff9861df5903b86a6a2f380330d87ede56fc5ea007edc2
-test "$(wc -c <"$candidate_archive")" = 53570376
+candidate_zip_sha=501c6e2f929807c9f4da4d746aa95075be2ceb85d6220bfa764bae502deaf03b
+test "$(wc -c <"$candidate_archive")" = 54390099
 printf '%s  %s\n' "$candidate_zip_sha" "$candidate_archive" | sha256sum -c -
 printf '%s\n' "$candidate_zip_sha" >"$root/evidence/producer-artifact.sha256"
-printf '%s\n' 18110411735 >"$root/evidence/producer-artifact.id"
+printf '%s\n' 18150568854 >"$root/evidence/producer-artifact.id"
 unzip -p "$candidate_archive" product.json >"$root/evidence/producer-product.json"
 unzip -p "$candidate_archive" product-abi.log >"$root/evidence/producer-product-abi.log"
 unzip -p "$candidate_archive" products.sha256 >"$root/evidence/producer-products.sha256"
@@ -90,15 +90,15 @@ unzip -p "$candidate_archive" gates.tsv >"$root/evidence/producer-gates.tsv"
 unzip -p "$candidate_archive" build-only.txt >"$root/evidence/producer-build-only.txt"
 unzip -p "$candidate_archive" build.log >"$root/evidence/producer-build.log"
 test "$(cat "$root/evidence/producer-gates.tsv")" = $'build\t0'
-test "$(cat "$root/evidence/producer-build-only.txt")" = 'GRAPH BUILD ONLY: exact combined b293 scope; no compatibility or promotion result inherited'
+test "$(cat "$root/evidence/producer-build-only.txt")" = 'GRAPH BUILD ONLY: exact integrated b293 semantic scope; no compatibility or promotion result inherited'
 test "$(unzip -p "$candidate_archive" bpoz)" = "$revision"
 test "$(unzip -p "$candidate_archive" reference.archive.sha256)" = 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5
 unzip -p "$candidate_archive" reference-receipt.json | cmp "$reference" -
 jq -e --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" --arg pin "$target" '
  .revision == $revision and .tree == $tree and .reference == $pin and
  .install_path == "/srv/bpoz-q/bpoz/zig-out/bin" and .target == "x86_64-linux-musl" and
- .optimize == "ReleaseSafe" and .native_tests == true and .run == "52438179033" and
- .attempt == "1" and .mode == "first" and .runner == "GitHub Actions 1000073669"
+ .optimize == "ReleaseSafe" and .native_tests == true and .run == "52535719385" and
+ .attempt == "1" and .mode == "first" and .runner == "GitHub Actions 1000074135"
 ' "$root/evidence/producer-product.json" >/dev/null
 test "$(cat "$root/evidence/producer-product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
 mkdir -p zig-out/bin "$root/evidence/products"
@@ -110,9 +110,9 @@ done
 (cd "$root/evidence/products"; sha256sum zxsh zxsht xsh-test-helper) >"$root/evidence/products.sha256"
 cmp "$root/evidence/products.sha256" "$root/evidence/producer-products.sha256"
 cmp "$root/evidence/products.sha256" - <<'HASHES'
-8387415ef3d19ac6aa8e11e6ad44137cf399d84fd08b6ebecf917d00783aa43b  zxsh
-228976ce88e49f69a5a386ecfd263146e548de1da7744b0aa9acc4a8610407ae  zxsht
-9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  xsh-test-helper
+f4923db4f47e270b2947b12636c205af400dc24ce12fbeb5dec5639abe6689dd  zxsh
+1b3fcb9a4cdaf51f29d3a3c40184b75c3eeb24425eb9415f387c56ca742a6e3a  zxsht
+1dcef95bd302cbb91d052e0f415f5eb8f4f6332cadfa45d5d6d2eb11d5068467  xsh-test-helper
 HASHES
 (cd zig-out/bin; sha256sum -c "$root/evidence/products.sha256")
 
@@ -267,7 +267,7 @@ gate() {
 }
 if [[ "$phase" == prepare ]]; then
 # Admission is not a local build. Restored bytes are exactly the graph-built
-# product from run 52438179033; independent fixture ABI is checked below.
+# product from run 52535719385; independent fixture ABI is checked below.
 bin="$(realpath zig-out/bin)"
 gate artifact-admission bash -euc 'cd "$1"; sha256sum -c "$2"' verify-built-artifact "$bin" "$evidence/products.sha256"
 if ! grep -qx $'artifact-admission\t0' "$evidence/gates.tsv"; then
@@ -282,7 +282,7 @@ jq -n --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     --arg runner "${RUNNER_NAME:-unknown}" --arg run "${GITHUB_RUN_ID:-unknown}" \
     --arg attempt "${GITHUB_RUN_ATTEMPT:-unknown}" --arg mode "$mode" \
     '{revision:$revision,tree:$tree,reference:$pin,install_path:$install_path,target:"x86_64-linux-musl",
-      optimize:"ReleaseSafe",native_tests:true,origin:"restored-exact-build-artifact",producer_artifact:18110411735,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
+      optimize:"ReleaseSafe",native_tests:true,origin:"restored-exact-build-artifact",producer_artifact:18150568854,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
     >"$evidence/product.json"
     (cd "$bin"; sha256sum -c "$evidence/products.sha256")
     # Early artifact has actually passed the same ELF/musl checks used by
@@ -301,7 +301,7 @@ jq -e --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     '.revision == $revision and .tree == $tree and .reference == $pin and .install_path == $install_path and
      .runner == $runner and .run == $run and .attempt == $attempt and .mode == $mode and
      .target == "x86_64-linux-musl" and .optimize == "ReleaseSafe" and .native_tests == true and
-     .origin == "restored-exact-build-artifact" and .producer_artifact == 18110411735' \
+     .origin == "restored-exact-build-artifact" and .producer_artifact == 18150568854' \
     "$evidence/product.json" >/dev/null
 (cd "$bin"; sha256sum -c "$evidence/products.sha256")
 (cd "$evidence/products"; sha256sum -c "$evidence/products.sha256")
@@ -335,11 +335,21 @@ else
     # native/frontier checks. Prime the existing pinned workflow-lint cache.
     gate workflow-lint docker exec --user 1000:1000 --env HOME=/home/compat --env "SYNC_XSH_CACHE=$root/tools/cache" \
         "$ZXSH_PARITY_FIXTURE_CONTAINER" "$root/tools/workflow-lint" --help
-    gate buildlib sh ./scripts/zxsh-buildlib-gate.sh "$root/buildlib" "$bin/zxsh" "$bin/zxsht"
+    pinned_buildlib_gate() {
+        local repo="$root/buildlib" prod="$evidence/buildlib-bootstrap"
+        local cap="$root/home/buildlib-xsh/4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f"
+        test "$(git -C "$repo" rev-parse HEAD)" = 27b1edeac487e88a971552f7f458ea6c3d38c63a || return 1
+        test -z "$(git -C "$repo" status --porcelain --untracked-files=all)" || return 1
+        mkdir "$prod" || return 1
+        (cd "$repo"; RUNNER_TEMP="$root/home" sh bootstrap/xsh-products "$prod/rust.json") >"$prod/rust.env" || return $?
+        test -x "$cap" || return 1
+        "$cap" "./scripts/zxsh-buildlib-gate.xsh" -- "$repo" "$bin/zxsh" "$bin/zxsht" "$prod/rust.json" "$prod/rust.env"
+    }
+    gate buildlib pinned_buildlib_gate
     gate repomod sh ./scripts/zxsh-repomod-gate.sh "$root/stuff" "$root/tools" "$bin/zxsht"
     for kind in buildlib repomod; do
         find .work/tmp -mindepth 2 -maxdepth 2 -path ".work/tmp/zxsh-$kind.*/*" -type f \
-            \( -name '*.log' -o -name '*.sha256' -o -name '*.jsonl' -o -name 'status' -o -name 'revision' -o -name 'rust.json' -o -name 'stdout' -o -name 'stderr' \) \
+            \( -name '*.log' -o -name '*.sha256' -o -name '*.jsonl' -o -name 'status' -o -name 'revision' -o -name 'rust.json' -o -name 'rust.env' -o -name 'expected-report' -o -name 'observed-report' -o -name 'stdout' -o -name 'stderr' \) \
             -exec cp --parents '{}' "$evidence/" \;
     done
 

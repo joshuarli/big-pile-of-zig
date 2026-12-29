@@ -1,0 +1,42 @@
+{
+  "schema": "zxsh.semantic.graph-admission.v1",
+  "artifact": 18150568854,
+  "zip_bytes": 54390099,
+  "zip_sha256": "501c6e2f929807c9f4da4d746aa95075be2ceb85d6220bfa764bae502deaf03b",
+  "members": 14,
+  "product": {
+    "revision": "ac04e996ef3663e6c3a6cbd4f7b2a828f9b085dc",
+    "tree": "0f7f41077d581a591ad5dff912a30d8aa5a1a976",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": true,
+    "runner": "GitHub Actions 1000074135",
+    "run": "52535719385",
+    "attempt": "1",
+    "mode": "first"
+  },
+  "executables": {
+    "zxsh": {
+      "sha256": "f4923db4f47e270b2947b12636c205af400dc24ce12fbeb5dec5639abe6689dd",
+      "size": 79982952
+    },
+    "zxsht": {
+      "sha256": "1b3fcb9a4cdaf51f29d3a3c40184b75c3eeb24425eb9415f387c56ca742a6e3a",
+      "size": 96222920
+    },
+    "xsh-test-helper": {
+      "sha256": "1dcef95bd302cbb91d052e0f415f5eb8f4f6332cadfa45d5d6d2eb11d5068467",
+      "size": 4720152
+    }
+  },
+  "fixture": "0a80839ea8d2862cf3e56cd0951ca7aff99b7a25b53cb6204190b00425314f92 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]",
+  "host": "Linux ip-10-0-143-171 7.0.0-1021-aws #22-Ubuntu SMP PREEMPT Wed Dec  2 13:39:49 UTC 2026 x86_64 GNU/Linux",
+  "scope": "Exact ac04e996 build-only executable, independently verified ZIP bytes, all 14 CRCs, product JSON, candidate hashes, ELF ABI, and original runner receipt. Native/paired/sweep/frontier/consumer proof is separate; subsequent test-only source never changes this artifact's identity.",
+  "selection": {
+    "count": 6530,
+    "blob": "bd01b826031ac4c203d56f2998d6f43d21f04ef5",
+    "prior_rows_unchanged": 6042
+  }
+}

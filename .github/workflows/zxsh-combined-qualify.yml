@@ -1,24 +1,24 @@
-name: ZXSH combined reference qualification
+name: ZXSH b293 semantic candidate qualification
 # Two fresh runners consume one independently verified graph-built product.
-# This is isolated steps 2–4 evidence, not the owner's step 5 pin decision.
+# This is native integration evidence; the canonical pin and protection do not move.
 on:
   push:
-    branches: [proof/zxsh-b293-combined-qualify]
+    branches: [proof/zxsh-b293-semantic-qualify]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-combined-qualify
+  group: zxsh-b293-semantic-qualify
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 4b885ddbf7ac9f9318550e5273f146de05db0b1e
-  CANDIDATE_TREE: 7ef5d82b193510f0b67e6bd8d05a8655805d077a
+  CANDIDATE_REVISION: ac04e996ef3663e6c3a6cbd4f7b2a828f9b085dc
+  CANDIDATE_TREE: 0f7f41077d581a591ad5dff912a30d8aa5a1a976
 jobs:
   candidate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-combined-qualify'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-semantic-qualify'
     name: candidate-${{ matrix.run }}
     runs-on: ubuntu-26.04
     timeout-minutes: 240
@@ -48,7 +48,7 @@ jobs:
             *) exit 2 ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18110411735/zip" > "$RUNNER_TEMP/candidate.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18150568854/zip" > "$RUNNER_TEMP/candidate.zip"
       - name: Authenticate and restore the exact graph-built candidate
         id: prepare
         env:
@@ -138,7 +138,7 @@ jobs:
 
   candidate-agreement:
     needs: candidate
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-combined-qualify' }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-semantic-qualify' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -155,7 +155,14 @@ jobs:
           sparse-checkout: |
             apps/zxsh/compat
             apps/zxsh/parity
+            docs/evidence
             scripts
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: zxsh-candidate-*
@@ -178,7 +185,7 @@ jobs:
           done
           first=unpacked/first
           second=unpacked/second
-          candidate/scripts/zxsh-reference.sh compare "$first/reference.jsonl" "$second/reference.jsonl"
+          policy/fleet/xsh candidate/scripts/zxsh-reference.xsh compare "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE" "$first/reference.jsonl" "$second/reference.jsonl"
           python3 -I driver/.github/proof/zxsh-candidate-agreement.py candidate "$first" "$second" products/zxsh-proof-products-first products/zxsh-proof-products-second observed-native-gaps.json
       - uses: actions/upload-artifact@v7.0.2
         if: always()

@@ -75,26 +75,26 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(meta['revision'] == expected_revision and meta['tree'] == expected_tree
             and meta['reference'] == TARGET and meta['target'] == 'x86_64-linux-musl'
             and meta['optimize'] == 'ReleaseSafe' and meta['native_tests'] is True and meta['mode'] == mode
-            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18110411735,
+            and meta['origin'] == 'restored-exact-build-artifact' and meta['producer_artifact'] == 18150568854,
             f'{run}: wrong product provenance')
     require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
     require(meta['install_path'] == '/srv/bpoz-q/bpoz/zig-out/bin', f'{run}: wrong source build install path')
     producer = read(early / 'producer-product.json')
     require(producer == {"revision": expected_revision, "tree": expected_tree, "reference": TARGET,
                          "install_path": "/srv/bpoz-q/bpoz/zig-out/bin", "target": "x86_64-linux-musl",
-                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000073669",
-                         "run": "52438179033", "attempt": "1", "mode": "first"},
+                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000074135",
+                         "run": "52535719385", "attempt": "1", "mode": "first"},
             f'{run}: frozen producer metadata differs')
-    require((early/'producer-artifact.id').read_text().strip() == '18110411735' and
+    require((early/'producer-artifact.id').read_text().strip() == '18150568854' and
             (early/'producer-artifact.sha256').read_text().strip() ==
-            '42f46bcb505df7e692ff9861df5903b86a6a2f380330d87ede56fc5ea007edc2',
+            '501c6e2f929807c9f4da4d746aa95075be2ceb85d6220bfa764bae502deaf03b',
             f'{run}: wrong frozen build archive')
     require((early/'producer-product-abi.log').read_text().strip() ==
             'static Linux x86-64; zxsh and zxsht musl verified',
             f'{run}: original graph-build ABI missing')
     require((early/'producer-gates.tsv').read_text() == 'build\t0\n' and
             (early/'producer-build-only.txt').read_text().strip() ==
-            'GRAPH BUILD ONLY: exact combined b293 scope; no compatibility or promotion result inherited',
+            'GRAPH BUILD ONLY: exact integrated b293 semantic scope; no compatibility or promotion result inherited',
             f'{run}: original exact graph-build status missing')
     require((early/'producer-products.sha256').read_bytes() == (run/'products.sha256').read_bytes(),
             f'{run}: restored product differs from original graph build')
@@ -105,9 +105,9 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
     hashes = {name: value for value,name in entries}
     require(hashes == {
-        "zxsh":"8387415ef3d19ac6aa8e11e6ad44137cf399d84fd08b6ebecf917d00783aa43b",
-        "zxsht":"228976ce88e49f69a5a386ecfd263146e548de1da7744b0aa9acc4a8610407ae",
-        "xsh-test-helper":"9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"},
+        "zxsh":"f4923db4f47e270b2947b12636c205af400dc24ce12fbeb5dec5639abe6689dd",
+        "zxsht":"1b3fcb9a4cdaf51f29d3a3c40184b75c3eeb24425eb9415f387c56ca742a6e3a",
+        "xsh-test-helper":"1dcef95bd302cbb91d052e0f415f5eb8f4f6332cadfa45d5d6d2eb11d5068467"},
         f'{run}: actual product hashes differ from frozen candidate')
     for name in names:
         product = early / 'products' / name
@@ -252,34 +252,41 @@ gap_rows = [{"id":k,"verdict":v} for k,v in sorted(av.items()) if v not in ("pas
 # This is the older independently retained *observed* complete partition, not
 # a recovered historical #198 allowlist. Explicitly report new/removed IDs
 # to the owner, even when raw gap counts are unchanged.
-prior_path = Path(__file__).resolve().parent / "evidence" / "52219971823-candidate-second.gaps.tsv"
-prior_lines = [line for line in prior_path.read_text().splitlines() if line and not line.startswith("#")]
-require(prior_lines[0] == "case_id\tverdict", "wrong prior observed partition format")
-prior_items = [line.split("\t") for line in prior_lines[1:]]
-prior_gaps = dict(prior_items)
-require(len(prior_gaps) == len(prior_items) == 1164, "prior observed partition malformed")
+prior_path = root / "docs/evidence/zxsh-reference-observed-native-gaps.json"
+require(sha(prior_path) == "37fd1380f2c576c58d73a0a21f894b86ada07b36b6d1e306d6d63e9f94e26b45",
+        "promoted b293 comparison partition changed")
+prior = read(prior_path)
+require(prior["target"] == TARGET and prior["source"] == "4b885ddbf7ac9f9318550e5273f146de05db0b1e" and
+        prior["protected"] == len(protected), "wrong promoted baseline provenance")
+prior_gaps = {row["id"]: row["verdict"] for row in prior["gaps"]}
+require(len(prior_gaps) == len(prior["gaps"]) == 1164 and prior_gaps.keys() <= inv.keys() and
+        not (prior_gaps.keys() & protected), "promoted baseline partition malformed")
 current_gaps = {row["id"]:row["verdict"] for row in gap_rows}
 added = [{"id":k, "verdict":v} for k,v in sorted(current_gaps.items()) if prior_gaps.get(k) != v]
 removed = [{"id":k, "verdict":v} for k,v in sorted(prior_gaps.items()) if current_gaps.get(k) != v]
-print("Delta against actual older observed partition (not historical #198):", len(added), "added/changed;",
+print("Delta against actual promoted b293 observation:", len(added), "added/changed;",
       len(removed), "removed/changed.")
 require(not output.exists(), "refusing to replace observation")
 output.write_text(json.dumps({"schema":"zxsh.reference-observed-gaps.v1","source":expected_revision,
                              "tree":expected_tree,"target":TARGET,"candidate_sha256":a_bins,
-                             "producer_artifact":18110411735,
+                             "producer_artifact":18150568854,
                              "native_receipts":[a["run"],b["run"]],"protected":len(protected),
                              "historical_partition_available":False,"gaps":gap_rows,
-                             "prior_observed_partition":{"source":"5ede56077bb4ad90232b7aa54f4775842647c6e4",
-                               "run":52219971823,"artifact":18022725654,
+                             "gates":{"first":first_status,"second":second_status},
+                             "frontier":{"first":af["counts"],"second":bf["counts"]},
+                             "prior_observed_partition":{"source":prior["source"],
+                               "run":52439758027,"artifact":18113298786,
                                "added_or_changed":added,"removed_or_changed":removed}}, indent=2)+"\n")
 print("New gap partition:", sha(output), Counter(row["verdict"] for row in gap_rows))
 for k in sorted(old_open_counts | {"needs_environment":1}):
     ids = [row["id"] for row in gap_rows if row["verdict"] == k]
     print(k, len(ids), hashlib.sha256(("\n".join(ids)+"\n").encode()).hexdigest())
 print("Native gate statuses retained:", first_status["native"], second_status["native"])
+print("Frontier statuses and counts retained:", first_status["frontier"], second_status["frontier"], af["counts"])
+require(not added, f"new or changed gaps against the promoted observation: {added}")
 non_native = [(str(d),k,v) for d,status in ((first,first_status),(second,second_status))
               for k,v in status.items() if k != "native" and v]
-require(not non_native, f"non-native original gates failed: {non_native}")
+print("Non-native original gate failures retained:", non_native)
 
 controls = receipt(first, "self-test")
 require(controls["counts"]["controls"] >= 597 and controls["counts"]["failed"] == 0
@@ -287,8 +294,13 @@ require(controls["counts"]["controls"] >= 597 and controls["counts"]["failed"] =
 paired = receipt(first, "selection")
 require(paired["case_set"] == sha(compat.parent / "parity" / "selection.tsv"), "paired selection identity differs")
 counts = paired["counts"]
-require(counts == {"match": 6041, "differ": 0, "invalid": 0, "needs_environment": 1},
+require(counts == {"match": 6529, "differ": 0, "invalid": 0, "needs_environment": 1},
         f"unexpected paired comparison: {counts}")
+paired_ids = [line.split("\t", 1)[0] for line in (compat.parent / "parity" / "selection.tsv").read_text().splitlines()
+              if line.strip() and not line.startswith("#")]
+actual_ids = [case["id"] for case in paired["cases"]]
+require(len(paired_ids) == len(set(paired_ids)) == 6530 and len(actual_ids) == len(set(actual_ids)) == 6530 and
+        set(actual_ids) == set(paired_ids), "paired cases are incomplete, duplicated, or extraneous")
 left = [c["id"] for c in paired["cases"] if c["verdict"] == "needs_environment"]
 require(left == ["local/bpoz300-kernel-calls-unsupported"], f"unexpected paired omission: {left}")
 require(paired["candidate"]["sha256"] == artifacts(a)[0] and paired["trace_tools"]["candidate"]["sha256"] == artifacts(a)[1]
@@ -333,4 +345,5 @@ for name in sorted(retired):
     print(" ", name)
 print("Paired Darwin-only case (verify attribution with the receipt):", left[0])
 print(f"reporting agreement: {len(av)} native IDs; {len(protected)} protected exact outcomes; binaries={artifacts(a)}")
-print("Eligible for owner review of the NEW observed gap baseline; native gate status remains unchanged; NOT a green product gate or promotion.")
+require(not non_native, f"non-native original gates failed: {non_native}")
+print("Integrated qualification evidence only; known native gaps and raw status retained. No baseline or consumer pin promotion.")
