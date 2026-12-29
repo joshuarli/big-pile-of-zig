@@ -1,0 +1,225 @@
+{
+ "run": "20261228T073559Z-native-2996",
+ "mode": "native",
+ "class": "qualifying",
+ "bpoz": {
+  "revision": "73ef7640f888135f95204c0c1908d6db9c448d5b",
+  "tree": "13fc313e152b3b7abf716adfa1d008e192cdd374",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+ "case_set": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d restricted to tests/xsh/verifier-corpus-witnesses.xsh,tests/xsh/stored-callable-calls.xsh,tests/xsh/ground-producer-contracts.xsh,tests/xsh/test-selection-cli.xsh",
+ "host": {
+  "system": "Linux",
+  "release": "7.0.0-1024-azure",
+  "machine": "x86_64"
+ },
+ "execution": "linux-x86-64-fixture:bpoz-linux-fixtures",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/srv/bpoz-q/bpoz/.work/tmp/xsh-oracle/zxsh-reference-0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c/target/x86_64-unknown-linux-musl/verification/xsh",
+  "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "provenance": {
+   "build": {
+    "cargo_lock_sha256": "2c9aed860d734a947acf44a3b0ad9a27e84bc6a579d3e086e058cf92673ff278",
+    "command": "cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper",
+    "container_image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+    "container_platform": "linux/amd64",
+    "date": "2026-12-26",
+    "directory": "/srv/zxsh-reference/xsh",
+    "dockerfile": "Dockerfile.test",
+    "dockerfile_sha256": "3d56101fa395572fbdb4a2830a873d4200c7c504037a3bb9c865c01d759da234",
+    "environment": {
+     "CARGO_INCREMENTAL": "0"
+    },
+    "profile": "verification",
+    "script": "scripts/zxsh-reference.sh build",
+    "source": "clean detached git checkout at b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "target": "x86_64-unknown-linux-musl"
+   },
+   "environment": {
+    "container_user": "compat (uid 1000, gid 1000)",
+    "libc": "musl 1.2.6-r3",
+    "native_run": {
+     "command": "TMPDIR=/srv/zxsh-reference/scratch ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS",
+     "cwd": "repository root",
+     "home": "/home/compat",
+     "script": "scripts/zxsh-reference.sh run",
+     "security_options": [
+      "apparmor=unconfined"
+     ],
+     "tmpdir": "/srv/zxsh-reference/scratch",
+     "umask": "0022",
+     "user": "compat (uid 1000, gid 1000, groups 1000)"
+    },
+    "os": "Alpine Linux 3.24.2",
+    "umask": "0022"
+   },
+   "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+   "toolchain": {
+    "cargo": "cargo 1.102.0-nightly (c07ac2c4d 2026-11-06)",
+    "host": "x86_64-unknown-linux-musl",
+    "linker": "rust-lld",
+    "llvm": "23.1.5",
+    "rustc": "rustc 1.102.0-nightly (5b7b37aef 2026-11-08)",
+    "rustc_commit": "5b7b37aefcb5b2fba3c2392bc9065b9e4602d494"
+   }
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/opt/laputa/cpython/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/opt/laputa/cpython/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/usr/bin/openssl",
+   "version": "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/srv/bpoz-q/bpoz/zig-out/bin/zxsht",
+  "sha256": "c7647942550d1c906cd9706cdee1c5292d6ddf795ba05aa4019920de4891d376",
+  "origin": "build",
+  "zxsh_sha256": "8c34a74b2ead172df4b9d956a7d849f405050c82fe81aecb4e021ff5a73c814a",
+  "xsh_test_helper_sha256": "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"
+ },
+ "counts": {
+  "files": 4,
+  "tests": 84,
+  "passed": 75,
+  "skipped": 0,
+  "unsupported": 8,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "needs_environment": 0,
+  "upstream_race": 0,
+  "not_ratcheted": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/ground-producer-contracts.xsh",
+   "verdict": "differ",
+   "evidence": "/srv/bpoz-q/bpoz/.work/tmp/zxsh-parity/evidence/20261228T073559Z-native-2996/native__tests__xsh__ground-producer-contracts.xsh",
+   "tests": {
+    "tests/xsh/ground-producer-contracts.xsh::test_checked_list_storage_accepts_conditional_arms_with_null_and_empty_lists": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_comprehension_over_a_context_block_of_a_narrowed_optional_iterates_the_payload": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_conditional_method_receiver_uses_each_arms_narrowed_type": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_constructor_comprehension_still_answers_for_its_items": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_empty_list_argument_reaches_an_optional_list_parameter_by_name": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_empty_map_call_survives_argument_reordering_and_conditional_storage": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_empty_map_literal_reaches_a_map_of_any_in_every_argument_position": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_guarded_proc_field_calls_load_when_every_producer_is_null": "unsupported",
+    "tests/xsh/ground-producer-contracts.xsh::test_list_given_away_as_any_and_empty_list_in_a_constructor_comprehension": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_map_comprehension_arguments_and_membership_containers_have_a_producer_contract": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_map_comprehension_takes_the_wider_value_type_of_its_function": "differ",
+    "tests/xsh/ground-producer-contracts.xsh::test_match_arm_block_without_a_tail_finishes_a_unit_result_function": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_narrowed_optional_conditions_are_boolean_controls": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_narrowed_optional_enum_field_of_a_pattern_binding_is_readable": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_negated_float_literal_in_list_receiver_lowers_as_float": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_noncompleting_block_statements_discard_no_value": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_null_test_does_not_let_a_record_reach_a_stricter_parameter_later": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_optional_field_guard_inside_optional_record_guard_narrows_the_read": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_optional_record_parameter_keeps_its_signature_under_proc_field_narrowing": "unsupported",
+    "tests/xsh/ground-producer-contracts.xsh::test_plain_run_value_is_a_status": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_dynamic_map_parameter_by_name": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_proc_field_loses_its_narrowing_when_the_record_may_have_changed": "unsupported",
+    "tests/xsh/ground-producer-contracts.xsh::test_proc_field_narrowed_by_an_earlier_exit": "unsupported",
+    "tests/xsh/ground-producer-contracts.xsh::test_proc_field_read_in_a_pipeline_stage_under_its_null_test": "unsupported",
+    "tests/xsh/ground-producer-contracts.xsh::test_record_passed_whole_after_a_null_test_on_its_proc_field": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_returned_conditional_tails_check_each_arm_against_the_result_contract": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_returned_context_tail_checks_its_map_literal_against_the_function_contract": "passed",
+    "tests/xsh/ground-producer-contracts.xsh::test_scheme_record_field_still_requires_its_own_guard": "unsupported",
+    "tests/xsh/ground-producer-contracts.xsh::test_top_level_optional_proc_field_uses_its_proved_read_view": "unsupported",
+    "tests/xsh/ground-producer-contracts.xsh::test_type_tested_dynamic_receiver_resolves_its_method": "passed"
+   },
+   "candidate_wall_seconds": 0.17339323399994555
+  },
+  {
+   "id": "native/tests/xsh/stored-callable-calls.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/stored-callable-calls.xsh::test_a_generic_alias_returns_its_callable_argument": "passed",
+    "tests/xsh/stored-callable-calls.xsh::test_a_stored_callable_binds_to_a_wider_signature": "passed",
+    "tests/xsh/stored-callable-calls.xsh::test_an_alias_of_main_takes_only_a_splice_of_known_length": "passed"
+   },
+   "candidate_wall_seconds": 0.02746525500003827
+  },
+  {
+   "id": "native/tests/xsh/test-selection-cli.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/test-selection-cli.xsh::test_coverage_output_refusal_preserves_the_passing_case": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_discovery_progress_is_opt_in_and_separate_from_list_json": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_event_summary_does_not_pass_when_native_directory_cleanup_fails": "unsupported",
+    "tests/xsh/test-selection-cli.xsh::test_event_write_failure_preserves_failed_case_status": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_exact_ids_file_accepts_selection_larger_than_argument_limit": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_exact_ids_file_rejects_nonregular_and_oversized_files": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_exact_inventory_keeps_colon_and_newline_paths_opaque": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_exact_set_events_preserve_portable_outcomes_and_refusals": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_exact_set_events_reconcile_timeout_and_pass": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_runner_admits_another_file_while_one_file_is_at_its_active_limit": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_exact_requires_filter_for_listing_and_execution": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_file_matches_repeated_ids_and_events_reconcile": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_lists_tests_and_invalid_files_in_sorted_order": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_loads_only_the_explicit_file_for_listing_and_execution": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_preserves_selected_module_diagnostics": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_refuses_duplicate_discovered_ids_before_listing_or_execution": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_refuses_to_run_with_an_unmatched_filter": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_rejects_invalid_exact_id_files_and_conflicting_options": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_rejects_unmatched_exact_filters": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_reports_the_compiler_error_of_a_filtered_invalid_file": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_round_trips_newline_ids_via_json": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_unions_matching_filters": "passed",
+    "tests/xsh/test-selection-cli.xsh::test_selection_validates_same_exact_inventory_for_listing_and_execution": "passed"
+   },
+   "candidate_wall_seconds": 2.1894299409999576
+  },
+  {
+   "id": "native/tests/xsh/verifier-corpus-witnesses.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_alternative_type_tests_narrow_a_dynamic_value": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_boolean_alias_survives_a_disjoint_write_and_an_exiting_mutation": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_bounded_literal_is_checked_by_the_verifier_through_an_optional_slot": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_callable_lookup_in_an_empty_map_falls_back": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_capture_may_end_in_a_status_run": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_capture_tail_keeps_other_run_and_value_paths": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_collection_updates_keep_the_callables_they_store": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_compound_assignment_takes_an_operand_the_operator_allows": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_confined_path_interpolation_keeps_its_relative_path_type": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_count_key_may_be_any_supported_scalar": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_earlier_exits_exclude_union_members": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_erased_record_index_and_field_test_have_dynamic_contracts": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_fallback_over_an_error_constructor_takes_its_type_from_the_fallback": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_generic_capture_may_end_in_a_status_run": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_is_test_narrows_an_unannotated_integer_to_a_bounded_type": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_match_subject_may_be_an_error_constructor_or_failure": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_never_completing_scope_in_a_capture_is_not_a_source": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_pipeline_over_an_empty_list_literal_has_no_items": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_plain_run_pipeline_value_is_a_status": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_prepared_map_constant_fills_a_record_constructor_field": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_relative_path_result_binds_and_proc_call_is_dynamic": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_retry_body_may_end_in_an_empty_collection_literal": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_retry_whose_body_always_fails_or_exits_has_no_result_to_check": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_returned_dynamic_value_is_narrowed_by_a_trailing_type_test": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_stream_run_head_feeds_a_pipeline": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_untyped_empty_lists_compare_equal": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_validated_union_member_is_narrowed_by_a_type_test": "passed",
+    "tests/xsh/verifier-corpus-witnesses.xsh::test_wildcard_if_let_narrows_the_tested_path": "passed"
+   },
+   "candidate_wall_seconds": 0.15592464200005907
+  }
+ ],
+ "native_platform": "linux-x86-64-musl",
+ "finished": "2026-12-28T07:36:02.307816+00:00"
+}
