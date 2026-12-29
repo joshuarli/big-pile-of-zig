@@ -227,7 +227,7 @@
     "superseded_prestart_source": "2e231358bbee632bfe3c7714b2c77bfdcc3c940c"
   },
   "same_seam_defensive_audit": {
-    "status": "source and tests staged, no final graph executed",
+    "status": "exact final product and original protected fixture focused qualification passed; broad proof and owner sweep policy pending",
     "finding": "The length-delimited INI value can contain a zero byte. The active checked applet file loader needs to refuse a byte string that cannot safely be represented as one C path before the path conversion. No file-opening behavior was exercised by this audit.",
     "evidence": {
       "zig": "0.17.1",
@@ -251,7 +251,7 @@
       "unmodified_rust_controls": 12
     },
     "final_driver": {
-      "state": "activated after root verification; awaiting exact hosted evidence",
+      "state": "original final exact run complete success; fallback never activated",
       "revision": "bc7e4be6421131714d24190891cefe8cc7bc0379",
       "tree": "34d2c45d659cfec8e6a1bc9ee51ab1478ffdc897",
       "trigger": "proof/zxsh-b293-final-graph",
@@ -260,7 +260,7 @@
       "checkout_hold": {
         "run": 52547211112,
         "job": 162579971119,
-        "observed": "source checkout still in progress; source authentication and build pending; no product artifact",
+        "observed": "Resolved without retry or fallback. Original checkout, exact source/frozen control admission, compilation, and focus passed.",
         "bounded_successor": {
           "state": "staged only; do not activate while original is active",
           "revision": "5173fd145e525a2841ec27fba7d196db506294df",
@@ -273,6 +273,63 @@
           "unchanged_candidate_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
           "workflow_only_delta": "+9/-3; same fixture, permissions, controls, source identity checks and build"
         }
+      },
+      "verified": {
+        "revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+        "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+        "graph_id": 18159263094,
+        "focused_id": 18159381729,
+        "producer": {
+          "revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+          "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+          "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+          "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+          "target": "x86_64-linux-musl",
+          "optimize": "ReleaseSafe",
+          "native_tests": true,
+          "runner": "GitHub Actions 1000074400",
+          "run": "52547211112",
+          "attempt": "1",
+          "mode": "first"
+        },
+        "producer_fixture": "1e0372331014f54ef41862507877f16db6e69ab9ab789fc668f108fb945eecc0 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]",
+        "producer_host": "Linux ip-10-0-141-90 7.0.0-1021-aws #22-Ubuntu SMP PREEMPT Wed Dec  2 13:39:49 UTC 2026 x86_64 GNU/Linux",
+        "graph_members": 14,
+        "producer_build_summary": "GRAPH BUILD: exact applet-repair successor. This single product is eligible only for the named focused evidence; no broad qualification yet.",
+        "graph_archive": {
+          "id": 18159263094,
+          "name": "zxsh-final-semantic-products",
+          "size_in_bytes": 54418067,
+          "digest": "sha256:c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
+          "workflow_run": 52547211112
+        },
+        "focused_archive": {
+          "id": 18159381729,
+          "name": "zxsh-final-semantic-focused",
+          "size_in_bytes": 6257,
+          "digest": "sha256:421df057496d3a46b9e70fd18b31c1244e0ca4671084618a2a9fd7b35a16bc29",
+          "workflow_run": 52547211112
+        },
+        "product_hashes": {
+          "zxsh": "d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
+          "zxsht": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+          "xsh-test-helper": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"
+        },
+        "product_sizes": {
+          "zxsh": 79982952,
+          "zxsht": 96322792,
+          "xsh-test-helper": 4720152
+        },
+        "full_native_file": 28,
+        "shared_direct_controls": 12,
+        "nonregular_nonblocking_control": "passed",
+        "invalid_applet_path_control": "passed",
+        "exact_protected_id": "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names",
+        "native_receipt": "20261229T154744Z-native-125",
+        "raw_native_gate_status": 0,
+        "raw_direct_gate_status": 0,
+        "reference_revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "focused_scope_only": true
       }
     }
   },
