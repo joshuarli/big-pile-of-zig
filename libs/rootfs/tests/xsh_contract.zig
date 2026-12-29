@@ -347,14 +347,19 @@ fn sameContent(alloc: std.mem.Allocator, io: Io, h: *Fixture, left: []const u8, 
     return n_a == n_b and std.mem.eql(u8, buf_a[0..n_a], buf_b[0..n_b]);
 }
 
-fn replayMetadataSparse(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
-    const size: u64 = 4 * 1024 * 1024;
-    try h.root.write(io, "source", "", 0o600);
+const sparse_case_size = 4 * 1024 * 1024;
+
+fn sparseCaseSource(io: Io, h: *Fixture) !Io.File {
     var writer = try h.root.createFile("source", true, 0o600);
+    defer writer.close(io);
     try writer.writePositionalAll(io, "head", 0);
-    try writer.writePositionalAll(io, "tail", size - 4);
-    writer.close(io);
-    var source = try h.root.openFile("source");
+    try writer.writePositionalAll(io, "tail", sparse_case_size - 4);
+    return h.root.openFile("source");
+}
+
+fn replayMetadataSparse(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    const size: u64 = sparse_case_size;
+    var source = try sparseCaseSource(io, h);
     defer source.close(io);
     const source_holes = try sparse.capture(alloc, source.handle, size);
     defer alloc.free(@constCast(source_holes));
@@ -729,4 +734,98 @@ test "recorded rootfs cases replay against the confined implementation" {
         replayed += 1;
     }
     try std.testing.expectEqual(case_names.len - skipped_target, replayed);
+}
+
+const KernelGap = struct { hole: i64, data: i64 };
+
+/// Independently inspect the exact source descriptor in the fixture. Do not
+/// let sparse.capture, the implementation under test, decide whether to skip.
+fn linuxSparseGap(fd: std.posix.fd_t) !?KernelGap {
+    const position = std.c.lseek(fd, 0, std.c.SEEK.CUR);
+    if (position < 0) return error.SparseFixtureSeekFailed;
+    defer _ = std.c.lseek(fd, position, std.c.SEEK.SET);
+    const seek_data = 3;
+    const seek_hole = 4;
+    const head = std.c.lseek(fd, 0, seek_data);
+    if (head < 0) return switch (std.c.errno(head)) {
+        .INVAL, .OPNOTSUPP, .NOSYS => null,
+        else => error.SparseFixtureSeekFailed,
+    };
+    if (head != 0) return error.SparseFixtureHeadMissing;
+
+    const hole = std.c.lseek(fd, head, seek_hole);
+    if (hole < 0) return switch (std.c.errno(hole)) {
+        .INVAL, .OPNOTSUPP, .NOSYS => null,
+        else => error.SparseFixtureSeekFailed,
+    };
+    if (hole == sparse_case_size) return null;
+    if (hole <= head or hole > sparse_case_size) return error.InvalidSparseFixtureExtent;
+
+    const data = std.c.lseek(fd, hole, seek_data);
+    if (data < 0) return switch (std.c.errno(data)) {
+        .INVAL, .OPNOTSUPP, .NOSYS => null,
+        else => error.SparseFixtureSeekFailed,
+    };
+    if (data <= hole or data >= sparse_case_size) return error.InvalidSparseFixtureExtent;
+    return .{ .hole = hole, .data = data };
+}
+
+test "recorded Linux sparse copy replays on a filesystem that reports holes" {
+    const name = "rootfs/metadata-sparse-copy-linux";
+    if (builtin.os.tag != .linux or builtin.cpu.arch != .x86_64 or builtin.abi != .musl) {
+        std.debug.print("xsh-contract: case {s} skipped-target\n", .{name});
+        return error.SkipZigTest;
+    }
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var h = try fixture(alloc);
+    defer h.deinit(alloc);
+    var source = try sparseCaseSource(io, &h);
+    defer source.close(io);
+    try testing.expectEqual(@as(u64, sparse_case_size), (try source.stat(io)).size);
+
+    const gap = try linuxSparseGap(source.handle) orelse {
+        std.debug.print("xsh-contract: case {s} needs_environment (source has no reported interior hole)\n", .{name});
+        return error.SkipZigTest;
+    };
+    if (gap.data - gap.hole <= sparse_case_size / 2) {
+        std.debug.print("xsh-contract: case {s} needs_environment (source does not report a large data gap)\n", .{name});
+        return error.SkipZigTest;
+    }
+    std.debug.print("xsh-contract: case {s} source gap {d}..{d}\n", .{ name, gap.hole, gap.data });
+
+    var kept = try h.root.createFile("kept", true, 0o600);
+    defer kept.close(io);
+    var cancellation: transfer.Cancellation = .{};
+    var buffer: [4096]u8 = undefined;
+    const report = try transfer.copyData(alloc, io, source.handle, kept.handle, sparse_case_size, &buffer, &cancellation);
+    try testing.expectEqual(@as(u64, sparse_case_size), report.logical_bytes);
+    const kept_gap = try linuxSparseGap(kept.handle);
+    const size_ok = (try kept.stat(io)).size == sparse_case_size;
+    const content_ok = try sameContent(alloc, io, &h, "source", "kept");
+    const counted_gap = report.hole_bytes > sparse_case_size / 2;
+    try testing.expect(kept_gap != null and size_ok and content_ok and counted_gap);
+    const observed = try std.fmt.allocPrint(alloc, "true\n{s}\n{s}\n{s}\n{s}\n", .{
+        yn(kept_gap != null), yn(size_ok), yn(content_ok), yn(counted_gap),
+    });
+    defer alloc.free(observed);
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const zalloc = arena.allocator();
+    const base = cases_dir ++ "/metadata-sparse-copy-linux/";
+    const spec = try readZon(CaseSpec, zalloc, io, base ++ "case.zon");
+    const expected = readZon(Expected, zalloc, io, base ++ "expected.zon") catch |err| {
+        if (err == error.FileNotFound)
+            std.debug.print("xsh-contract: case {s} missing the pinned native oracle recording\n", .{name});
+        return err;
+    };
+    try testing.expectEqualStrings(spec.origin, expected.origin);
+    try testing.expectEqual(@as(i32, 0), expected.status);
+    try testing.expectEqual(@as(usize, 0), expected.stderr_hex.len);
+    try testing.expectEqual(@as(usize, 1), spec.effects.len);
+    try testing.expectEqual(@as(usize, 1), expected.effects.len);
+    try testing.expectEqualStrings(spec.effects[0], expected.effects[0].path);
+    try testing.expectEqualStrings(observed, try decodeHex(zalloc, expected.stdout_hex));
+    try testing.expectEqualStrings(observed, try decodeHex(zalloc, expected.effects[0].content_hex));
+    std.debug.print("xsh-contract: case {s} passed\n", .{name});
 }
