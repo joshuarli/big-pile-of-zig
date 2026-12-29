@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 341
+Next: 343
 
 `baskingspot/bs` stays out of scope.
 
@@ -20,6 +20,17 @@ Next: 341
 - **Recommendation:** Implement the native zxsht module-graph command through the existing loader with an explicit hermetic root (no ambient module path or project config), importer-near and root lookup, self-shadow exception, standard and embedded imports, deterministic sorted closure and edges, actual running runtime_revision, and accurate exit-2 diagnostics for invalid arguments, missing and unreadable imports, cycles, shadowed libraries, entry conflicts and outside-root paths. Preserve existing loader defaults; do not add a second resolver to Buildlib or waive consumer assertions.
 - **Acceptance:** Use the separate post-pin oracle 1e120b4f tests/xsh/module-graph.xsh (9 cases, blob 5f5d45c39507ed0e223c0321f1ef7fd92d6f378e); prove the current actual tool_install.xsh graph including seven modules, matching schema and candidate revision identity, all 11 NEW nested package/bootstrap tests, and the unchanged Buildlib comparison at 588/588 native cases and 10/10 commands with no NEW, reconciling the observed GONE list only from actual results. Recheck and bind any newer consumer source; retain b293 canonical protection and production Rust. Experimental trial lock moves only after exact artifact publication and current consumer qualification.
 - **Fix with:** reference-parity
+- **Effort:** L
+- **Blocked by:** BPOZ-342
+
+### BPOZ-342 · P1 · Qualify ZXSH signal/deadline ending on a quiet native host
+
+- **Area:** ZXSH experimental artifact release · BPOZ-339 hold
+- **Where:** apps/zxsh/src/eval.zig and process/signal routes; exact ending fixture SHA-256 ac0e8f4b009e1cbab8c1738479cace69a7ba1b924bb59ecbb8ffefc398f35b37; authenticated causal handoff 075cb5e73a8fcba402fc7f45c64d085b3272fe6e, docs/evidence/bpoz-339-acf28782-{release-hold,ending-timing,causal-recorder-hold}.json
+- **Problem:** The acf287828320630b8c121a94069d80538362580b experimental archive remains release-held: endings gate returned 1 (7177 scripts, one transient wrong success, correct later run does not clear it). Fixed 24-sample original cohorts reproduced status 0 with stdout s2/ge/g instead of model status 3: two acf wrong rows at 357.337/360.946 ms, then one at 357.761 ms; independent unarmed diagnostic also wrong at 360.952 ms. f95 and b293 Rust had no wrong row in those cohorts; armed diagnostic 24/24 correct, no causal trace of a failing row. This is observed product failure, not a proven new source regression, instrumentation masking effect, or lost-signal cause.
+- **Recommendation:** On a quiet dedicated native x86-64 Linux host (Threadripper if available), bind actual pinned fixture OCI oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f and exact source/product identities: acf287828320630b8c121a94069d80538362580b zxsh SHA f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442, f95f0d4047e7d72aabe1813d836346b7701e498c zxsh SHA ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b, b29303014216eda9e3ec3625f37d1b89d9003c34 Rust XSH SHA f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc. Predeclare one bounded interleaved original acf/f95/b293/armed/unarmed cohort using the authenticated handoff trace with CLOEXEC, seal/overflow and clock-domain checks; record topology/affinity, scheduler/load, kernel and nonroot conditions. Retain late/at-deadline handler as conditional timeout-first oracle case requiring actual b293 matched ordering; if handler and observed relay/checkpoint both predeadline yet wait/timeout gives false success, localize precise lost cancellation before changing precedence. Early kernel acceptance alone is not causal evidence.
+- **Acceptance:** Retain every raw status/stdout/stderr, timestamp and product/source/fixture identity plus authenticated handler/deadline/checkpoint/relay/wait/timeout/cleanup and terminal disposition from a quiet native host. Establish actual matched-b293 ordering and correction or independently evidenced oracle disposition; if no wrong armed reproduction, missing trace or ambiguous ordering, remain HOLD. Require the unchanged release acceptance gate to actually pass with terminal raw evidence before publishing or moving trial pins. No blind full-suite reruns, deadline widening, synthetic contention, changed fixture, weakened gate, or source-only waiver.
+- **Fix with:** root-cause
 - **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
@@ -113,15 +124,6 @@ Next: 341
 - **Fix with:** Fixture-qualified reference result
 - **Effort:** M
 
-### BPOZ-331 · P2 · Port Linux qualification helper infrastructure from Python to XSH
-
-- **Area:** Linux qualification CI
-- **Where:** tests/gates/linux/*.py; scripts/gate-linux.sh; scripts/verify-linux-container.sh
-- **Problem:** The sharded qualification workflow introduced several hundred lines of Python helper and validation infrastructure. That is useful bootstrap tooling but should not become a permanent Python dependency in a repository whose owned automation direction is XSH.
-- **Recommendation:** Once ZXSH supports the required filesystem, process, archive and JSON behavior with qualified Linux evidence, port the helpers to XSH, keep behavioral fixtures, and remove the Python entry points when no caller needs them.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-335 · P2 · posix-regex misses matches with an anchor or a counted repeat inside a repeat
 
 - **Area:** Correctness
@@ -141,6 +143,16 @@ Next: 341
 - **Acceptance:** The original immediate-on-exec-ack case passes on the approved native pinned/corrected peer without readiness wait, extra TERM, longer deadlines, altered bounded-close semantics or skip-as-pass; the separate post-RxData witness passes and all nine preserved peer cases and four original rekey cases pass with key-only admission and wrong-key refusal. Retain exact source, package, image, execution and raw signal-delivery identities, timeout/status evidence and the prior skip; do not claim process-group cleanup without separate proof.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-341 · P2 · Retire direct-host Python qualification helpers and frozen oracles
+
+- **Area:** Linux qualification portability · post-BPOZ-331
+- **Where:** scripts/gate-linux.sh; tests/gates/linux/probe.py, capabilities.py, check_record.py, check_sharded_record.py, qualification_image.py and their regression tests
+- **Problem:** BPOZ-331 closed the admitted native Linux CI helper migration in #234/#235: pinned XSH now owns record validation, image cache, container isolation and capabilities. The explicitly distinct direct generic Linux gate still uses the legacy Python host oracle, and frozen Python validator/image tests retain acceptance. Arbitrary local libc identity is not the admitted immutable musl image contract.
+- **Recommendation:** Acquire the locked XSH runtime outside isolation for direct-host calls, preserve existing generic local/non-musl behavior or explicitly define and qualify a scoped profile before narrowing it, and derive libc capability from the actual target host rather than the static interpreter. Port the frozen behavioral controls into maintained XSH tests with independent parity evidence, then remove each Python helper entry point only when its last caller and oracle requirement are gone; never replace an XSH failure with a Python fallback. Leave unrelated CPython TLS and drift fixtures alone.
+- **Acceptance:** Native AMD64/ARM64 direct-host isolation and capability controls preserve local/external socket, hidden source, child status, fresh/relocated and failure semantics, including the documented generic non-musl contract or explicit reviewed profile; the #235 pinned container route remains green. Maintained XSH controls independently preserve all prior valid/strict malformed record, sharded structured-receipt, image save/load/interruption and isolation acceptance before retiring frozen Python oracles; no production helper caller or Python fallback remains in this scope, and unrelated TLS/drift tests are unchanged.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
