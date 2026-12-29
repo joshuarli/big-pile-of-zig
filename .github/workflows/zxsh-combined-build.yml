@@ -1,20 +1,20 @@
-name: ZXSH b293 semantic candidate graph
+name: ZXSH b293 checked applet repair proof
 # Build the exact combined source once. No compatibility or promotion is implied.
 on:
   push:
-    branches: [proof/zxsh-b293-semantic-build]
+    branches: [proof/zxsh-b293-applet-repair]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-semantic-build
+  group: zxsh-b293-applet-repair
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: ac04e996ef3663e6c3a6cbd4f7b2a828f9b085dc
-  CANDIDATE_TREE: 0f7f41077d581a591ad5dff912a30d8aa5a1a976
+  CANDIDATE_REVISION: 2e231358bbee632bfe3c7714b2c77bfdcc3c940c
+  CANDIDATE_TREE: db7d265cdcec6cd5ef633ba61418bd34d352be00
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -63,11 +63,11 @@ jobs:
           ' "$evidence/product.json" >/dev/null
           test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
           (cd "$evidence/products"; sha256sum -c ../products.sha256)
-          printf '%s\n' 'GRAPH BUILD ONLY: exact integrated b293 semantic scope; no compatibility or promotion result inherited' >"$evidence/build-only.txt"
+          printf '%s\n' 'GRAPH BUILD: exact applet-repair successor. This single product is eligible only for the named focused evidence; no broad qualification yet.' >"$evidence/build-only.txt"
       - name: Retain actual immutable graph-built product and source receipt
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: zxsh-semantic-graph-products
+          name: zxsh-applet-repair-products
           path: |
             /srv/bpoz-q/evidence/products
             /srv/bpoz-q/evidence/products.sha256
@@ -82,10 +82,59 @@ jobs:
             /srv/bpoz-q/evidence/gates.tsv
             /srv/bpoz-q/evidence/build-only.txt
           if-no-files-found: error
+      - name: Run original protected native fixture and checked applet controls
+        run: |
+          root=/srv/bpoz-q
+          evidence="$root/evidence"
+          checkout="$root/bpoz"
+          fixture=bpoz-linux-fixtures
+          tool="$checkout/zig-out/bin/zxsht"
+          reference="$checkout/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json"
+          oracle="$checkout/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          rust="$oracle/target/x86_64-unknown-linux-musl/verification/xsht"
+          fixture_id=$(cat "$evidence/fixture.id")
+          test "$(docker inspect --format '{{.Id}}' "$fixture")" = "$fixture_id"
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          printf '%s  %s\n' "$(jq -er .xsht_sha256 "$reference")" "$rust" | sha256sum -c -
+          docker exec --user 1000:1000 "$fixture" mkdir "$root/focused"
+          controls=0
+          docker exec -i --user 1000:1000 "$fixture" python3.15 -I - \
+              "$CANDIDATE_REVISION" "$root/focused" "$rust" "$tool" \
+              <driver/.github/proof/zxsh-applet-repair-controls.py | tee "$evidence/checked-applet-controls.log" || controls=$?
+          original=0
+          (
+            cd "$checkout"
+            sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
+                env "HOME=$root/home" "XSH_REPO=$oracle" "ZXSH_PARITY_FIXTURE_CONTAINER=$fixture" \
+                sh ./scripts/zxsh-parity-gate.sh --candidate-from-build --native "$tool" \
+                  --native-only tests/xsh/lint-commands.xsh
+          ) 2>&1 | tee "$evidence/applet-original-native.log" || original=$?
+          printf 'controls\t%s\noriginal-native\t%s\n' "$controls" "$original" >"$evidence/applet-focus-status.tsv"
+          cp "$root/focused/checked-applet-controls.json" "$evidence/"
+          receipt=$(sed -n 's/^zxsh-parity: .* run; receipt //p' "$evidence/applet-original-native.log")
+          test -n "$receipt"
+          cp "$checkout/$receipt" "$evidence/applet-original-native.json" 2>/dev/null \
+            || cp "$receipt" "$evidence/applet-original-native.json"
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          test "$controls:$original" = 0:0
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+             .bpoz.revision == $rev and .bpoz.tree == $tree and .bpoz.dirty == false
+             and .counts.tests == 28 and .counts.passed == 28 and .counts.ratchet == "held"
+             and .cases[0].tests["tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names"] == "passed"
+          ' "$evidence/applet-original-native.json" >/dev/null
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zxsh-applet-repair-focused
+          path: |
+            /srv/bpoz-q/evidence/checked-applet-controls.*
+            /srv/bpoz-q/evidence/applet-original-native.*
+            /srv/bpoz-q/evidence/applet-focus-status.tsv
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          name: zxsh-semantic-graph-refusal
+          name: zxsh-applet-repair-refusal
           path: /srv/bpoz-q/evidence/
           include-hidden-files: true
           if-no-files-found: warn
