@@ -1,0 +1,215 @@
+name: ZXSH combined archive release gates
+
+# Isolated packaging and consumer check. It cannot publish or change a pin.
+on:
+  push:
+    branches: [proof/zxsh-acf28782-release-gates]
+    paths: [.github/workflows/zxsh-acf-release-gates.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zxsh-acf28782-release-gates
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REVISION: acf287828320630b8c121a94069d80538362580b
+  TREE: ca0fd33bce7c82e5914357bf9a029991d834e684
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  STUFF_REVISION: 3bc0b34cddd332c4b0ceaaaa334e0fff2b743068
+  USR_REVISION: 1cd4f5da9084c628c09f3ff89750f17e8cbf2716
+  FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+  FIXTURE: zxsh-acf-release-proof
+  ARCHIVE_SHA: 5b29d0725020fd013009ca4a66c63b7216c47ad3c4aef0db42670ca84b38bad8
+  JAQ_SHA: 4fe965aa54006125f4befb8baa7632d28e63362a80bbee432236f2ab5085e0be
+
+jobs:
+  qualify-archive:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: bpoz
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          persist-credentials: false
+          ref: ${{ env.STUFF_REVISION }}
+          path: stuff
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: joshuarli/usr
+          persist-credentials: false
+          ref: ${{ env.USR_REVISION }}
+          path: usr
+      - name: Download the exact already built combined archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/package"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18159448214/zip" > "$RUNNER_TEMP/package.zip"
+          test "$(wc -c < "$RUNNER_TEMP/package.zip")" = 58842529
+          printf '%s  %s\n' 4b8e14327b61296702c50b5691d9974e5401e12881ad8cd0a50c0abfc0539957 "$RUNNER_TEMP/package.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/package.zip"
+          for member in archive.json manifest.json "zxsh-experimental-$REVISION-x86_64-linux-musl.tar.gz"; do
+            unzip -p "$RUNNER_TEMP/package.zip" "$member" > "$RUNNER_TEMP/package/$member"
+          done
+          jq -e --arg source "$REVISION" --arg tree "$TREE" --arg pin "$XSH_PIN" --arg digest "$ARCHIVE_SHA" '.source==$source and .tree==$tree and .xsh==$pin and .sha256==$digest and .bytes==59031563 and .run=="52556397797" and .state=="staged-only"' "$RUNNER_TEMP/package/archive.json"
+          jq -e --arg source "$REVISION" --arg pin "$XSH_PIN" '.version==("experimental-"+$source) and .xsh==$pin and .target=="x86_64-linux-musl" and .optimize=="ReleaseSafe" and .native_tests==false and .sha256.zxsh=="f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442" and .sha256.zxsht=="6a95bcc02f9baecdfb8a94eca208011662f19a94babe89316bf13881fc225786" and .sha256["xsh-test-helper"]=="132c01041d406f91d4830133ef7dcc4eba6c8efd39ccd89f2e593b0bc8116185"' "$RUNNER_TEMP/package/manifest.json"
+      - name: Admit the digest-pinned shipping archive
+        id: admit
+        working-directory: bpoz
+        env:
+          TRUSTED_ARCHIVE_SHA: 5b29d0725020fd013009ca4a66c63b7216c47ad3c4aef0db42670ca84b38bad8
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          test "$(git hash-object scripts/zxsh-repomod-gate.sh)" = 2837538600261264465cff3f9efff407be5e66c9
+          test "$(git hash-object scripts/zxsh-repomod.sh)" = b4c904af1bf9ab9fe8a099be12fb74b9506fd157
+          test "$(git hash-object scripts/zxsh-repomod.jaq)" = 3c512f525873426620399e580141555d32221725
+          test "$(git hash-object scripts/zxsh-endings.py)" = 1f1058440a9a5030d278b6f2ce63592620631add
+          test -z "$(git status --porcelain --untracked-files=all)"
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          report="$GITHUB_WORKSPACE/evidence"
+          trial="$GITHUB_WORKSPACE/trial"
+          mkdir "$report"
+          name="zxsh-experimental-$REVISION-x86_64-linux-musl.tar.gz"
+          archive="$RUNNER_TEMP/package/$name"
+          [[ "$TRUSTED_ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$TRUSTED_ARCHIVE_SHA" "$archive" | sha256sum -c -
+          python3 -I scripts/zxsh-experimental.py unpack "$archive" "$trial" --sha256 "$TRUSTED_ARCHIVE_SHA" --revision "$REVISION" --xsh "$XSH_PIN"
+          for field in sha256 revision xsh; do
+            sha="$TRUSTED_ARCHIVE_SHA" rev="$REVISION" pin="$XSH_PIN"
+            case $field in
+              sha256) sha=$(printf '%064d' 0) ;;
+              revision) rev=$(printf '%040d' 0) ;;
+              xsh) pin=$(printf '%040d' 0) ;;
+            esac
+            if python3 -I scripts/zxsh-experimental.py unpack "$archive" "$trial-refused" --sha256 "$sha" --revision "$rev" --xsh "$pin" >> "$report/refusals.log" 2>&1; then
+              echo "unexpected successful $field mismatch"; exit 1
+            fi
+            test ! -e "$trial-refused"
+          done
+          python3 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"scripts"); from zxsh_native import require_musl; [require_musl(Path(sys.argv[1])/name) for name in ("zxsh","zxsht","xsh-test-helper")]; print("static Linux x86-64 musl startup verified for all three tools")' "$trial" | tee "$report/abi.log"
+          test "$("$trial/zxsh" --version)" = "xsh 0.0.1 ($REVISION)"
+          "$trial/zxsh" --version > "$report/zxsh.version"
+          "$trial/zxsht" --help > "$report/zxsht.help"
+          (cd "$trial"; sha256sum zxsh zxsht xsh-test-helper) > "$report/archive-tools.sha256"
+          cp "$RUNNER_TEMP/package/archive.json" "$RUNNER_TEMP/package/manifest.json" "$report/"
+          uname -a > "$report/host"
+      - name: Prepare the pinned native userspace and consumer tools
+        id: fixture
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          test "$(git -C stuff rev-parse HEAD)" = "$STUFF_REVISION"
+          test "$(git -C usr rev-parse HEAD)" = "$USR_REVISION"
+          report="$GITHUB_WORKSPACE/evidence"
+          tools="$GITHUB_WORKSPACE/tools"
+          mkdir -p "$tools/cache" "$GITHUB_WORKSPACE/fixture-home"
+          get_locked() {
+            local lock=$1 tool=$2 info repo tag asset size sha member
+            info=$(jq -er --arg key "$tool" '.tools[$key] | [.repository,.tag,(.assets["x86_64-unknown-linux-musl"]|.name,.size,.sha256)] | @tsv' "$lock")
+            IFS=$'\t' read -r repo tag asset size sha <<<"$info"
+            curl -fsSL "https://github.com/$repo/releases/download/$tag/$asset" > "$RUNNER_TEMP/$asset"
+            test "$(wc -c < "$RUNNER_TEMP/$asset")" = "$size"
+            printf '%s  %s\n' "$sha" "$RUNNER_TEMP/$asset" | sha256sum -c -
+            member=$(tar -tf "$RUNNER_TEMP/$asset" | grep -E "^(.*/)?$tool(-x86_64-unknown-linux-musl)?$")
+            test "$(wc -l <<<"$member")" -eq 1
+            tar -xOf "$RUNNER_TEMP/$asset" "$member" > "$tools/$tool"
+            chmod 755 "$tools/$tool"
+          }
+          test "$(git -C stuff hash-object docker/owned-tools/tools.lock.json)" = 79d1b9061e5fa5c27e74bd015ea7776f0390db0b
+          get_locked stuff/docker/owned-tools/tools.lock.json jaq
+          printf '%s  %s\n' "$JAQ_SHA" "$tools/jaq" | sha256sum -c -
+          get_locked stuff/.github/tools.lock.json ast-grep
+          test "$("$tools/ast-grep" --version)" = 'ast-grep 0.51.3'
+          wheel="$RUNNER_TEMP/ruff.whl"
+          curl -fsSL https://files.pythonhosted.org/packages/8b/b8/0796468423413ea4df1a6e2442ae26cf49b8f7dda0eecf246e0d5d0dde54/ruff-0.17.4-py3-none-musllinux_1_2_x86_64.whl > "$wheel"
+          printf '%s  %s\n' 6007e7f3a0e55b0fbdb947af69cf24c21b4928df6be8ef3e767c69b5ccccf496 "$wheel" | sha256sum -c -
+          unzip -p "$wheel" '*/scripts/ruff' > "$tools/ruff"
+          chmod 755 "$tools/ruff"
+          ln -s "$GITHUB_WORKSPACE/usr/dotfiles/base/.local/bin/workflow-lint" "$tools/workflow-lint"
+          (cd "$tools"; sha256sum jaq ast-grep ruff workflow-lint) > "$report/repomod-tools.sha256"
+          docker pull --platform linux/amd64 "$FIXTURE_IMAGE"
+          docker run -d --init --platform linux/amd64 --name "$FIXTURE" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$GITHUB_WORKSPACE/fixture-home:/home/compat" \
+            -v "$GITHUB_WORKSPACE/trial:$GITHUB_WORKSPACE/trial:ro" \
+            -w "$GITHUB_WORKSPACE/bpoz" "$FIXTURE_IMAGE" tail -f /dev/null > "$report/fixture.id"
+          docker inspect --format '{{.Id}} {{.Config.Image}} {{.Image}} {{.HostConfig.SecurityOpt}}' "$FIXTURE" > "$report/fixture"
+          docker exec --user "$(id -u):$(id -g)" --env HOME=/home/compat --env "SYNC_XSH_CACHE=$tools/cache" \
+            "$FIXTURE" "$tools/workflow-lint" --help > "$report/workflow-lint.log"
+      - name: Run pinned Repomod against the unpacked binaries
+        id: repomod-gate
+        if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}
+        working-directory: bpoz
+        run: |
+          report="$GITHUB_WORKSPACE/evidence"
+          trial="$GITHUB_WORKSPACE/trial"
+          status=0
+          export PATH="$GITHUB_WORKSPACE/tools:$PATH"
+          test "$(command -v jaq)" = "$GITHUB_WORKSPACE/tools/jaq"
+          ZXSH_PARITY_FIXTURE_CONTAINER="$FIXTURE" sh scripts/zxsh-repomod-gate.sh "$GITHUB_WORKSPACE/stuff" "$GITHUB_WORKSPACE/tools" "$trial/zxsht" |& tee "$report/repomod.log" || status=$?
+          printf '%s\n' "$status" > "$report/repomod.status"
+          for proof in .work/tmp/zxsh-repomod.*; do
+            if test -d "$proof"; then cp -r "$proof" "$report/"; fi
+          done
+          (cd "$trial"; sha256sum -c "$report/archive-tools.sha256")
+          test "$status" -eq 0
+      - name: Run the standard script-ending gate against the unpacked interpreter
+        id: endings-gate
+        if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}
+        working-directory: bpoz
+        run: |
+          report="$GITHUB_WORKSPACE/evidence"
+          trial="$GITHUB_WORKSPACE/trial"
+          status=0
+          docker exec --user "$(id -u):$(id -g)" --env HOME=/home/compat --workdir "$PWD" "$FIXTURE" \
+            python3.15 -I -B scripts/zxsh-endings.py "$trial/zxsh" |& tee "$report/endings.log" || status=$?
+          printf '%s\n' "$status" > "$report/endings.status"
+          (cd "$trial"; sha256sum -c "$report/archive-tools.sha256")
+          test "$status" -eq 0
+      - name: Seal the source-bound gate evidence
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        working-directory: bpoz
+        run: |
+          report="$GITHUB_WORKSPACE/evidence"
+          trial="$GITHUB_WORKSPACE/trial"
+          for gate in repomod endings; do
+            test "$(cat "$report/$gate.status")" = 0
+          done
+          (cd "$trial"; sha256sum -c "$report/archive-tools.sha256")
+          test -z "$(git status --porcelain --untracked-files=all)"
+          jq -n --arg source "$REVISION" --arg tree "$TREE" --arg xsh "$XSH_PIN" \
+            --arg stuff "$STUFF_REVISION" --arg usr "$USR_REVISION" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{schema:1,state:"repomod-and-endings-qualified-not-published",source:$source,tree:$tree,xsh:$xsh,stuff:$stuff,usr:$usr,run:$run,attempt:$attempt,
+              gate_status:{repomod:0,endings:0},native_reference:"separate verification product; no fresh full parity claim"}' \
+              > "$report/gates.json"
+      - name: Retain the bounded proof even when a consumer refuses
+        if: ${{ always() && steps.admit.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zxsh-acf28782-release-gates
+          path: evidence/
+          if-no-files-found: error
+      - name: Remove the owned disposable fixture
+        if: always()
+        run: |
+          file="$GITHUB_WORKSPACE/evidence/fixture.id"
+          if test -s "$file"; then
+            id=$(cat "$file")
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            docker rm -f "$id" >/dev/null
+          fi
