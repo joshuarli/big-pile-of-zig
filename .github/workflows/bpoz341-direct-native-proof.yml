@@ -1,0 +1,268 @@
+name: BPOZ-341 exact direct native isolation and capability proof
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  native-direct:
+    timeout-minutes: 38
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            target: x86_64-linux
+            lock_target: x86_64-unknown-linux-musl
+            runner: ubuntu-26.04
+            runtime_sha: 4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f
+            inventory_sha: 4aa429ee52030471514621042ff11ac871e484d41a3a988dad0a950531d0ca7d
+          - arch: arm64
+            machine: aarch64
+            target: aarch64-linux
+            lock_target: aarch64-unknown-linux-musl
+            runner: ubuntu-26.04-arm
+            runtime_sha: 28e7c77a40f9624ab31e4b15704c4dcc5939b017ff0166b2bc49d78f81fa449c
+            inventory_sha: b85ae4221b3c4822eca9e3aec14ed9bf7c4b357e8765c39df13458d56b793744
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+      TARGET: ${{ matrix.target }}
+      LOCK_TARGET: ${{ matrix.lock_target }}
+      RUNTIME_SHA: ${{ matrix.runtime_sha }}
+      INVENTORY_SHA: ${{ matrix.inventory_sha }}
+      PROOF_SOURCE: c61a2e2dd774bc3161dc2aef2669fae52d0cd89e
+      PROOF_TREE: bf82d3f3532845b0b77e526779554a6e90333cd6
+      PROOF_DIR: ${{ github.workspace }}/bpoz341-direct-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
+      PROOF_IMAGE: bpoz-341-proof:${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
+    steps:
+      - name: Admit native disposable runner and absent proof path/tag
+        timeout-minutes: 2
+        run: |
+          test ! -e "$PROOF_DIR"
+          mkdir "$PROOF_DIR"
+          {
+            printf 'arch=%s runner=%s os=%s source=%s tree=%s image=%s\n' "$ARCH" "$RUNNER_NAME" "$RUNNER_OS" "$PROOF_SOURCE" "$PROOF_TREE" "$PROOF_IMAGE"
+            uname -sm
+            docker version
+            docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}'
+          } | tee "$PROOF_DIR/admission.log"
+          test "$(uname -s):$(uname -m)" = "Linux:$MACHINE"
+          if docker image inspect "$PROOF_IMAGE" > "$PROOF_DIR/unexpected-image.log" 2>&1; then
+            echo 'disposable proof tag already exists' >&2
+            exit 1
+          fi
+
+      - name: Four-minute exact source checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 4
+        with:
+          ref: c61a2e2dd774bc3161dc2aef2669fae52d0cd89e
+          path: bpoz
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify clean source, native lock and frozen oracle
+        timeout-minutes: 2
+        working-directory: bpoz
+        run: |
+          {
+            git rev-parse HEAD HEAD^{tree}
+            git status --porcelain
+            test -d .git
+            test ! -e .git/objects/info/alternates
+            test "$(git rev-parse HEAD)" = "$PROOF_SOURCE"
+            test "$(git rev-parse HEAD^{tree})" = "$PROOF_TREE"
+            test -z "$(git status --porcelain)"
+            test "$(git hash-object tests/gates/linux/capabilities.py)" = d48473ef63e0225bc19d9aa269d0f47193036ad3
+            tests/gates/linux/qualification-runtime.sh recipe tests/gates/linux/qualification.xsh-runtime.lock tests/peers/ssh/Dockerfile.openssh
+            sha256sum tests/gates/linux/qualification.xsh-runtime.lock tests/gates/linux/qualification.image-identity.lock tests/peers/ssh/Dockerfile.openssh
+          } | tee "$PROOF_DIR/source.log"
+          curl --fail --location --max-time 30 --proto '=https' --proto-redir '=https' \
+            --max-filesize 12550 --output "$PROOF_DIR/bootstrap" \
+            https://raw.githubusercontent.com/laputa-systems/buildlib/c15befa75a744f5b6f6e3b48de2b0691a8894096/bootstrap/buildlib-tasks
+          test "$(wc -c < "$PROOF_DIR/bootstrap")" = 12550
+          printf '%s  %s\n' 414f5b44ba6c546fa7b5490f00bda1b2198b6ea308f6e2005bf01531ba4fd3ad "$PROOF_DIR/bootstrap" | sha256sum -c -
+
+      - name: Build exact existing qualification image
+        timeout-minutes: 12
+        working-directory: bpoz
+        run: |
+          start=$(date +%s)
+          status=0
+          timeout --signal=TERM --kill-after=20s 11m docker build --quiet --platform "linux/$ARCH" --target qualification \
+            -f "$PWD/tests/peers/ssh/Dockerfile.openssh" "$PWD/tests/peers/ssh" \
+            > "$PROOF_DIR/build.stdout" 2> "$PROOF_DIR/build.stderr" || status=$?
+          cat "$PROOF_DIR/build.stdout" "$PROOF_DIR/build.stderr"
+          printf 'build_status=%s build_seconds=%s\n' "$status" "$(( $(date +%s) - start ))" > "$PROOF_DIR/build-status.txt"
+          test "$status" = 0
+          image=$(cat "$PROOF_DIR/build.stdout")
+          test "$(docker image inspect "$image" --format '{{.Id}}')" = "$image"
+          docker tag "$image" "$PROOF_IMAGE"
+          docker image inspect "$PROOF_IMAGE" | jq -Sc '.[0] | {Id,Architecture,Os,RootFS}' > "$PROOF_DIR/image.json"
+          jq -e --arg arch "$ARCH" '.Architecture == $arch and .Os == "linux" and (.Id | startswith("sha256:")) and (.RootFS.Layers | length > 0)' "$PROOF_DIR/image.json"
+
+      - name: Run native direct gate with unchanged qualifier envelope
+        timeout-minutes: 15
+        working-directory: bpoz
+        run: |
+          cat > "$PROOF_DIR/direct-proof.sh" <<'PROOF'
+          #!/bin/sh
+          set -eu
+          unset BPOZ_QUALIFICATION_XSH XSH_MODULE_PATH
+          embedded_runtime=/opt/laputa/bpoz-qualification-xsh
+          test "$(uname -s):$(uname -m)" = "Linux:$MACHINE"
+          test -z "${BPOZ_QUALIFICATION_XSH+x}"
+          test ! -e /src
+          # Exact original input identity and outer sandbox fixture, before direct gate.
+          # The embedded runtime is only the preseed asset and existing outer preflight.
+          # The direct gate itself must acquire its own digest-named cache product.
+          /src-ro/tests/gates/linux/qualification-runtime.sh runtime \
+              /src-ro/tests/gates/linux/qualification.xsh-runtime.lock "$embedded_runtime" \
+              /src-ro/tests/gates/linux/qualification_identity.xsh
+          sha256sum "$embedded_runtime" /opt/laputa/cpython/bin/python3.15 /opt/laputa/cpython/lib/libpython3.15.so.1.0 /opt/laputa/cpython/lib/python3.15/platform.py "/lib/ld-musl-$(uname -m).so.1"
+          printf 'INVENTORY '
+          "$embedded_runtime" /src-ro/tests/gates/linux/qualification_identity.xsh inventory /lib/apk/db/installed
+          probe_dir=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-outer-probe.XXXXXX")
+          probe_cleanup() {
+              status=$1
+              signal=$2
+              trap - EXIT INT TERM HUP
+              rm -rf "$probe_dir" || printf '%s\n' 'gate-linux: could not remove probe directory' >&2
+              if [ -n "$signal" ]; then
+                  printf 'gate-linux: interrupted by %s\n' "$signal" >&2
+                  trap - "$signal"
+                  kill -s "$signal" "$$"
+              fi
+              return "$status"
+          }
+          trap 'probe_cleanup "$?" ""' EXIT
+          trap 'probe_cleanup 1 INT' INT
+          trap 'probe_cleanup 1 TERM' TERM
+          trap 'probe_cleanup 1 HUP' HUP
+          mkdir "$probe_dir/hidden"
+          touch "$probe_dir/hidden/marker"
+          mkdir -p /out/linux-qualification/logs
+          if ! timeout 30 /src-ro/tests/gates/linux/sandbox-exec \
+              -p "(deny file-read* (subpath \"$probe_dir/hidden\"))" \
+              env BPOZ_ISOLATED_PROBE=1 "$embedded_runtime" /src-ro/tests/gates/linux/probe.xsh "$probe_dir/hidden" \
+              > /out/linux-qualification/logs/outer-isolation.log 2>&1; then
+              cat /out/linux-qualification/logs/outer-isolation.log >&2
+              printf '%s\n' 'gate-linux: outer container cannot enforce the inner isolation profile' >&2
+              if [ -r /proc/self/attr/current ]; then cat /proc/self/attr/current >&2 || :; fi
+              exit 1
+          fi
+          cat /out/linux-qualification/logs/outer-isolation.log
+          [ -f "$probe_dir/hidden/marker" ] || { printf '%s\n' 'gate-linux: isolation changed the outer mount' >&2; exit 1; }
+          probe_cleanup 0 ""
+          cp -R /src-ro /src
+          ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+          cd /src
+          test "$(git rev-parse HEAD)" = "$PROOF_SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$PROOF_TREE"
+          test -z "$(git status --porcelain)"
+          export RUNNER_TEMP=/tmp/bpoz341-cold
+          export BPOZ_BUILDLIB_BOOTSTRAP=/out/bootstrap
+          export BUILDLIB_XSH_RUNTIME_ASSET="$embedded_runtime"
+          test ! -e "$RUNNER_TEMP"
+          printf 'runtime_cache_initial=absent source=%s tree=%s\n' "$PROOF_SOURCE" "$PROOF_TREE"
+          sha256sum tests/gates/linux/qualification.xsh-runtime.lock "$BPOZ_BUILDLIB_BOOTSTRAP" > /out/cold-locks.sha256
+          # The real direct profile performs its own acquisition, verification and
+          # isolated fresh/relocated compiler/probe execution. No Python fallback.
+          status=0
+          timeout 12m sh scripts/gate-linux.sh profiles isolation > /out/direct-cold.log 2>&1 || status=$?
+          cat /out/direct-cold.log
+          printf 'direct_cold_status=%s\n' "$status" > /out/direct-cold-status.txt
+          if [ -d zig-out/linux-qualification ]; then
+              cp -R zig-out/linux-qualification/. /out/linux-qualification/
+          fi
+          test "$status" = 0
+          expected="$RUNNER_TEMP/buildlib-xsh/$RUNTIME_SHA"
+          test -f "$expected"
+          test ! -L "$expected"
+          actual=$(sha256sum < "$expected")
+          test "${actual%% *}" = "$RUNTIME_SHA"
+          cmp "$embedded_runtime" "$expected"
+          printf 'cold_runtime_sha=%s\n' "${actual%% *}" > /out/cold-runtime.txt
+          # Reacquire without a preseed; cached bytes must be unchanged and no
+          # separate compiler/isolation matrix should be run.
+          unset BUILDLIB_XSH_RUNTIME_ASSET
+          warm=$(scripts/qualification-xsh.sh --runtime-path)
+          test "$warm" = "$expected"
+          tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$warm"
+          actual=$(sha256sum < "$warm")
+          test "${actual%% *}" = "$RUNTIME_SHA"
+          printf 'warm_runtime_sha=%s\n' "${actual%% *}" > /out/warm-runtime.txt
+          sha256sum tests/gates/linux/qualification.xsh-runtime.lock "$BPOZ_BUILDLIB_BOOTSTRAP" > /out/warm-locks.sha256
+          cmp /out/cold-locks.sha256 /out/warm-locks.sha256
+          # Frozen legacy donor only for comparison, never the gate itself.
+          /opt/laputa/cpython/bin/python3.15 -B tests/gates/linux/capabilities.py > /out/legacy-capabilities.json
+          "$warm" tests/gates/linux/direct_host_capabilities.xsh "/proc/$$/exe" > /out/warm-capabilities.json
+          status=0
+          scripts/qualification-xsh.sh tests/gates/linux/test_host_libc.xsh "/proc/$$/exe" > /out/host-controls.log 2>&1 || status=$?
+          cat /out/host-controls.log
+          printf 'host_control_status=%s\n' "$status" > /out/host-controls-status.txt
+          test "$status" = 0
+          printf 'cold_actual_direct_profile=pass warm_cached_runtime=pass native_host_controls=pass\n' > /out/container-status.txt
+          PROOF
+          # Same exact platform, source-read-only/output mounts, security
+          # options and capabilities as verify-linux-container.sh qualify.
+          # All shim/timezone setup occurs inside the disposable container.
+          start=$(date +%s)
+          set +e
+          timeout --signal=TERM --kill-after=20s 14m docker run --rm --platform "linux/$ARCH" --security-opt seccomp=unconfined \
+            --cap-add=SYS_ADMIN --cap-add=NET_ADMIN --security-opt apparmor=unconfined \
+            -e VERIFY_EXECUTION=native -e "TLS_INTEROP_PYTHON=/opt/laputa/cpython/bin/python3.15" \
+            -e "GATE_LINUX_PROFILES=isolation" -e "MACHINE=$MACHINE" -e "RUNTIME_SHA=$RUNTIME_SHA" \
+            -e "PROOF_SOURCE=$PROOF_SOURCE" -e "PROOF_TREE=$PROOF_TREE" \
+            -v "$PWD:/src-ro:ro" -v "$PROOF_DIR:/out" "$PROOF_IMAGE" \
+            sh /out/direct-proof.sh 2>&1 | tee "$PROOF_DIR/native.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'native_status=%s native_seconds=%s\n' "$status" "$(( $(date +%s) - start ))" | tee "$PROOF_DIR/native-status.txt"
+          test "$status" = 0
+
+      - name: Require exact actual native and stable capability receipts
+        timeout-minutes: 2
+        run: |
+          record="$PROOF_DIR/linux-qualification/results.json"
+          jq -e --arg revision "$PROOF_SOURCE" --arg target "$TARGET" --arg machine "$MACHINE" '
+            .revision == $revision and .compiler == "0.17.1" and .execution == "native" and
+            (.target | startswith($target)) and .host == ("Linux " + $machine) and
+            .capabilities.abi == $machine and .capabilities.libc == "musl" and .capabilities.libc_version == "1" and
+            .counts == {"native":1,"emulated":0,"cross_compiled":0,"pass":1,"fail":0,"skip":0,"unavailable":0} and
+            (.profiles | length) == 1 and .profiles[0].profile == "isolation" and
+            .profiles[0].execution == "native" and .profiles[0].status == "pass"
+          ' "$record"
+          test "$(grep -Fc "qualification-runtime: verified $LOCK_TARGET $RUNTIME_SHA" "$PROOF_DIR/direct-cold.log")" = 1
+          test "$(grep -Fc 'qualification-image-identity: verified APK closure and native libc/cpython donor files' "$PROOF_DIR/native.log")" = 1
+          test "$(grep -Fxc "INVENTORY $INVENTORY_SHA" "$PROOF_DIR/native.log")" = 1
+          test "$(grep -Fxc 'direct_cold_status=0' "$PROOF_DIR/direct-cold-status.txt")" = 1
+          test "$(grep -Fxc "cold_runtime_sha=$RUNTIME_SHA" "$PROOF_DIR/cold-runtime.txt")" = 1
+          test "$(grep -Fxc "warm_runtime_sha=$RUNTIME_SHA" "$PROOF_DIR/warm-runtime.txt")" = 1
+          test "$(grep -Fxc 'host_control_status=0' "$PROOF_DIR/host-controls-status.txt")" = 1
+          test "$(grep -Fc 'gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable' "$PROOF_DIR/linux-qualification/logs/outer-isolation.log")" = 1
+          test "$(grep -Fc 'gate-linux: isolation PASS; loopback and AF_UNIX preserved, egress and source reads denied, child status propagated, fresh and relocated caches' "$PROOF_DIR/linux-qualification/logs/isolation.log")" = 1
+          jq '.capabilities' "$record" > "$PROOF_DIR/cold-capabilities.json"
+          jq -se --arg machine "$MACHINE" '
+            length == 3 and all(.[]; .abi == $machine and .libc == "musl" and .libc_version == "1" and
+              (.filesystem_available_blocks | type) == "number" and (.filesystem_available_blocks >= 0) and
+              (.filesystem_block_bytes | type) == "number" and (.filesystem_block_bytes > 0)) and
+            (.[0] | del(.filesystem_available_blocks)) == (.[1] | del(.filesystem_available_blocks)) and
+            (.[0] | del(.filesystem_available_blocks)) == (.[2] | del(.filesystem_available_blocks))
+          ' "$PROOF_DIR/legacy-capabilities.json" "$PROOF_DIR/cold-capabilities.json" "$PROOF_DIR/warm-capabilities.json"
+          printf 'cold_native_direct_isolation=pass warm_native_cache=pass stable_capability_parity=pass host_controls=pass\n' | tee "$PROOF_DIR/final-status.txt"
+
+      - name: Retain actual and partial proof receipts
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz341-direct-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ env.PROOF_DIR }}/
+          if-no-files-found: error
