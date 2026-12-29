@@ -9,7 +9,7 @@ pub fn label(arena: std.mem.Allocator, form: ?[]const u8, name: []const u8, defa
         return first;
     }
     if (!defaulted) return name;
-    const result = try std.fmt.allocPrint(arena, "--{s}", .{name});
+    const result = try arena.print("--{s}", .{name});
     for (result[2..]) |*c| if (c.* == '_') { c.* = '-'; };
     return result;
 }

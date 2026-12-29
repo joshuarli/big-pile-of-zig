@@ -44,7 +44,7 @@ pub fn report(arena: std.mem.Allocator, source: Source, statements: []const *con
                 "no rewrite is shown: the loop is not the plain test, sleep, and count with literal limits. The statement fails with `Timeout` in place of the failure written here"
             else
                 "no rewrite is shown: when this loop gives up it goes on to the code after it, and `wait until` fails with `Timeout` instead, so the rewrite would change what a timeout does",
-            .help = if (shown) |found| try std.fmt.allocPrint(arena, "rewrite as `wait until` -> {s}", .{found.text}) else null,
+            .help = if (shown) |found| try arena.print("rewrite as `wait until` -> {s}", .{found.text}) else null,
         });
     }
 }
@@ -210,20 +210,20 @@ fn rewrite(arena: std.mem.Allocator, source: Source, statements: []const *const 
     end = start + @as(u32, @intCast(std.mem.trimEnd(u8, source.text[start..end], " \t\r\n").len));
     // The limit is the interval that many times, in the interval's unit.
     const interval = source.slice(poll.interval.span);
-    const digits = std.mem.indexOfNone(u8, interval, "0123456789") orelse interval.len;
+    const digits = std.mem.findNone(u8, interval, "0123456789") orelse interval.len;
     const amount = std.fmt.parseInt(u64, interval[0..digits], 10) catch return null;
     const limit = std.math.mul(u64, amount, std.math.cast(u64, rounds) orelse return null) catch return null;
     const span: Span = .{ .start = start, .end = end };
     // A comment in the loop would be dropped, and the count must not be read
     // by anything the rewrite keeps.
-    if (std.mem.indexOfScalar(u8, source.slice(span), '#') != null) return null;
+    if (std.mem.findScalar(u8, source.slice(span), '#') != null) return null;
     const waited = source.slice(condition.span);
     const last = statements[statements.len - 1].span.end;
     if (mentions(waited, poll.counter) or (last > end and mentions(source.text[end..last], poll.counter))) return null;
-    const line = if (std.mem.lastIndexOfScalar(u8, source.text[0..start], '\n')) |newline| newline + 1 else 0;
+    const line = if (std.mem.findScalarLast(u8, source.text[0..start], '\n')) |newline| newline + 1 else 0;
     const before = source.text[line..start];
     const indent = before[0 .. before.len - std.mem.trimStart(u8, before, " \t").len];
-    return .{ .span = span, .text = try std.fmt.allocPrint(arena, "wait until {s} within {d}{s} every {s}{s}{s}{s}", .{
+    return .{ .span = span, .text = try arena.print("wait until {s} within {d}{s} every {s}{s}{s}{s}", .{
         waited, limit, interval[digits..], interval, if (poll.down) "\n" else "", if (poll.down) indent else "", if (poll.down) "return" else "",
     }) };
 }
@@ -239,7 +239,7 @@ fn declaredCount(stmt: *const ast.Stmt, name: []const u8) ?i64 {
 /// Whether `text` holds `name` as a whole word.
 fn mentions(text: []const u8, name: []const u8) bool {
     var at: usize = 0;
-    while (std.mem.indexOfPos(u8, text, at, name)) |start| : (at = start + 1) {
+    while (std.mem.findPos(u8, text, at, name)) |start| : (at = start + 1) {
         const end = start + name.len;
         if ((start == 0 or !isWord(text[start - 1])) and (end == text.len or !isWord(text[end]))) return true;
     }

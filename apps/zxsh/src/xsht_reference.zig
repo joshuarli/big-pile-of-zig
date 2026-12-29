@@ -10,7 +10,7 @@ pub fn help(topic: ?[]const u8) ?[]const u8 {
     const root = sections.next().?;
     const name = topic orelse return root;
     while (sections.next()) |section| {
-        const separator = std.mem.indexOf(u8, section, " ===\n") orelse unreachable;
+        const separator = std.mem.find(u8, section, " ===\n") orelse unreachable;
         if (std.mem.eql(u8, section[0..separator], name)) return section[separator + " ===\n".len ..];
     }
     return null;

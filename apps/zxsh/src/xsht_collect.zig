@@ -107,7 +107,7 @@ const Search = struct {
         const body = source[body_start..end];
         const indent = lineIndent(source, start) orelse return null;
         const body_indent = lineIndent(source, body_start) orelse return null;
-        if (std.mem.indexOf(u8, body, "\"\"\"") != null or mentions(body, "yield")) return null;
+        if (std.mem.find(u8, body, "\"\"\"") != null or mentions(body, "yield")) return null;
         // Nothing assigns the list afterwards, so it is a `let`. A list whose
         // appends are all statements of the block is a list literal.
         if (self.assigns(name, end, stmts[stmts.len - 1].span.end)) return null;
@@ -146,7 +146,7 @@ const Search = struct {
         else
             written.items;
         // A fix is never applied across a comment.
-        if (std.mem.indexOfScalar(u8, source[start..end], '#') != null) return null;
+        if (std.mem.findScalar(u8, source[start..end], '#') != null) return null;
         // An appended value is moved under `yield`, which not every
         // expression may follow.
         const alone = zxsh.Source.init(self.arena, "", replacement) catch |failure| switch (failure) {
@@ -353,7 +353,7 @@ const Scan = struct {
     /// other lines move left by that much.
     fn moved(self: *Scan, stmt: *const syntax.Stmt, item: *const syntax.Expr, text: []const u8) error{OutOfMemory}!?[]const u8 {
         const indent = lineIndent(self.source, item.span.start) orelse return text;
-        if (std.mem.indexOfScalar(u8, text, '\n') == null) return text;
+        if (std.mem.findScalar(u8, text, '\n') == null) return text;
         const own = lineIndent(self.source, stmt.span.start) orelse return null;
         if (indent.len < own.len) return null;
         const outdent = indent.len - own.len;
@@ -391,7 +391,7 @@ fn widest(indent: []const u8, text: []const u8) usize {
 /// The whitespace that begins the line of `offset`, when nothing else stands
 /// before `offset` on that line.
 fn lineIndent(source: []const u8, offset: usize) ?[]const u8 {
-    const line = if (std.mem.lastIndexOfScalar(u8, source[0..offset], '\n')) |newline| newline + 1 else 0;
+    const line = if (std.mem.findScalarLast(u8, source[0..offset], '\n')) |newline| newline + 1 else 0;
     const text = source[line..offset];
     return if (std.mem.trim(u8, text, blank).len == 0) text else null;
 }
@@ -399,7 +399,7 @@ fn lineIndent(source: []const u8, offset: usize) ?[]const u8 {
 /// Whether `text` holds `name` as a whole word.
 fn mentions(text: []const u8, name: []const u8) bool {
     var at: usize = 0;
-    while (std.mem.indexOfPos(u8, text, at, name)) |found| : (at = found + 1) {
+    while (std.mem.findPos(u8, text, at, name)) |found| : (at = found + 1) {
         if (found != 0 and isWord(text[found - 1])) continue;
         const after = found + name.len;
         if (after == text.len or !isWord(text[after])) return true;

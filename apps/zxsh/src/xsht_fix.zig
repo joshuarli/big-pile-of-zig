@@ -167,7 +167,7 @@ const Fixer = struct {
     /// writes around what it puts together.
     fn ungrouped(self: *Fixer, work: std.mem.Allocator, text: []const u8, places: []Span) ![]const u8 {
         for (places) |place| {
-            if (std.mem.indexOfScalar(u8, text[place.start..place.end], '(') != null) break;
+            if (std.mem.findScalar(u8, text[place.start..place.end], '(') != null) break;
         } else return text;
         var candidate = text;
         while (true) {
@@ -469,7 +469,7 @@ fn comments(work: std.mem.Allocator, text: []const u8) ![]const []const u8 {
         const token = lex.next();
         var lines = std.mem.splitScalar(u8, text[start..token.span.start], '\n');
         while (lines.next()) |line| {
-            if (std.mem.indexOfScalar(u8, line, '#')) |at| try found.append(work, std.mem.trimEnd(u8, line[at..], " \t\r"));
+            if (std.mem.findScalar(u8, line, '#')) |at| try found.append(work, std.mem.trimEnd(u8, line[at..], " \t\r"));
         }
         if (token.tag == .eof) return found.items;
     }
@@ -478,7 +478,7 @@ fn comments(work: std.mem.Allocator, text: []const u8) ![]const []const u8 {
 const Signatures = std.StringHashMapUnmanaged(usize);
 
 fn signature(arena: std.mem.Allocator, finding: diag.Diagnostic) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{s}:{s}:{s}", .{ @tagName(finding.severity), finding.code, finding.message });
+    return arena.print("{s}:{s}:{s}", .{ @tagName(finding.severity), finding.code, finding.message });
 }
 
 fn signatures(arena: std.mem.Allocator, checks: []const diag.Diagnostic) !Signatures {

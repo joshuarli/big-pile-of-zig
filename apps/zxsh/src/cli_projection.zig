@@ -79,8 +79,8 @@ pub fn project(arena: std.mem.Allocator, path: []const u8, text: []const u8, pro
 
     const projected = try arena.dupe(u8, text);
     for (imports.items) |import| {
-        for (declarations.items) |declaration| if (std.mem.indexOf(u8, declaration, import.name) != null) return null;
-        const kept = if (selected_body) |body| std.mem.indexOf(u8, body, import.name) != null else false;
+        for (declarations.items) |declaration| if (std.mem.find(u8, declaration, import.name) != null) return null;
+        const kept = if (selected_body) |body| std.mem.find(u8, body, import.name) != null else false;
         if (!kept) blank(projected[import.span.start..import.span.end]);
     }
     for (emptied.items) |body| blank(projected[body.start + 1 .. body.end - 1]);
