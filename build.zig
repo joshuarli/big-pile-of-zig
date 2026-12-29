@@ -167,11 +167,53 @@ pub fn build(b: *std.Build) void {
     const fleet = b.step("zxsh-buildlib", "Run Buildlib's full check plan with the parity binaries");
     const buildlib = b.option([]const u8, "zxsh-buildlib", "Buildlib checkout to exercise during zxsh-parity");
     if (buildlib) |checkout| {
-        const run = b.addSystemCommand(&.{ "sh", "./scripts/zxsh-buildlib-gate.sh", checkout });
-        run.setCwd(b.path("."));
-        run.addFileArg(zxsh);
-        run.addFileArg(zxsht);
-        fleet.dependOn(&run.step);
+        // Authenticate the checkout before executing its pinned product bootstrap.
+        // Do not use the experimental ZXSH to acquire or qualify itself.
+        const pinned_buildlib = "27b1edeac487e88a971552f7f458ea6c3d38c63a";
+        const head = b.addSystemCommand(&.{ "git", "-C", checkout, "rev-parse", "HEAD" });
+        head.setCwd(b.path("."));
+        head.expectStdOutEqual(pinned_buildlib ++ "\n");
+        head.has_side_effects = true;
+        const clean = b.addSystemCommand(&.{ "git", "-C", checkout, "status", "--porcelain", "--untracked-files=all" });
+        clean.setCwd(b.path("."));
+        clean.expectStdOutEqual("");
+        clean.has_side_effects = true;
+
+        const bootstrap = b.addSystemCommand(&.{ "sh", "bootstrap/xsh-products" });
+        bootstrap.setCwd(.{ .cwd_relative = b.pathResolve(&.{ b.pathFromRoot("."), checkout }) });
+        bootstrap.step.dependOn(&head.step);
+        bootstrap.step.dependOn(&clean.step);
+        bootstrap.has_side_effects = true;
+        const provenance = bootstrap.addOutputFileArg("rust.json");
+        const runtime_paths = bootstrap.captureStdOut(.{});
+
+        // Buildlib's bootstrap/buildlib-tasks select_cache/acquire_runtime use
+        // this absolute directory and the verified digest as the product name.
+        // The gate independently validates the returned paths and hashes.
+        const env = &b.graph.environ_map;
+        const runner_temp = env.get("RUNNER_TEMP") orelse "";
+        const xdg_cache = env.get("XDG_CACHE_HOME") orelse "";
+        const home = env.get("HOME") orelse "";
+        const cache_base = if (runner_temp.len != 0)
+            runner_temp
+        else if (xdg_cache.len != 0)
+            xdg_cache
+        else if (home.len != 0)
+            b.pathJoin(&.{ home, ".cache" })
+        else
+            "";
+        if (builtin.os.tag != .linux or builtin.cpu.arch != .x86_64 or !std.fs.path.isAbsolute(cache_base)) {
+            fleet.dependOn(&b.addFail("zxsh-buildlib requires a Linux x86-64 host and an absolute Buildlib runtime cache").step);
+        } else {
+            const pinned_xsh = b.pathJoin(&.{ cache_base, "buildlib-xsh", "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f" });
+            const run = b.addSystemCommand(&.{ pinned_xsh, "./scripts/zxsh-buildlib-gate.xsh", "--", checkout });
+            run.setCwd(b.path("."));
+            run.addFileArg(zxsh);
+            run.addFileArg(zxsht);
+            run.addFileArg(provenance);
+            run.addFileArg(runtime_paths);
+            fleet.dependOn(&run.step);
+        }
         parity_step.dependOn(fleet);
     } else {
         fleet.dependOn(&b.addFail("set -Dzxsh-buildlib to the Buildlib checkout path").step);
