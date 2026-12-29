@@ -43,6 +43,7 @@ jobs:
           test -z "$(git -C candidate status --porcelain --untracked-files=all)"
           test "$(git -C driver hash-object .github/proof/zxsh-combined-build.sh)" = 047fc71a4b3c003918b3c730b03ff10798f14e86
           test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-direct.py)" = 201f1d1380c96258f145ef5a678f9d99b03b8fc6
+          test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-units.py)" = a2b32856510bdaba0e5078aa95fb274fb2c7d630
           test "$(git -C candidate hash-object apps/zxsh/src/cli.zig)" = 3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f
           test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 55bcf6ed330fcedaf9af1d3aafcf60c2d0479c49
           test "$(git -C candidate hash-object apps/zxsh/src/parser.zig)" = a7079061e0f1e578e78e98149759475132add982
@@ -250,27 +251,25 @@ jobs:
             sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
               env "HOME=$root/home" "PATH=$root/tools:$PATH" "NO_COLOR=1" \
               ../../zig build test-focused '-Dtest-filter=cli ' -Dnative-tests=true \
-                -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$CANDIDATE_REVISION" -j1 --summary all
+                -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$CANDIDATE_REVISION" -j1 --summary all --verbose
           ) 2>&1 | tee "$evidence/cli-unit-focus.log" || units=$?
           printf 'cli-units\t%s\n' "$units" >"$evidence/cli-unit-focus.tsv"
           (cd "$bin"; sha256sum -c "$evidence/products.sha256")
           test "$units" = 0
-          python3 -I - "$checkout/apps/zxsh/src/tests.zig" "$evidence/cli-unit-focus.log" <<'PY'
-          import re, sys
-          from pathlib import Path
-          source, log = (Path(p).read_text() for p in sys.argv[1:])
-          selected = [n for n in re.findall(r'^test "([^"]+)"', source, re.M) if "cli " in n]
-          assert len(selected) == 17 and len(set(selected)) == 17
-          assert {"cli usage names a value as its parameter is written",
-                  "cli options take an underscore for a dash",
-                  "cli words that lead nowhere run the last entry they passed"} <= set(selected)
-          # A green but empty/substituted unit run cannot admit this tranche.
-          matches = re.findall(r'(?m)^Build Summary: [^\n]*?([0-9]+)/([0-9]+) tests passed', log)
-          assert len(matches) == 1, log[-2000:]
-          passed, total = map(int, matches[0])
-          assert passed == total and passed >= len(selected), (passed,total)
-          print("CLI unit filter passed", passed, "including 17 test-root names")
-          PY
+          python3 -I driver/.github/proof/zxsh-bpoz212-units.py prepare "$checkout" "$evidence"
+          mapfile -t replay <"$evidence/cli-unit-replay.argv"
+          test "${#replay[@]}" = 3
+          direct=0
+          (
+            cd "$checkout/apps/zxsh"
+            sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
+              env "HOME=$root/home" "PATH=$root/tools:$PATH" "NO_COLOR=1" \
+              "${replay[@]}"
+          ) 2>&1 | tee "$evidence/cli-unit-replay.log" || direct=$?
+          printf '%s\n' "$direct" >"$evidence/cli-unit-replay.status"
+          test "$direct" = 0
+          python3 -I driver/.github/proof/zxsh-bpoz212-units.py verify "$checkout" "$evidence"
+          (cd "$bin"; sha256sum -c "$evidence/products.sha256")
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
@@ -282,7 +281,7 @@ jobs:
             /srv/bpoz-q/evidence/direct-status-controls.json
             /srv/bpoz-q/evidence/native-focus.*
             /srv/bpoz-q/evidence/native-focus-raw/
-            /srv/bpoz-q/evidence/cli-unit-focus.*
+            /srv/bpoz-q/evidence/cli-unit-*
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7.0.2
         if: failure()

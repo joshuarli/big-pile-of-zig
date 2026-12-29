@@ -56,11 +56,15 @@ focus refusal.
   environment exception. Known unprotected unsupported outcomes are
   not counted as passes.
 - Existing `test-focused -Dtest-filter='cli '` native Zig unit-only
-  compile/run on same prepared graph/cache, exact source flags; static
-  filter includes 17 named test-root controls and all three recovered
-  CLI tests. Require nonempty actual run, no failed or skipped counted
-  as pass. Product trio hashed before/after. This unit binary may
-  compile; there is no second product graph build command.
+  compile/run on same prepared graph/cache, exact source flags and verbose actual compiler argv with exactly one `cli `
+  filter. Require matching nonempty real build count, then replay only
+  that emitted test binary at the same cache path and seed, without
+  compilation. Map every actual named and anonymous outcome to an
+  exact tracked or authenticated pinned-library source declaration;
+  require all selected test-root declarations and all three recovered
+  CLI tests, record legitimate imported names separately, and require
+  zero fails/skips. Product trio hashed before/after. This unit binary
+  may compile once; there is no second product graph build command.
 - Preserve raw paired/native receipts, diagnostics, process effects,
   unit output, and all failures. Exact artifact admission and
   independent readback precede any next phase.
