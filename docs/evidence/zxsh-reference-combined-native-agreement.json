@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "classification": "independent-two-native-checkpoint-agreement-not-full-aggregate",
+  "run": 52439758027,
+  "candidate": "4b885ddbf7ac9f9318550e5273f146de05db0b1e",
+  "tree": "7ef5d82b193510f0b67e6bd8d05a8655805d077a",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "producer_artifact": 18110411735,
+  "first": {
+    "job": 162219607568,
+    "artifact": 18110673517,
+    "sha256": "df9bebaae2d542c72ad56165850980e3c07fe1ed82dd32d53dd28f380459827a",
+    "tar_sha256": "5bbb451de9ba34752521ff25328c5ae4b205c150a2c3758a16236c41dfc172ad",
+    "runner": "1000073688",
+    "receipt": "20261229T031907Z-native-67",
+    "members": 258
+  },
+  "second": {
+    "job": 162219607878,
+    "artifact": 18112041345,
+    "sha256": "ed8efdfd4c5721e582e2199386c34253790341a59c8dc2dceacdacde20b0d787",
+    "tar_sha256": "a39037310a7199b145594edf2141072669a321ce50faa33ec51fe14e1816f457",
+    "runner": "1000073689",
+    "receipt": "20261229T031933Z-native-55",
+    "members": 254
+  },
+  "prior_clean_checkpoint": {
+    "artifact": 18029324251,
+    "sha256": "4cf9bceae71c916ffe76a96ea74f2ec007a372fe2d890535a156d971e20f521f",
+    "receipt": "20261228T071027Z-native-55",
+    "source": "8dbf435a7395f410bd80535aa3b8144b60ff22da"
+  },
+  "exact_outcome_identity": 18939,
+  "differing_ids": [],
+  "unknown_ids": [],
+  "protected": 17774,
+  "protected_losses": [],
+  "known_nonpass": 1164,
+  "counts": {
+    "passed": 17421,
+    "skipped": 354,
+    "unsupported": 1072,
+    "differ": 87,
+    "spurious": 4,
+    "needs_environment": 1
+  },
+  "status": "native check rc1 on known gaps; full aggregate/downstream gates not completed; canonical hold remains",
+  "notes": "All first/second archive manifest member bytes verified; independently extracted full unique ID maps equal, first equal prior clean checkpoint, old protected lifecycle case passed both; no claim of full compatibility or release."
+}

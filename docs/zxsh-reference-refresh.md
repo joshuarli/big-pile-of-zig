@@ -1,11 +1,95 @@
 # Moving ZXSH to a current XSH reference
 
-Measured December 26, 2026 on native Linux x86-64. This is a proposal: the pin in
-`apps/zxsh/compat/pins.json`, its inventory and its ratchet stay at `6aa5a740` until the owner approves
-the move in step 5 below. The Buildlib trial stays at ZXSH `d319a678`. The
+Measured December 26–29, 2026 on native Linux x86-64. This is a proposal: the canonical main pin in
+`apps/zxsh/compat/pins.json` stays at `6aa5a740` until the owner approves step 5.
+This draft's separate final commit proposes selecting `b2930301`; neither generated inventory nor ratchet is edited. The Buildlib trial stays at ZXSH `d319a678`. The
 [historical step 4 qualification](#qualification-of-b2930301-step-4) is
 revision-specific; it is not evidence that a newer integration product or
 the old reference gate passes.
+
+## Step 5 owner-review proposal: exact final qualification
+
+This proposal is **not approval**. The current canonical main remains at
+`6aa5a740`; the final separate commit on this draft selects the already
+registered `b2930301` inventory and ratchet, without editing them. Do not
+merge the steps 2–4 review branch separately. Owner decision
+`BPOZ-338/reference` must approve the exact atomic promotion PR before
+landing. No Buildlib trial, production Rust pin or release is changed.
+
+The candidate source is `4b885ddbf7ac9f9318550e5273f146de05db0b1e`
+(tree `7ef5d82b193510f0b67e6bd8d05a8655805d077a`), qualified using workflow
+driver `22fbd684d9731bfe20fe6984729c5a8492cddc40`, native Linux x86-64 musl,
+[run 52439758027](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52439758027).
+Both independent runs agree on every unique native outcome ID and every one
+of the 17,774 registered protected outcomes. **Both native raw checks still
+exit 1** on the existing 1,164 nonmatches; the independent *reporting
+agreement* job 162250213196 is green. It explicitly declares eligibility
+for owner review, **not** full product parity, a green raw native gate, or
+promotion. The 1,164-gap exact partition is unchanged from clean prior proof
+5ede (run 52219971823), with no added/removed/changed ID or verdict.
+
+| Final gate | Observed result |
+| --- | --- |
+| Native inventory | 18,939 distinct IDs: 17,421 pass, 354 matching skips, 1,072 unsupported, 87 different, 4 spurious, 1 needs environment |
+| Candidate registered protection | 17,774 exact; zero losses; every surviving old protected ID remains protected |
+| Old protected inventory | 16,797 initially, 11 retired by upstream; 16,786 surviving; 988 more protected than surviving old |
+| Native workers | Both independent source-bound native runs agree; protected repeated-stage thread test passes both |
+| Paired scripts | 6,041 match; one Darwin-only environment case, `local/bpoz300-kernel-calls-unsupported` |
+| Sweep | 2,208 files: 617 executed, 305 rejected, 1,165 native-test files as scripts, 114 unsupported, 7 unmeasured; zero different or invalid; core 375 checked, 13 unsupported; named curl case matches |
+| First-run gates | artifact admission, frontier, controls, paired, sweep, archive, ZXSH archive, endings all exit 0 |
+| Second-run gates | artifact admission, frontier, workflow lint, Buildlib and Repomod all exit 0 |
+| Buildlib | 579/579 cases and 10/10 commands, pin `27b1edeac487e88a971552f7f458ea6c3d38c63a` |
+| Repomod | 1,396/1,396 cases on the frozen pinned consumer |
+| Aggregate | job 162250213196 success; eligibility for owner review only |
+
+The actual final receipts and their verified member digests are committed in
+[`docs/evidence/zxsh-reference-combined-aggregate.json`](evidence/zxsh-reference-combined-aggregate.json);
+the prior independent native-checkpoint agreement is retained separately in
+[`docs/evidence/zxsh-reference-combined-native-agreement.json`](evidence/zxsh-reference-combined-native-agreement.json).
+The **unchanged exact artifact payload** from artifact 18113298786 is
+[`docs/evidence/zxsh-reference-observed-native-gaps.json`](evidence/zxsh-reference-observed-native-gaps.json),
+SHA-256 `37fd1380f2c576c58d73a0a21f894b86ada07b36b6d1e306d6d63e9f94e26b45`.
+It enumerates all 1,164 distinct nonpass IDs with their observed verdicts,
+including the single environment-dependent case. Its outer ZIP SHA-256 is
+`6ae712466c2b36b64a6ed5052a741b9ce86a04f230c86270bb9bad1fd46b9da3`.
+The two final archives are artifacts 18115180283 and 18112622570; all 4,251
+and 4,034 manifest member bytes were independently verified. The checkpoint
+receipt and final receipt each identify their distinct artifacts; neither
+overwrites the other.
+
+The existing generated inventories and ratchets are preserved byte-for-byte:
+
+| Revision | Native inventory tests.tsv Git blob | Native passing.txt Git blob |
+| --- | --- | --- |
+| `6aa5a740` | `d18a0a79945075318b36b3f705bdb28486ff15b6` | `311b2cde0a4e3335fe857589c47cc95063021231` |
+| `b2930301` | `591834f76a56640ff6cf6a6f50c30cb811718e71` | `12fca8a70d785302b1a3e73bf742afc3f8c3f9ae` |
+
+The aggregate reported these eleven exact retired IDs, corresponding to the
+upstream XSH changes in the historical inventory analysis below. These IDs
+are absent from the new upstream inventory; none is a waived surviving test.
+The changed behavior in surviving tests and historical 60 textual outcome
+changes are recorded separately, not treated as retired IDs.
+
+| Retired old protected test ID | Upstream XSH commit |
+| --- | --- |
+| `dev/tests/test-cargo-steps.xsh::test_native_dist_forwards_linker_args_to_both_cargo_builds` | `79eed5b88` |
+| `dev/tests/test-gates.xsh::test_interactive_feature_harnesses_do_not_share_the_product_target` | `5ccfb8e02` |
+| `dev/tests/test-performance-par-map.xsh::test_setup_counts_repeated_workers` | `105b4988d` |
+| `dev/tests/test-release-ci.xsh::test_automatic_release_waits_for_both_checks_in_either_order` | `7b10b6f61` |
+| `dev/tests/test-targets.xsh::test_release_validation_requires_exactly_the_nine_expected_products` | `3e142cc19` |
+| `tests/xsh/checker-boundaries.xsh::test_checker_reports_the_conflicting_standard_record_name_once` | `0c8be0177` |
+| `tests/xsh/scalar-routes-live-contexts.xsh::test_deadline_expires_during_a_scalar_helper_loop` | `85b5591f6` |
+| `tests/xsh/scalar-routes-live-contexts.xsh::test_deadline_expires_during_an_integer_pipeline` | `85b5591f6` |
+| `tests/xsh/scalar-routes-live-contexts.xsh::test_owned_children_cancelled_or_exiting_during_computation_are_observed` | `85b5591f6` |
+| `tests/xsh/scalar-routes-live-contexts.xsh::test_signal_hook_runs_during_a_scalar_helper_loop` | `85b5591f6` |
+| `tests/xsh/tooling-check.xsh::test_check_annotate_uses_xsht_config_line_width` | `defb2de99` |
+
+The owner decision is only the exact native Linux x86-64 musl reference and
+registered ratchet at this source. Do not infer ARM64/macOS promotion,
+full language parity, a new host rollout, or approval of a subsequent XSH
+reference. After explicit owner approval, merge the complete atomic PR as
+one main revision, then independently qualify and update the Buildlib trial
+in its separate pinned PR; Rust remains the default.
 
 ## Steps 2–4 review branch and atomic step 5 hold
 
@@ -35,11 +119,11 @@ protected failure, not a measurement of all 60 historical changed outcomes.
 The embedded help, API, grammar, lint metadata and implementation must not
 misrepresent the same product as an old contract.
 
-After independent complete qualification and owner review of the exact
-promotion PR, make the separate step 5 commit change only the target in
+The separate proposed step 5 commit changes only the target in
 `pins.json` to b293, thereby selecting the already recorded candidate
 inventory and 17,774-ID ratchet (no hand-edited protection), retaining the
-old inventory and ratchet. Land that commit **atomically with the reviewed
+old inventory and ratchet. Only after the owner approves the exact draft,
+land that commit **atomically with the reviewed
 steps 2–4 runtime implementation**, not as an intermediate main revision
 with a false canonical claim. Keep consumers and production Rust unchanged
 until their separate revision-bound trial gate. No compatibility modes,
@@ -371,7 +455,7 @@ no `mountpoint --show`). None of the open ones is protected today.
 **Stricter than XSH on purpose.** XSH judges an archive's links among themselves. ZXSH also refuses an archive
 whose links would lead a link from an earlier extraction out of the target.
 
-### After the approval
+### Historical follow-up plan (superseded by the exact step 5 proposal above)
 
 1. Take current `main` into #198. In a clean isolated checkout select the frozen candidate pin and qualify the
    exact integrated source: two complete independent native runs that agree, no loss of surviving historical or

@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "classification": "eligible-for-explicit-owner-review-not-promotion",
+  "candidate": "4b885ddbf7ac9f9318550e5273f146de05db0b1e",
+  "tree": "7ef5d82b193510f0b67e6bd8d05a8655805d077a",
+  "driver": "22fbd684d9731bfe20fe6984729c5a8492cddc40",
+  "run": 52439758027,
+  "aggregate_job": 162250213196,
+  "aggregate_status": "success",
+  "first": {
+    "job": 162219607568,
+    "artifact": 18115180283,
+    "sha256": "51c7eff1198b58deff8dfe251d11647a35106154b956cd9b6d81b4c9e1d9e1aa",
+    "tar_sha256": "bd4b648f2235eaa30df85bca42928ff829787dfb2404234c123ca1a7a6f148be",
+    "members": 4251,
+    "gates": {
+      "artifact-admission": 0,
+      "native": 1,
+      "frontier": 0,
+      "controls": 0,
+      "paired": 0,
+      "sweep": 0,
+      "archive": 0,
+      "zxsh-archive": 0,
+      "endings": 0
+    },
+    "sweep": {
+      "files": 2208,
+      "executed": 617,
+      "rejected": 305,
+      "native_test_files_as_scripts": 1165,
+      "unsupported": 114,
+      "differ": 0,
+      "invalid": 0,
+      "unmeasured": 7,
+      "core_checked": 375,
+      "core_unsupported": 13,
+      "curl": "match"
+    },
+    "paired": {
+      "match": 6041,
+      "environment": 1
+    }
+  },
+  "second": {
+    "job": 162219607878,
+    "artifact": 18112622570,
+    "sha256": "e81f4a41fb5ff18c6c44a85c1b574288ba951da6841a08d51a236510fb2604d9",
+    "tar_sha256": "0fa6632de82ca5d2b705a9e8b951285dbf557c51508250c36a7a083095980f48",
+    "members": 4034,
+    "gates": {
+      "artifact-admission": 0,
+      "native": 1,
+      "frontier": 0,
+      "workflow-lint": 0,
+      "buildlib": 0,
+      "repomod": 0
+    },
+    "buildlib": {
+      "cases": "579/579",
+      "commands": "10/10",
+      "revision": "27b1edeac487e88a971552f7f458ea6c3d38c63a"
+    },
+    "repomod": {
+      "cases": "1396/1396"
+    }
+  },
+  "observed_gap_artifact": {
+    "id": 18113298786,
+    "sha256": "6ae712466c2b36b64a6ed5052a741b9ce86a04f230c86270bb9bad1fd46b9da3",
+    "inner_sha256": "37fd1380f2c576c58d73a0a21f894b86ada07b36b6d1e306d6d63e9f94e26b45",
+    "unique_gaps": 1164,
+    "exact_raw_match": true,
+    "added_or_changed": [],
+    "removed_or_changed": []
+  },
+  "native_agreement": {
+    "all_ids": 18939,
+    "protected_exact": 17774,
+    "protected_loss": 0,
+    "counts": {
+      "passed": 17421,
+      "skipped": 354,
+      "unsupported": 1072,
+      "differ": 87,
+      "spurious": 4,
+      "needs_environment": 1
+    }
+  },
+  "notes": "All archive members independently hashed, gap map equals exact raw native outcomes. Native raw status 1 each retained as designed. This is the qualified reporting agreement eligible for BPOZ-338 owner review, not approval, merge, full parity, production pin, release or downstream adoption."
+}
