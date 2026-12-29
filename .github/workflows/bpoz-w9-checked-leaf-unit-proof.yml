@@ -2,7 +2,6 @@ name: ZXSH checked leaf focused units
 on:
   push:
     branches: [proof/bpoz-w9-checked-leaf-unit-run]
-    paths: [.github/workflows/bpoz-w9-checked-leaf-unit-proof.yml]
 permissions:
   contents: read
 concurrency:
