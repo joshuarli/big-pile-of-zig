@@ -1,13 +1,13 @@
-name: BPOZ-314 source-bound loaded tee replay
+name: BPOZ-314 f95 experimental package loaded tee replay
 # Separate experiment on an owned disposable x86 hosted VM.
 on:
   push:
-    branches: [proof/bpoz314-loaded-native]
+    branches: [proof/bpoz314-f95-release-loaded]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: bpoz314-loaded-native
+  group: bpoz314-f95-release-loaded
   cancel-in-progress: false
 defaults:
   run:
@@ -15,37 +15,39 @@ defaults:
 jobs:
   loaded:
     runs-on: ubuntu-26.04
-    timeout-minutes: 50
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           path: driver
           sparse-checkout: .github/proof
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: laputa-systems/xsh
           persist-credentials: false
           path: reference
           ref: b29303014216eda9e3ec3625f37d1b89d9003c34
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           path: candidate
-          ref: a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35
-          sparse-checkout: apps/zxsh/compat
-      - name: Download exact source-built products
+          ref: f95f0d4047e7d72aabe1813d836346b7701e498c
+          sparse-checkout: |
+            apps/zxsh/compat
+            scripts
+      - name: Download exact pinned verification and release artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18023654482/zip" > "$RUNNER_TEMP/candidate.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18150893484/zip" > "$RUNNER_TEMP/candidate.zip"
       - name: Run exact four-CPU 40-worker 30-hog cohorts
         run: |
           bash driver/.github/proof/bpoz314-loaded.sh "$PWD/driver" "$PWD/reference" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/bpoz314-evidence"
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: bpoz314-b293-loaded-native
+          name: bpoz314-f95-release-loaded
           path: ${{ runner.temp }}/bpoz314-evidence/
           if-no-files-found: error

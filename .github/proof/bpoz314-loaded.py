@@ -176,7 +176,7 @@ def run():
     for arm, binary in (("reference", "/products/rust/xsh"), ("candidate", "/products/zig/zxsh")):
         version = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10, check=True)
         versions[arm] = {"stdout": version.stdout, "stderr": version.stderr}
-    if "a0989daa534cfb2faf99ebbcbb8dd8b12c4f9d35" not in versions["candidate"]["stdout"]:
+    if "f95f0d4047e7d72aabe1813d836346b7701e498c" not in versions["candidate"]["stdout"]:
         raise RuntimeError("frozen candidate source version missing")
     write_json(OUT / "versions.json", versions)
     (OUT / "trials").mkdir()
