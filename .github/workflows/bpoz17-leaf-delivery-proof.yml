@@ -1,0 +1,183 @@
+name: BPOZ17 isolated 26-leaf delivery proof
+on:
+  push:
+    branches: [proof/bpoz17-leaf-delivery-proof-run]
+    paths: [.github/workflows/bpoz17-leaf-delivery-proof.yml]
+permissions:
+  contents: read
+concurrency:
+  group: bpoz17-leaf-delivery-proof-run
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  BASE: a1ef53b42c587501eae3e49b3c5339f82864cd2c
+  SOURCE: 4c6befa367f5c8c2292fc3040ef06ce9c01805dd
+  DRIVER: 707554ecbebeaa640eee91f4039da5972e53ce23
+  DRIVER_TREE: e4befb4afadf9ddbfaae76894b42f51fa5028f61
+  CHECKOUT: ${{ github.workspace }}/source
+  PROOF: ${{ github.workspace }}/bpoz17-proof
+  ZIG_ARCHIVE_SHA: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_BINARY_SHA: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+  HISTORICAL_LINTER_SHA: a7e8f5b2ad7b8a2374286c96cd8fc5446e776af1319522fe7bcf4a7f06c02ccb
+jobs:
+  bounded-leaf-proof:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - name: initialize bounded evidence
+        run: |
+          umask 077
+          mkdir -p "$PROOF/evidence" "$PROOF/cache" "$PROOF/replay"
+          uname -a > "$PROOF/evidence/host"
+          df -h . > "$PROOF/evidence/disk"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.DRIVER }}
+          path: source
+          fetch-depth: 4
+      - name: authenticate exact source preimages and pinned compiler
+        timeout-minutes: 4
+        working-directory: source
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          test "$(git rev-parse HEAD)" = "$DRIVER"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$DRIVER_TREE"
+          test "$(git rev-parse HEAD:docs/evidence/bpoz17-delivery-proof/leaf-root.zig.txt)" = 1c3ee70e927780c775eca30efcf7c5d0bb0d5ac8
+          test "$(git rev-parse HEAD:docs/evidence/bpoz17-delivery-proof/build-tail.zig.txt)" = 1c6636f8a303e2c9b864662ec8d54d977b0a2082
+          test "$(git rev-parse HEAD:docs/evidence/bpoz17-delivery-proof/verify.py.txt)" = 0b4e7bdbbe25f973150014a493eafcac91f80d94
+          test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
+          python3 docs/evidence/bpoz17-delivery-proof/verify.py.txt preflight
+          archive=toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+          printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" "$archive" | sha256sum --check
+          sha256sum "$archive" > "$PROOF/evidence/toolchain-archive"
+          ./zig version > "$PROOF/evidence/zig-version"
+          test "$(cat "$PROOF/evidence/zig-version")" = 0.17.1
+          compiler=".work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA/bin/zig"
+          printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
+          sha256sum "$compiler" > "$PROOF/evidence/toolchain-binary"
+      - name: build exactly one unchanged pinned Ziglint prerequisite
+        timeout-minutes: 7
+        working-directory: source/tools/ziglint
+        run: |
+          export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/lint-local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/lint-global"
+          cmd=(../../zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseFast -Dstrip=true -Dversion=0.9.0 --prefix "$PROOF/linter" -j1 --summary all --color off --verbose)
+          printf '%q ' "${cmd[@]}" > "$PROOF/evidence/linter.command"
+          printf '\n' >> "$PROOF/evidence/linter.command"
+          set +e
+          "${cmd[@]}" |& tee "$PROOF/evidence/linter-build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$PROOF/evidence/linter-build.status"
+          test "${statuses[*]}" = '0 0'
+          linter="$PROOF/linter/bin/ziglint"
+          test -f "$linter" && test ! -L "$linter"
+          "$linter" --version > "$PROOF/evidence/linter-version"
+          test "$(cat "$PROOF/evidence/linter-version")" = 'ziglint 0.9.0'
+          readelf -h "$linter" > "$PROOF/evidence/linter-elf-header"
+          readelf -l "$linter" > "$PROOF/evidence/linter-elf-program-headers"
+          readelf -d "$linter" > "$PROOF/evidence/linter-elf-dynamic"
+          grep -q 'Advanced Micro Devices X86-64' "$PROOF/evidence/linter-elf-header"
+          ! grep -q 'INTERP' "$PROOF/evidence/linter-elf-program-headers"
+          ! grep -q '(NEEDED)' "$PROOF/evidence/linter-elf-dynamic"
+          sha256sum "$linter" > "$PROOF/evidence/linter.sha256"
+          actual=$(cut -d' ' -f1 "$PROOF/evidence/linter.sha256")
+          if [ "$actual" = "$HISTORICAL_LINTER_SHA" ]; then result=same; else result=different; fi
+          printf 'actual=%s\nhistorical=%s\nidentity=%s\n' "$actual" "$HISTORICAL_LINTER_SHA" "$result" > "$PROOF/evidence/linter-identity"
+          gzip -n -c "$linter" > "$PROOF/evidence/ziglint.elf.gz"
+          sha256sum "$PROOF/evidence/ziglint.elf.gz" > "$PROOF/evidence/linter-compressed.sha256"
+      - name: paired full-rule exact app-source lint
+        timeout-minutes: 5
+        working-directory: source
+        run: |
+          linter="$PROOF/linter/bin/ziglint"
+          zig_lib="$CHECKOUT/.work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA/lib/zig"
+          restore_candidate() {
+            git restore --source="$SOURCE" --worktree --pathspec-from-file="$PROOF/evidence/paths.txt"
+          }
+          trap restore_candidate EXIT
+          git restore --source="$BASE" --worktree --pathspec-from-file="$PROOF/evidence/paths.txt"
+          git diff --exit-code "$BASE" -- apps/zxsh/src
+          run_lint() {
+            name="$1"
+            sha256sum --check "$PROOF/evidence/linter.sha256"
+            (
+              cd apps/zxsh
+              set +e
+              NO_COLOR=1 "$linter" --zig-lib-path "$zig_lib" --verbose src |& tee "$PROOF/evidence/$name.log"
+              statuses=("${PIPESTATUS[@]}")
+              set -e
+              printf '%s\n' "${statuses[@]}" > "$PROOF/evidence/$name.status"
+              test "${statuses[*]}" = '1 0'
+            )
+          }
+          run_lint baseline-lint
+          restore_candidate
+          git diff --exit-code "$SOURCE" -- apps/zxsh/src
+          test -z "$(git status --porcelain --untracked-files=all)"
+          run_lint candidate-lint
+          sha256sum --check "$PROOF/evidence/linter.sha256"
+          python3 docs/evidence/bpoz17-delivery-proof/verify.py.txt lint
+      - name: one exact 26-leaf native graph and standalone replay
+        timeout-minutes: 17
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/leaf-local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/leaf-global"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          for file in bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig; do
+            test ! -e "$file" && test ! -L "$file"
+          done
+          trap 'rm -f -- bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig' EXIT
+          git show "$BASE:apps/zxsh/src/host_system.zig" > src/bpoz17-original-host-system.zig
+          test "$(git hash-object src/bpoz17-original-host-system.zig)" = d7658cb8df514383ea03a7b1f5b4a20b1415d77e
+          cp "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/leaf-root.zig.txt" bpoz17-delivery-leaf.zig
+          test "$(git hash-object bpoz17-delivery-leaf.zig)" = 1c3ee70e927780c775eca30efcf7c5d0bb0d5ac8
+          awk '/^    const root = b.createModule\(/ {exit} {print}' build.zig > bpoz17-delivery-leaf-build.zig
+          cat "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/build-tail.zig.txt" >> bpoz17-delivery-leaf-build.zig
+          sha256sum bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig > "$PROOF/evidence/test-harness.sha256"
+          cmd=(../../zig build --build-file bpoz17-delivery-leaf-build.zig -Dtarget=x86_64-linux-musl -Doptimize=Debug "-Dsource-revision=$SOURCE" -j1 --summary all --color off --verbose test)
+          printf '%q ' "${cmd[@]}" > "$PROOF/evidence/native-build.command"
+          printf '\n' >> "$PROOF/evidence/native-build.command"
+          set +e
+          "${cmd[@]}" |& tee "$PROOF/evidence/native-build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$PROOF/evidence/native-build.status"
+          test "${statuses[*]}" = '0 0'
+          elf=$(python3 "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/verify.py.txt" locate)
+          readelf -h "$elf" > "$PROOF/evidence/leaf-elf-header"
+          readelf -l "$elf" > "$PROOF/evidence/leaf-elf-program-headers"
+          readelf -d "$elf" > "$PROOF/evidence/leaf-elf-dynamic"
+          grep -q 'Advanced Micro Devices X86-64' "$PROOF/evidence/leaf-elf-header"
+          ! grep -q INTERP "$PROOF/evidence/leaf-elf-program-headers"
+          ! grep -q '(NEEDED)' "$PROOF/evidence/leaf-elf-dynamic"
+          sha256sum "$elf" > "$PROOF/evidence/leaf-elf.sha256"
+          gzip -n -c "$elf" > "$PROOF/evidence/leaf-test.elf.gz"
+          sha256sum "$PROOF/evidence/leaf-test.elf.gz" > "$PROOF/evidence/leaf-compressed.sha256"
+          (
+            cd "$PROOF/replay"
+            set +e
+            "$elf" --seed=0xba172 |& tee "$PROOF/evidence/native-replay.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$PROOF/evidence/native-replay.status"
+            test "${statuses[*]}" = '0 0'
+          )
+          sha256sum --check "$PROOF/evidence/leaf-elf.sha256"
+          python3 "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/verify.py.txt" native
+          rm -- bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig
+          trap - EXIT
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: retain exact actual paired lint and native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz17-26-leaf-proof
+          path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
