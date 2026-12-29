@@ -103,15 +103,58 @@ stdout and stderr outcomes including the armed interruption.
 The original recipe and installer were also replayed individually;
 all 21 image-suite records include paired actual observed output.
 
+## Staged aggregate wiring and caller audit
+
+The existing aggregate can now use three one-line commands through the
+same authenticated launcher: image suite, single-record suite, and
+sharded suite with the existing downloaded roots `.` and the actual
+GitHub qualification revision. Existing per-architecture production
+validators and combined evidence upload are unchanged and run after
+the new tests. The suite writes mutations only to its private copied
+fixture root, never the production evidence directories.
+
+The exact three CI commands were replayed under Bash using the actual
+authenticated aggregate copied into the same relative directory layout
+and the observed 6d4007308a2d2fae422808a38542c15fa1dc757d revision.
+All 21 image, 93 single-record and 59 sharded controls passed; both
+unchanged production validators independently accepted the 9 AMD64
+and 10 ARM64 raw shards afterward. Source scratch manifest (22
+authenticated selected source files), all 66 actual shard files, all
+111 shard file/directory names, and the original aggregate ZIP were
+byte-identical before/after:
+
+- source manifest SHA-256 `b9dd5ec5bacc5c8e95342e91057a3d71353c488060ac990578fb469beafde338`
+- shard contents manifest SHA-256 `530cc91f6ceb9d4b2916d4f1a07a6030633482ed03563f5f3309d384da9799c5`
+- shard paths manifest SHA-256 `cbe578b2d08b4a6622916cab148f8cedc579156087e4e8b09f0f21785595b0de`
+- original aggregate ZIP SHA-256 as above.
+
+An exact-source caller scan covered 268 selected files under root
+build/configuration, scripts, workflows, the qualification gate and
+related tools/support, including two empty files. The only active
+frozen Python suite entrypoints were the two old aggregate commands.
+Other actual Python references are inside the frozen tests:
+`test_qualification_image.py` invokes `qualification_image.py`;
+`test_check_sharded_record.py` invokes/imports the old
+`check_sharded_record.py`, which imports `check_record.py`. The
+classification fixture in `scripts/ci/test-table.sh` names
+`check_record.py` as an example path, not an execution; move that
+witness to the maintained XSH checker if retiring the old file.
+Documentation `docs/linux-qualification.md` and
+`docs/linux-record-checker-migration.md`, and the canonical TODO's
+path list, still reference the old helpers and need scoped
+reconciliation upon retirement. No real caller of `capabilities.py`
+or `probe.py` was found in the scanned current gate/build/workflow
+paths. This was an exact authored-callsite surface scan, not a claim
+about all vendored text or external repositories.
+
 ## Remaining gate
 
-Once independently reviewed, wire the existing aggregate's two frozen
-Python test commands to these XSH suites and add the single-record
-suite, using the existing pinned launcher. The actual artifact checks
-can consume the aggregate's existing raw shard roots. Do not trigger
-a duplicated native package matrix. Delete frozen Python helpers only
-after this acceptance is live and there are no remaining callers;
-the historical Python socketpair probe has a distinct transport
-contract from the admitted XSH named AF_UNIX stream probe, and is not
-claimed equivalent or retired here. Unrelated TLS/drift Python
-fixtures remain outside this tranche.
+The normal CI for this candidate must independently complete using the
+new commands; no separately duplicated native package matrix. The old
+Python helpers/frozen suites have **not** been deleted by this change.
+Delete dead helper files only after actual aggregate acceptance, caller
+review and documentation/classification cleanup. The historical Python
+socketpair probe has a distinct transport contract from the admitted
+XSH named AF_UNIX stream probe, and is not claimed equivalent or
+retired here. Unrelated TLS/drift Python fixtures remain outside this
+tranche.

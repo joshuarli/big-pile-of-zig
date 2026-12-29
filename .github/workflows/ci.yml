@@ -288,11 +288,15 @@ jobs:
 
       - name: Check image cache helper
         if: ${{ needs.changes.outputs.code == 'true' }}
-        run: python3 tests/gates/linux/test_qualification_image.py
+        run: scripts/qualification-xsh.sh tests/gates/linux/test_qualification_image.xsh
 
-      - name: Check evidence validator
+      - name: Check single-record evidence validator
         if: ${{ needs.changes.outputs.code == 'true' }}
-        run: python3 tests/gates/linux/test_check_sharded_record.py
+        run: scripts/qualification-xsh.sh tests/gates/linux/test_check_record.xsh
+
+      - name: Check sharded evidence validator and actual native receipt controls
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        run: scripts/qualification-xsh.sh tests/gates/linux/test_check_sharded_record.xsh . "${{ github.sha }}"
 
       - name: Validate amd64 sharded coverage
         if: ${{ needs.changes.outputs.code == 'true' }}
