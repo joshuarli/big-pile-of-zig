@@ -18,7 +18,7 @@ const Context = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     crypto: CryptoBackend,
-    dependencies: std.StringHashMap(*std.Build.Dependency),
+    dependencies: std.StringHashMapUnmanaged(*std.Build.Dependency),
 };
 
 /// An absent revision is not passed on, so such builds stay one dependency.
@@ -60,7 +60,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .crypto = crypto,
-        .dependencies = std.StringHashMap(*std.Build.Dependency).init(b.allocator),
+        .dependencies = .empty,
     };
 
     const check = b.step("check", "Fast offline gate: format, module boundaries, toolchain pin");
@@ -258,7 +258,7 @@ pub fn build(b: *std.Build) void {
             continue;
         }
         const dep = openDependency(&ctx, pkg);
-        ctx.dependencies.put(pkg.name, dep) catch @panic("OOM");
+        ctx.dependencies.put(b.allocator, pkg.name, dep) catch @panic("OOM");
 
         var package_unit_step: ?*std.Build.Step = null;
         if (std.mem.eql(u8, pkg.name, "http")) {
