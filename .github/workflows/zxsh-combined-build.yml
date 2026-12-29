@@ -8,13 +8,13 @@ permissions:
   actions: read
 concurrency:
   group: zxsh-b293-applet-repair
-  cancel-in-progress: false
+  cancel-in-progress: true
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 2e231358bbee632bfe3c7714b2c77bfdcc3c940c
-  CANDIDATE_TREE: db7d265cdcec6cd5ef633ba61418bd34d352be00
+  CANDIDATE_REVISION: 9f95d188263533a2fffb144d832daf7f956aa8a8
+  CANDIDATE_TREE: 0d9812afb5510ab8fa9f4811205cd79229f01121
 jobs:
   build:
     runs-on: ubuntu-26.04
