@@ -1,0 +1,360 @@
+name: ZXSH corrected core focused graph proof
+# Build the exact combined source once. No compatibility or promotion is implied.
+on:
+  push:
+    branches: [proof/zxsh-b293-core-corrected-focus]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-b293-core-corrected-focus
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: 8a535ee5fe08b045a84d6b8a999ce2c0fdceb519
+  CANDIDATE_TREE: 6353c5978e379b8794eca718a73598ce910bb556
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - name: Bounded proof-driver checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: .github/proof
+      - name: Bounded exact candidate checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Authenticate exact combined source and frozen controls
+        timeout-minutes: 3
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C driver hash-object .github/proof/zxsh-combined-build.sh)" = 047fc71a4b3c003918b3c730b03ff10798f14e86
+          test "$(git -C driver hash-object .github/proof/zxsh-applet-repair-controls.py)" = 455540ff96e68c74921f81b24672b89002053267
+          test "$(git -C driver hash-object .github/proof/zxsh-core-checker-focused.py)" = ca8c8da2df4aca02d42d84e96df6068164161263
+          test "$(git -C driver hash-object .github/proof/zxsh-core-runtime-focused.py)" = c9eb094aeaa720df96fab131d47cc3e98a8917c0
+          test "$(git -C driver hash-object .github/proof/core-ledgers/zxsh-literal-empty-loop-reachability.json)" = 08f12cf572b6392781cbe69e8262d30fb3d82ac8
+          test "$(git -C driver hash-object .github/proof/core-ledgers/zxsh-broad-ok-diagnostic-span.json)" = 955bb7cc09676a7cbe6b5cd094ccd31e1d58fbf5
+          test "$(git -C driver hash-object .github/proof/core-ledgers/zxsh-coherent-loop-reachability-oracle.json)" = 25fb6409c89e5a325c2d39b9d07d3b976e722d60
+          test "$(git -C driver hash-object .github/proof/core-ledgers/zxsh-checker-focused-a3d60b53-failure.json)" = 35f6b562da8b87f40584a4a54ee5ef5979298ea2
+          test "$(git -C driver hash-object .github/proof/core-ledgers/bpoz301-list-get-result-body-reference.json)" = 0a28b86f6bfe9176d0eff6ae6f2cdcf4354b3dae
+          test "$(git -C candidate hash-object apps/zxsh/src/check.zig)" = 574cf1f70a7296cb6b24f94f92a87c8885024da4
+          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 8df5912f94ee41dd56659ad9bdfbf9a406d33223
+          test "$(git -C candidate hash-object apps/zxsh/parity/cases/broad-ok-diagnostic-span.xsh)" = 8f3dcf84b8630067b1acd036977487e631a53bd9
+          test "$(git -C candidate hash-object apps/zxsh/parity/cases/loop-literal-empty-reachability.xsh)" = 2a968d8b58308da3caa0dfe035b7d6ba82848868
+          test "$(git -C candidate hash-object apps/zxsh/src/ir.zig)" = aeb7496afdd3400833083f5492586f25bd873962
+          test "$(git -C candidate hash-object apps/zxsh/src/lower.zig)" = f05462d4674383d4990ad775f2a1b1015822a8bf
+          test "$(git -C candidate hash-object apps/zxsh/src/tests.zig)" = 996a951c41b53b7b4fa8ac30eee67b146f4de28c
+          test "$(git -C candidate hash-object apps/zxsh/src/verify.zig)" = 17a7bb56a57ab3ca2727cf70dbef8b7e23530c99
+          test "$(git -C candidate hash-object apps/zxsh/src/checked_leaf_cache.zig)" = ba88265515521bdcc7a524c42488193dcb413575
+          test "$(git -C candidate hash-object apps/zxsh/src/prepared_cache.zig)" = 965f099341397dc8121586befde34646fdff77a6
+          test "$(git -C candidate hash-object apps/zxsh/src/zxsh.zig)" = dbd8aa831772af49efa02308853db3c367cdf028
+          test "$(git -C candidate hash-object apps/zxsh/compat/pins.json)" = dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = bd01b826031ac4c203d56f2998d6f43d21f04ef5
+          test "$(git -C candidate hash-object apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json)" = b5f45051eeedbee20fa6068af67b32e9cb25efe5
+          test "$(git -C candidate hash-object apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv)" = 591834f76a56640ff6cf6a6f50c30cb811718e71
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+          test "$(git -C candidate hash-object apps/zxsh/src/worker_retirement.zig)" = 64726c3f47a712e94bd76a14f16cb6c04e98f5be
+          test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
+          jq -e '.answers == [] and .fulfillment == []' candidate/work/decisions/bpoz-338-reference.json >/dev/null
+      - name: Download independently authenticated source reference and old graph
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
+          printf '%s  %s\n' 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 "$RUNNER_TEMP/reference.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18166616299/zip" >"$RUNNER_TEMP/olda3d.zip"
+          test "$(wc -c <"$RUNNER_TEMP/olda3d.zip")" = 54422914
+          printf '%s  %s\n' 8c3b83065b6045f2206c6d29f90b6d7ed1de8484b5e412c09c3003c7cf563b45 "$RUNNER_TEMP/olda3d.zip" | sha256sum -c -
+      - name: Build actual revision-bound native graph product once
+        id: prepare
+        timeout-minutes: 45
+        run: |
+          bash driver/.github/proof/zxsh-combined-build.sh prepare first "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
+      - name: Verify actual new product identity and honest build status
+        id: verify
+        timeout-minutes: 3
+        run: |
+          evidence=/srv/bpoz-q/evidence
+          test "$(cat "$evidence/gates.tsv")" = $'build\t0'
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .revision == $rev and .tree == $tree and
+            .reference == "b29303014216eda9e3ec3625f37d1b89d9003c34" and
+            .install_path == "/srv/bpoz-q/bpoz/zig-out/bin" and
+            .target == "x86_64-linux-musl" and .native_tests == true and .optimize == "ReleaseSafe"
+          ' "$evidence/product.json" >/dev/null
+          test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
+          (cd "$evidence/products"; sha256sum -c ../products.sha256)
+          printf '%s\n' 'GRAPH BUILD: exact corrected core, one graph-built product for named focused checks only; no broad qualification.' >"$evidence/build-only.txt"
+          mkdir "$evidence/core-ledgers"
+          cp driver/.github/proof/core-ledgers/*.json "$evidence/core-ledgers/"
+      - name: Retain actual immutable graph-built product and source receipt
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-core-corrected-products-8a535ee
+          path: |
+            /srv/bpoz-q/evidence/products
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/build.log
+            /srv/bpoz-q/evidence/gates.tsv
+            /srv/bpoz-q/evidence/build-only.txt
+          if-no-files-found: error
+      - name: Admit exact previous a3d graph artifact without rebuilding
+        id: baseline
+        timeout-minutes: 3
+        run: |
+          root=/srv/bpoz-q
+          sudo install -d -o "$(id -u)" "$root/baseline-products"
+          python3 -I - "$RUNNER_TEMP/olda3d.zip" "$root/baseline-products" "$root/evidence" <<'PY'
+          import hashlib, json, shutil, sys, zipfile
+          from pathlib import Path
+          archive, output, evidence = map(Path, sys.argv[1:])
+          hashes = {
+              "zxsh": ["39c2c4a16ee355b22fe6fede44b9f4cab95e9f0bf2a1eab7aeb80d18fec641c3", 79988048],
+              "zxsht": ["3de74e0c8c930ff5dcf5d3eb025a61be116e8c05e645ab72b55944092c896e31", 96327912],
+              "xsh-test-helper": ["c3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83", 4720152],
+          }
+          expected = {*("products/" + name for name in hashes), "product.json", "products.sha256",
+                      "product-abi.log", "bpoz", "fixture", "host", "reference-receipt.json",
+                      "reference.archive.sha256", "build.log", "gates.tsv", "build-only.txt"}
+          with zipfile.ZipFile(archive) as z:
+              names = z.namelist()
+              assert len(names) == len(expected) and set(names) == expected and z.testzip() is None
+              record = json.loads(z.read("product.json"))
+              assert record["revision"] == "a3d60b53ec097565583989b49cdc82098d3876d6"
+              assert record["tree"] == "b1c0f857657b544e1191b337cc82f2a46adc8c78"
+              assert record["reference"] == "b29303014216eda9e3ec3625f37d1b89d9003c34"
+              assert record["run"] == "52567540251" and record["attempt"] == "1"
+              assert record["target"] == "x86_64-linux-musl" and record["native_tests"] is True
+              assert record["optimize"] == "ReleaseSafe" and record["mode"] == "first"
+              assert z.read("gates.tsv") == b"build\t0\n"
+              assert z.read("product-abi.log").strip() == b"static Linux x86-64; zxsh and zxsht musl verified"
+              expected_sums = "".join(f"{sha}  {name}\n" for name, (sha, _) in hashes.items())
+              assert z.read("products.sha256").decode() == expected_sums
+              for name, (sha, size) in hashes.items():
+                  member = "products/" + name
+                  assert not z.getinfo(member).is_dir() and z.getinfo(member).file_size == size
+                  destination = output / name
+                  with z.open(member) as inp, destination.open("xb") as out:
+                      shutil.copyfileobj(inp, out)
+                  with destination.open("rb") as f:
+                      assert hashlib.file_digest(f, "sha256").hexdigest() == sha
+                  destination.chmod(0o755)
+              (evidence / "baseline-product.json").write_bytes(z.read("product.json"))
+              (evidence / "baseline-products.sha256").write_bytes(z.read("products.sha256"))
+          PY
+          (cd "$root/baseline-products"; sha256sum -c "$root/evidence/baseline-products.sha256")
+          test "$("$root/baseline-products/zxsh" --version)" = "xsh 0.0.1 (a3d60b53ec097565583989b49cdc82098d3876d6)"
+      - name: Run two exact native checker tests and 104 direct checker witnesses
+        if: always() && steps.verify.outcome == 'success' && steps.baseline.outcome == 'success'
+        timeout-minutes: 12
+        run: |
+          root=/srv/bpoz-q
+          evidence="$root/evidence"
+          checkout="$root/bpoz"
+          fixture=bpoz-linux-fixtures
+          reference="$checkout/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json"
+          oracle="$checkout/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          fixture_id=$(cat "$evidence/fixture.id")
+          test "$(docker inspect --format '{{.Id}}' "$fixture")" = "$fixture_id"
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          docker exec --user 1000:1000 "$fixture" mkdir "$root/checker-focused"
+          checker=0
+          docker exec -i --user 1000:1000 --workdir "$checkout" --env "XSH_REPO=$oracle" "$fixture" python3.15 -I -B - \
+              "$checkout" "$root/baseline-products" "$oracle" "$root/checker-focused" "$evidence/core-ledgers" \
+              <driver/.github/proof/zxsh-core-checker-focused.py | tee "$evidence/checker-focused.log" || checker=$?
+          printf 'checker-focus\t%s\n' "$checker" >"$evidence/checker-focus-status.tsv"
+          for receipt in checker-focus.json direct-checks.json native-checks.json; do
+            if test -f "$root/checker-focused/$receipt"; then
+              cp "$root/checker-focused/$receipt" "$evidence/"
+            fi
+          done
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          test "$checker" = 0
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .source == $rev and .tree == $tree and .accepted_focus == true and
+            (.direct | length) == 104 and (.native | length) == 2 and
+            ([.native[] | select(.accepted == true)] | length) == 2
+          ' "$evidence/checker-focus.json" >/dev/null
+      - name: Run original protected native fixture and checked applet controls
+        if: always() && steps.verify.outcome == 'success'
+        timeout-minutes: 12
+        run: |
+          root=/srv/bpoz-q
+          evidence="$root/evidence"
+          checkout="$root/bpoz"
+          fixture=bpoz-linux-fixtures
+          tool="$checkout/zig-out/bin/zxsht"
+          reference="$checkout/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json"
+          oracle="$checkout/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          rust="$oracle/target/x86_64-unknown-linux-musl/verification/xsht"
+          fixture_id=$(cat "$evidence/fixture.id")
+          test "$(docker inspect --format '{{.Id}}' "$fixture")" = "$fixture_id"
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          printf '%s  %s\n' "$(jq -er .xsht_sha256 "$reference")" "$rust" | sha256sum -c -
+          docker exec --user 1000:1000 "$fixture" mkdir "$root/focused"
+          controls=0
+          docker exec -i --user 1000:1000 "$fixture" python3.15 -I - \
+              "$CANDIDATE_REVISION" "$root/focused" "$rust" "$tool" \
+              <driver/.github/proof/zxsh-applet-repair-controls.py | tee "$evidence/checked-applet-controls.log" || controls=$?
+          original=0
+          (
+            cd "$checkout"
+            sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
+                env "HOME=$root/home" "XSH_REPO=$oracle" "ZXSH_PARITY_FIXTURE_CONTAINER=$fixture" \
+                sh ./scripts/zxsh-parity-gate.sh --candidate-from-build --native "$tool" \
+                  --native-only tests/xsh/lint-commands.xsh
+          ) 2>&1 | tee "$evidence/applet-original-native.log" || original=$?
+          printf 'controls\t%s\noriginal-native\t%s\n' "$controls" "$original" >"$evidence/applet-focus-status.tsv"
+          cp "$root/focused/checked-applet-controls.json" "$evidence/"
+          receipt=$(sed -n 's/^zxsh-parity: .* run; receipt //p' "$evidence/applet-original-native.log")
+          test -n "$receipt"
+          cp "$checkout/$receipt" "$evidence/applet-original-native.json" 2>/dev/null \
+            || cp "$receipt" "$evidence/applet-original-native.json"
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          test "$controls:$original" = 0:0
+          jq -e '
+            ([.rows[] | select(.product == "rust")] | length) == 12
+            and ([.rows[] | select(.product == "zig")] | length) == 14
+            and ([.rows[] | select(.step == "invalid-applet-path" and .accepted == true)] | length) == 1
+          ' "$evidence/checked-applet-controls.json" >/dev/null
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+             .bpoz.revision == $rev and .bpoz.tree == $tree and .bpoz.dirty == false
+             and .counts.tests == 28 and .counts.passed == 28 and .counts.ratchet == "held"
+             and .cases[0].tests["tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names"] == "passed"
+          ' "$evidence/applet-original-native.json" >/dev/null
+      - name: Run exact original module cases and direct core product controls
+        if: always() && steps.verify.outcome == 'success'
+        timeout-minutes: 18
+        run: |
+          root=/srv/bpoz-q
+          evidence="$root/evidence"
+          checkout="$root/bpoz"
+          fixture=bpoz-linux-fixtures
+          reference="$checkout/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json"
+          oracle="$checkout/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          fixture_id=$(cat "$evidence/fixture.id")
+          test "$(docker inspect --format '{{.Id}}' "$fixture")" = "$fixture_id"
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          docker exec --user 1000:1000 "$fixture" mkdir "$root/core-runtime"
+          status=0
+          docker exec -i --user 1000:1000 --workdir "$checkout" --env "XSH_REPO=$oracle" "$fixture" python3.15 -I -B - \
+              "$checkout" "$oracle" "$root/core-runtime" "$evidence/core-ledgers" \
+              <driver/.github/proof/zxsh-core-runtime-focused.py | tee "$evidence/core-runtime.log" || status=$?
+          printf 'core-runtime\t%s\n' "$status" >"$evidence/core-runtime-status.tsv"
+          for receipt in module-native.json module-direct.json fused-focus.json core-runtime-summary.json; do
+            if test -f "$root/core-runtime/$receipt"; then
+              cp "$root/core-runtime/$receipt" "$evidence/"
+            fi
+          done
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          test "$status" = 0
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .source == $rev and .tree == $tree and .accepted_focus == true and
+            .native_required_passes == 4 and .native_rows == 7 and .cache_rows == 24 and .fused_rows == 20
+          ' "$evidence/core-runtime-summary.json" >/dev/null
+      - name: Run 11 relevant exact rows from the frozen paired selection
+        if: always() && steps.verify.outcome == 'success'
+        timeout-minutes: 8
+        run: |
+          root=/srv/bpoz-q
+          evidence="$root/evidence"
+          checkout="$root/bpoz"
+          fixture=bpoz-linux-fixtures
+          bin="$checkout/zig-out/bin"
+          reference="$checkout/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json"
+          oracle="$checkout/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          fixture_id=$(cat "$evidence/fixture.id")
+          test "$(docker inspect --format '{{.Id}}' "$fixture")" = "$fixture_id"
+          (cd "$bin"; sha256sum -c "$evidence/products.sha256")
+          cat >"$evidence/core-paired-ids" <<'IDS'
+          local/control-flow
+          local/pipeline-sort-result-context
+          local/pipeline-sort-result-context-empty
+          local/fresh-result-context-expectations
+          local/fresh-result-context-branch-invalid
+          local/try-retry-module-load
+          local/bpoz195-dynamic-list-get-named
+          local/bpoz195-dynamic-list-get-propagated
+          local/bpoz195-dynamic-list-get
+          local/bpoz195-dynamic-list-get-nested
+          local/bpoz254-module-load-any
+          IDS
+          args=()
+          while IFS= read -r id; do
+            test "$(grep -Fc -- "$id"$'\t' "$checkout/apps/zxsh/parity/selection.tsv")" = 1
+            args+=(--case "$id")
+          done <"$evidence/core-paired-ids"
+          status=0
+          (
+            cd "$checkout"
+            sudo setpriv --reuid 1000 --regid 1000 --groups "1000,$(stat -c %g /var/run/docker.sock)" \
+                env "HOME=$root/home" "XSH_REPO=$oracle" "ZXSH_PARITY_FIXTURE_CONTAINER=$fixture" \
+                sh ./scripts/zxsh-parity-gate.sh --candidate-from-build --candidate "$bin/zxsh" --trace-tool "$bin/zxsht" "${args[@]}"
+          ) 2>&1 | tee "$evidence/core-paired.log" || status=$?
+          printf 'core-paired\t%s\n' "$status" >"$evidence/core-paired-status.tsv"
+          receipt=$(sed -n 's/^zxsh-parity: .* run; receipt //p' "$evidence/core-paired.log")
+          test -n "$receipt"
+          cp "$checkout/$receipt" "$evidence/core-paired.json" 2>/dev/null \
+            || cp "$receipt" "$evidence/core-paired.json"
+          (cd "$bin"; sha256sum -c "$evidence/products.sha256")
+          test "$status" = 0
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .bpoz.revision == $rev and .bpoz.tree == $tree and .bpoz.dirty == false and
+            .counts.match == 11 and .counts.differ == 0 and .counts.invalid == 0 and .counts.needs_environment == 0 and
+            (.cases | length) == 11 and ([.cases[] | select(.verdict != "match")] | length) == 0
+          ' "$evidence/core-paired.json" >/dev/null
+          jq -r '.cases[].id' "$evidence/core-paired.json" | sort >"$evidence/core-paired-observed-ids"
+          sort "$evidence/core-paired-ids" | cmp - "$evidence/core-paired-observed-ids"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zxsh-core-corrected-focused-8a535ee
+          path: |
+            /srv/bpoz-q/evidence/checked-applet-controls.*
+            /srv/bpoz-q/evidence/applet-original-native.*
+            /srv/bpoz-q/evidence/applet-focus-status.tsv
+            /srv/bpoz-q/evidence/checker-focus.json
+            /srv/bpoz-q/evidence/direct-checks.json
+            /srv/bpoz-q/evidence/native-checks.json
+            /srv/bpoz-q/evidence/checker-focused.log
+            /srv/bpoz-q/evidence/checker-focus-status.tsv
+            /srv/bpoz-q/evidence/baseline-product.json
+            /srv/bpoz-q/evidence/baseline-products.sha256
+            /srv/bpoz-q/evidence/module-native.json
+            /srv/bpoz-q/evidence/module-direct.json
+            /srv/bpoz-q/evidence/fused-focus.json
+            /srv/bpoz-q/evidence/core-runtime-summary.json
+            /srv/bpoz-q/evidence/core-runtime.log
+            /srv/bpoz-q/evidence/core-runtime-status.tsv
+            /srv/bpoz-q/evidence/core-paired.*
+            /srv/bpoz-q/evidence/core-paired-status.tsv
+            /srv/bpoz-q/evidence/core-paired-ids
+            /srv/bpoz-q/evidence/core-paired-observed-ids
+            /srv/bpoz-q/evidence/build.log
+            /srv/bpoz-q/evidence/gates.tsv
+          if-no-files-found: warn
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: bash driver/.github/proof/zxsh-combined-build.sh cleanup first
