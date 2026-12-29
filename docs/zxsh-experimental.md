@@ -6,26 +6,39 @@ repositories. Unsupported operations and behavioral gaps remain.
 
 ### Try the current prerelease
 
-The [a181c6c5 prerelease](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-a181c6c533ca01670d416c38ce95169d5c96f65a) is unsigned. Use this trusted digest and the two pinned revisions to verify the downloaded archive before running it. Its release notes give the qualification results, the known issues and the cases that were not measured.
+The [f95f0d40 prerelease](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-f95f0d4047e7d72aabe1813d836346b7701e498c) is unsigned. Use this trusted digest and the two pinned revisions to verify the downloaded archive before running it. Its release notes give the qualification results, the known issues and the cases that were not measured.
 
 ~~~sh
-tag=zxsh-experimental-a181c6c533ca01670d416c38ce95169d5c96f65a
+tag=zxsh-experimental-f95f0d4047e7d72aabe1813d836346b7701e498c
 archive="$tag-x86_64-linux-musl.tar.gz"
 gh release download "$tag" --repo joshuarli/big-pile-of-zig --pattern "$archive"
 python3 -I scripts/zxsh-experimental.py unpack "$archive" ./zxsh-trial \
-  --sha256 76842e1ab05aa34781538bfecd6e432d086bb505b60ec0f5206249375eb57d42 \
-  --revision a181c6c533ca01670d416c38ce95169d5c96f65a \
-  --xsh 6aa5a740ab1fb218bad6ec161c96edbfda9d99c8
+  --sha256 635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92 \
+  --revision f95f0d4047e7d72aabe1813d836346b7701e498c \
+  --xsh b29303014216eda9e3ec3625f37d1b89d9003c34
 ~~~
 
-From an isolated Buildlib checkout with its test environment active, set
-`trial` to the absolute path of the unpacked directory and select ZXSH
-for one invocation.
+The [qualification receipt](evidence/zxsh-experimental-f95f0d40.json) records
+the prepublication archive proof, including the original Repomod wrapper
+failure and successful replay of the unchanged validator. It does not claim
+new full native parity.
+
+For the unchanged Buildlib comparison, use a disposable checkout at
+`27b1edeac487e88a971552f7f458ea6c3d38c63a`. Set `trial` to the absolute
+path of the unpacked directory. The Rust products remain the reference.
 
 ~~~sh
-PYTHONPATH=src python3 benchmarks/xsh_check.py --runtime zxsh --area all \
-  --xsh "$trial/zxsh" --xsht "$trial/zxsht"
+mkdir -p .work/tmp
+sh bootstrap/xsh-products "$PWD/.work/tmp/rust.json" > .work/tmp/rust.env
+. .work/tmp/rust.env
+TMPDIR="$PWD/.work/tmp" "$XSH" scripts/compare_zxsh.xsh -- \
+  "$XSH" "$XSHT" "$trial/zxsh" "$trial/zxsht"
 ~~~
+
+The comparison reports the old exception list as stale (`GONE`) and exits 1
+when those entries remain. Its measured 579/579 cases and 10/10 commands
+apply to that pinned Buildlib revision, not a later consumer. The live
+Buildlib trial pin is a separate decision.
 
 ### Build another version
 
