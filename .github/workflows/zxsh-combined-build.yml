@@ -2,7 +2,7 @@ name: ZXSH b293 final semantic graph and applet proof
 # Build the exact combined source once. No compatibility or promotion is implied.
 on:
   push:
-    branches: [proof/zxsh-b293-final-graph]
+    branches: [proof/zxsh-b293-final-graph-admission]
 permissions:
   contents: read
   actions: read
@@ -20,17 +20,23 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Bounded proof-driver checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
         with:
           path: driver
           persist-credentials: false
           sparse-checkout: .github/proof
-      - uses: actions/checkout@v7.0.1
+      - name: Bounded exact candidate checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
         with:
           path: candidate
           ref: ${{ env.CANDIDATE_REVISION }}
           persist-credentials: false
+          fetch-depth: 1
       - name: Authenticate exact combined source and frozen controls
+        timeout-minutes: 3
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
