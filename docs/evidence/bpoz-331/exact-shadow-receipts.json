@@ -230,7 +230,7 @@
   "isolation_only_reproof": {
     "run": 52538290673,
     "commit": "31ef1db6c00d75338e5cd58b33ae2a3c7e1cc7fc",
-    "state": "AMD64_PASS_ARM64_PENDING",
+    "state": "AMD64_PASS_ARM64_HOSTED_CHECKOUT_TIMEOUT",
     "amd64": {
       "job": 162549153841,
       "state": "PASS_REBUILT_PRODUCT_ONLY",
@@ -299,6 +299,44 @@
         "skip": 0,
         "unavailable": 0
       }
+    },
+    "arm64": {
+      "job": 162549153137,
+      "state": "HOLD_HOSTED_CHECKOUT_CANCELLED",
+      "runner": "GitHub Actions 1000074175",
+      "label": "ubuntu-26.04-arm",
+      "provider": "GitHub-hosted Azure northcentralus",
+      "image": "20261213.214.1",
+      "setup_start": "2026-12-29T14:11:14Z",
+      "checkout_started": "2026-12-29T14:11:15Z",
+      "fetch_started": "2026-12-29T14:11:16.3808101Z",
+      "cancelled": "2026-12-29T14:39:14.4112418Z",
+      "checkout_ref": "4a57c688bf8ed49a68a651fabcb4f5ffc5260000",
+      "checkout_depth": 1,
+      "job_timeout_minutes": 28,
+      "adjacent_same_ref_clean_diagnostic_job": 162547949107,
+      "adjacent_checkout_seconds": [
+        8,
+        7
+      ],
+      "log": "exact-isolation-arm64-checkout.txt",
+      "log_bytes": 15173,
+      "log_sha256": "e74ffd3e64de6911304d468d96a87a2a04292f3d88b3e114687fe4107e5ef7f4",
+      "compiled": false,
+      "isolated": false,
+      "receipt_artifact": null,
+      "niceforge": false
+    }
+  },
+  "rebuilt_actual_callers": {
+    "amd64": {
+      "run": 52543709001,
+      "commit": "2d6688b57259b0a7a52c9e9846ea5b4bbadfeb75",
+      "state": "pending"
+    },
+    "arm64": {
+      "state": "wait_for_exact_isolation_product",
+      "nontriggering_template": "0dd485f892533228ad3596446b40838e58a070f6"
     }
   }
 }

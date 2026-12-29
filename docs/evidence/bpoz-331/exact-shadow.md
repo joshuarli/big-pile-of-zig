@@ -54,4 +54,28 @@ published Rust b293 product. The rebuilt ZXSH is **not** byte-identical:
 previous validator digest `2000b7fe41772bc13db5e47357947a68697cc5bc98fa6fe01d0e1b522d3cc7e9`,
 isolated rebuilt digest `1e599544cff15f36a547610faaa0b39bf97e0df15f0baefb72aa519b809ccabb`.
 Do not associate the earlier validator corpus proof with the latter ELF.
-ARM64 remains pending; no caller activated.
+No caller activated.
+
+ARM64 [job 162549153137](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52538290673/job/162549153137)
+was cancelled at its 28-minute limit. Setup took one second, then
+`git fetch --depth=1` of the exact source did not return or report an
+underlying error before cancellation. No compiler, image, isolation or
+executable-upload step ran. [Exact masked log](exact-isolation-arm64-checkout.txt).
+The same ref was fetched in eight and seven seconds on the immediately
+preceding clean-check diagnostic worker; [BPOZ #174](https://github.com/joshuarli/big-pile-of-zig/issues/174)
+documents an earlier hosted checkout stall. This job was an official GitHub
+`ubuntu-26.04-arm` Azure worker, not a Niceforge guest. This is runner
+admission evidence, not an ARM64 runtime failure or a new Niceforge ticket.
+
+Do not rerun the full matrix. A future ARM64 runner admission must show
+native host, successful bounded exact checkout, the locked image and the
+existing Docker/sandbox envelope. Once the first checkout succeeds, a local
+non-shared full clone can provide the second clean checkout without another
+remote fetch. Niceforge's current sealed checkout has no Git directory or
+Docker and is not an equivalent proof for this gate.
+
+[AMD64-only actual caller replay](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52543709001)
+reuses the retained isolated binary, no compiler or synthetic cases. The
+[untriggered ARM64 template](https://github.com/joshuarli/big-pile-of-zig/commit/0dd485f892533228ad3596446b40838e58a070f6)
+must bind a verified ARM64 isolation artifact before activation. Do not
+duplicate the AMD64 replay. Overall caller activation is still held.
