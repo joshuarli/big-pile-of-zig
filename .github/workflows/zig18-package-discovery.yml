@@ -1,0 +1,77 @@
+name: Zig 0.18 exact package discovery proof
+
+on:
+  push:
+    branches: [dot/zig18-package-gate-proof]
+    paths: [docs/evidence/zig18-package-gate.trigger]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  inventory:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    env:
+      SOURCE: 5e552c40170f8158805dfc01198861cfe863c5c4
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 5e552c40170f8158805dfc01198861cfe863c5c4
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/toolchain/zig-0.17.1-aarch64-apple-darwin.tar.xz
+            !/toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz
+
+      - name: Bind toolchains to the exact repaired source
+        run: |
+          [ "$(git rev-parse HEAD)" = "$SOURCE" ]
+          [ "$(uname -sm)" = 'Linux x86_64' ]
+          mkdir -p .work/zig18-package-proof .work/zig-dev/prefix/{bin,lib}
+          git rev-parse HEAD | tee .work/zig18-package-proof/source.txt
+          cp toolchain/dev/pin .work/zig18-package-proof/dev.pin
+          version=$(awk '$1 == "version" { print $2 }' toolchain/dev/pin)
+          [ "$version" = 0.18.0-dev.2026+93ba569b8 ]
+          expected=$(awk '$1 == "sha256" && $2 == "x86_64-linux" { print $3 }' toolchain/dev/pin)
+          [ "$expected" = 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab ]
+          cd .work/zig-dev
+          name=zig-x86_64-linux-$version
+          curl --proto '=https' -fsSL --retry 2 --max-time 90 -o "$name.tar.xz" "https://ziglang.org/builds/$name.tar.xz"
+          # Already verified against the upstream signing key with this identical
+          # archive SHA in historical run 52068968554. Recheck the bytes here.
+          printf '%s  %s.tar.xz\n' "$expected" "$name" | sha256sum -c - | tee ../zig18-package-proof/archive-check.txt
+          tar -xJf "$name.tar.xz"
+          mv "$name/zig" prefix/bin/zig
+          mv "$name/lib" prefix/lib/zig
+          (cd prefix && find . -type f -exec sha256sum {} + | sort | sha256sum | cut -d' ' -f1) > payload
+          cp payload ../zig18-package-proof/dev.payload
+
+      - name: Check complete package discovery only
+        run: |
+          proof=.work/zig18-package-proof
+          status=0
+          sh scripts/zig-dev.sh package-list > "$proof/discovery.out" 2> "$proof/discovery.err" || status=$?
+          printf '%s\n' "$status" | tee "$proof/discovery.exit"
+          cat "$proof/discovery.out" "$proof/discovery.err"
+          for path in .work/zig-dev/*.build-help .work/zig-dev/*.build-help.err .work/zig-dev/*.steps; do
+            if [ -f "$path" ]; then cp "$path" "$proof/"; fi
+          done
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          [ -s "$proof/stable.steps" ] && [ -s "$proof/development.steps" ]
+          cmp "$proof/stable.steps" "$proof/development.steps"
+          sha256sum "$proof/stable.steps" "$proof/development.steps" | tee "$proof/inventory-sha256.txt"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zig18-package-gate-proof
+          path: .work/zig18-package-proof
+          retention-days: 14
+          include-hidden-files: true
