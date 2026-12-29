@@ -61,9 +61,14 @@ discover_package_steps() {
     arm=$1
     shift
     # Do not pipe the compiler into awk: POSIX sh would only check awk's exit.
-    if ! "$@" build --help > "$work/$arm.build-help" 2> "$work/$arm.build-help.err"; then
+    help_status=0
+    "$@" build --help > "$work/$arm.build-help" 2> "$work/$arm.build-help.err" || help_status=$?
+    # Zig 0.18 can succeed for the option listing while hiding package steps.
+    if [ "$help_status" -ne 0 ] ||
+        grep -Fq '(unavailable due to build.zig compilation failure)' "$work/$arm.build-help"; then
         cat "$work/$arm.build-help.err" >&2
-        printf 'zig-dev: %s build --help failed; no packages were scored\n' "$arm" >&2
+        printf 'zig-dev: %s build --help could not configure package steps (exit %s)\n' \
+            "$arm" "$help_status" >&2
         return 1
     fi
     awk '$1 ~ /^test-unit-[a-z][a-z0-9-]*$/ && $1 != "test-unit-offline" { print $1 }' \
@@ -71,6 +76,7 @@ discover_package_steps() {
     LC_ALL=C sort "$work/$arm.unsorted-steps" > "$work/$arm.steps"
     LC_ALL=C sort -u "$work/$arm.unsorted-steps" > "$work/$arm.unique-steps"
     if [ ! -s "$work/$arm.steps" ] || ! cmp -s "$work/$arm.steps" "$work/$arm.unique-steps"; then
+        cat "$work/$arm.build-help.err" >&2
         printf 'zig-dev: %s test package inventory is empty or duplicated\n' "$arm" >&2
         return 1
     fi
