@@ -1,7 +1,7 @@
-//! Opt-in persistent verified prepared-IR cache for `zxsh` `.run` entries.
+//! Opt-in persistent verified prepared-IR cache for scripts and loaded modules.
 //!
-//! Disabled by default until qualified; enable explicitly with
-//! `XSH_PREPARED_CACHE=on` (or `1` / `true`).
+//! Disabled by default; enable explicitly with an absolute `XSH_PREPARED_CACHE`
+//! directory or `on` (or `1` / `true`). Loaded modules use a separate domain.
 //!
 //! Caches only immutable preparation products (`Source`, `ir.Program`, and
 //! preparation `notes`) bound to the complete transitive semantic inputs
@@ -69,6 +69,10 @@ pub const Key = struct {
     /// The key of the part `name` of the program this key names. It has a file of its own, which
     /// no other key accepts.
     pub fn part(self: Key, arena: std.mem.Allocator, name: []const u8) error{OutOfMemory}!Key {
+        return self.namedPart(arena, name, ".zxshprep");
+    }
+
+    fn namedPart(self: Key, arena: std.mem.Allocator, name: []const u8, suffix: []const u8) error{OutOfMemory}!Key {
         var hasher = Hash.init(.{});
         hasher.update("zxsh-prep-part-v1\x00");
         hashField(&hasher, self.file_path);
@@ -79,7 +83,7 @@ pub const Key = struct {
         const hex = std.fmt.bytesToHex(digest, .lower);
         var key = self;
         key.config_digest = digest;
-        key.file_path = try std.fmt.allocPrint(arena, "{s}/{s}.zxshprep", .{ self.dir, hex });
+        key.file_path = try std.fmt.allocPrint(arena, "{s}/{s}{s}", .{ self.dir, hex, suffix });
         return key;
     }
 };
@@ -89,11 +93,12 @@ var tmp_counter: std.atomic.Value(u64) = .init(0);
 
 /// Returns whether caching is explicitly enabled for this environment and
 /// resolves the private cache directory. Disabled by default (`null`) unless
-/// `XSH_PREPARED_CACHE` is set to `on`, `1`, or `true`.
+/// `XSH_PREPARED_CACHE` is an absolute directory, `on`, `1`, or `true`.
 pub fn resolveCacheDir(arena: std.mem.Allocator, env: *const std.process.Environ.Map) ?[]const u8 {
     const mode = env.get("XSH_PREPARED_CACHE") orelse return null;
-    if (!std.mem.eql(u8, mode, "on") and !std.mem.eql(u8, mode, "1") and !std.mem.eql(u8, mode, "true")) return null;
     if (env.get("XSH_PREPARED_CACHE_RECEIPT") != null) return null;
+    if (std.Io.Dir.path.isAbsolute(mode)) return arena.dupe(u8, mode) catch null;
+    if (!std.mem.eql(u8, mode, "on") and !std.mem.eql(u8, mode, "1") and !std.mem.eql(u8, mode, "true")) return null;
     if (env.get("XSH_PREPARED_CACHE_DIR")) |explicit| {
         if (explicit.len > 0 and std.fs.path.isAbsolute(explicit)) {
             return arena.dupe(u8, explicit) catch null;
@@ -342,8 +347,20 @@ pub fn buildKey(
     entry_text: []const u8,
 ) ?Key {
     const dir = resolveCacheDir(arena, env) orelse return null;
-    const exe_digest = executableDigest(io, arena, dir) orelse return null;
     const cwd = std.process.currentPathAlloc(io, arena) catch return null;
+    return buildKeyAt(arena, io, dir, cwd, env.get("XSH_MODULE_PATH"), entry_path, entry_text);
+}
+
+fn buildKeyAt(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    dir: []const u8,
+    cwd: []const u8,
+    module_path: ?[]const u8,
+    entry_path: []const u8,
+    entry_text: []const u8,
+) ?Key {
+    const exe_digest = executableDigest(io, arena, dir) orelse return null;
     const entry_abs = if (std.fs.path.isAbsolute(entry_path))
         entry_path
     else
@@ -358,7 +375,7 @@ pub fn buildKey(
     hashField(&cfg, target_tag);
     hashField(&cfg, cwd);
     hashField(&cfg, entry_path);
-    hashField(&cfg, env.get("XSH_MODULE_PATH") orelse "");
+    hashField(&cfg, module_path orelse "");
     var config_digest: [Hash.digest_length]u8 = undefined;
     cfg.final(&config_digest);
 
@@ -387,6 +404,34 @@ pub fn buildKey(
         .entry_text_digest = entry_text_digest,
         .entry_canonical = entry_canonical,
     };
+}
+
+
+/// Loaded programs inherit the caller's argument type and are not entry
+/// scripts. Their whole resolved closure is already loaded and fingerprinted
+/// by the evaluator. Bind that snapshot, the actual loader cwd/search path,
+/// and the argument domain, even if two modules have identical entry text.
+fn buildModuleKey(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    cache_env: *const std.process.Environ.Map,
+    cwd: []const u8,
+    module_path: ?[]const u8,
+    loaded: loader.Loaded,
+    arguments: ir.ScriptArguments,
+    fingerprint: [32]u8,
+) ?Key {
+    if (comptime builtin.os.tag != .linux) return null;
+    const dir = resolveCacheDir(arena, cache_env) orelse return null;
+    if (loaded.files.len == 0) return null;
+    const entry = loaded.files[0];
+    if (!std.Io.Dir.path.isAbsolute(entry.import_path)) return null;
+    const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, entry.import_path, arena) catch return null;
+    if (!std.mem.eql(u8, canonical, entry.absolute)) return null;
+    const base = buildKeyAt(arena, io, dir, cwd, module_path, entry.import_path, entry.text) orelse return null;
+    if (!std.mem.eql(u8, base.entry_canonical, canonical)) return null;
+    const name = std.fmt.allocPrint(arena, "loaded-module-v1-{s}-{s}", .{ @tagName(arguments), std.fmt.bytesToHex(fingerprint, .lower) }) catch return null;
+    return base.namedPart(arena, name, ".module.xshprep") catch null;
 }
 
 fn verifyPrivateDir(dir_path: []const u8) bool {
@@ -1225,6 +1270,75 @@ pub fn write(arena: std.mem.Allocator, key: Key, entry: CachedEntry) void {
     writeFileAtomic(arena, key.file_path, encoded);
 }
 
+
+fn sameSource(left: source_mod.Source, right: source_mod.Source) bool {
+    if (!std.mem.eql(u8, left.path, right.path) or !std.mem.eql(u8, left.text, right.text) or
+        !std.mem.eql(u32, left.line_starts, right.line_starts) or left.files.len != right.files.len) return false;
+    for (left.files, right.files) |a, b| {
+        if (!std.mem.eql(u8, a.path, b.path) or a.start != b.start or a.end != b.end or a.first_line != b.first_line) return false;
+    }
+    return true;
+}
+
+fn sameManifest(left: CachedEntry, right: CachedEntry) bool {
+    if (left.manifest.len != right.manifest.len or left.absent_paths.len != right.absent_paths.len) return false;
+    for (left.manifest, right.manifest) |a, b| {
+        if (!std.mem.eql(u8, a.path, b.path) or !std.mem.eql(u8, a.canonical, b.canonical) or a.size != b.size or
+            !std.mem.eql(u8, &a.digest, &b.digest)) return false;
+    }
+    for (left.absent_paths, right.absent_paths) |a, b| if (!std.mem.eql(u8, a, b)) return false;
+    return true;
+}
+
+/// Only verified programs, with the exact module argument type, may take the
+/// module route. No CLI projections or initialized values are serialized.
+fn moduleArgumentsMatch(program: ir.Program, arguments: ir.ScriptArguments) bool {
+    if (program.global_types.len == 0 or program.cli != null or program.cli_entries.len != 0) return false;
+    const view: ir.types.View = .{ .descs = program.types };
+    const actual = view.desc(program.global_types[0]);
+    return actual == .list and actual.list == (if (arguments == .text) ir.Type.str else ir.Type.bytes);
+}
+
+fn loadModule(arena: std.mem.Allocator, key: Key, loaded: loader.Loaded, arguments: ir.ScriptArguments) ?CachedEntry {
+    const cached = load(arena, key) orelse return null;
+    if (!sameSource(cached.source, loaded.source) or !moduleArgumentsMatch(cached.program, arguments)) return null;
+    // Do not trust even a valid image for another resolution snapshot.
+    // Describe the fresh loader graph and compare all resolution evidence.
+    const expected = describe(arena, key, loaded, loaded.source, cached.program, &.{}) orelse return null;
+    if (!sameManifest(cached, expected)) return null;
+    return cached;
+}
+
+/// Prepare an immutable loaded module with the ordinary verified cache.
+/// The caller's loader graph and existing cycle/initialized-image checks
+/// precede this call. On a hit only compilation is skipped; instantiation,
+/// initialization and contract checks remain the evaluator's responsibility.
+pub fn prepareModuleCached(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    cache_env: *const std.process.Environ.Map,
+    cwd: []const u8,
+    module_path: ?[]const u8,
+    loaded: loader.Loaded,
+    arguments: ir.ScriptArguments,
+    fingerprint: [32]u8,
+    compiler: zxsh.eval.ModuleCompiler,
+) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!zxsh.eval.ModulePreparation {
+    const key = buildModuleKey(arena, io, cache_env, cwd, module_path, loaded, arguments, fingerprint);
+    if (key) |candidate| {
+        if (loadModule(arena, candidate, loaded, arguments)) |cached| {
+            return .{ .program = .{ .source = loaded.source, .ir = cached.program } };
+        }
+    }
+    const prepared = try compiler(arena, loaded, arguments);
+    if (key) |candidate| {
+        if (prepared == .program and sameSource(prepared.program.source, loaded.source) and moduleArgumentsMatch(prepared.program.ir, arguments)) {
+            if (describe(arena, candidate, loaded, prepared.program.source, prepared.program.ir, &.{})) |entry| write(arena, candidate, entry);
+        }
+    }
+    return prepared;
+}
+
 test "prepared_cache is opt-in by default" {
     const testing = std.testing;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -1245,6 +1359,175 @@ test "prepared_cache is opt-in by default" {
     try env.put("XSH_PREPARED_CACHE_DIR", "/tmp/zxsh-explicit-cache");
     const explicit = resolveCacheDir(arena, &env) orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("/tmp/zxsh-explicit-cache", explicit);
+
+    try env.put("XSH_PREPARED_CACHE", "/tmp/zxsh-module-cache");
+    try testing.expectEqualStrings("/tmp/zxsh-module-cache", resolveCacheDir(arena, &env).?);
+    try env.put("XSH_PREPARED_CACHE_RECEIPT", "/tmp/zxsh-receipt");
+    try testing.expect(resolveCacheDir(arena, &env) == null);
+    _ = env.swapRemove("XSH_PREPARED_CACHE_RECEIPT");
+    for ([_][]const u8{ "", "relative/cache", "off" }) |mode| {
+        try env.put("XSH_PREPARED_CACHE", mode);
+        try testing.expect(resolveCacheDir(arena, &env) == null);
+    }
+}
+
+
+test "prepared module cache real compiler bypass and fail-closed image identity" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "lib");
+    try tmp.dir.createDirPath(testing.io, "shadow");
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ cwd, "plugin.xsh" });
+    const cache_dir = try std.fs.path.joinZ(arena, &.{ cwd, "cache" });
+    const search = try std.fmt.allocPrint(arena, "{s}/shadow:{s}/lib", .{ cwd, cwd });
+    const shared = "##! Shared.\n## Value.\nexport const value = 42\n";
+    const text = "##! Plugin.\nuse shared\n## Value.\nexport let value: Int = shared.value\n";
+    const wrong = "##! Plugin.\nuse shared\n## Value.\nexport let value: Int = \"many\"\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/shared.xsh", .data = shared });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "plugin.xsh", .data = text });
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_PREPARED_CACHE", cache_dir);
+    const saved_digest = cached_exe_digest;
+    cached_exe_digest = @splat(0x11);
+    defer cached_exe_digest = saved_digest;
+
+    const Count = struct {
+        var calls: usize = 0;
+
+        fn compile(memory: std.mem.Allocator, loaded: loader.Loaded, arguments: ir.ScriptArguments) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!zxsh.eval.ModulePreparation {
+            calls += 1;
+            return zxsh.prepareModule(memory, loaded, arguments);
+        }
+
+        fn prepare(memory: std.mem.Allocator, environment: *const std.process.Environ.Map, root: []const u8, module_search: []const u8, loaded: loader.Loaded, arguments: ir.ScriptArguments) !zxsh.eval.ModulePreparation {
+            return prepareModuleCached(memory, testing.io, environment, root, module_search, loaded, arguments, loader.fingerprint(loaded), compile);
+        }
+    };
+    Count.calls = 0;
+    const loaded = (try loader.load(arena, testing.io, cwd, path, text, search)).loaded;
+    const fingerprint = loader.fingerprint(loaded);
+    const key = buildModuleKey(arena, testing.io, &env, cwd, search, loaded, .text, fingerprint) orelse return error.TestUnexpectedResult;
+    const bytes_key = buildModuleKey(arena, testing.io, &env, cwd, search, loaded, .bytes, fingerprint) orelse return error.TestUnexpectedResult;
+    const script_key = buildKeyAt(arena, testing.io, cache_dir, cwd, search, path, text) orelse return error.TestUnexpectedResult;
+    try testing.expect(std.mem.endsWith(u8, key.file_path, ".module.xshprep"));
+    try testing.expect(!std.mem.eql(u8, key.file_path, bytes_key.file_path));
+    try testing.expect(!std.mem.eql(u8, key.file_path, script_key.file_path));
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+
+    const cold = try Count.prepare(arena, &env, cwd, search, loaded, .text);
+    try testing.expect(cold == .program);
+    try testing.expectEqual(@as(usize, 1), Count.calls);
+    const original_stat = try std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{});
+    const raw = try std.Io.Dir.cwd().readFileAlloc(testing.io, key.file_path, arena, .limited(max_entry_bytes));
+    const reloaded = (try loader.load(arena, testing.io, cwd, path, text, search)).loaded;
+    const warm = try Count.prepare(arena, &env, cwd, search, reloaded, .text);
+    try testing.expect(warm == .program);
+    try testing.expectEqual(@as(usize, 1), Count.calls);
+    try testing.expectEqualDeep(cold.program.ir, warm.program.ir);
+    const warm_stat = try std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{});
+    try testing.expectEqual(original_stat.inode, warm_stat.inode);
+    try testing.expectEqual(original_stat.mtime, warm_stat.mtime);
+
+    // The same immutable image placed under the wrong domain is refused,
+    // even in a correctly private file with its unchanged checksum.
+    writeFileAtomic(arena, bytes_key.file_path, raw);
+    try testing.expect(loadModule(arena, bytes_key, loaded, .bytes) == null);
+    writeFileAtomic(arena, script_key.file_path, raw);
+    try testing.expect(load(arena, script_key) == null);
+    try testing.expect(loadModule(arena, key, loaded, .bytes) == null);
+
+    const hit = loadModule(arena, key, loaded, .text) orelse return error.TestUnexpectedResult;
+    try testing.expect(hit.absent_paths.len > 0);
+    var incomplete = hit;
+    incomplete.absent_paths = &.{};
+    writeFileAtomic(arena, key.file_path, try encodeEntry(arena, key, incomplete));
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+    writeFileAtomic(arena, key.file_path, raw);
+    var wrong_source = hit;
+    wrong_source.source.path = "/unrelated/module.xsh";
+    writeFileAtomic(arena, key.file_path, try encodeEntry(arena, key, wrong_source));
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+    const corrupt = try arena.dupe(u8, raw);
+    corrupt[corrupt.len / 2] ^= 1;
+    writeFileAtomic(arena, key.file_path, corrupt);
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+    writeFileAtomic(arena, key.file_path, raw[0 .. raw.len - 1]);
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+
+    // Rechecksummed invalid IR still cannot be installed; ordinary compiler
+    // repairs the cache. No unverified image can skip the compilation.
+    var invalid = hit;
+    const code = try arena.dupe(ir.Inst, hit.program.code);
+    code[0] = .{ .op = .jump, .a = 999_999 };
+    invalid.program.code = code;
+    writeFileAtomic(arena, key.file_path, try encodeEntry(arena, key, invalid));
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+    const repaired = try Count.prepare(arena, &env, cwd, search, loaded, .text);
+    try testing.expect(repaired == .program);
+    try testing.expectEqual(@as(usize, 2), Count.calls);
+    try testing.expectEqualDeep(cold.program.ir, repaired.program.ir);
+    const repaired_stat = try std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{});
+    const repaired_bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, key.file_path, arena, .limited(max_entry_bytes));
+    try testing.expect(loadModule(arena, key, loaded, .text) != null);
+
+    // Preserve the existing private-directory, private-file and no-follow
+    // admission, including a private valid target under a symbolic link.
+    const key_z = try arena.dupeSentinel(u8, key.file_path, 0);
+    try testing.expectEqual(@as(c_int, 0), std.c.chmod(key_z, 0o644));
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+    try testing.expectEqual(@as(c_int, 0), std.c.chmod(key_z, 0o600));
+    try testing.expectEqual(@as(c_int, 0), std.c.chmod(cache_dir, 0o755));
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+    try testing.expect((try Count.prepare(arena, &env, cwd, search, loaded, .text)) == .program);
+    try testing.expectEqual(@as(usize, 3), Count.calls);
+    try testing.expectEqual(@as(c_int, 0), std.c.chmod(cache_dir, 0o700));
+    const private_refusal = try std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{});
+    try testing.expectEqual(repaired_stat.inode, private_refusal.inode);
+    try testing.expectEqual(repaired_stat.mtime, private_refusal.mtime);
+    const link_path = try std.fs.path.joinZ(arena, &.{ cache_dir, "alias.module.xshprep" });
+    try testing.expectEqual(@as(c_int, 0), std.c.symlink(key_z, link_path));
+    var link_key = key;
+    link_key.file_path = link_path;
+    try testing.expect(loadModule(arena, link_key, loaded, .text) == null);
+
+    // A failed check produces no new image and never changes the old key.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "plugin.xsh", .data = wrong });
+    const bad_loaded = (try loader.load(arena, testing.io, cwd, path, wrong, search)).loaded;
+    const bad_key = buildModuleKey(arena, testing.io, &env, cwd, search, bad_loaded, .text, loader.fingerprint(bad_loaded)) orelse return error.TestUnexpectedResult;
+    for (0..2) |_| {
+        const refused = try Count.prepare(arena, &env, cwd, search, bad_loaded, .text);
+        try testing.expect(refused == .rejected);
+        try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(testing.io, bad_key.file_path, .{}));
+    }
+    try testing.expectEqual(@as(usize, 5), Count.calls);
+    const preserved = try std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{});
+    try testing.expectEqual(repaired_stat.inode, preserved.inode);
+    try testing.expectEqual(repaired_stat.mtime, preserved.mtime);
+    try testing.expectEqualSlices(u8, repaired_bytes, try std.Io.Dir.cwd().readFileAlloc(testing.io, key.file_path, arena, .limited(max_entry_bytes)));
+
+    // Changed transitive bytes and newly present resolution probes miss the
+    // old closure, even when the entry's source and argument type agree.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "plugin.xsh", .data = text });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/shared.xsh", .data = "##! Shared.\n## Value.\nexport const value = 43\n" });
+    try testing.expect(loadModule(arena, key, loaded, .text) == null);
+    const edited = (try loader.load(arena, testing.io, cwd, path, text, search)).loaded;
+    const edited_key = buildModuleKey(arena, testing.io, &env, cwd, search, edited, .text, loader.fingerprint(edited)) orelse return error.TestUnexpectedResult;
+    try testing.expect(!std.mem.eql(u8, key.file_path, edited_key.file_path));
+    try testing.expect((try Count.prepare(arena, &env, cwd, search, edited, .text)) == .program);
+    try testing.expectEqual(@as(usize, 6), Count.calls);
+    try testing.expect(loadModule(arena, edited_key, edited, .text) != null);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shadow/shared.xsh", .data = shared });
+    try testing.expect(loadModule(arena, edited_key, edited, .text) == null);
+    const shadowed = (try loader.load(arena, testing.io, cwd, path, text, search)).loaded;
+    try testing.expect((try Count.prepare(arena, &env, cwd, search, shadowed, .text)) == .program);
+    try testing.expectEqual(@as(usize, 7), Count.calls);
+    try testing.expectEqualSlices(u8, repaired_bytes, try std.Io.Dir.cwd().readFileAlloc(testing.io, key.file_path, arena, .limited(max_entry_bytes)));
 }
 
 test "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency" {

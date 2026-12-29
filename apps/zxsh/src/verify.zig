@@ -2346,6 +2346,11 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .list_get, .list_get_try, .list_index => {
             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.signedOperand(inst.c)) return "bad list_get";
             if (inst.op == .list_index and inst.d != ir.none and inst.d != ir.list_index_from_end) return "bad list_index mode";
+            if (inst.op == .list_get_try and inst.d != ir.none) {
+                if (inst.d != ir.list_get_try_result_body) return "bad list_get_try mode";
+                if ((f.kind != .proc and f.kind != .pure) or f.worker_slots != null or s.table().desc(f.ret) != .result)
+                    return "ordinary list_get_try mode requires a Result body";
+            }
         },
         .list_get_result => {
             const output = s.typeOf(inst.a) orelse return "bad list_get_result";

@@ -3,6 +3,7 @@
 //! lowering consumes without repeating them.
 
 const std = @import("std");
+const leaf_cache = @import("checked_leaf_cache.zig");
 const cli_form = @import("cli_form.zig");
 const cli_schema = @import("cli_schema.zig");
 const ast = @import("ast.zig");
@@ -1370,19 +1371,132 @@ pub const Purpose = union(enum) { run, check, lint, lint_dead_code, tests, modul
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
 pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose) error{ OutOfMemory, VerificationFailed }!Facts {
+    return checkWithLeaves(arena, source, modules, order, expr_count, diags, purpose, null);
+}
+
+pub fn checkWithLeaves(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
     const reported = diags.items.items.len;
     var lists: script_lists.Lists = .{};
-    const facts = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, null);
+    const facts = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, null, leaves);
     if (lists.literals.items.len == 0) return facts;
     diags.items.shrinkRetainingCapacity(reported);
     lists.pass = .probe;
-    const probed = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, facts.table);
+    const probed = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, facts.table, leaves);
     diags.items.shrinkRetainingCapacity(reported);
     lists.pass = .report;
-    return checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, probed.table);
+    return checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, probed.table, leaves);
 }
 
-fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table) error{ OutOfMemory, VerificationFailed }!Facts {
+/// Only pointer-free literal facts in imported, nonembedded, import-free
+/// leaves can be projected into another closure's fresh checker. All other
+/// syntax, including annotations, references, types and callables, follows
+/// the ordinary checker without a record or trace claim.
+fn leafKey(module: Module, arguments: ir.ScriptArguments) ?leaf_cache.Key {
+    if (!leaf_cache.admitsLengths(module.file.absolute.len, module.file.text.len, module.program.stmts.len)) return null;
+    if (module.entry or module.file.embedded != null or module.file.invalid_utf8_offset != null or module.file.imports.len != 0 or !std.Io.Dir.path.isAbsolute(module.file.absolute)) return null;
+    for (module.program.stmts, 0..) |stmt, i| {
+        if (stmt.kind != .let) return null;
+        const l = stmt.kind.let;
+        if (!l.constant or l.mutable or l.pipeline_input or l.name == null or l.fields != null or l.ty != null or stmt.spelling != .plain) return null;
+        const name = l.name.?;
+        if (std.mem.eql(u8, name, "args")) return null;
+        for (module.program.stmts[0..i]) |earlier| {
+            if (std.mem.eql(u8, earlier.kind.let.name.?, name)) return null;
+        }
+        const e = l.value;
+        if (e.propagation_span != null or e.guarded_method_span != null or e.stage_spread_parameter != null or e.grouped_stage_input or e.shorthand_span != null or e.wait_until != null) return null;
+        if (leafLiteral(e) == null) return null;
+    }
+    return leaf_cache.Key.init(module.file.absolute, module.file.text, arguments == .bytes, module.program.stmts.len);
+}
+
+fn leafLiteral(expr: *const ast.Expr) ?leaf_cache.Scalar {
+    return switch (expr.kind) {
+        .int => |v| .{ .int = v },
+        .uint => |v| .{ .uint = v },
+        .float => |v| .{ .float_bits = @bitCast(v) },
+        .boolean => |v| .{ .boolean = v },
+        .duration => |v| .{ .duration = v },
+        else => null,
+    };
+}
+
+fn leafValue(v: ConstValue) ?leaf_cache.Scalar {
+    return switch (v) {
+        .int => |n| .{ .int = n },
+        .uint => |n| .{ .uint = n },
+        .float => |n| .{ .float_bits = @bitCast(n) },
+        .boolean => |n| .{ .boolean = n },
+        .duration => |n| .{ .duration = n },
+        else => null,
+    };
+}
+
+fn leafConstant(v: leaf_cache.Scalar) ConstValue {
+    return switch (v) {
+        .int => |n| .{ .int = n },
+        .uint => |n| .{ .uint = n },
+        .float_bits => |n| .{ .float = @bitCast(n) },
+        .boolean => |n| .{ .boolean = n },
+        .duration => |n| .{ .duration = n },
+    };
+}
+
+/// Read the actual verified checker result; never reconstruct a fact from
+/// the script's output or only its syntax. Reject undeclared side facts and
+/// table-relative types from the reusable projection.
+fn checkedLeafRow(facts: *const Facts, stmt: *const ast.Stmt) ?leaf_cache.Scalar {
+    const l = stmt.kind.let;
+    const index = facts.const_index.get(stmt) orelse return null;
+    const value = facts.constants.items[index];
+    const row = leafValue(value) orelse return null;
+    const ty = value.typeOf();
+    const expr = l.value.id;
+    if (!row.eql(leafLiteral(l.value).?) or facts.constant_types.items[index].bound != ty or
+        facts.constant_types.items[index].value != ty or facts.types[expr] != ty or
+        facts.refs[expr] != .local or facts.refs[expr].local != std.math.maxInt(u32) or
+        facts.calls[expr] != no_call or facts.builtins[expr] != .none or
+        facts.error_variants[expr] != no_call or
+        std.mem.count(u32, facts.top_level_expressions, &.{expr}) != 1) return null;
+    if (l.exported) {
+        const exported = facts.constant_exports.get(stmt) orelse return null;
+        if (exported.index != index or exported.ty != ty) return null;
+    } else if (facts.constant_exports.contains(stmt)) return null;
+    return row;
+}
+
+/// Capture only facts actually present in the successful full check. The
+/// caller publishes after lowering and IR verification, not while a
+/// provisional inference pass or a rejected closure is being checked.
+pub fn publishCheckedLeaves(cache: *leaf_cache.Cache, modules: []const Module, facts: *const Facts, arguments: ir.ScriptArguments) error{ OutOfMemory, VerificationFailed }!void {
+    next_module: for (modules) |module| {
+        const key = leafKey(module, arguments) orelse continue;
+        const reused = cache.wasUsed(key);
+        var rows: [leaf_cache.max_constants]leaf_cache.Scalar = undefined;
+        for (module.program.stmts, 0..) |stmt, i| {
+            rows[i] = checkedLeafRow(facts, stmt) orelse {
+                if (reused) return error.VerificationFailed;
+                cache.discard(key);
+                continue :next_module;
+            };
+        }
+        // If the checker fell back to a fresh check rather than consume a
+        // prior record, do not pretend that it hit. Re-publish checked facts.
+        if (!reused) cache.discard(key);
+        cache.publish(key, rows[0..key.statements]) catch |err| switch (err) {
+            error.OutOfMemory => {
+                // An optional cold record may be dropped after allocation
+                // failure, provided no explicit trace may be incomplete.
+                if (!reused and cache.trace_path == null) continue :next_module;
+                return error.OutOfMemory;
+            },
+            else => return error.VerificationFailed,
+        };
+    }
+}
+
+fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
+    if (leaves) |cache| cache.resetPass();
     const reported = diags.items.items.len;
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
@@ -1391,6 +1505,7 @@ fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         .diags = diags,
         .dead_code = if (purpose == .module) null else .empty,
         .module_arguments = if (purpose == .module) purpose.module else null,
+        .checked_leaves = if (purpose == .module) leaves else null,
         .check_entry_docs = purpose == .check,
         .script_lists = lists,
         .warn_unreachable_arms = purpose == .check or purpose == .lint,
@@ -1844,6 +1959,7 @@ const Checker = struct {
     /// The statement checked last.
     finished_stmt: ?*const ast.Stmt = null,
     module_arguments: ?ir.ScriptArguments = null,
+    checked_leaves: ?*leaf_cache.Cache = null,
     check_entry_docs: bool = false,
     scope_result_names: std.AutoHashMapUnmanaged(*const ast.Stmt, []const u8) = .empty,
     solver: infer.Solver = undefined,
@@ -2664,6 +2780,51 @@ const Checker = struct {
         return calls.items;
     }
 
+    /// Project only previously published primitive checked facts. Recreate
+    /// module-local binding metadata and every closure-owned index/pointer.
+    /// The outside closure's checker, lowering and verifier still run.
+    fn restoreCheckedLeaf(self: *Checker, module: Module, index: u32) error{OutOfMemory}!bool {
+        const cache = self.checked_leaves orelse return false;
+        const arguments = self.module_arguments orelse return false;
+        const key = leafKey(module, arguments) orelse return false;
+        if (self.diags.has() or self.facts.table.depth_exceeded) return false;
+        const view = self.facts.table.view();
+        if (self.validated_types < view.descs.len and view.malformedFrom(self.validated_types) != null) return false;
+        const rows = cache.peek(key) orelse return false;
+        const stmts = module.program.stmts;
+        if (rows.len != stmts.len) return false;
+        for (rows, stmts) |row, stmt| if (!row.eql(leafLiteral(stmt.kind.let.value).?)) return false;
+        for (rows, stmts) |row, stmt| {
+            const l = stmt.kind.let;
+            const constant: u32 = @intCast(self.constants.items.len);
+            const value = leafConstant(row);
+            const ty = value.typeOf();
+            try self.constants.append(self.arena, .{ .stmt = stmt, .state = .ready, .ty = ty });
+            try self.facts.constants.append(self.arena, value);
+            try self.facts.constant_types.append(self.arena, .{ .bound = ty, .value = ty });
+            try self.const_index.put(self.arena, stmt, constant);
+            try self.scopes.items[0].append(self.arena, .{
+                .name = l.name.?,
+                .ref = .{ .constant = constant },
+                .ty = .poison,
+                .mutable = false,
+                .exported = l.exported,
+            });
+            if (l.exported) try self.facts.constant_exports.put(self.arena, stmt, .{ .index = constant, .ty = ty });
+        }
+        for (rows, stmts, 0..) |row, stmt, i| {
+            self.statement_index = i;
+            self.facts.types[stmt.kind.let.value.id] = leafConstant(row).typeOf();
+            try self.entry_operands.append(self.arena, stmt.kind.let.value.id);
+            try self.noteBindingContext(stmt, self.argumentNesting(stmt.kind.let.value));
+            self.finished_stmt = stmt;
+        }
+        self.validated_types = @max(self.validated_types, self.facts.table.view().descs.len);
+        self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
+        cache.used(key);
+        return true;
+    }
+
     fn checkModule(self: *Checker, module: Module, index: u32, list_str: Type) error{OutOfMemory}!void {
         self.module = index;
         self.scope_module = index;
@@ -2698,6 +2859,7 @@ const Checker = struct {
         try self.pushScope();
         self.ctx.func = null;
         try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = list_str, .mutable = false });
+        if (try self.restoreCheckedLeaf(module, index)) return;
         try self.declareImports(module);
         for (self.facts.funcs) |*info| {
             if (info.module != index) continue;
@@ -29039,7 +29201,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and result_expected != null and wanted_desc == .result) {
             const item = wanted_desc.result;
-            if (call.args.len == 1) try self.checkArgAs(call.args[0], item) else try self.mismatch(e.span, item, .unit);
+            if (call.args.len == 1) try self.checkBroadOkPayload(e, call.args[0], item) else try self.mismatch(e.span, item, .unit);
             self.facts.builtins[e.id] = .result_ok;
             return wanted;
         }
@@ -29889,6 +30051,29 @@ const Checker = struct {
         try self.facts.call_plans.put(self.arena, e.id, plan);
         self.facts.builtins[e.id] = .json_edit;
         return self.facts.table.result(self.arena, .any);
+    }
+
+    /// An incompatible whole success payload makes the Result constructor
+    /// incompatible. Keep diagnostics inside a payload and actionable edits
+    /// on their original expressions. Do not change the argument check.
+    fn checkBroadOkPayload(self: *Checker, constructor: *const ast.Expr, payload: *const ast.Expr, item: Type) error{OutOfMemory}!void {
+        const before = self.diags.items.items.len;
+        const actual = try self.checkArgType(payload, item, .expression);
+        if (self.diags.items.items.len != before + 1 or actual == .poison or self.facts.table.isOpen(actual) or self.facts.table.isOpen(item)) return;
+        const finding = &self.diags.items.items[before];
+        if (!std.mem.eql(u8, finding.code, "check.type-mismatch") or !std.meta.eql(finding.span, payload.span) or
+            finding.secondary.len != 0 or finding.note != null or finding.additional_notes.len != 0 or
+            finding.help != null or finding.additional_help.len != 0 or finding.hasFix() or finding.migration_edit != null) return;
+        if (self.facts.table.assignable(actual, item)) return;
+        // Int-to-UInt is a separate checked conversion gap, not a plain
+        // incompatible constructor. Keep its existing diagnostic unchanged.
+        if (actual == .int and self.facts.table.view().present(item) == .uint) return;
+        const expected_name = try self.typeNameBeside(item, actual);
+        const actual_name = try self.typeNameBeside(actual, item);
+        const payload_label = try self.diags.fmt("expected {s}, found {s}", .{ expected_name, actual_name });
+        if (!std.mem.eql(u8, finding.label, payload_label)) return;
+        finding.span = constructor.span;
+        finding.label = try self.diags.fmt("expected Result[{s}, Error], found Result[{s}, Error]", .{ expected_name, actual_name });
     }
 
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
@@ -35277,43 +35462,253 @@ fn withExpressionDivergesWithTargets(expression: *const ast.Expr, targets: Contr
     };
 }
 
-fn loopMayExit(body: *const ast.Block, captured: bool) bool {
-    for (body.stmts) |stmt| {
-        if (stmt.kind == .@"continue") return false;
-        if (loopStatementMayExit(stmt, captured)) return true;
+/// Reachable transfers for the no-break check. This is separate from the
+/// deliberately condition-insensitive dead-code Flow below. Unknown syntax
+/// keeps every possibility: this check must not prove a transfer impossible
+/// or infer a guaranteed return from an unmodelled operation.
+const LoopReach = struct {
+    breaks_target: bool = false,
+    continues_target: bool = false,
+    exits: bool = false,
+    propagates: bool = false,
+    completes: bool = false,
+
+    const normal: LoopReach = .{ .completes = true };
+    const opaque_flow: LoopReach = .{
+        .breaks_target = true,
+        .continues_target = true,
+        .exits = true,
+        .propagates = true,
+        .completes = true,
+    };
+
+    fn then(a: LoopReach, b: LoopReach) LoopReach {
+        if (!a.completes) return a;
+        return .{
+            .breaks_target = a.breaks_target or b.breaks_target,
+            .continues_target = a.continues_target or b.continues_target,
+            .exits = a.exits or b.exits,
+            .propagates = a.propagates or b.propagates,
+            .completes = b.completes,
+        };
     }
-    return false;
+
+    fn either(a: LoopReach, b: LoopReach) LoopReach {
+        return .{
+            .breaks_target = a.breaks_target or b.breaks_target,
+            .continues_target = a.continues_target or b.continues_target,
+            .exits = a.exits or b.exits,
+            .propagates = a.propagates or b.propagates,
+            .completes = a.completes or b.completes,
+        };
+    }
+
+    fn ofBlock(block: *const ast.Block) LoopReach {
+        var flow = normal;
+        var deferred_propagation = false;
+        for (block.stmts) |stmt| {
+            if (!flow.completes) break;
+            if (stmt.kind == .deferred) {
+                // Deferred actions cannot transfer loop control or return.
+                // The checker independently validates their bodies.
+                if (!stmt.kind.deferred.on_error) deferred_propagation = deferred_propagation or ofBlock(stmt.kind.deferred.body).propagates;
+            } else flow = flow.then(ofStmt(stmt));
+        }
+        if (deferred_propagation and (flow.completes or flow.breaks_target or flow.continues_target or flow.exits or flow.propagates)) {
+            flow.propagates = true;
+        }
+        return flow;
+    }
+
+    fn branch(cond: *const ast.Expr, yes: LoopReach, no: LoopReach) LoopReach {
+        const paths = if (loopLiteralBool(cond)) |known| if (known) yes else no else yes.either(no);
+        return ofExpr(cond).then(paths);
+    }
+
+    fn ofStmt(stmt: *const ast.Stmt) LoopReach {
+        return switch (stmt.kind) {
+            .let => |binding| ofExpr(binding.value),
+            .expr => |value| ofExpr(value),
+            .@"return" => |value| (if (value) |expr| ofExpr(expr) else normal).then(.{ .exits = true }),
+            .exit => |value| ofExpr(value).then(.{ .exits = true }),
+            .@"fail" => |value| ofExpr(value).then(.{ .propagates = true }),
+            .@"break" => .{ .breaks_target = true },
+            .break_value => |value| ofExpr(value).then(.{ .breaks_target = true }),
+            .@"continue" => .{ .continues_target = true },
+            .result_match => |m| ofExpr(m.value).then(ofStmt(m.success).either(ofStmt(m.failure))),
+            .@"if" => |choice| branch(choice.cond, ofBlock(choice.then), if (choice.otherwise) |other| switch (other) {
+                .block => |block| ofBlock(block),
+                .@"if" => |nested| ofStmt(nested),
+            } else normal),
+            .@"while" => |loop| blk: {
+                const condition = ofExpr(loop.cond);
+                const known = loopLiteralBool(loop.cond);
+                const body: LoopReach = if (known == false) .{} else ofBlock(loop.body);
+                break :blk .{
+                    .breaks_target = condition.breaks_target,
+                    .continues_target = condition.continues_target,
+                    .exits = condition.exits or (condition.completes and body.exits),
+                    .propagates = condition.propagates or (condition.completes and body.propagates),
+                    .completes = condition.completes and (known != true or body.breaks_target),
+                };
+            },
+            .@"for" => |loop| blk: {
+                if (loop.pipeline or loop.comprehension != null) break :blk opaque_flow;
+                const source = ofExpr(loop.iterable);
+                const cardinality = loopCardinality(loop.iterable);
+                const body: LoopReach = if (cardinality == .empty) .{} else ofBlock(loop.body);
+                break :blk .{
+                    .breaks_target = source.breaks_target,
+                    .continues_target = source.continues_target,
+                    .exits = source.exits or (source.completes and body.exits),
+                    // An unknown source can be a fallible Result or Stream.
+                    // This AST-only proof has no checked iteration effects.
+                    .propagates = source.propagates or (source.completes and (cardinality == .unknown or body.propagates)),
+                    .completes = source.completes and (cardinality != .nonempty or body.completes or body.breaks_target or body.continues_target),
+                };
+            },
+            .deferred => |deferred| .{ .completes = true, .propagates = !deferred.on_error and ofBlock(deferred.body).propagates },
+            else => opaque_flow,
+        };
+    }
+
+    fn ofExpr(value: *const ast.Expr) LoopReach {
+        const expression = unparen(value);
+        return switch (expression.kind) {
+            .name, .int, .uint, .boolean, .float, .null, .string, .bytes, .duration => normal,
+            .block => |block| ofBlock(block),
+            .recovery => |block| blk: {
+                var flow = ofBlock(block);
+                flow.completes = flow.completes or flow.propagates;
+                flow.propagates = false;
+                break :blk flow;
+            },
+            .@"try" => |operand| blk: {
+                var flow = ofExpr(operand);
+                flow.propagates = flow.propagates or flow.completes;
+                break :blk flow;
+            },
+            .unary => |unary| if (unary.op == .not) ofExpr(unary.operand) else if (ast.integerLiteral(expression) != null) normal else opaque_flow,
+            .binary => |binary| blk: {
+                if (binary.op != .@"and" and binary.op != .@"or") break :blk opaque_flow;
+                const left = ofExpr(binary.lhs);
+                const known = loopLiteralBool(binary.lhs);
+                if (known) |literal| {
+                    const short = if (binary.op == .@"and") !literal else literal;
+                    break :blk if (short) left else left.then(ofExpr(binary.rhs));
+                }
+                break :blk left.then(normal.either(ofExpr(binary.rhs)));
+            },
+            .if_expr => |choice| branch(choice.cond, ofBlock(choice.then), ofBlock(choice.otherwise)),
+            .list => |items| blk: {
+                var flow = normal;
+                for (items) |item| {
+                    if (!flow.completes) break;
+                    flow = flow.then(ofExpr(item));
+                }
+                break :blk flow;
+            },
+            .spread => |operand| ofExpr(operand),
+            .scalar_match => |m| blk: {
+                if (m.pattern_condition or m.pattern_test) break :blk opaque_flow;
+                const subject = ofExpr(m.subject);
+                if (!subject.completes) break :blk subject;
+                var remaining = normal;
+                var outcomes: LoopReach = .{};
+                for (m.arms) |arm| {
+                    if (!remaining.completes) break;
+                    const matches = loopArmMatches(m.subject, arm);
+                    if (matches == false) continue;
+                    const guard = if (arm.guard) |condition| ofExpr(condition) else normal;
+                    const truth: ?bool = if (arm.guard) |condition| loopLiteralBool(condition) else true;
+                    const evaluated = remaining.then(guard);
+                    if (truth != false) outcomes = outcomes.either(evaluated.then(ofExpr(arm.value)));
+                    // Failure to match bypasses the guard; a matching arm with
+                    // a false guard continues after evaluating that guard.
+                    const fallthrough: LoopReach = if (truth != true) evaluated else .{
+                        .breaks_target = evaluated.breaks_target,
+                        .continues_target = evaluated.continues_target,
+                        .exits = evaluated.exits,
+                        .propagates = evaluated.propagates,
+                    };
+                    remaining = if (matches == true) fallthrough else remaining.either(fallthrough);
+                }
+                break :blk subject.then(outcomes.either(remaining));
+            },
+            else => opaque_flow,
+        };
+    }
+};
+
+/// Only booleans whose value follows from already-known operands. In
+/// particular, do not derive a value from a right operand if the left is unknown.
+fn loopLiteralBool(value: *const ast.Expr) ?bool {
+    const expression = unparen(value);
+    if (expression.kind == .unary and expression.kind.unary.op == .not) return !(loopLiteralBool(expression.kind.unary.operand) orelse return null);
+    if (expression.kind == .binary) {
+        const binary = expression.kind.binary;
+        if (binary.op == .@"and" or binary.op == .@"or") {
+            const left = loopLiteralBool(binary.lhs) orelse return null;
+            if ((binary.op == .@"and" and !left) or (binary.op == .@"or" and left)) return left;
+            return loopLiteralBool(binary.rhs);
+        }
+    }
+    return ast.literalBool(expression);
 }
 
-fn loopStatementMayExit(stmt: *const ast.Stmt, captured: bool) bool {
-    return switch (stmt.kind) {
-        .let => |binding| loopExpressionMayExit(binding.value, captured),
-        .expr => |value| loopExpressionMayExit(value, captured),
-        .result_match => |m| loopExpressionMayExit(m.value, captured) or
-            loopStatementMayExit(m.success, captured) or loopStatementMayExit(m.failure, captured),
-        .@"if" => |branch| blk: {
-            if (loopExpressionMayExit(branch.cond, captured)) break :blk true;
-            const known = ast.literalBool(branch.cond);
-            if (known != false and loopMayExit(branch.then, captured)) break :blk true;
-            if (known == true) break :blk false;
-            break :blk if (branch.otherwise) |other| switch (other) {
-                .block => |block| loopMayExit(block, captured),
-                .@"if" => |nested| loopStatementMayExit(nested, captured),
-            } else false;
-        },
-        .@"continue" => false,
-        else => true,
-    };
+const LoopLiteral = union(enum) { boolean: bool, integer: i64 };
+
+fn loopLiteral(value: *const ast.Expr) ?LoopLiteral {
+    const expression = unparen(value);
+    if (expression.kind == .boolean) return .{ .boolean = expression.kind.boolean };
+    if (ast.integerLiteral(expression)) |integer| return .{ .integer = integer };
+    return null;
 }
 
-fn loopExpressionMayExit(value: *const ast.Expr, captured: bool) bool {
+/// A definite scalar-literal or wildcard result; unfamiliar patterns remain
+/// possible and never make later arms unreachable.
+fn loopArmMatches(subject: *const ast.Expr, arm: ast.ScalarMatchArm) ?bool {
+    if (arm.constructor != null or arm.structural_pattern != null or arm.binding != null or arm.facet != null or arm.type_pattern != null or arm.error_fields != null or arm.error_literals.len != 0 or arm.alternative_fields.len != 0) return null;
+    if (arm.wildcard) return true;
+    const literal = loopLiteral(subject) orelse return null;
+    const pattern = arm.pattern orelse return null;
+    var unknown = false;
+    if (loopLiteral(pattern)) |other| {
+        if (std.meta.eql(literal, other)) return true;
+    } else unknown = true;
+    for (arm.alternatives) |alternative| {
+        if (loopLiteral(alternative)) |other| {
+            if (std.meta.eql(literal, other)) return true;
+        } else unknown = true;
+    }
+    return if (unknown) null else false;
+}
+
+const LoopCardinality = enum { empty, nonempty, unknown };
+
+fn loopCardinality(value: *const ast.Expr) LoopCardinality {
     return switch (unparen(value).kind) {
-        .recovery => |body| loopMayExit(body, true),
-        .block => |body| loopMayExit(body, captured),
-        .@"try" => |operand| !captured or loopExpressionMayExit(operand, true),
-        .name, .int, .uint, .boolean, .float, .null, .string, .bytes, .duration => false,
-        else => true,
+        .string, .bytes => |literal| if (literal.len == 0) .empty else .nonempty,
+        .list => |items| blk: {
+            var unknown = false;
+            for (items) |item| {
+                const element = unparen(item);
+                if (element.kind != .spread) break :blk .nonempty;
+                switch (loopCardinality(element.kind.spread)) {
+                    .nonempty => break :blk .nonempty,
+                    .unknown => unknown = true,
+                    .empty => {},
+                }
+            }
+            break :blk if (unknown) .unknown else .empty;
+        },
+        else => .unknown,
     };
+}
+
+fn loopMayExit(body: *const ast.Block, captured: bool) bool {
+    const flow = LoopReach.ofBlock(body);
+    return flow.breaks_target or flow.exits or (!captured and flow.propagates);
 }
 
 pub fn immediateReturn(body: *const ast.Block) bool {
@@ -35333,7 +35728,8 @@ fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool
     return switch (stmt.kind) {
         .@"return", .@"fail" => targets.callable,
         .exit => true,
-        .@"while" => |loop| loop.neverFallsThrough(),
+        .@"while" => |loop| loop.neverFallsThrough() or
+            (loopLiteralBool(loop.cond) == true and !LoopReach.ofBlock(loop.body).breaks_target),
         .let => |binding| withExpressionDivergesWithTargets(binding.value, targets),
         .expr => |e| switch (e.kind) {
             .scope, .@"try" => withExpressionDivergesWithTargets(e, targets),

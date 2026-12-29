@@ -412,7 +412,8 @@ pub const Op = enum(u16) {
     list_get,
     /// `list.get(index)?`: as `list_get`, but an index outside the list is
     /// an `Err` propagated to the script, located at `span` (the call) and
-    /// `span + 1` (the `?`).
+    /// `span + 1` (the `?`). d = list_get_try_result_body for a real
+    /// ordinary Result-returning function body, not an unresolved default.
     list_get_try,
     list_get_result,
     /// `list[index]`: a = dst (item), b = list, c = index (Int).
@@ -594,6 +595,10 @@ pub const ReduceOp = enum(u32) {
 
 pub const call_observe_result: u32 = 0;
 pub const unwrap_method_receiver: u32 = 1;
+/// The fused get is in a real Result-returning function body: its
+/// out-of-bounds error is observable through ordinary Result propagation.
+/// Omitted defaults do not yet model their logical call boundary.
+pub const list_get_try_result_body: u32 = 1;
 pub const list_index_from_end: u32 = 0;
 /// The unsigned argument check reports at the enclosing call's use site.
 pub const constraint_caller_span: u32 = 0;
