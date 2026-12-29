@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "disposition": "Targeted native x86_64 Linux-musl correctness verified; reference promotion/full matrix and representative runtime performance remain held.",
+  "baseline": {
+    "commit": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+    "tree": "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887",
+    "zxsh_sha256": "97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294"
+  },
+  "candidate": {
+    "commit": "e44735a113c5218fbffae8022410b0568c02ac55",
+    "tree": "9fd98a52c4017ad2a05aabdf3a65785677573f83",
+    "zxsh_sha256": "a84410eaf0ab676ccb86565e3ef9ff1fa43f07ca50c461bb50fb4be134862bf3"
+  },
+  "hosted": {
+    "run": 52435461013,
+    "job": 162205308950,
+    "driver": "b60a1146dc4bbd5ead852b559aa804db7c092a4c",
+    "result": "success",
+    "products": {
+      "artifact": 18109857255,
+      "bytes": 53570462,
+      "zip_sha256": "9bd294bd4d8094a140fb67dacd94e12149257e2236a3b5286db7b7c6b73153f1"
+    },
+    "results": {
+      "artifact": 18108883050,
+      "bytes": 24516,
+      "zip_sha256": "cb2511bf2e69f62bc8880f6dd4aa3c9c5249bffc185ee537a1e02be59ffc7469",
+      "tar_sha256": "544efb1faad5a88e85976f29589e5331432a796d2a8cf26fbb62c7b2ec63fc7a",
+      "raw_jsonl_sha256": "599ba3a5ae480aa4b128c2f2c5ea7b1f1c348ab221286f07d710a0ae203d5d0f"
+    }
+  },
+  "setup": {
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "affinity": [
+      0,
+      1
+    ],
+    "pool": 4,
+    "seed": 19820261229,
+    "reference_git_blob": "7c70ec1a8759d9f378c3fe47ac151023525bd55e"
+  },
+  "pinned_helper": {
+    "passed": 1,
+    "failed": 0
+  },
+  "exact_native_wrapper": {
+    "id": "tests/xsh/par-map-repeated-stages.xsh::test_repeated_stages_leave_no_extra_threads",
+    "baseline": {
+      "outcome": "failed",
+      "status": 1
+    },
+    "candidate": {
+      "outcome": "passed",
+      "status": 0
+    }
+  },
+  "fixed_direct": {
+    "original": {
+      "baseline": {
+        "passed": 143,
+        "assertion_exit_3": 113
+      },
+      "candidate": {
+        "passed": 256,
+        "failed": 0
+      },
+      "baseline_count_increases": {
+        "2->3": 52,
+        "3->4": 35,
+        "4->5": 9,
+        "2->4": 7,
+        "3->5": 7,
+        "4->6": 1,
+        "2->6": 1,
+        "3->6": 1
+      }
+    },
+    "diagnostic": {
+      "baseline": {
+        "passed": 0,
+        "assertion_exit_3": 80
+      },
+      "candidate": {
+        "passed": 80,
+        "failed": 0
+      }
+    },
+    "descriptor_control": {
+      "baseline": {
+        "passed": 4,
+        "failed": 0
+      },
+      "candidate": {
+        "passed": 4,
+        "failed": 0
+      }
+    }
+  },
+  "timing_warning": {
+    "fixture": "original",
+    "both_clean_same_ordinal_pairs": 143,
+    "baseline_p50_ns": 103614671,
+    "candidate_p50_ns": 124439768,
+    "median_paired_ratio": 1.2031377006965844,
+    "note": "Exploratory contended micro-workload; not a clean end-to-end performance gate. Keep all failed original and diagnostic outcomes in correctness counts. Diagnostic baselines all exit early; do not compare these as full workload timings."
+  }
+}
