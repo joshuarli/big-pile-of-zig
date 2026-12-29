@@ -96,17 +96,56 @@ fn authenticatedParent(channel: fd_t) !pid_t {
     return cred.pid;
 }
 
-fn parentOf(arena: std.mem.Allocator, io: std.Io, pid: pid_t) ?pid_t {
-    var path: [64]u8 = undefined;
-    const status = std.fmt.bufPrint(&path, "/proc/{d}/status", .{pid}) catch return null;
-    const text = std.Io.Dir.cwd().readFileAlloc(io, status, arena, .limited(64 * 1024)) catch return null;
-    defer arena.free(text);
+const max_proc_status = 64 * 1024;
+
+fn parseParentStatus(text: []const u8) ?pid_t {
+    if (text.len == 0 or text.len > max_proc_status or text[text.len - 1] != '\n' or
+        std.mem.indexOfScalar(u8, text, 0) != null) return null;
+    var parent: ?pid_t = null;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        if (!std.mem.startsWith(u8, line, "PPid:")) continue;
-        return std.fmt.parseInt(pid_t, std.mem.trim(u8, line[5..], " \t\r"), 10) catch null;
+        if (!std.mem.startsWith(u8, line, "PPid")) continue;
+        if (!std.mem.startsWith(u8, line, "PPid:") or parent != null) return null;
+        const digits = std.mem.trim(u8, line[5..], " \t");
+        if (digits.len == 0) return null;
+        for (digits) |digit| if (!std.ascii.isDigit(digit)) return null;
+        parent = std.fmt.parseInt(pid_t, digits, 10) catch return null;
+    }
+    return parent;
+}
+
+/// Procfs reports st_size=0 even when status has content. The generic
+/// allocating file reader can treat that reported size as EOF; use actual
+/// streaming reads, requiring EOF within the bounded byte budget.
+fn readParentStatus(arena: std.mem.Allocator, fd: fd_t) ?pid_t {
+    const text = arena.alloc(u8, max_proc_status + 1) catch return null;
+    defer arena.free(text);
+    var used: usize = 0;
+    while (used < text.len) {
+        const count = c.read(fd, text[used..].ptr, text.len - used);
+        switch (std.posix.errno(count)) {
+            .SUCCESS => {
+                if (count == 0) return parseParentStatus(text[0..used]);
+                used += @intCast(count);
+            },
+            .INTR => continue,
+            else => return null,
+        }
     }
     return null;
+}
+
+fn parentOf(arena: std.mem.Allocator, pid: pid_t) ?pid_t {
+    if (comptime !available) return null;
+    if (pid <= 1) return null;
+    var path: [64]u8 = undefined;
+    const status = std.fmt.bufPrintSentinel(&path, "/proc/{d}/status", .{pid}, 0) catch return null;
+    const fd = c.open(status, .{ .CLOEXEC = true, .NOFOLLOW = true, .NONBLOCK = true });
+    if (fd < 0) return null;
+    defer closeFd(fd);
+    const actual = metadata(fd) orelse return null;
+    if (actual.mode & 0o170000 != 0o100000) return null;
+    return readParentStatus(arena, fd);
 }
 
 fn validScopeName(path: []const u8) bool {
@@ -328,12 +367,16 @@ pub fn receive(arena: std.mem.Allocator, io: std.Io, channel: fd_t, hop: Hop) !C
     if (length == 0 or length > max_path or creator <= 1) return error.UntrustedScratch;
     switch (hop) {
         .worker => if (creator != peer) return error.UntrustedScratch,
-        .nested => if (parentOf(arena, io, peer) != creator or !nativePid(creator)) return error.UntrustedScratch,
+        .nested => if (parentOf(arena, peer) != creator or !nativePid(creator)) return error.UntrustedScratch,
     }
     const path = try arena.alloc(u8, length);
     errdefer arena.free(path);
     try receiveBytes(deadline, channel, path);
     const actual = try verifyScope(arena, io, path, descriptor);
+    // A nested hop must still name the live worker's parent after the
+    // potentially slower path/descriptor verification, not merely before it.
+    if (hop == .nested and (parentOf(arena, peer) != creator or !nativePid(creator)))
+        return error.UntrustedScratch;
     if (device != actual.device or inode != actual.inode or c.getppid() != peer or !nativePid(peer))
         return error.UntrustedScratch;
     return .{ .path = path, .fd = descriptor, .creator = creator, .device = device, .inode = inode };
@@ -344,6 +387,48 @@ fn socketPair() ![2]fd_t {
     var pair: [2]fd_t = undefined;
     if (c.socketpair(c.AF.UNIX, c.SOCK.STREAM | c.SOCK.CLOEXEC, 0, &pair) != 0) return error.ScratchChannel;
     return pair;
+}
+
+test "proc status streaming admission rejects incomplete and over-limit input" {
+    if (comptime !available) return error.SkipZigTest;
+    const testing = std.testing;
+    // The native self-status is a size-zero procfs file, not an empty file.
+    try testing.expectEqual(@as(?pid_t, c.getppid()), parentOf(testing.allocator, c.getpid()));
+    try testing.expectEqual(@as(?pid_t, 42), parseParentStatus("Name:\tworker\nPPid:\t42\nState:\tS\n"));
+    try testing.expectEqual(@as(?pid_t, 0), parseParentStatus("PPid:\t0\n"));
+    for ([_][]const u8{
+        "",
+        "Name:\tworker\n",
+        "PPid: 42",
+        "PPid: 42\nState: S",
+        "PPid: 42\nPPid: 42\n",
+        "PPid: 42\nPPid: 43\n",
+        "PPid : 42\n",
+        "PPid:\n",
+        "PPid: -1\n",
+        "PPid: +1\n",
+        "PPid: 0x2a\n",
+        "PPid: 42x\n",
+        "PPid: 42 43\n",
+        "PPid: 9999999999999999999999\n",
+        "PPid: 42\nName: a\x00b\n",
+    }) |bad| try testing.expectEqual(@as(?pid_t, null), parseParentStatus(bad));
+    try testing.expectEqual(@as(?pid_t, null), readParentStatus(testing.allocator, -1));
+
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const text = try testing.allocator.alloc(u8, max_proc_status + 1);
+    defer testing.allocator.free(text);
+    @memset(text, 'x');
+    @memcpy(text[0..8], "PPid:\t7\n");
+    text[max_proc_status - 1] = '\n';
+    text[max_proc_status] = '\n';
+    for ([_]usize{ max_proc_status, max_proc_status + 1 }) |length| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "status", .data = text[0..length] });
+        const file = try tmp.dir.openFile(testing.io, "status", .{});
+        defer file.close(testing.io);
+        try testing.expectEqual(if (length == max_proc_status) @as(?pid_t, 7) else null, readParentStatus(testing.allocator, file.handle));
+    }
 }
 
 test "pre-fork peer credentials bind real worker and nested scope transfers" {

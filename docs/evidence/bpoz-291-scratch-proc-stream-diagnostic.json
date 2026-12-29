@@ -1,0 +1,164 @@
+{
+  "schema": 1,
+  "task": "BPOZ-291",
+  "disposition": "SOURCE_CORRECTION_STAGED_NATIVE_STANDALONE_UNVERIFIED",
+  "prior_source": {
+    "commit": "4d980e77eb37efcbb09c9cbf4eb6a361e08509ed",
+    "tree": "f6d3fbd296eeb231fa02a6317ef5e57372086c78",
+    "helper_blob": "93f7dc5563ed839fef3cad1edf966751c8315536",
+    "source_sha256": "25b355594a9cf60a55c1b797c8d46078a45d6a63b59778a876d9a29ae5a35adf",
+    "prior_red_receipt_blob": "3ffc881ab1c0791b5e43600b4291547af1f0b54a"
+  },
+  "diagnostic": {
+    "driver": "5fe7cbf796865a90800c98171a6d7ff9f78a842f",
+    "patch_sha256": "ba68cddfbae27f571d35ea60703a76345738ad5c7c4d0e73888ecaed286768c8",
+    "source_sha256": "0375c4a36546ad7e828f52915c6b41dd54831c7549b223fe6792fab5982b596f",
+    "binary_sha256": "140f304e20458a37b7570c43dd1d40280fc04d2e7ed73967b86573ce73c77ccc",
+    "compiler": {
+      "version": "0.17.1",
+      "exe_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35"
+    },
+    "run": 52589533489,
+    "job": 162727107268,
+    "artifact": {
+      "id": 18174995073,
+      "size": 19497,
+      "digest": "sha256:1ffeb62c44e6026eaf27538b14e01a1a1f7d6a2f291ba16a10091fd5e8ba9c98",
+      "crc_verified": true,
+      "members": {
+        "binary.sha256": {
+          "len": 148,
+          "sha": "83a3d10552ae4fa54d60f6c52adc3ba9954da29ec52806d9741addb6ae70ab69"
+        },
+        "compile.log": {
+          "len": 0,
+          "sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "binary.elf": {
+          "len": 2553,
+          "sha": "742a8407ce5fcdf418b715ba618fccddae412211625ad14b351334e1c9ea3141"
+        },
+        "compile.status": {
+          "len": 2,
+          "sha": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "diagnostic-identity.json": {
+          "len": 1668,
+          "sha": "127f2d1496eaed5048f7e3e9ce308725217e627da99027b2e51a9199be0c9e30"
+        },
+        "diagnostic.diff": {
+          "len": 10554,
+          "sha": "ba68cddfbae27f571d35ea60703a76345738ad5c7c4d0e73888ecaed286768c8"
+        },
+        "diagnostic.zig": {
+          "len": 24935,
+          "sha": "0375c4a36546ad7e828f52915c6b41dd54831c7549b223fe6792fab5982b596f"
+        },
+        "driver.revision": {
+          "len": 41,
+          "sha": "681cfd358db544a322f3c29ffc78edc8e25e57cd0d4d5f021ff1c4f1f24332e0"
+        },
+        "host.txt": {
+          "len": 375,
+          "sha": "684a0ff76ed37de897874309dfdd5fb91b99e719c80f6a99394bce70bec554c6"
+        },
+        "prior-red.json": {
+          "len": 9976,
+          "sha": "54b20788cb1592e85d82fb72bafd81de9524060fe99c5d9f2d78d03b6ceceeb8"
+        },
+        "result.json": {
+          "len": 196,
+          "sha": "97ac00993ba16653021a82b1b217d3bbe2671c53efefcd9f618a0a3a5b40dfd9"
+        },
+        "run.log": {
+          "len": 2698,
+          "sha": "ba95ac778fd57cee405d546bd29f3a80b32d45b3f310449469500c5742da8121"
+        },
+        "run.status": {
+          "len": 2,
+          "sha": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "source.revision": {
+          "len": 41,
+          "sha": "edcf18044e3a78f3a0d3c0af5f837e1ed1f0bb442aeb363f38048c652118a341"
+        },
+        "source.tree": {
+          "len": 41,
+          "sha": "aaf7e08d34100876bf4e13f537fb6450f05fedaa7520d8da58ccb93ffdd05ee8"
+        },
+        "zig.sha256": {
+          "len": 225,
+          "sha": "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+        },
+        "zig.version": {
+          "len": 7,
+          "sha": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+        }
+      }
+    },
+    "host": {
+      "platform": "Linux x86_64 7.0.0-1024-azure",
+      "uid": 1001,
+      "cap_eff": "0000000000000000"
+    },
+    "compile_status": 0,
+    "run_status": 1,
+    "raw_test_cases": {
+      "pass": 0,
+      "skip": 0,
+      "fail": 1
+    },
+    "raw_log": "1/1 runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers...SCOPE held private metadata=.{ .device = 34359738369, .inode = 8578431, .mode = 16832, .uid = 1001 } path=/home/runner/work/_temp/bpoz291-scratch-auth-diagnostic/.zig-cache/tmp/tpU4wgdPm550d06R/xsh-run-0123456789abcdef0123456789abcdef\nSCOPE confined metadata=.{ .device = 34359738369, .inode = 8578431, .mode = 16832, .uid = 1001 } same_private=true\nAUTH self=3908 peer=3908 ppid=3907 peeruid=1001 euid=1001 parent_ok=false executable_ok=false\nAUTH self=3909 peer=3908 ppid=3908 peeruid=1001 euid=1001 parent_ok=true executable_ok=true\nRECEIVE hop=worker self=3909 peer=3908\nRIGHTS message_bytes=1 control_bytes=24 flags=40000000 count=1 invalid=false accepted=true\nFRAME length=128 creator=3908 device=34359738369 inode=8578431\nSCOPE held private metadata=.{ .device = 34359738369, .inode = 8578431, .mode = 16832, .uid = 1001 } path=/home/runner/work/_temp/bpoz291-scratch-auth-diagnostic/.zig-cache/tmp/tpU4wgdPm550d06R/xsh-run-0123456789abcdef0123456789abcdef\nSCOPE confined metadata=.{ .device = 34359738369, .inode = 8578431, .mode = 16832, .uid = 1001 } same_private=true\nFINAL identity_ok=true parent_ok=true executable_ok=true\nAUTH self=3910 peer=3909 ppid=3909 peeruid=1001 euid=1001 parent_ok=true executable_ok=true\nRECEIVE hop=nested self=3910 peer=3909\nRIGHTS message_bytes=1 control_bytes=24 flags=40000000 count=1 invalid=false accepted=true\nFRAME length=128 creator=3908 device=34359738369 inode=8578431\nANCESTRY pid=3909 missing PPid, bytes=0\nNESTED creator_parent=null expected=3908 native_creator=false\nNESTED_FAIL error=UntrustedScratch\nWAIT nested first=3910 expected=3910 raw_status=3584 errno=SUCCESS\nWAIT worker first=3909 expected=3909 raw_status=4608 errno=SUCCESS\nexpected 0, found 4608\nFAIL (TestExpectedEqual)\n/home/runner/work/big-pile-of-zig/big-pile-of-zig/source/.work/toolchain/linux-x86_64-ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335/lib/zig/std/testing.zig:93:17: 0x12a5fd8 in expectEqualInner__func_1146 (std.zig)\n                return error.TestExpectedEqual;\n                ^\n/home/runner/work/big-pile-of-zig/big-pile-of-zig/source/.work/toolchain/linux-x86_64-ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335/lib/zig/std/testing.zig:57:5: 0x12a7a70 in expectEqual (runner_scratch.zig)\n    return expectEqualInner(T, expected, actual);\n    ^\n/home/runner/work/_temp/bpoz291-scratch-auth-diagnostic/runner_scratch.zig:483:5: 0x12a7b45 in test.pre-fork peer credentials bind real worker and nested scope transfers (runner_scratch.zig)\n    try testing.expectEqual(@as(c_int, 0), result);\n    ^\n0 passed; 0 skipped; 1 failed.\n",
+    "observed": {
+      "worker_peer_credential_and_executable": true,
+      "worker_single_cloexec_right": true,
+      "worker_source_private_identity": true,
+      "nested_peer_credential_and_executable": true,
+      "nested_single_cloexec_right": true,
+      "nested_frame_creator": 3908,
+      "nested_parent_status_bytes": 0,
+      "nested_parent_status_result": null,
+      "nested_error": "UntrustedScratch",
+      "nested_wait_raw_status": 3584,
+      "worker_wait_raw_status": 4608
+    },
+    "verdict": "HOLD_DIAGNOSTIC_ONLY"
+  },
+  "mechanism": {
+    "actual_os_read": {
+      "os": "Linux x86_64",
+      "stat_size": 0,
+      "bytes_read": 1140,
+      "eof_before_cap": true,
+      "parent_matches": true,
+      "unique_parent_field": true,
+      "final_newline": true,
+      "fd_cloexec": true
+    },
+    "zig_pinned_std": [
+      "std/Io/Dir.zig:1367-1377 readFileAllocOptions opens file, uses reader, allocRemainingAlignedSentinel",
+      "std/Io/File/Reader.zig:115-137 getSize caches stat size for regular files, including procfs zero",
+      "std/Io/Writer.zig:2865-2881 Allocating.sendFile uses getSize, additional==0 returns EndOfStream before actual read"
+    ],
+    "source_hashes": {
+      "std/Io/Dir.zig": "b56a43c6a49ed43c8a0166fb9f7018a6ae06b0aa1eb0fb50dca71c9afe881d7a",
+      "std/Io/File/Reader.zig": "4d7c5288d91386da0c413bf8f54aed600924ffdd324d3a6f937ac7d2385ee7a2",
+      "std/Io/Writer.zig": "fe75bdcdb4d8384e03c9e5817da65c033c1c6f6d37c50a9f21667e24e0dca80d"
+    },
+    "causal_claim": "Actual nested diagnostic hit the size-zero proc status reader, returned empty bytes without error, and failed closed. The ordinary local native own-status read demonstrates stat_size=0 but streaming read yields data to EOF. The source-only fix replaces the generic size-aware read with actual bounded read."
+  },
+  "correction": {
+    "source_sha256": "b2e211c7a6a8fa8354595bb835c2bb4b53dfd9f4e2f7b5daa2d8cee0b67d80a3",
+    "pinned_zig_fmt_stdin_status": 0,
+    "local_compile": "not attempted: shared environment ENOSPC and root instructed no duplicate local compile",
+    "accepted_scope_unchanged": true,
+    "requirements": [
+      "fixed absolute numeric procfs path with CLOEXEC, NOFOLLOW, NONBLOCK and statx regular file validation",
+      "streaming reads until actual EOF, 64KiB max with one-byte overrun detection, strict unique PPid, malformed and read errors refuse",
+      "nested creator direct ancestry/executable rechecked after scope verification; retain immediate parent/executable, frame and FD identity checks",
+      "existing standalone worker+nested transfer and multiple-rights negatives unchanged",
+      "new own-proc PPid, parser malformed/missing/duplicate/truncated controls, exact-64KiB and over-limit stream controls; all new native tests remain unexecuted"
+    ],
+    "remaining": "one reviewed standalone native proof all helper tests; no production integration, no runner ABI or active discovery change"
+  }
+}
