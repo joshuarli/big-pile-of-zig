@@ -1,20 +1,20 @@
-name: ZXSH focused final checker graph proof
+name: ZXSH coherent loop checker graph proof
 # Build the exact combined source once. No compatibility or promotion is implied.
 on:
   push:
-    branches: [proof/zxsh-b293-checker-focus]
+    branches: [proof/zxsh-b293-coherent-checker-focus]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-checker-focus
+  group: zxsh-b293-coherent-checker-focus
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: a3d60b53ec097565583989b49cdc82098d3876d6
-  CANDIDATE_TREE: b1c0f857657b544e1191b337cc82f2a46adc8c78
+  CANDIDATE_REVISION: a6b4388daae7dfbbd68d01954a335761041780db
+  CANDIDATE_TREE: 3a21224e7c8a27647ef7d3e92b3ac0a94bc7dd51
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -43,10 +43,12 @@ jobs:
           test -z "$(git -C candidate status --porcelain --untracked-files=all)"
           test "$(git -C driver hash-object .github/proof/zxsh-combined-build.sh)" = 047fc71a4b3c003918b3c730b03ff10798f14e86
           test "$(git -C driver hash-object .github/proof/zxsh-applet-repair-controls.py)" = 455540ff96e68c74921f81b24672b89002053267
-          test "$(git -C driver hash-object .github/proof/zxsh-checker-focused.py)" = 82db04897a9f0e7b4220f500deabfdd8f3453bb0
-          test "$(git -C candidate hash-object apps/zxsh/src/check.zig)" = d2e9b19f157f5ab9e7f2c1375844efcc38901c80
+          test "$(git -C driver hash-object .github/proof/zxsh-checker-focused.py)" = a9ca7d2d0bcec7c79b1688397f0e9762de57569a
+          test "$(git -C candidate hash-object apps/zxsh/src/check.zig)" = d53a043dcb0634ee27ece784db57a63d8fe1e942
           test "$(git -C candidate hash-object docs/evidence/zxsh-literal-empty-loop-reachability.json)" = 08f12cf572b6392781cbe69e8262d30fb3d82ac8
           test "$(git -C candidate hash-object docs/evidence/zxsh-broad-ok-diagnostic-span.json)" = 955bb7cc09676a7cbe6b5cd094ccd31e1d58fbf5
+          test "$(git -C candidate hash-object docs/evidence/zxsh-coherent-loop-reachability-oracle.json)" = 25fb6409c89e5a325c2d39b9d07d3b976e722d60
+          test "$(git -C candidate hash-object docs/evidence/zxsh-checker-focused-a3d60b53-failure.json)" = 35f6b562da8b87f40584a4a54ee5ef5979298ea2
           test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
           test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8
           test "$(git -C candidate hash-object apps/zxsh/src/worker_retirement.zig)" = 64726c3f47a712e94bd76a14f16cb6c04e98f5be
@@ -60,9 +62,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18159263094/zip" >"$RUNNER_TEMP/old600.zip"
-          test "$(wc -c <"$RUNNER_TEMP/old600.zip")" = 54418067
-          printf '%s  %s\n' c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419 "$RUNNER_TEMP/old600.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18166616299/zip" >"$RUNNER_TEMP/olda3d.zip"
+          test "$(wc -c <"$RUNNER_TEMP/olda3d.zip")" = 54422914
+          printf '%s  %s\n' 8c3b83065b6045f2206c6d29f90b6d7ed1de8484b5e412c09c3003c7cf563b45 "$RUNNER_TEMP/olda3d.zip" | sha256sum -c -
       - name: Build actual revision-bound native graph product once
         id: prepare
         timeout-minutes: 45
@@ -82,11 +84,11 @@ jobs:
           ' "$evidence/product.json" >/dev/null
           test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
           (cd "$evidence/products"; sha256sum -c ../products.sha256)
-          printf '%s\n' 'GRAPH BUILD: exact combined checker corrections, one graph-built product for named focused checks only; no broad qualification.' >"$evidence/build-only.txt"
+          printf '%s\n' 'GRAPH BUILD: exact coherent loop reachability and guarded Result diagnostic correction, one graph-built product for named focused checks only; no broad qualification.' >"$evidence/build-only.txt"
       - name: Retain actual immutable graph-built product and source receipt
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: zxsh-checker-corrected-products-a3d60b53
+          name: zxsh-checker-corrected-products-a6b4388d
           path: |
             /srv/bpoz-q/evidence/products
             /srv/bpoz-q/evidence/products.sha256
@@ -101,20 +103,20 @@ jobs:
             /srv/bpoz-q/evidence/gates.tsv
             /srv/bpoz-q/evidence/build-only.txt
           if-no-files-found: error
-      - name: Admit exact previous 600 graph artifact without rebuilding
+      - name: Admit exact previous a3d graph artifact without rebuilding
         id: baseline
         timeout-minutes: 3
         run: |
           root=/srv/bpoz-q
           sudo install -d -o "$(id -u)" "$root/baseline-products"
-          python3 -I - "$RUNNER_TEMP/old600.zip" "$root/baseline-products" "$root/evidence" <<'PY'
+          python3 -I - "$RUNNER_TEMP/olda3d.zip" "$root/baseline-products" "$root/evidence" <<'PY'
           import hashlib, json, shutil, sys, zipfile
           from pathlib import Path
           archive, output, evidence = map(Path, sys.argv[1:])
           hashes = {
-              "zxsh": ["d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac", 79982952],
-              "zxsht": ["ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44", 96322792],
-              "xsh-test-helper": ["cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86", 4720152],
+              "zxsh": ["39c2c4a16ee355b22fe6fede44b9f4cab95e9f0bf2a1eab7aeb80d18fec641c3", 79988048],
+              "zxsht": ["3de74e0c8c930ff5dcf5d3eb025a61be116e8c05e645ab72b55944092c896e31", 96327912],
+              "xsh-test-helper": ["c3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83", 4720152],
           }
           expected = {*("products/" + name for name in hashes), "product.json", "products.sha256",
                       "product-abi.log", "bpoz", "fixture", "host", "reference-receipt.json",
@@ -123,10 +125,10 @@ jobs:
               names = z.namelist()
               assert len(names) == len(expected) and set(names) == expected and z.testzip() is None
               record = json.loads(z.read("product.json"))
-              assert record["revision"] == "6004364f498fcf6badcc3744778751944e47bbf5"
-              assert record["tree"] == "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354"
+              assert record["revision"] == "a3d60b53ec097565583989b49cdc82098d3876d6"
+              assert record["tree"] == "b1c0f857657b544e1191b337cc82f2a46adc8c78"
               assert record["reference"] == "b29303014216eda9e3ec3625f37d1b89d9003c34"
-              assert record["run"] == "52547211112" and record["attempt"] == "1"
+              assert record["run"] == "52567540251" and record["attempt"] == "1"
               assert record["target"] == "x86_64-linux-musl" and record["native_tests"] is True
               assert record["optimize"] == "ReleaseSafe" and record["mode"] == "first"
               assert z.read("gates.tsv") == b"build\t0\n"
@@ -146,8 +148,8 @@ jobs:
               (evidence / "baseline-products.sha256").write_bytes(z.read("products.sha256"))
           PY
           (cd "$root/baseline-products"; sha256sum -c "$root/evidence/baseline-products.sha256")
-          test "$("$root/baseline-products/zxsh" --version)" = "xsh 0.0.1 (6004364f498fcf6badcc3744778751944e47bbf5)"
-      - name: Run two exact native checker tests and 70 direct checker witnesses
+          test "$("$root/baseline-products/zxsh" --version)" = "xsh 0.0.1 (a3d60b53ec097565583989b49cdc82098d3876d6)"
+      - name: Run two exact native checker tests and 104 direct checker witnesses
         if: always() && steps.verify.outcome == 'success' && steps.baseline.outcome == 'success'
         timeout-minutes: 12
         run: |
@@ -175,7 +177,7 @@ jobs:
           test "$checker" = 0
           jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
             .source == $rev and .tree == $tree and .accepted_focus == true and
-            (.direct | length) == 70 and (.native | length) == 2 and
+            (.direct | length) == 104 and (.native | length) == 2 and
             ([.native[] | select(.accepted == true)] | length) == 2
           ' "$evidence/checker-focus.json" >/dev/null
       - name: Run original protected native fixture and checked applet controls
@@ -228,7 +230,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: zxsh-checker-corrected-focused-a3d60b53
+          name: zxsh-checker-corrected-focused-a6b4388d
           path: |
             /srv/bpoz-q/evidence/checked-applet-controls.*
             /srv/bpoz-q/evidence/applet-original-native.*
@@ -244,7 +246,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          name: zxsh-checker-corrected-refusal-a3d60b53
+          name: zxsh-checker-corrected-refusal-a6b4388d
           path: /srv/bpoz-q/evidence/
           include-hidden-files: true
           if-no-files-found: warn

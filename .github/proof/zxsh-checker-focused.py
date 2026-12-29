@@ -12,27 +12,31 @@ import subprocess
 import sys
 
 
-SOURCE = "a3d60b53ec097565583989b49cdc82098d3876d6"
-TREE = "b1c0f857657b544e1191b337cc82f2a46adc8c78"
+SOURCE = "a6b4388daae7dfbbd68d01954a335761041780db"
+TREE = "3a21224e7c8a27647ef7d3e92b3ac0a94bc7dd51"
 REFERENCE = "b29303014216eda9e3ec3625f37d1b89d9003c34"
-OLD_SOURCE = "6004364f498fcf6badcc3744778751944e47bbf5"
-OLD_TREE = "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354"
+OLD_SOURCE = "a3d60b53ec097565583989b49cdc82098d3876d6"
+OLD_TREE = "b1c0f857657b544e1191b337cc82f2a46adc8c78"
 REFERENCE_HASHES = {
     "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
     "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
     "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
 }
 OLD_HASHES = {
-    "zxsh": "d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
-    "zxsht": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
-    "xsh-test-helper": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86",
+    "zxsh": "39c2c4a16ee355b22fe6fede44b9f4cab95e9f0bf2a1eab7aeb80d18fec641c3",
+    "zxsht": "3de74e0c8c930ff5dcf5d3eb025a61be116e8c05e645ab72b55944092c896e31",
+    "xsh-test-helper": "c3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83",
 }
 LEDGERS = {
     "loop": ("docs/evidence/zxsh-literal-empty-loop-reachability.json",
              "08f12cf572b6392781cbe69e8262d30fb3d82ac8", 36),
     "result": ("docs/evidence/zxsh-broad-ok-diagnostic-span.json",
                "955bb7cc09676a7cbe6b5cd094ccd31e1d58fbf5", 34),
+    "flow": ("docs/evidence/zxsh-coherent-loop-reachability-oracle.json",
+             "25fb6409c89e5a325c2d39b9d07d3b976e722d60", 34),
 }
+RESTORATION_RECEIPT = "docs/evidence/zxsh-checker-focused-a3d60b53-failure.json"
+RESTORATION_BLOB = "35f6b562da8b87f40584a4a54ee5ef5979298ea2"
 HELD = {
     "loop": {
         "empty-body", "empty-list-splice-return", "inner-break", "inner-continue",
@@ -42,6 +46,7 @@ HELD = {
         "wrong-any", "wrong-any-int", "wrong-list-any", "wrong-block",
         "wrong-record-field", "wrong-uint", "wrong-unit",
     },
+    "flow": set(),
 }
 NATIVE_IDS = {
     "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks":
@@ -126,6 +131,18 @@ def known_splice_crash(before: dict, after: dict) -> bool:
 def direct_controls(parity, checkout: Path, reference: Path, old: Path, new: Path, work: Path) -> list[dict]:
     work.mkdir()
     rows = []
+    restoration_raw = (checkout / RESTORATION_RECEIPT).read_bytes()
+    require(blob(restoration_raw) == RESTORATION_BLOB, "restoration receipt changed")
+    restoration = json.loads(restoration_raw)
+    require(restoration["source"] == OLD_SOURCE and restoration["tree"] == OLD_TREE
+            and restoration["candidate_hashes"] == OLD_HASHES, "restoration baseline identity")
+    restores = [r for r in restoration["all_direct_nonmatches"]
+                if r["family"] == "result" and r["id"] == "wrong-uint"]
+    require(len(restores) == 1 and restores[0]["predeclared_held"]
+            and restores[0]["verdict"] == "unexpected-difference", "missing precise UInt receipt")
+    restored = restores[0]["observed"]
+    require(restored["before"]["status"] == restored["after"]["status"] == 2
+            and restored["rust"]["status"] == 0, "malformed UInt restoration contract")
     for family, (path, expected_blob, count) in LEDGERS.items():
         raw = (checkout / path).read_bytes()
         require(blob(raw) == expected_blob, f"{family} ledger changed")
@@ -152,6 +169,14 @@ def direct_controls(parity, checkout: Path, reference: Path, old: Path, new: Pat
             frozen = witness["actual"]["b293"]
             if rust["problems"] or rust["watchdog_only"] or contract(rust) != frozen_contract(frozen):
                 verdict = "reference-drift"
+            elif family == "result" and name == "wrong-uint":
+                # This one known diagnostic collateral regression is reverted
+                # to the authentic 600 bytes, not accepted as a Rust match.
+                verdict = ("held-restored" if not before["problems"] and not after["problems"]
+                           and not before["watchdog_only"] and not after["watchdog_only"]
+                           and contract(before) == contract(restored["after"])
+                           and contract(after) == contract(restored["before"])
+                           else "unexpected-uint-restoration")
             elif after["problems"] or after["watchdog_only"]:
                 if family == "loop" and name == "empty-list-splice-return" and known_splice_crash(before, after):
                     verdict = "held-known-crash"
@@ -281,8 +306,8 @@ def main() -> int:
     require(hashed(reference, list(REFERENCE_HASHES)) == reference_hashes, "reference changed")
     require(hashed(old, list(OLD_HASHES)) == OLD_HASHES, "old graph product changed")
     require(not git(checkout, "status", "--porcelain", "--untracked-files=all"), "dirty candidate after proof")
-    allowed = {"match", "held-unchanged", "held-known-crash"}
-    ok = (len(direct) == 70 and all(row["verdict"] in allowed for row in direct)
+    allowed = {"match", "held-unchanged", "held-known-crash", "held-restored"}
+    ok = (len(direct) == 104 and all(row["verdict"] in allowed for row in direct)
           and len(native) == 2 and all(row["accepted"] for row in native))
     report = {
         "schema": 1, "scope": "focused graph product; no promotion",
@@ -290,6 +315,7 @@ def main() -> int:
         "baseline": {"source": OLD_SOURCE, "tree": OLD_TREE, "hashes": OLD_HASHES},
         "candidate_hashes": new_hashes, "reference_hashes": reference_hashes,
         "direct": direct, "native": native, "accepted_focus": ok,
+        "wrong_uint_restoration_receipt_blob": RESTORATION_BLOB,
         "counts": {verdict: sum(r["verdict"] == verdict for r in direct)
                    for verdict in sorted({r["verdict"] for r in direct})},
     }

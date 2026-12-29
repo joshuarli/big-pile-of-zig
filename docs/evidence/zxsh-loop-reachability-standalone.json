@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "source": "a6b4388daae7dfbbd68d01954a335761041780db",
+  "tree": "3a21224e7c8a27647ef7d3e92b3ac0a94bc7dd51",
+  "checker_blob": "d53a043dcb0634ee27ece784db57a63d8fe1e942",
+  "scope": "Standalone exact extracted LoopReach+unparen unit with pinned AST/source/IR/types. Not graph product or full language qualification.",
+  "dependencies": {
+    "ast.zig": "d02466868c6cd583533455c98a1efe6ecf7434ce",
+    "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "ir.zig": "d9291f818e9e2ae2e08e9eb478828042a70813b0",
+    "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e"
+  },
+  "zig": {
+    "version": "0.17.1",
+    "sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "command": "zig test flow-test.zig -target x86_64-linux-musl -O ReleaseSafe --cache-dir cache --global-cache-dir global-cache"
+  },
+  "unit_source_sha256": "efab80e3527fb6bd42ba1f304eb0ef3514747251eee49dfef04117af922f7367",
+  "unit_log_sha256": "07e55d39e4e69862b06889b1d23ce35929deb9e622f3920f5eab6fcab91d9013",
+  "unit_log": "1/6 flow-test.test.reachable sequence and alternative composition...OK\n2/6 flow-test.test.literal short circuit and opaque possible transfer...OK\n3/6 flow-test.test.literal match and false guard preserve unmatched completion...OK\n4/6 flow-test.test.nested loop consumes transfers and empty literal skips body...OK\n5/6 flow-test.test.deferred invalid break not a transfer; recovery captures propagation...OK\n6/6 source.test.scalar offsets agree with decoding from either end...OK\nAll 6 tests passed.\n",
+  "unit_status": 0,
+  "extra_nested_continue_oracles": [
+    {
+      "id": "inner-continue-then-outer-break",
+      "source": "proc spin() [] { loop { for _ in [1] { continue }; break } }\n",
+      "source_sha256": "9cc849acdd15173d9c44dbaceb8c12b5829af6587d7e42c300e3866d67638061",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.01s, check 0.04s, lower 0.01s)\n"
+        }
+      }
+    },
+    {
+      "id": "inner-while-unknown-continue-outer-break",
+      "source": "proc spin(flag: Bool) [] { loop { while flag { continue }; break } }\n",
+      "source_sha256": "972080a581c9c6dce073f0c4cefb17800845cee14ddcfc4fe5fa9b5757c6fbb3",
+      "actual": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "infinite-inner-continue-blocks-outer-break",
+      "source": "proc spin() [] { loop { loop { continue }; break } }\n",
+      "source_sha256": "db11b232ac9cd525671d2827fd62c4f1ff0e99f9d5f0cb84751d2a401cc09c84",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  <FIXTURE>/infinite-inner-continue-blocks-outer-break.xsh:1:25\n  proc spin() [] { loop { loop { continue }; break } }\n                          ^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n\nerr[check.loop-no-break]: `loop` has no `break` — will run forever\n  <FIXTURE>/infinite-inner-continue-blocks-outer-break.xsh:1:18\n  proc spin() [] { loop { loop { continue }; break } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  <FIXTURE>/infinite-inner-continue-blocks-outer-break.xsh:1:25\n  proc spin() [] { loop { loop { continue }; break } }\n                          ^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\n\nerr[check.loop-no-break]: `loop` has no `break` — will run forever\n  <FIXTURE>/infinite-inner-continue-blocks-outer-break.xsh:1:18\n  proc spin() [] { loop { loop { continue }; break } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "nested-known-while-continue",
+      "source": "proc spin() [] { loop { while true { if false { break } else { continue } } } }\n",
+      "source_sha256": "7489dfe7071068025b858d19ee8fa0e1ae204ca4e0b4f2b243dae848e6ed9019",
+      "actual": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  <FIXTURE>/nested-known-while-continue.xsh:1:18\n  proc spin() [] { loop { while true { if false { break } else { continue } } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.loop-no-break]: `loop` has no `break` — will run forever\n  <FIXTURE>/nested-known-while-continue.xsh:1:18\n  proc spin() [] { loop { while true { if false { break } else { continue } } } }\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `loop` has no `break` — will run forever\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    }
+  ]
+}
