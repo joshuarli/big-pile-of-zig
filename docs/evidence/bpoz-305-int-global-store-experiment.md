@@ -70,3 +70,44 @@ One corrective replay can run the same actual binaries under a shared exact
 literal executable path via hardlink (outside measured interval), not
 normalize any emitted bytes. No rebuild, no additional source change, no
 relaxed semantic contract, no timing until all raw comparison controls pass.
+
+## Final artifact-only replay 52441986589: HOLD_NOISE, no promotion
+
+Exact corrective driver `7d87209b63030787a196357d8a772c96b8487483`,
+[run 52441986589](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52441986589).
+Downloaded the original authenticated baseline and actual OPT binary ZIPs,
+plus failed control receipts; no rebuild. Deployed each binary by hardlink
+under one shared literal executable path outside timed interval. All 20
+control pairs (40 observations) now match raw status/stdout/stderr exactly,
+including captured mutation, uninitialized read, owned-value replacement,
+alias/resource scope, overflow, deadline and TERM. No normalization,
+waiver or altered case. Actual candidate product ZIP hash and all three
+executable hashes independently reverified.
+
+Replay artifact #18112211327: 24,138,586 bytes, 365 members, CRC and SHA-256
+`d365d120ca45ff55b85466fcb6df506e7d9c2d07338b11ace5af3228bb440450` verified.
+The native runner's pinned CPU3 was 99.667% idle before timing (three other
+CPUs available, loadavg 2.42/1.02/0.39), no recorded steal. All 72 timed
+observations are retained and wire-correct. Independently checked individual
+CPU/status/source/input/output receipts and the exact 4 mixed AB/BA, 4 AA,
+4 BB pairs per case; recomputed noise admission and medians.
+
+| 262,144-item workload | OPT/baseline median CPU | mixed min–max | max same-arm noise | decision |
+| --- | ---: | --- | ---: | --- |
+| byte-at | 0.977850 | 0.941501–1.017429 | 2.566% | admitted but no robust gain |
+| byte iteration | 0.979743 | 0.966204–0.990986 | 21.205% | inadmissible noise |
+| range-sum | 0.963215 | 0.949711–0.990587 | 4.961% | admitted but no robust gain |
+
+The fixed 5% noise bound rejects byte iteration. Neither admitted case
+has every candidate/baseline pair faster than its same-arm noise bound.
+Mixed ratios (full observed order):
+- byte-at: 0.977002, 1.017429, 0.941501, 0.978697.
+- byte-iter: 0.986046, 0.990986, 0.973441, 0.966204.
+- range-sum: 0.970012, 0.949711, 0.990587, 0.956419.
+
+**Stop experiment, hold candidate.** Do not retry for a better noise result,
+merge this source, attribute the historical speed deficit to primitive store
+alone or claim a speedup. The correction established real behavioral parity
+with strict raw outputs, not a robust performance effect. Preserve exact
+source, artifacts and negative evidence. Native host was an isolated
+hosted VM, not independent deployment hardware.
