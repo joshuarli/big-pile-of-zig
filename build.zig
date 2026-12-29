@@ -180,7 +180,7 @@ pub fn build(b: *std.Build) void {
         clean.has_side_effects = true;
 
         const bootstrap = b.addSystemCommand(&.{ "sh", "bootstrap/xsh-products" });
-        bootstrap.setCwd(.{ .cwd_relative = b.pathResolve(&.{ b.pathFromRoot("."), checkout }) });
+        bootstrap.setCwd(if (std.fs.path.isAbsolute(checkout)) b.graph.cwdRelativePath(checkout) else b.path(checkout));
         bootstrap.step.dependOn(&head.step);
         bootstrap.step.dependOn(&clean.step);
         bootstrap.has_side_effects = true;
