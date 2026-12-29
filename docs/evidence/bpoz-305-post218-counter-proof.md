@@ -10,7 +10,7 @@
 - Existing static-musl verifier and actual ELF .text SHA-256 comparison gate for baseline/off. Mismatch means hold strong feature-off-codegen claim, not discard legitimate functional evidence. Run prior exact controller cases (12 two-size ordinary controls, deadline, TERM, raw trace, coverage; compare all arm status/stdout/stderr/trace/coverage, require exclusive count output only in ON and repeat ordinary counters equal). No timing from instrumented builds; no public fuel knob was identified in exact evaluator. Additional native promotion and quiet matched-product timing are separate.
 - Local staging validation: bash syntax, Python section/controller AST, YAML one-job/exact inert trigger/permissions all actual pass. No source compilation or hosted run at this revision during staging. Driver SHA-256 `b4dfddefadb3ca89625b26d6f9bd566fd7df8561053cc6d4851895c793e32fe5`, controller `896b1370f726bdb871cbfed58ef807a885f160828f483f26de2a2ede1a88dd02`, section verifier `d9408f8d6dec07b57f12181f49b232acc2cab024375c9e7d73829381243c39d9`; workflow `bf7ee075b0465482bf754c92110f4e33ae30a1142f5996c4295333f8ba0fe534`.
 
-Coordinator activation ref (not created): `dot/bpoz305-counter-post218-activate`. A failed gate is retained, never transformed into performance or production success. No changes to active proof branches, source pin, catalog or main.
+One coordinator activation: `dot/bpoz305-counter-post218-activate`, exact frozen driver `f9855d67e784db10e90482582f8e38326b66c922`, [Actions run 52434792043](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52434792043). It was queued at last verification; no outcome is asserted. A failed gate is retained, never transformed into performance or production success. No changes to the source pin, catalog or main.
 
 ## Source attribution before the counter run
 
@@ -35,8 +35,9 @@ Rust runtime event counts for these exact scripts.
 
 Calculate each steady-state rate as (count at 4,096 − count at 64) / 4,032.
 Report dispatch and its opcode contributors, stop/worker queries and actual
-pending/worker/deadline activity, plus separate nonref, borrowed-text,
-owned-text and other-tag classes. Do not add store_old and release as
+pending-signal/worker entry plus deadline queries, plus separate nonref, borrowed-text,
+owned-text and other-tag classes. Deadline-query counts include scope entry
+with no timer; they do not count clock reads or actual deadline expiry. Do not add store_old and release as
 independent events: a store includes release of the overwritten value.
 For lists, report fresh/reuse and capacity/COW separately; the allocator
 counters are not a heap-wide profile. These counts are entry-thread only.
