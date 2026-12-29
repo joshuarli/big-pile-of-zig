@@ -8,6 +8,8 @@ const Allocator = std.mem.Allocator;
 const Text = []const u8;
 pub const Contract = arguments.Contract;
 pub const ArgumentResult = arguments.Result;
+pub const nul_path_message = "applet path contains an embedded NUL byte";
+
 pub const LoadResult = union(enum) {
     contract: Contract,
     /// A checked source/config refusal matching the reference loader's
@@ -44,6 +46,7 @@ fn readFailure(arena: Allocator, path: Text, err: anyerror) Allocator.Error!Load
 /// directory and supplies the same module-path environment as normal
 /// checked source. Open only a regular source file and cap bytes.
 pub fn load(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map, path: Text) !LoadResult {
+    if (std.mem.findScalar(u8, path, 0) != null) return .{ .rejected = nul_path_message };
     if (!std.unicode.utf8ValidateSlice(path)) return unsupported(arena, path, "path is not UTF-8");
     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer scratch.deinit();
@@ -184,4 +187,15 @@ test "loading ordinary main or malformed checked body never creates an argument 
     const result = try load(arena, std.testing.io, &env, missing);
     try std.testing.expect(result == .rejected);
     try std.testing.expectEqualStrings(try std.fmt.allocPrint(arena, "{s}: No such file or directory (os error 2)", .{missing}), result.rejected);
+}
+
+test "an applet path with an embedded NUL is rejected before opening" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var env: std.process.Environ.Map = .init(arena);
+    defer env.deinit();
+    const result = try load(arena, std.testing.io, &env, "unused\x00path");
+    try std.testing.expect(result == .rejected);
+    try std.testing.expectEqualStrings(nul_path_message, result.rejected);
 }

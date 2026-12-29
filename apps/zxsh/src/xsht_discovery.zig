@@ -150,6 +150,11 @@ pub const Discovery = struct {
             const shape: @FieldType(CheckedCommandSignature, "shape") = switch (signature.shape) {
                 .flags => |flags| .{ .flags = flags },
                 .applet => |name| blk: {
+                    // Reject the written path before normalization can remove a component.
+                    if (std.mem.findScalar(u8, name, 0) != null) {
+                        try self.err.print("xsht: [command-signature.{s}] applet: {s}\n", .{ signature.name, applet.nul_path_message });
+                        return error.DiscoveryFailed;
+                    }
                     const source = try std.fs.path.resolve(self.arena, &.{ located.dir, name });
                     if (self.applet_contracts.get(source)) |contract| break :blk .{ .applet = contract };
                     switch (try applet.load(self.arena, self.io, env, source)) {
