@@ -353,6 +353,237 @@
     ],
     "integration": "Verified full candidate change list from exact local f95..ac04 tree delta plus all later known test/applet paths; 32 main docs/test/qualification changes are disjoint. Preserve main changes by normal merge. PR remains exact be772 draft.",
     "candidate_changed_paths": 622,
-    "intersection": []
+    "intersection": [],
+    "main_revision": "344ae5366323be9289794e86c7a4d0e6cd92a680"
+  },
+  "old_product_first_complete": {
+    "archive": 18156984294,
+    "zip_sha256": "c5b2c374855dc991404486194fc8d016d833a2a379faa06eb999c478042363ab",
+    "tar_sha256": "0c9fcf9a969068a03632ce882e0d083c8733fb46404204863eae22679119bd3a",
+    "members": 4094,
+    "gates": {
+      "artifact-admission": 0,
+      "native": 1,
+      "frontier": 1,
+      "controls": 0,
+      "paired": 0,
+      "sweep": 1,
+      "archive": 0,
+      "zxsh-archive": 1,
+      "endings": 0
+    },
+    "receipts": {
+      "controls": {
+        "id": "20261229T145802Z-self-test-533221",
+        "counts": {
+          "controls": 597,
+          "failed": 0
+        }
+      },
+      "frontier": {
+        "id": "20261229T143548Z-frontier-267116",
+        "counts": {
+          "files": 1338,
+          "gaps": 551,
+          "failed_tests": 903
+        }
+      },
+      "native": {
+        "id": "20261229T141318Z-native-67",
+        "counts": {
+          "files": 1338,
+          "tests": 18939,
+          "passed": 17576,
+          "skipped": 354,
+          "unsupported": 935,
+          "differ": 69,
+          "rejected": 0,
+          "missing": 0,
+          "extra": 0,
+          "spurious": 4,
+          "needs_environment": 1,
+          "upstream_race": 0,
+          "not_ratcheted": 0,
+          "slow_in_reference": 0,
+          "ratchet": "lost"
+        }
+      },
+      "paired": {
+        "id": "20261229T145901Z-selection-537837",
+        "counts": {
+          "match": 6529,
+          "differ": 0,
+          "invalid": 0,
+          "needs_environment": 1
+        }
+      },
+      "sweep": {
+        "id": "20261229T150329Z-sweep-587855",
+        "counts": {
+          "files": 2208,
+          "executed": 617,
+          "rejected": 305,
+          "native_test_files_as_scripts": 1175,
+          "native_test_ids_executed": 0,
+          "unsupported": 103,
+          "differ": 1,
+          "invalid": 0,
+          "unmeasured": 7,
+          "core_checked": 381,
+          "core_unsupported": 7
+        },
+        "divergence": "xsh/docs/snippets/spec/rejected/31-rel-path-unvalidated"
+      }
+    },
+    "diagnostics": {
+      "reference": 9,
+      "candidate": 8,
+      "unique": 8,
+      "extra_reference_diagnostic": "err[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:14:24\n  let widened: RelPath = dir.with_ext(\"bak\") # error: check.type-mismatch\n                         ^^^^^^^^^^^^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected",
+      "stderr_sha256": {
+        "candidate.stderr": "9cf85163f0035d302de222df95d71349a5ad30d73de17fed5720482c2fa9585b",
+        "reference.stderr": "b407d17fcdc479045766549f9bb0b035215884c9d76e88e11bacdb889e9a41d5"
+      }
+    },
+    "scope": "old ac04, no successor claim. Raw sweep remains red and raw stale unit remains red."
+  },
+  "sweep_diagnostic_multiplicity": {
+    "reference_source_sha": "794384c34dd5011968013d23490a75cd30dd861d",
+    "unchanged_checker_blobs": {
+      "ac04": "580f592a825524a534a1ba186b2fe641f71113c6",
+      "final600": "580f592a825524a534a1ba186b2fe641f71113c6",
+      "relpath_c693": "580f592a825524a534a1ba186b2fe641f71113c6"
+    },
+    "standalone_actual_products": {
+      "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "candidate_zxsh_sha256": "7c8879a0b7711c135f55a64c7ae6aeb918f00f24bca580fd2612d19c1d457c85",
+      "candidate_artifact": 18156365241
+    },
+    "rows": {
+      "31-rel-path-unvalidated": {
+        "source_sha256": "f2b1485f63bc6ce88ee37f11e9ab02444d9459f17287a1789f0af95d827c6e24",
+        "products": {
+          "rust": {
+            "exit": 2,
+            "stderr_sha256": "b407d17fcdc479045766549f9bb0b035215884c9d76e88e11bacdb889e9a41d5",
+            "diagnostics": [
+              "err[check.validated-literal]: this path is absolute, so it is not a RelPath",
+              "err[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath",
+              "err[check.validated-literal]: this path interpolates a Str, so it is not a RelPath",
+              "err[check.validated-literal]: this interpolation is not set off by `/`, so the path is not a RelPath",
+              "err[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath",
+              "err[check.type-mismatch]: type mismatch",
+              "err[check.type-mismatch]: type mismatch",
+              "err[check.type-mismatch]: type mismatch",
+              "err[check.type-mismatch]: type mismatch"
+            ],
+            "stderr": "err[check.validated-literal]: this path is absolute, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:8:25\n  let absolute: RelPath = \"/etc/passwd\" # error: check.validated-literal\n                          ^^^^^^^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\n\nerr[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:9:25\n  let escaping: RelPath = \"a/../../b\" # error: check.validated-literal\n                          ^^^^^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\n\nerr[check.validated-literal]: this path interpolates a Str, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:10:31\n  let text: RelPath = fp\"{dir}/{name}\" # error: check.validated-literal\n                                ^^^^ only an unformatted RelPath keeps an interpolating path a RelPath\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.validated-literal]: this interpolation is not set off by `/`, so the path is not a RelPath\n  31-rel-path-unvalidated.xsh:11:26\n  let glued: RelPath = fp\"{dir}-old\" # error: check.validated-literal\n                           ^^^ write `/` between an interpolated path and its neighbours\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:12:22\n  let above: RelPath = fp\"{dir}/../..\" # error: check.validated-literal\n                       ^^^^^^^^^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:13:22\n  let plain: RelPath = computed # error: check.type-mismatch\n                       ^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:14:24\n  let widened: RelPath = dir.with_ext(\"bak\") # error: check.type-mismatch\n                         ^^^^^^^^^^^^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:14:24\n  let widened: RelPath = dir.with_ext(\"bak\") # error: check.type-mismatch\n                         ^^^^^^^^^^^^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:15:23\n  print ${beneath(p\"/\", computed)} # error: check.type-mismatch\n                        ^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n",
+            "stdout": ""
+          },
+          "zig": {
+            "exit": 2,
+            "stderr_sha256": "9cf85163f0035d302de222df95d71349a5ad30d73de17fed5720482c2fa9585b",
+            "diagnostics": [
+              "err[check.validated-literal]: this path is absolute, so it is not a RelPath",
+              "err[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath",
+              "err[check.validated-literal]: this path interpolates a Str, so it is not a RelPath",
+              "err[check.validated-literal]: this interpolation is not set off by `/`, so the path is not a RelPath",
+              "err[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath",
+              "err[check.type-mismatch]: type mismatch",
+              "err[check.type-mismatch]: type mismatch",
+              "err[check.type-mismatch]: type mismatch"
+            ],
+            "stderr": "err[check.validated-literal]: this path is absolute, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:8:25\n  let absolute: RelPath = \"/etc/passwd\" # error: check.validated-literal\n                          ^^^^^^^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\n\nerr[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:9:25\n  let escaping: RelPath = \"a/../../b\" # error: check.validated-literal\n                          ^^^^^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\n\nerr[check.validated-literal]: this path interpolates a Str, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:10:31\n  let text: RelPath = fp\"{dir}/{name}\" # error: check.validated-literal\n                                ^^^^ only an unformatted RelPath keeps an interpolating path a RelPath\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.validated-literal]: this interpolation is not set off by `/`, so the path is not a RelPath\n  31-rel-path-unvalidated.xsh:11:26\n  let glued: RelPath = fp\"{dir}-old\" # error: check.validated-literal\n                           ^^^ write `/` between an interpolated path and its neighbours\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.validated-literal]: this path climbs above where it starts, so it is not a RelPath\n  31-rel-path-unvalidated.xsh:12:22\n  let above: RelPath = fp\"{dir}/../..\" # error: check.validated-literal\n                       ^^^^^^^^^^^^^^^ a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:13:22\n  let plain: RelPath = computed # error: check.type-mismatch\n                       ^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:14:24\n  let widened: RelPath = dir.with_ext(\"bak\") # error: check.type-mismatch\n                         ^^^^^^^^^^^^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  31-rel-path-unvalidated.xsh:15:23\n  print ${beneath(p\"/\", computed)} # error: check.type-mismatch\n                        ^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n",
+            "stdout": ""
+          }
+        }
+      },
+      "method-invalid": {
+        "source_sha256": "ccf8333e4c3d98912fd7846b63f0b411493b49e4ee6d0c71e327807035a3251f",
+        "products": {
+          "rust": {
+            "exit": 2,
+            "stderr_sha256": "f8522eaaa6aa615557f826ab4c4f3dc8ea6c1f7915468c47bd4817f0165bb99a",
+            "diagnostics": [
+              "err[check.type-mismatch]: type mismatch",
+              "err[check.type-mismatch]: type mismatch"
+            ],
+            "stderr": "err[check.type-mismatch]: type mismatch\n  method-invalid.xsh:2:24\n  let widened: RelPath = dir.with_ext(\"bak\")\n                         ^^^^^^^^^^^^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n\nerr[check.type-mismatch]: type mismatch\n  method-invalid.xsh:2:24\n  let widened: RelPath = dir.with_ext(\"bak\")\n                         ^^^^^^^^^^^^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n",
+            "stdout": ""
+          },
+          "zig": {
+            "exit": 2,
+            "stderr_sha256": "65c867ec90409b573efdd8f4b30b6fd6e714b05c32229a5b279057fa5c397616",
+            "diagnostics": [
+              "err[check.type-mismatch]: type mismatch"
+            ],
+            "stderr": "err[check.type-mismatch]: type mismatch\n  method-invalid.xsh:2:24\n  let widened: RelPath = dir.with_ext(\"bak\")\n                         ^^^^^^^^^^^^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n",
+            "stdout": ""
+          }
+        }
+      },
+      "method-valid-widened": {
+        "source_sha256": "1599e0d982444f8f22d70c750b6f13e78ea2dbc52e0741d41fde999cb125871c",
+        "products": {
+          "rust": {
+            "exit": 0,
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "diagnostics": [],
+            "stderr": "",
+            "stdout": "data/file.bak\n"
+          },
+          "zig": {
+            "exit": 0,
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "diagnostics": [],
+            "stderr": "",
+            "stdout": "data/file.bak\n"
+          }
+        }
+      },
+      "method-valid-refined": {
+        "source_sha256": "22aef886b8ed78073b13bff6160fc6b4ec0de077d964a0227d08bd7dfdecb906",
+        "products": {
+          "rust": {
+            "exit": 0,
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "diagnostics": [],
+            "stderr": "",
+            "stdout": "data/file.bak\n"
+          },
+          "zig": {
+            "exit": 0,
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "diagnostics": [],
+            "stderr": "",
+            "stdout": "data/file.bak\n"
+          }
+        }
+      },
+      "plain-invalid": {
+        "source_sha256": "37a3098c9d63005e11bd8884e4a89925d4eb4bc217a548680c3c2e99bc73d818",
+        "products": {
+          "rust": {
+            "exit": 2,
+            "stderr_sha256": "390d8ac048405ece30be173e0eb630426911a3a5c0e629912df02520b1652c29",
+            "diagnostics": [
+              "err[check.type-mismatch]: type mismatch"
+            ],
+            "stderr": "err[check.type-mismatch]: type mismatch\n  plain-invalid.xsh:2:24\n  let widened: RelPath = computed\n                         ^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n",
+            "stdout": ""
+          },
+          "zig": {
+            "exit": 2,
+            "stderr_sha256": "390d8ac048405ece30be173e0eb630426911a3a5c0e629912df02520b1652c29",
+            "diagnostics": [
+              "err[check.type-mismatch]: type mismatch"
+            ],
+            "stderr": "err[check.type-mismatch]: type mismatch\n  plain-invalid.xsh:2:24\n  let widened: RelPath = computed\n                         ^^^^^^^^ expected RelPath, found Path\nnote: a path is a RelPath only once it is known to stay beneath where it starts: validate it with `.require(RelPath)?`, or write a path literal where RelPath is expected\n",
+            "stdout": ""
+          }
+        }
+      }
+    },
+    "disposition": "Both products reject the exact invalid assignment; all distinct diagnostics match byte-for-byte. No source acceptance bug demonstrated. The pinned Rust oracle repeats the same diagnostic. Do not change the runtime to manufacture diagnostic duplication and do not weaken global comparison. Consider an explicit owner-reviewed exact scoped duplicate-only oracle exception; original raw failure stays preserved. No implementation or waiver applied."
   }
 }
