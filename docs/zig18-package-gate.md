@@ -75,3 +75,37 @@ also detects the explicit failed-configuration heading even when `--help`
 returns 0, returning nonzero with the actual compiler stderr. This successor
 is source-only and still needs one fresh `package-list` run before any
 package tests or promotion can be considered.
+
+## Final focused replay: HOLD, migration scope now broader
+
+A single authorized [rerun 52436868100](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52436868100)
+checked exact successor source `6bc8b237eb804377dd265c615458fc0d9cc365f8`.
+Stable again listed the same 56 package steps, byte-identical to the archived
+stable list above. Zig 0.18 returned 0 for the help options, but the failed
+configuration heading was detected *before* scoring any candidate inventory;
+the gate returned 1 and emitted the actual compiler stderr.
+
+The earlier hash-map initialization and insertion errors were absent. The
+next failures are broader Zig 0.18 build API changes: the actual logs contain
+57 diagnostics from 52 source files.
+
+| Compiler diagnostic | Count |
+| --- | ---: |
+| `Build.root` missing | 48 |
+| `Build.addTranslateC` missing | 4 |
+| `Build.user_input_options` missing | 2 |
+| `Build.Dependency.builder` missing | 2 |
+| `Build.default_step` missing | 1 |
+
+The [complete stderr](evidence/zig18-package-52436868100-development.stderr)
+is preserved here. The independently downloaded raw artifact
+[18110005777](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52436868100/artifacts/18110005777)
+was verified against SHA-256
+`79bd1c98d0fb0f6e75c8f367d4cb31bca48c6f819ec0effb85110857f8d23601`.
+This is a source/configuration API migration blocker affecting much of the
+build graph, not a failed floating-point result.
+
+**Stop experimental package qualification here** pending bandwidth after
+the ZXSH reference delivery. No packages were tested and no production
+behavior, pin, or main branch changed. Resume with a bounded experimental
+build-API migration lane, and require exact inventory before a suite.
