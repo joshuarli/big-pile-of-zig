@@ -1,0 +1,776 @@
+{
+  "raw_receipt_sha256": "1d10a792644e242522faa1484c2ca0405edf1af8ff1a0bf4a5855d3cefa5ad00",
+  "normalization": "Only local scratch-root prefix replaced by <fixture-root> in retained text/path strings; source and image SHA-256 fields are of original bytes; no status or cache stat changed.",
+  "products": {
+    "rust": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "zxsh600": "d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac"
+  },
+  "scope": "direct original fixture-derived scripts; no timing",
+  "rows": [
+    {
+      "arm": "rust",
+      "stage": "fresh-off",
+      "mode": "off",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "rust",
+      "stage": "absolute-cold",
+      "mode": "<fixture-root>/rust/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ]
+    },
+    {
+      "arm": "rust",
+      "stage": "absolute-warm-1",
+      "mode": "<fixture-root>/rust/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.proof-module.xshprep",
+          "ino": 609140,
+          "mtime_ns": 1798565927520000760,
+          "bytes": 315,
+          "mode": "0o600",
+          "sha256": "977d42d37eb86eef2a760189865dd5a9125a158fcb2b510d5c65a8f7d7e70b12"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.proof-whole.xshprep",
+          "ino": 609139,
+          "mtime_ns": 1798565927511277301,
+          "bytes": 37354,
+          "mode": "0o600",
+          "sha256": "6e9ae5e597b59736acd8c96aa65302bcda7cffe07b373f2077c47f4639f84903"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ]
+    },
+    {
+      "arm": "rust",
+      "stage": "absolute-warm-2",
+      "mode": "<fixture-root>/rust/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.proof-module.xshprep",
+          "ino": 609140,
+          "mtime_ns": 1798565927520000760,
+          "bytes": 315,
+          "mode": "0o600",
+          "sha256": "977d42d37eb86eef2a760189865dd5a9125a158fcb2b510d5c65a8f7d7e70b12"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.proof-whole.xshprep",
+          "ino": 609139,
+          "mtime_ns": 1798565927511277301,
+          "bytes": 37354,
+          "mode": "0o600",
+          "sha256": "6e9ae5e597b59736acd8c96aa65302bcda7cffe07b373f2077c47f4639f84903"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ]
+    },
+    {
+      "arm": "rust",
+      "stage": "rejected-off",
+      "mode": "off",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "b9ea75101c0bf3434cf15b49685a968cd7bc0225f12a5c45b7eae1afbeb5ed1e",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "error module `<fixture-root>/fixtures/checked.xsh` failed to check: <fixture-root>/fixtures/checked.xsh:5:25: check.type-mismatch: type mismatch (expected Int, found Str)\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.proof-module.xshprep",
+          "ino": 609140,
+          "mtime_ns": 1798565927520000760,
+          "bytes": 315,
+          "mode": "0o600",
+          "sha256": "977d42d37eb86eef2a760189865dd5a9125a158fcb2b510d5c65a8f7d7e70b12"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.proof-whole.xshprep",
+          "ino": 609139,
+          "mtime_ns": 1798565927511277301,
+          "bytes": 37354,
+          "mode": "0o600",
+          "sha256": "6e9ae5e597b59736acd8c96aa65302bcda7cffe07b373f2077c47f4639f84903"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ]
+    },
+    {
+      "arm": "rust",
+      "stage": "rejected-warm-1",
+      "mode": "<fixture-root>/rust/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "b9ea75101c0bf3434cf15b49685a968cd7bc0225f12a5c45b7eae1afbeb5ed1e",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "error module `<fixture-root>/fixtures/checked.xsh` failed to check: <fixture-root>/fixtures/checked.xsh:5:25: check.type-mismatch: type mismatch (expected Int, found Str)\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.proof-module.xshprep",
+          "ino": 609140,
+          "mtime_ns": 1798565927520000760,
+          "bytes": 315,
+          "mode": "0o600",
+          "sha256": "977d42d37eb86eef2a760189865dd5a9125a158fcb2b510d5c65a8f7d7e70b12"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.proof-whole.xshprep",
+          "ino": 609139,
+          "mtime_ns": 1798565927511277301,
+          "bytes": 37354,
+          "mode": "0o600",
+          "sha256": "6e9ae5e597b59736acd8c96aa65302bcda7cffe07b373f2077c47f4639f84903"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ]
+    },
+    {
+      "arm": "rust",
+      "stage": "rejected-warm-2",
+      "mode": "<fixture-root>/rust/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "b9ea75101c0bf3434cf15b49685a968cd7bc0225f12a5c45b7eae1afbeb5ed1e",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "error module `<fixture-root>/fixtures/checked.xsh` failed to check: <fixture-root>/fixtures/checked.xsh:5:25: check.type-mismatch: type mismatch (expected Int, found Str)\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.proof-module.xshprep",
+          "ino": 609140,
+          "mtime_ns": 1798565927520000760,
+          "bytes": 315,
+          "mode": "0o600",
+          "sha256": "977d42d37eb86eef2a760189865dd5a9125a158fcb2b510d5c65a8f7d7e70b12"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.proof-whole.xshprep",
+          "ino": 609139,
+          "mtime_ns": 1798565927511277301,
+          "bytes": 37354,
+          "mode": "0o600",
+          "sha256": "6e9ae5e597b59736acd8c96aa65302bcda7cffe07b373f2077c47f4639f84903"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ]
+    },
+    {
+      "arm": "rust",
+      "stage": "changed-import",
+      "mode": "<fixture-root>/rust/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "8a8e8d226af03ead05e0931bff932a9147f4508adfaf666472790b2e9ae51e81",
+      "status": 0,
+      "stdout": "loaded 43 86\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.proof-module.xshprep",
+          "ino": 609140,
+          "mtime_ns": 1798565927520000760,
+          "bytes": 315,
+          "mode": "0o600",
+          "sha256": "977d42d37eb86eef2a760189865dd5a9125a158fcb2b510d5c65a8f7d7e70b12"
+        },
+        {
+          "name": "55677c214ef4c650108f317ef06188fc00877c68d2c596121f2adc643a67f7cb.module.xshprep",
+          "ino": 609141,
+          "mtime_ns": 1798565927611269874,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "dcb90be8ca56c80ef3b12c41cd283552ee119cf0b7461c75f1dadd9d51818351"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.proof-whole.xshprep",
+          "ino": 609139,
+          "mtime_ns": 1798565927511277301,
+          "bytes": 37354,
+          "mode": "0o600",
+          "sha256": "6e9ae5e597b59736acd8c96aa65302bcda7cffe07b373f2077c47f4639f84903"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ]
+    },
+    {
+      "arm": "rust",
+      "stage": "checked-imports",
+      "mode": "off",
+      "explicit_cache": null,
+      "source_sha256": "2276672bb5f4b038ae14e03ae73089ffdecde54f89b3c3d8a2fb9caa2c1d8f1e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "50368024e24b37ad8aaa64c048404caec4c2401bb1976fbfdc0b526768c4ee3d",
+      "status": 0,
+      "stdout": "42\n42\n42\n42\n42\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.module.xshprep",
+          "ino": 609137,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "4871fa63ed3e2b1ef63c7346e29f5c82a8a91f72688cf9d74f5ae145f76b9eb2"
+        },
+        {
+          "name": "1697ccb215822ae190c95650a5085a97c62e3e4db33dbb2ad74d5bff67fccd4e.proof-module.xshprep",
+          "ino": 609140,
+          "mtime_ns": 1798565927520000760,
+          "bytes": 315,
+          "mode": "0o600",
+          "sha256": "977d42d37eb86eef2a760189865dd5a9125a158fcb2b510d5c65a8f7d7e70b12"
+        },
+        {
+          "name": "55677c214ef4c650108f317ef06188fc00877c68d2c596121f2adc643a67f7cb.module.xshprep",
+          "ino": 609141,
+          "mtime_ns": 1798565927611269874,
+          "bytes": 2377,
+          "mode": "0o600",
+          "sha256": "dcb90be8ca56c80ef3b12c41cd283552ee119cf0b7461c75f1dadd9d51818351"
+        },
+        {
+          "name": "6cfba43cc775e2c2f74c2b57a2a2a91ba213d486f6fba54c1299f9ec72c2d1cd.manifest.xshprep",
+          "ino": 609136,
+          "mtime_ns": 1798565927495278489,
+          "bytes": 328,
+          "mode": "0o600",
+          "sha256": "8407f378a7bce53517a9eab90376a3c95d494e626a270ca8d2e20055195090c2"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.proof-whole.xshprep",
+          "ino": 609139,
+          "mtime_ns": 1798565927511277301,
+          "bytes": 37354,
+          "mode": "0o600",
+          "sha256": "6e9ae5e597b59736acd8c96aa65302bcda7cffe07b373f2077c47f4639f84903"
+        },
+        {
+          "name": "7f467e73d9aa1f20dfa6111cb501897bca25360e5be202fa5d7818a55471b376.whole.xshprep",
+          "ino": 609135,
+          "mtime_ns": 1798565927491278786,
+          "bytes": 282935,
+          "mode": "0o600",
+          "sha256": "9f939a827a220cbb2049b79a9be772154bb40c8c1c72aee7dd96326d1ed13be3"
+        },
+        {
+          "name": "8a04d1d4e8f89955e25c985c70c456bee1446959ef6f8da30bbeb4440d4ffc23.manifest.xshprep",
+          "ino": 609138,
+          "mtime_ns": 1798565927501780569,
+          "bytes": 396,
+          "mode": "0o600",
+          "sha256": "c83b9e112cb7e3c3700f44acc02748e79744b6eed363c60723452ff50742495a"
+        },
+        {
+          "name": "cdf06a5b47337b37811dd05c6259309aee9c458db0a4ebe46afbd193d79ef01b.xshexe",
+          "ino": 609134,
+          "mtime_ns": 1798565927433274881,
+          "bytes": 64,
+          "mode": "0o600",
+          "sha256": "856a42dfdab4ba958ecd902ba230dde54b5e3a739460617c40fe852b413aba94"
+        }
+      ],
+      "trace_exists": true,
+      "trace_text": "W9CACHE\t2\t31\t0\t1\tprivate\tcache\t-\t-\t-\t-\t-\t-\nW9CACHE\t2\t31\t1\t1\tprivate\trequested\t\"<xsh-stdlib:hash>\"\tSourceId(1)\t129\t6\tEmbedded\tStr\nW9CACHE\t2\t31\t2\t1\tprivate\tprepared\t\"<xsh-stdlib:hash>\"\tSourceId(1)\t129\t6\tEmbedded\tStr\nW9CACHE\t2\t31\t3\t1\tprivate\trequested\t\"<xsh-stdlib:json>\"\tSourceId(2)\t160\t4\tEmbedded\tStr\nW9CACHE\t2\t31\t4\t1\tprivate\tprepared\t\"<xsh-stdlib:json>\"\tSourceId(2)\t160\t4\tEmbedded\tStr\nW9CACHE\t2\t31\t5\t1\tprivate\trequested\t\"<xsh-stdlib:process>\"\tSourceId(3)\t546\t7\tEmbedded\tStr\nW9CACHE\t2\t31\t6\t1\tprivate\tprepared\t\"<xsh-stdlib:process>\"\tSourceId(3)\t546\t7\tEmbedded\tStr\nW9CACHE\t2\t31\t7\t1\tprivate\trequested\t\"<xsh-stdlib:sqlite>\"\tSourceId(4)\t772\t6\tEmbedded\tStr\nW9CACHE\t2\t31\t8\t1\tprivate\tprepared\t\"<xsh-stdlib:sqlite>\"\tSourceId(4)\t772\t6\tEmbedded\tStr\nW9CACHE\t2\t31\t9\t1\tprivate\trequested\t\"<xsh-stdlib:template>\"\tSourceId(5)\t2759\t36\tEmbedded\tStr\nW9CACHE\t2\t31\t10\t1\tprivate\tprepared\t\"<xsh-stdlib:template>\"\tSourceId(5)\t2759\t36\tEmbedded\tStr\nW9CACHE\t2\t31\t11\t1\tprivate\trequested\t\"<xsh-stdlib:tui>\"\tSourceId(6)\t2811\t16\tEmbedded\tStr\nW9CACHE\t2\t31\t12\t1\tprivate\tprepared\t\"<xsh-stdlib:tui>\"\tSourceId(6)\t2811\t16\tEmbedded\tStr\nW9CACHE\t2\t31\t13\t1\tprivate\trequested\t\"<xsh-stdlib:unix>\"\tSourceId(7)\t2919\t5\tEmbedded\tStr\nW9CACHE\t2\t31\t14\t1\tprivate\tprepared\t\"<xsh-stdlib:unix>\"\tSourceId(7)\t2919\t5\tEmbedded\tStr\nW9CACHE\t2\t31\t15\t1\tprivate\trequested\t\"<entry>\"\tSourceId(0)\t18\t2\tEntry\tStr\nW9CACHE\t2\t31\t16\t1\tprivate\tprepared\t\"<entry>\"\tSourceId(0)\t18\t2\tEntry\tStr\nW9CACHE\t2\t31\t17\t1\tprivate\tchecked\t\"<xsh-stdlib:hash>\"\tSourceId(1)\t129\t6\tEmbedded\tStr\nW9CACHE\t2\t31\t18\t1\tprivate\tchecked\t\"<xsh-stdlib:json>\"\tSourceId(2)\t160\t4\tEmbedded\tStr\nW9CACHE\t2\t31\t19\t1\tprivate\tchecked\t\"<xsh-stdlib:process>\"\tSourceId(3)\t546\t7\tEmbedded\tStr\nW9CACHE\t2\t31\t20\t1\tprivate\tchecked\t\"<xsh-stdlib:sqlite>\"\tSourceId(4)\t772\t6\tEmbedded\tStr\nW9CACHE\t2\t31\t21\t1\tprivate\tchecked\t\"<xsh-stdlib:template>\"\tSourceId(5)\t2759\t36\tEmbedded\tStr\nW9CACHE\t2\t31\t22\t1\tprivate\tchecked\t\"<xsh-stdlib:tui>\"\tSourceId(6)\t2811\t16\tEmbedded\tStr\nW9CACHE\t2\t31\t23\t1\tprivate\tchecked\t\"<xsh-stdlib:unix>\"\tSourceId(7)\t2919\t5\tEmbedded\tStr\nW9CACHE\t2\t31\t24\t1\tprivate\tchecked\t\"<entry>\"\tSourceId(0)\t18\t2\tEntry\tStr\nW9CACHE\t2\t31\t25\t2\tshared\tcache\t-\t-\t-\t-\t-\t-\nW9CACHE\t2\t31\t26\t2\tshared\trequested\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t27\t2\tshared\tprepared\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t28\t2\tshared\trequested\t\"<entry>\"\tSourceId(2147483648)\t4\t2\tEntry\tStr\nW9CACHE\t2\t31\t29\t2\tshared\tprepared\t\"<entry>\"\tSourceId(2147483648)\t4\t2\tEntry\tStr\nW9CACHE\t2\t31\t30\t2\tshared\tchecked\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t31\t2\tshared\tchecked\t\"<entry>\"\tSourceId(2147483648)\t4\t2\tEntry\tStr\nW9CACHE\t2\t31\t32\t3\tshared\tcache\t-\t-\t-\t-\t-\t-\nW9CACHE\t2\t31\t33\t3\tshared\trequested\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t34\t3\tshared\treuse\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t35\t3\tshared\trequested\t\"<entry>\"\tSourceId(2147483650)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t36\t3\tshared\tprepared\t\"<entry>\"\tSourceId(2147483650)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t37\t3\tshared\tcheck_hit\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t38\t3\tshared\tchecked\t\"<entry>\"\tSourceId(2147483650)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t39\t4\tshared\tcache\t-\t-\t-\t-\t-\t-\nW9CACHE\t2\t31\t40\t4\tshared\trequested\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t41\t4\tshared\treuse\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t42\t4\tshared\trequested\t\"<entry>\"\tSourceId(2147483651)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t43\t4\tshared\tprepared\t\"<entry>\"\tSourceId(2147483651)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t44\t4\tshared\tcheck_hit\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t45\t4\tshared\tchecked\t\"<entry>\"\tSourceId(2147483651)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t46\t5\tshared\tcache\t-\t-\t-\t-\t-\t-\nW9CACHE\t2\t31\t47\t5\tshared\trequested\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t48\t5\tshared\treuse\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t49\t5\tshared\trequested\t\"<entry>\"\tSourceId(2147483652)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t50\t5\tshared\tprepared\t\"<entry>\"\tSourceId(2147483652)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t51\t5\tshared\tcheck_hit\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t52\t5\tshared\tchecked\t\"<entry>\"\tSourceId(2147483652)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t53\t6\tshared\tcache\t-\t-\t-\t-\t-\t-\nW9CACHE\t2\t31\t54\t6\tshared\trequested\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t55\t6\tshared\treuse\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t56\t6\tshared\trequested\t\"<entry>\"\tSourceId(2147483653)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t57\t6\tshared\tprepared\t\"<entry>\"\tSourceId(2147483653)\t14\t2\tEntry\tStr\nW9CACHE\t2\t31\t58\t6\tshared\tcheck_hit\t\"<fixture-root>/fixtures/shared.xsh\"\tSourceId(2147483649)\t9\t1\tUser\tStr\nW9CACHE\t2\t31\t59\t6\tshared\tchecked\t\"<entry>\"\tSourceId(2147483653)\t14\t2\tEntry\tStr\n"
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "fresh-off",
+      "mode": "off",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "absolute-cold",
+      "mode": "<fixture-root>/zxsh600/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "absolute-warm-1",
+      "mode": "<fixture-root>/zxsh600/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "absolute-warm-2",
+      "mode": "<fixture-root>/zxsh600/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "rejected-off",
+      "mode": "off",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "b9ea75101c0bf3434cf15b49685a968cd7bc0225f12a5c45b7eae1afbeb5ed1e",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "error module `<fixture-root>/fixtures/checked.xsh` failed to check: <fixture-root>/fixtures/checked.xsh:5:25: check.type-mismatch: type mismatch (expected Int, found Str)\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "rejected-warm-1",
+      "mode": "<fixture-root>/zxsh600/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "b9ea75101c0bf3434cf15b49685a968cd7bc0225f12a5c45b7eae1afbeb5ed1e",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "error module `<fixture-root>/fixtures/checked.xsh` failed to check: <fixture-root>/fixtures/checked.xsh:5:25: check.type-mismatch: type mismatch (expected Int, found Str)\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "rejected-warm-2",
+      "mode": "<fixture-root>/zxsh600/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "b9ea75101c0bf3434cf15b49685a968cd7bc0225f12a5c45b7eae1afbeb5ed1e",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "error module `<fixture-root>/fixtures/checked.xsh` failed to check: <fixture-root>/fixtures/checked.xsh:5:25: check.type-mismatch: type mismatch (expected Int, found Str)\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "changed-import",
+      "mode": "<fixture-root>/zxsh600/absolute-cache",
+      "explicit_cache": null,
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "8a8e8d226af03ead05e0931bff932a9147f4508adfaf666472790b2e9ae51e81",
+      "status": 0,
+      "stdout": "loaded 43 86\nafter\n",
+      "stderr": "",
+      "files": []
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "checked-imports",
+      "mode": "off",
+      "explicit_cache": null,
+      "source_sha256": "2276672bb5f4b038ae14e03ae73089ffdecde54f89b3c3d8a2fb9caa2c1d8f1e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "50368024e24b37ad8aaa64c048404caec4c2401bb1976fbfdc0b526768c4ee3d",
+      "status": 0,
+      "stdout": "42\n42\n42\n42\n42\n",
+      "stderr": "",
+      "files": [],
+      "trace_exists": false,
+      "trace_text": null
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "existing-mode-cold",
+      "mode": "on",
+      "explicit_cache": "<fixture-root>/zxsh600/accepted-cache",
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": ".exe-id-v1",
+          "ino": 609147,
+          "mtime_ns": 1798565927723261556,
+          "bytes": 80,
+          "mode": "0o600",
+          "sha256": "05f034f1765c61203b1e1a38133c05bf849a8823daefb3d53eb55e4b3465ea62"
+        },
+        {
+          "name": "a6221cfa6e933d9793f7a30c3ceba0a6521ccdaa7bd2f11ceaca3759ceed4df1.zxshprep",
+          "ino": 609148,
+          "mtime_ns": 1798565927723261556,
+          "bytes": 1250,
+          "mode": "0o600",
+          "sha256": "e325b0c10f0e68ef2bda7402d297fecdb25ca069e590c956a857fa9d30806d91"
+        }
+      ]
+    },
+    {
+      "arm": "zxsh600",
+      "stage": "existing-mode-warm",
+      "mode": "on",
+      "explicit_cache": "<fixture-root>/zxsh600/accepted-cache",
+      "source_sha256": "9da54a63f547ef1f018aaa4d4143d0030bbf4b7134ab3fe395c885f2c818543e",
+      "module_source_sha256": "4a0750927a403e58b7f139ced7dcc6b2cfd3f7af282a50b289f01c3001c05f45",
+      "shared_source_sha256": "854970ae22d044e6bfb717fc4ee5847013053d735031bfec1c99fd463a9c6906",
+      "status": 0,
+      "stdout": "loaded 42 84\nafter\n",
+      "stderr": "",
+      "files": [
+        {
+          "name": ".exe-id-v1",
+          "ino": 609147,
+          "mtime_ns": 1798565927723261556,
+          "bytes": 80,
+          "mode": "0o600",
+          "sha256": "05f034f1765c61203b1e1a38133c05bf849a8823daefb3d53eb55e4b3465ea62"
+        },
+        {
+          "name": "a6221cfa6e933d9793f7a30c3ceba0a6521ccdaa7bd2f11ceaca3759ceed4df1.zxshprep",
+          "ino": 609148,
+          "mtime_ns": 1798565927723261556,
+          "bytes": 1250,
+          "mode": "0o600",
+          "sha256": "e325b0c10f0e68ef2bda7402d297fecdb25ca069e590c956a857fa9d30806d91"
+        }
+      ]
+    }
+  ],
+  "fixture_source": {
+    "loader.xsh": "type Checked = module {\n  export let value: Int\n  export proc doubled() -> Int\n}\nmatch module.load(p\"<fixture-root>/fixtures/checked.xsh\") {\n  Ok(loaded) => {\n    let checked = loaded.require(Checked)?\n    print f\"loaded {checked.value} {checked.doubled()}\"\n  }\n  Err(error) => print f\"error {error.message}\"\n}\nprint \"after\"\n",
+    "checked-imports.xsh": "type Plugin = module {\n  export let value: Int\n}\nfor name in [\"a\", \"b\", \"c\", \"d\", \"e\"] {\n  let plugin = module.load(fp\"<fixture-root>/fixtures/{name}.xsh\")?.require(Plugin)?\n  print ${plugin.value}\n}\n",
+    "checked.xsh": "##! Checked module.\nuse shared\n\n## The shared value.\nexport let value: Int = shared.value\n\n## Twice the shared value.\nexport proc doubled() -> Int {\n  shared.value * 2\n}\n",
+    "shared.xsh": "##! Shared.\n## Value.\nexport const value = 42\n",
+    "a.xsh": "##! A plugin.\nuse shared\n## The exported value.\nexport let value: Int = shared.value\n",
+    "shared_original": "##! Shared.\n## Value.\nexport const value = 42\n",
+    "checked_rejected": "##! Checked module.\nuse shared\n\n## The shared value.\nexport let value: Int = \"many\"\n",
+    "shared_changed": "##! Shared.\n## Value.\nexport const value = 43\n",
+    "shared_for_trace": "##! Shared value.\n## The shared value.\nexport const value = 42\n"
+  }
+}
