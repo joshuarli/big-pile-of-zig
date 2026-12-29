@@ -35301,6 +35301,14 @@ fn loopStatementMayExit(stmt: *const ast.Stmt, captured: bool) bool {
                 .@"if" => |nested| loopStatementMayExit(nested, captured),
             } else false;
         },
+        // An ordinary for over a literal empty iterable cannot reach
+        // its body. Keep the conservative answer for other iteration.
+        // checkStmt has already checked the body's types and effects.
+        .@"for" => |loop| loop.pipeline or loop.comprehension != null or switch (unparen(loop.iterable).kind) {
+            .string, .bytes => |literal| literal.len != 0,
+            .list => |items| items.len != 0,
+            else => true,
+        },
         .@"continue" => false,
         else => true,
     };
