@@ -472,7 +472,9 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
     const paths = try selectedTestPaths(run.arena, run.io, paths_in, run.filters, run.exact_filter);
     if (progress) try reportTestPaths(run.err, paths.len);
     if (try prepareProjectTests(run, paths, &files, totals, progress)) |status| return status;
-    const own_scope: ?OwnedRunScope = if (hasRunnableCases(files.items) and runner_scratch.available) try OwnedRunScope.create(run) else null;
+    const normalized_base = try tempBaseForCases(std.Io.Dir.cwd(), run.io, run.arena, run.temp_base, files.items);
+    if (normalized_base) |base| run.temp_base = base;
+    const own_scope: ?OwnedRunScope = if (normalized_base != null and runner_scratch.available) try OwnedRunScope.create(run) else null;
     defer if (own_scope) |scope| scope.finish(run);
     if (own_scope) |scope| {
         run.temp_base = scope.context.path;
@@ -2263,6 +2265,95 @@ test "empty and rejected native selections need no private scope" {
     var selected = empty;
     selected.selected = &.{.{ .function = 0, .name = "test_source", .id = "actual.xsh::test_source" }};
     try testing.expect(hasRunnableCases(&.{ empty, selected }));
+    try testing.expect(hasListOption(&.{"--list"}));
+    try testing.expect(hasListOption(&.{"--list-json"}));
+
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    const base = "not-created/child";
+    try testing.expect((try tempBaseForCases(tmp.dir, io, testing.allocator, base, &.{})) == null);
+    try testing.expect((try tempBaseForCases(tmp.dir, io, testing.allocator, base, &.{empty})) == null);
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "not-created", .{}));
+    const created = (try tempBaseForCases(tmp.dir, io, testing.allocator, base, &.{selected})).?;
+    defer testing.allocator.free(created);
+    try testing.expect(std.fs.path.isAbsolute(created));
+    try testing.expectEqual(std.Io.File.Kind.directory, (try tmp.dir.statFile(io, base, .{})).kind);
+}
+
+fn tempBaseForCases(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, requested: []const u8, files: []const NativeFile) !?[]const u8 {
+    if (!hasRunnableCases(files)) return null;
+    return try canonicalTempBase(dir, io, arena, requested);
+}
+
+/// The reference creates missing configured temporary path parents and
+/// canonicalizes the actual per-test root. This is independent of whether
+/// the base can grant private-scope authority.
+fn canonicalTempBase(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, requested: []const u8) ![]const u8 {
+    const base = if (requested.len == 0) "." else requested;
+    try dir.createDirPath(io, base);
+    return dir.realPathFileAlloc(io, base, arena);
+}
+
+test "scratch temp base normalization is separate from private authority" {
+    const testing = std.testing;
+    const io = testing.io;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    try tmp.dir.createDir(io, "actual", .default_dir);
+    try tmp.dir.createDir(io, "existing", .default_dir);
+    try tmp.dir.symLink(io, "actual", "alias", .{});
+    const actual = try std.fs.path.join(arena, &.{ cwd, "actual" });
+    try testing.expectEqualStrings(actual, try canonicalTempBase(tmp.dir, io, arena, "actual"));
+    try testing.expectEqualStrings(actual, try canonicalTempBase(tmp.dir, io, arena, "existing/../actual"));
+    try testing.expectEqualStrings(actual, try canonicalTempBase(tmp.dir, io, arena, "alias"));
+    try testing.expectEqualStrings(actual, try canonicalTempBase(tmp.dir, io, arena, actual));
+    try testing.expectEqualStrings(cwd, try canonicalTempBase(tmp.dir, io, arena, ""));
+    const missing = try std.fs.path.join(arena, &.{ cwd, "missing/nested" });
+    try testing.expectEqualStrings(missing, try canonicalTempBase(tmp.dir, io, arena, "missing/nested"));
+    try tmp.dir.writeFile(io, .{ .sub_path = "not-a-directory", .data = "untouched" });
+    if (canonicalTempBase(tmp.dir, io, arena, "not-a-directory")) |_| return error.TestUnexpectedResult else |_| {}
+    try testing.expectEqualStrings("untouched", try tmp.dir.readFileAlloc(io, "not-a-directory", arena, .limited(32)));
+
+    try tmp.dir.createDir(io, "unsafe", .default_dir);
+    const unsafe_dir = try tmp.dir.openDir(io, "unsafe", .{});
+    defer unsafe_dir.close(io);
+    try unsafe_dir.setPermissions(io, .fromMode(0o777));
+    const unsafe = try canonicalTempBase(tmp.dir, io, arena, "unsafe");
+    if (runner_scratch.available) {
+        const parent = try rootfs.Root.open(unsafe);
+        defer parent.close();
+        try testing.expectError(error.UnownedDirectory, walk.PrivateScope.create(arena, io, parent));
+    }
+    var output: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer output.deinit();
+    var environment: std.process.Environ.Map = .init(testing.allocator);
+    defer environment.deinit();
+    const run: Run = .{
+        .gpa = testing.allocator,
+        .arena = arena,
+        .io = io,
+        .out = &output.writer,
+        .err = &output.writer,
+        .events = null,
+        .executable = "",
+        .env = &environment,
+        .xsh_bin = "",
+        .temp_base = unsafe,
+        .test_limit = null,
+        .keep_temp = false,
+        .stop_on_refusal = false,
+        .run_nanos = 0,
+        .exact_ids = &.{},
+    };
+    const leaf = try makeTempRoot(run, "scratch_temp_base", 0);
+    defer removeTestDirectory(io, leaf) catch {};
+    try testing.expect(std.fs.path.isAbsolute(leaf));
+    try testing.expectEqualStrings(unsafe, std.Io.Dir.path.dirname(leaf).?);
 }
 
 /// Own a stable per-run scratch ancestor. No capability is manufactured
@@ -2275,8 +2366,7 @@ const OwnedRunScope = struct {
     context: runner_scratch.Context,
 
     fn create(run: Run) !?OwnedRunScope {
-        const base = if (run.temp_base.len == 0) "." else run.temp_base;
-        const canonical = try std.Io.Dir.cwd().realPathFileAlloc(run.io, base, run.arena);
+        const canonical = run.temp_base;
         const enclosing = if (run.inherited_scratch) |outer|
             if (std.mem.eql(u8, std.Io.Dir.path.dirname(outer.path) orelse "", canonical)) outer else null
         else
@@ -2348,7 +2438,7 @@ fn makeTempRoot(run: Run, test_name: []const u8, number: usize) ![]const u8 {
         defer root.close(run.io);
         const mode = (try root.stat(run.io)).permissions.toMode();
         if (mode & 0o2000 != 0) try root.setPermissions(run.io, .fromMode(mode & ~@as(std.posix.mode_t, 0o2000)));
-        return path;
+        return root.realPathFileAlloc(run.io, ".", run.arena);
     }
 }
 

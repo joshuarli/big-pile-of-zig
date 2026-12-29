@@ -231,6 +231,15 @@ pub const Discovery = struct {
         }
     }
 
+    /// Coverage is report scope, not a discovery exclusion. Only the config
+    /// at the invocation root supplies these patterns; nested configs still
+    /// participate in normal source discovery.
+    pub fn coverageExcludes(self: *Discovery) ![]const u8 {
+        const doc = (try self.config(self.cwd)) orelse return "";
+        const coverage = doc.section("coverage") orelse return "";
+        return iniText(coverage.fields.get("exclude")) orelse "";
+    }
+
     pub fn scripts(self: *Discovery, paths: []const []const u8, purpose: Purpose) ![]const []const u8 {
         return self.scriptsWithScope(paths, purpose, null);
     }
@@ -729,7 +738,12 @@ fn iniText(value: ?ini.Value) ?[]const u8 {
 }
 
 fn matchesExcludes(value: ?ini.Value, path: []const u8) bool {
-    var matches = std.mem.splitScalar(u8, iniText(value) orelse return false, '\n');
+    return matchesExclusionPatterns(iniText(value) orelse return false, path);
+}
+
+pub fn matchesExclusionPatterns(patterns: []const u8, path: []const u8) bool {
+    if (patterns.len == 0) return false;
+    var matches = std.mem.splitScalar(u8, patterns, '\n');
     while (matches.next()) |pattern| {
         if (matchPath(pattern, path)) return true;
     }
@@ -806,6 +820,7 @@ test "owned scope skips only default coverage descent and never explicit sources
     try tmp.dir.createDir(io, lookalike, .fromMode(0o700));
     try tmp.dir.writeFile(io, .{ .sub_path = "ordinary.xsh", .data = "print 1\n" });
     try tmp.dir.writeFile(io, .{ .sub_path = lookalike ++ "/unobserved.xsh", .data = "print 2\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = lookalike ++ "/xsht-config.ini", .data = "[coverage]\nexclude = unobserved.xsh\n" });
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = inner, .data = "print 3\n" });
 
     var err: std.Io.Writer.Allocating = .init(testing.allocator);
@@ -813,6 +828,7 @@ test "owned scope skips only default coverage descent and never explicit sources
     var discovery: Discovery = .{ .arena = allocator, .io = io, .err = &err.writer, .cwd = cwd };
     const defaults = try discovery.coverageScripts(context);
     try testing.expectEqual(@as(usize, 2), defaults.len);
+    try testing.expectEqualStrings("", try discovery.coverageExcludes());
     for (defaults) |file| try testing.expect(std.mem.endsWith(u8, file, "ordinary.xsh") or std.mem.endsWith(u8, file, "unobserved.xsh"));
     // Other commands and an explicit nested root retain the whole inventory.
     const ordinary = try discovery.scripts(&.{}, .scripts);
@@ -823,11 +839,12 @@ test "owned scope skips only default coverage descent and never explicit sources
     try testing.expect(std.mem.endsWith(u8, nested_files[0], "inner.xsh"));
 
     // Root config remains authoritative even for a file inside the scope.
-    const include = try std.fmt.allocPrint(allocator, "include = {s}\n", .{inner});
+    const include = try std.fmt.allocPrint(allocator, "include = {s}\n[coverage]\nexclude = ordinary.xsh\n", .{inner});
     try tmp.dir.writeFile(io, .{ .sub_path = "xsht-config.ini", .data = include });
     var explicit: Discovery = .{ .arena = allocator, .io = io, .err = &err.writer, .cwd = cwd };
     const with_include = try explicit.coverageScripts(context);
     try testing.expectEqual(@as(usize, 3), with_include.len);
+    try testing.expectEqualStrings("ordinary.xsh", try explicit.coverageExcludes());
     try testing.expect(for (with_include) |file| {
         if (std.mem.eql(u8, file, inner)) break true;
     } else false);

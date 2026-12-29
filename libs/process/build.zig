@@ -61,6 +61,24 @@ pub fn build(b: *std.Build) !void {
         test_step.dependOn(&run.step);
     }
 
+    // Exact native units only; no unrelated process acceptance suites or
+    // shipping artifacts are prerequisites of this focused step.
+    const scratch = b.step("test-private-scratch", "Run private socket and post-fork descriptor controls");
+    for ([_]struct { root: []const u8, filter: []const u8 }{
+        .{ .root = "src/root.zig", .filter = "private socket requires an owned stream and pinned same native executable" },
+        .{ .root = "tests/post_fork.zig", .filter = "private and ordinary inherited descriptors clear only in the forked child" },
+    }) |selected| {
+        const mod = b.createModule(.{
+            .root_source_file = b.path(selected.root),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "process", .module = process }},
+        });
+        const tests = b.addTest(.{ .root_module = mod, .filters = &.{selected.filter} });
+        scratch.dependOn(&b.addRunArtifact(tests).step);
+    }
+
     const bench_exe = b.addExecutable(.{
         .name = "process-exchange-bench",
         .root_module = b.createModule(.{

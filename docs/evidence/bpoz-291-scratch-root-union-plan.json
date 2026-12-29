@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "tasks": [
+    "BPOZ-291",
+    "BPOZ-302"
+  ],
+  "disposition": "ISOLATED_SOURCE_UNION_UNIT_TARGETS_UNEXECUTED",
+  "base": "022cc455d80aeb6eb19fccb5dd72de5173885a3e",
+  "root_excludes": {
+    "source": "69e302991b7f9e7b8836b043e886962881f0d144",
+    "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "original_coverage_blob": "c4c251a732fe45f0e28925f0b73d8c4fe5c6290b",
+    "original_discovery_blob": "5808d1fd9e4965eb1de5e814527c32f4222225c5",
+    "oracle_receipt_blob": "03760dddf9868df51ede5b31d20e5b3cae5dbb71",
+    "union": "Coverage.discover receives outer/current authenticated scope, calls coverageScripts(scope) including normal required explicit includes, then reads root-only coverageExcludes. Root filters apply to source report; selected excluded sources still admitted and observed with actual strict source plan. External absolute/../ paths never match exclusion and previously unsupported external native remains conservative refusal. Nonselected ordinary/late/nonexcluded sources retain zero rows. Baseline-only formatter changes omitted; isolated root test initializes its otherwise unused fingerprint field."
+  },
+  "tmpdir": {
+    "oracle": "b9a49e928c49151ce63038accd9f15b546c7971e",
+    "fixture_sha256": "5f1c23e419e934136115a599f6358683d90fcac2e5dc345f6046eb538fa4a804",
+    "raw_receipts": "docs/evidence/bpoz-302-tmpdir-receipts.jsonl",
+    "oracle_method": "actual pinned b293 vs exact final600 8 cases, private per-case root prefix normalized only; 7/8 reference passes, 1/8 native passes; both nondirectory fail with differing diagnostics",
+    "source": "Only after runnable preparation, normalize/create exact configured TMPDIR parents, empty maps to cwd; canonicalize actual per-case leaf through opened directory after exclusive creation. This is separate from private authority: an unsafe nonsticky group/writable base may host ordinary leaf but cannot authorize scope pruning. No selected/list-only route creates directories. Preserve explicit user-configured alternate TMPDIR, reserve per-run stable private scope only where admitted. Invalid existing nondirectory still fails and remains untouched; exact failure diagnostic parity unqualified."
+  },
+  "overlap": {
+    "core_8a535": "Actual compare from 600 shows core eval anchors16/270/312/2065/21831/21882/29897 vs scratch20/449/34108/34129/34139/34143. Shared import block adjacent only, no check/verify/core edits. Preserve both source sets.",
+    "pr212": {
+      "current": "0f13d6c803ea5d0f5553229c455bf741c6d2bfcb",
+      "actual_patch": "runProcess adds refusal local initialized SUCCESS, .refusal=&refusal beside the executable and original argv, launchFailed gains refusal parameter, elsewhere pipeline observations/raw identity handling. This conflicts with scratch's spawn option block; future union must keep .executable_fd plus .refusal, adjust argv only for private launch, preserve .inherited_file=observation orelse relayed and existing process flags, close both private parent endpoints and pinned executable immediately after Child.spawn returns before handling success or error, pass original argv and actual refusal to launchFailed. No #212 changes in this union; coordinate reference lane, separately qualify exact combined product."
+    }
+  },
+  "source_checks": {
+    "native_exec": "ExecResolution.path is [:0]const u8 in exact600; runProcess passes sentinel directly to openSameNativeExecutable, worker explicit dupeSentinel. Capability-bearing execveat pins actual O_PATH+CLOEXEC same-native dev/inode, process private socket validates same, creator-owned distinct AF_UNIX stream and CLOEXEC; ordinary launches use null new fields and unchanged original flags/argv. Original preparation observation FD remains separate. No ambient env or arbitrary public marker, no broad ENOENT or prune of explicit include."
+  },
+  "unit_targets": {
+    "app": {
+      "command": "cd apps/zxsh && ../../zig build test-scratch-unit -Dtarget=x86_64-linux-musl -Doptimize=Debug -j1 --summary all",
+      "root": "src/scratch_unit_tests.zig",
+      "expected_named_tests": 9,
+      "scope": "actual source-only runner/coverage unit controls, no test_paths and no shipping artifact dependencies"
+    },
+    "process": {
+      "command": "cd libs/process && ../../zig build test-private-scratch -Dtarget=x86_64-linux-musl -Doptimize=Debug -j1 --summary all",
+      "expected_named_tests": 2,
+      "scope": "actual source private socket admission and post-fork flags/parent ownership, not execution of integrated runner graph"
+    },
+    "qualification": "No build executed yet; pinned Zig0.17.1 fmt syntax parser-only, preserve baseline old formatter deltas. Review exact source and run one bounded native unit cohort; reject missing test inventory/skips or compile errors. Full product proof still requires actual original tooling-test nested case, independent concurrent cleanup, report counts/AST/actual child trace, observation FD and no unrelated descendant leak. Neither standalone nor root-report evidence establishes full semantic closure."
+  }
+}
