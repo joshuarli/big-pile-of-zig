@@ -1,0 +1,15 @@
+# BPOZ-305 scalar-dispatch corridor experiment (held)
+
+Source `8c45cd114873fde91fbd75b9d3351e15c2c9fd24`, tree `6f01392093251212ee0e1c67042e2b759982c91f`, only evaluator blob `69691dd0baed5cc5f7a56ab0fd481fad765e6189` on exact f95f0d40. No main, reference pin, IR, ABI or checker changes. No previous noise-held scalar-store, byte-receiver or bare-scope changes combined.
+
+The native counter artifact 18109463204 (52,624 bytes, SHA-256 35db6b11e9a49209435fab4ec6c0b9d70676010f6209f709695c647b9236c1a1) was independently downloaded and all CRCs verified. Direct byte iteration scales at 11 dispatch, 11 stop and 11 worker queries per byte (two scope ops, compare+branch, byte read, global guard/load/add/store, inc+jump), without scaling owned-reference or payload allocation. Indexed access scales at 25 dispatches and four owned-text stores/shares/releases; previous receiver experiment remains separate. Counter-off .text differed, so counts only, not timing.
+ 
+The corridor gives consecutive scalar opcodes a frame-local dispatch loop without altering authored IR. Admission excludes worker/module/inline-caller state, active hook/unwind/wait, deadline/test clock, trace/coverage and owned hosts. It writes retain/release-noop destinations; ordinary dispatcher handles all failure and resource paths. Same shutdown atomic checked at every original PC including branches and backedges; refused instructions and their checkpoints remain intact. Two focused tests exercise actual corridor, valid/declined steps, observer/deadline/worker-depth/resource admission and pending TERM. No performance claim.
+
+## Local attempt
+
+Pinned Zig 0.17.1 x86_64-linux-musl ReleaseSafe, native-tests=true verification scope. One `./zig build --build-file apps/zxsh/build.zig -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=true -j1 --summary all --prefix ... test-focused -Dtest-filter='scalar dispatch corridor' install` returned 1: both compiler processes for zxsh/zxsht signal KILL, 15/24 steps, helper only built, focused unit tests never executed; no compiler diagnostic. Exact 24,089-byte log SHA-256 `68a3bb995c1b49d51e558f4c772b88b01f368255fd25a5ba269ff7b1e274c49b`. No local retry. Exact f95 release archive and binaries independently authenticated, new overflow/typed-error/external TERM-hook witnesses pass on baseline alone.
+
+## Authorized next proof
+
+Single detached native AMD64 correctness job, exact source-stamped `zxsh-experimental` matching published f95 profile (ReleaseSafe, native_tests=false, x86-64-v3+AES/PCLMUL/ADX), separate focused evaluator unit scope at same profile. Actual products compared on pinned native OCI; exact baseline artifact 18150893484 and previous 39 scripts' source/stdin digests bound to archive 18115006928. Actual trace, both coverage controls, integer overflow cleanup, typed-error preservation, all/empty-byte iteration and external TERM with/without handler. No timing section, no promotion. Candidate immutable artifact retained even if correctness fails; no automatic rerun. Quiet dedicated matched-product performance is separate.

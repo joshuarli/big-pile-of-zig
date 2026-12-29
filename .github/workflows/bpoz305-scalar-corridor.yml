@@ -1,0 +1,162 @@
+name: BPOZ305 scalar corridor correctness proof
+on:
+  push:
+    branches: [proof/bpoz305-scalar-corridor-8c45]
+    paths: [.github/workflows/bpoz305-scalar-corridor.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz305-scalar-corridor-proof
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  REVISION: 8c45cd114873fde91fbd75b9d3351e15c2c9fd24
+  TREE: 6f01392093251212ee0e1c67042e2b759982c91f
+  BASELINE: f95f0d4047e7d72aabe1813d836346b7701e498c
+  BASELINE_ARCHIVE_SHA: 635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+jobs:
+  scalar-corridor:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: controller
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: source
+      - name: admit exact archived baseline and fixed controls
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: source
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git rev-parse HEAD:apps/zxsh/src/eval.zig)" = 69691dd0baed5cc5f7a56ab0fd481fad765e6189
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          proof="$RUNNER_TEMP/corridor-proof"
+          mkdir -p "$proof/evidence/controls" "$proof/products-compare/baseline" "$proof/products-compare/opt" "$proof/cache"
+          uname -a > "$proof/evidence/host"
+          ./zig version > "$proof/evidence/zig-version"
+          test "$(cat "$proof/evidence/zig-version")" = 0.17.1
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18150893484/zip" > "$proof/baseline.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18115006928/zip" > "$proof/controls.zip"
+          test "$(wc -c < "$proof/baseline.zip")" = 57833898
+          test "$(wc -c < "$proof/controls.zip")" = 53727695
+          printf '%s  %s\n' 443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901 "$proof/baseline.zip" | sha256sum -c -
+          printf '%s  %s\n' c2e75a114bdb982e4ab3ea802fbf23a2154994d9081946dfb6b308ff731bd5f2 "$proof/controls.zip" | sha256sum -c -
+          python3 -I -B - "$proof" <<'PY'
+          import hashlib,json,pathlib,sys,zipfile
+          root=pathlib.Path(sys.argv[1])
+          for name in ["baseline","controls"]:
+              z=zipfile.ZipFile(root/(name+".zip"))
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+              if name=="baseline":
+                  m=z.read("manifest.json")
+                  assert hashlib.sha256(m).hexdigest()=="a201404387820c6aa2aecf4290aaa058b376180d6248285ca138151dd222da39"
+                  a=json.loads(z.read("archive.json"))
+                  assert a["source"]=="f95f0d4047e7d72aabe1813d836346b7701e498c" and a["tree"]=="56921361d23e935d4cfc64c0764e745175f2ffc9"
+                  archive=z.read(a["archive"])
+                  assert len(archive)==58023545 and hashlib.sha256(archive).hexdigest()==a["sha256"]=="635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92"
+                  (root/"baseline.tar.gz").write_bytes(archive)
+                  (root/"evidence"/"baseline-manifest.json").write_bytes(m)
+                  (root/"evidence"/"baseline-archive.json").write_bytes(z.read("archive.json"))
+              else:
+                  out=root/"evidence"/"controls"
+                  receipts=0
+                  for n in z.namelist():
+                      rel=pathlib.PurePosixPath(n).relative_to("bare-entry-scope")
+                      if ".." in rel.parts: raise ValueError("unsafe archived path")
+                      if n.endswith(".xsh") or ("control-" in n and n.endswith("baseline/receipt.json")):
+                          p=out/rel
+                          p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(z.read(n))
+                          if n.endswith("baseline/receipt.json"):receipts+=1
+                  assert receipts==39
+          PY
+          python3 -I scripts/zxsh-experimental.py unpack "$proof/baseline.tar.gz" "$proof/products-compare/baseline/bin" \
+            --sha256 "$BASELINE_ARCHIVE_SHA" --revision "$BASELINE" --xsh "$XSH_PIN"
+          test "$("$proof/products-compare/baseline/bin/zxsh" --version)" = "xsh 0.0.1 ($BASELINE)"
+      - name: build exact source-stamped shipping-profile candidate
+        id: package
+        working-directory: source
+        run: |
+          proof="$RUNNER_TEMP/corridor-proof"
+          export ZIG_LOCAL_CACHE_DIR="$proof/cache/local" ZIG_GLOBAL_CACHE_DIR="$proof/cache/global"
+          ./zig build zxsh-experimental "-Dzxsh-source-revision=$REVISION" -j1 --summary all |& tee "$proof/evidence/package-build.log"
+          name="zxsh-experimental-$REVISION-x86_64-linux-musl.tar.gz"
+          mkdir "$proof/artifact"
+          cp "zig-out/experimental/$name" "$proof/artifact/$name"
+          sha=$(sha256sum "$proof/artifact/$name" | cut -d' ' -f1)
+          tar -xOzf "$proof/artifact/$name" manifest.json > "$proof/evidence/candidate-manifest.json"
+          jq -e --arg revision "$REVISION" --arg pin "$XSH_PIN" '
+            .version == ("experimental-" + $revision) and .xsh == $pin and .zig == "0.17.1" and
+            .target == "x86_64-linux-musl" and .cpu == "x86-64-v3+aes+pclmul+adx" and
+            .optimize == "ReleaseSafe" and .native_tests == false and
+            (.sha256 | keys) == ["xsh-test-helper","zxsh","zxsht"]
+          ' "$proof/evidence/candidate-manifest.json" >/dev/null
+          jq -n --arg source "$REVISION" --arg tree "$TREE" --arg xsh "$XSH_PIN" --arg sha "$sha" \
+            --arg archive "$name" --argjson bytes "$(wc -c < "$proof/artifact/$name")" \
+            --arg fixture "$FIXTURE_IMAGE" --arg run "$GITHUB_RUN_ID" \
+            '{source:$source,tree:$tree,xsh:$xsh,sha256:$sha,archive:$archive,bytes:$bytes,fixture:$fixture,run:$run,scope:"shipping-profile correctness only"}' \
+            > "$proof/evidence/candidate-archive.json"
+          python3 -I scripts/zxsh-experimental.py unpack "$proof/artifact/$name" "$proof/products-compare/opt/bin" \
+            --sha256 "$sha" --revision "$REVISION" --xsh "$XSH_PIN"
+          test "$("$proof/products-compare/opt/bin/zxsh" --version)" = "xsh 0.0.1 ($REVISION)"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: run the focused native evaluator unit controls
+        working-directory: source
+        run: |
+          proof="$RUNNER_TEMP/corridor-proof"
+          export ZIG_LOCAL_CACHE_DIR="$proof/cache/local" ZIG_GLOBAL_CACHE_DIR="$proof/cache/global"
+          status=0
+          ./zig build --build-file apps/zxsh/build.zig -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false \
+            "-Dsource-revision=$REVISION" -j1 --summary all test-focused "-Dtest-filter=scalar dispatch corridor" \
+            |& tee "$proof/evidence/unit.log" || status=$?
+          printf '%s\n' "$status" > "$proof/evidence/unit.status"
+          test "$status" = 0
+      - name: compare the exact native release products without timing
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: |
+          proof="$RUNNER_TEMP/corridor-proof"
+          docker pull --platform linux/amd64 "$FIXTURE_IMAGE"
+          docker image inspect --format '{{.Id}} {{.Architecture}} {{.RepoDigests}}' "$FIXTURE_IMAGE" > "$proof/evidence/fixture"
+          status=0
+          docker run --rm --init --platform linux/amd64 --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$GITHUB_WORKSPACE/source:$GITHUB_WORKSPACE/source:ro" \
+            -v "$GITHUB_WORKSPACE/controller:$GITHUB_WORKSPACE/controller:ro" -w "$proof" \
+            "$FIXTURE_IMAGE" python3.15 -I -B "$GITHUB_WORKSPACE/controller/.github/proof/bpoz305-scalar-corridor.py" \
+            "$proof/evidence" "$proof/products-compare" "$GITHUB_WORKSPACE/source/scripts" \
+            |& tee "$proof/evidence/behavior.log" || status=$?
+          printf '%s\n' "$status" > "$proof/evidence/behavior.status"
+          for name in zxsh zxsht xsh-test-helper; do
+            rm -f "$proof/evidence/scalar-corridor/executable/$name"
+          done
+          test "$status" = 0
+      - name: retain all correctness evidence including failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz305-scalar-corridor-correctness-8c45
+          path: ${{ runner.temp }}/corridor-proof/evidence/
+          if-no-files-found: error
+      - name: retain immutable candidate product
+        if: ${{ always() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz305-scalar-corridor-product-8c45
+          path: ${{ runner.temp }}/corridor-proof/artifact/
+          if-no-files-found: error
