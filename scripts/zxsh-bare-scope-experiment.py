@@ -141,7 +141,7 @@ for case_name,source,status in (("coverage-admitted","test observed {\n  let n =
     actual=covroot/"coverage.json";covrows={}
     for arm in ("baseline","opt"):
         tools_for(arm);actual.unlink(missing_ok=True)
-        run=subprocess.run([str(TOOLS/"zxsht"),"test","-j","1","--cov-json",str(actual)],cwd=covroot,env=tool_env(covroot),capture_output=True,timeout=30)
+        run=subprocess.run([str(TOOLS/"zxsht"),"test","--jobs","1","--cov-json",str(actual),"coverage.xsh"],cwd=covroot,env=tool_env(covroot),capture_output=True,timeout=30)
         (covroot/f"{arm}.stdout").write_bytes(run.stdout);(covroot/f"{arm}.stderr").write_bytes(run.stderr)
         exists=actual.is_file()
         content=actual.read_bytes() if exists else b""
