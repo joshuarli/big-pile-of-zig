@@ -643,7 +643,7 @@
     },
     "disposition": "Both products reject the exact invalid assignment; all distinct diagnostics match byte-for-byte. No source acceptance bug demonstrated. The pinned Rust oracle repeats the same diagnostic. Do not change the runtime to manufacture diagnostic duplication and do not weaken global comparison. Consider an explicit owner-reviewed exact scoped duplicate-only oracle exception; original raw failure stays preserved. No implementation or waiver applied.",
     "proposed_policy": {
-      "status": "owner approved exactly this scoped duplicate; implementation and actual corrected-product disposition remain pending independent review",
+      "status": "owner approved exact scope; implementation staged and locally replayed; not activated",
       "scope": {
         "mode": "sweep",
         "source": "docs/snippets/spec/rejected/31-rel-path-unvalidated.xsh",
@@ -696,6 +696,83 @@
       "received_local": "2026-12-29T08:41:50-08:00",
       "scope": "Exact b293 rejected RelPath duplicate diagnostic case and the 42623faf predicate only; preserve raw and strict all other differences, no generic deduplication. No permission to promote, merge #226 or waive false acceptance.",
       "record": "Direct owner question selection reported by coordinator; this is factual evidence, not a fabricated structured Fleet decision payload."
+    },
+    "implementation": {
+      "source": "proof-driver-only; production raw comparator unchanged",
+      "revision": "114b71dd936c35e807a2c1a4b4c7acb711451658",
+      "tree": "2df839a8f5d21d1301ef5470cf1da858a2270d7d",
+      "branch": "dot/zxsh-approved-duplicate-disposition-staged",
+      "state": "inert, root review before any new proof",
+      "paths": [
+        ".github/proof/zxsh-sweep-disposition.py",
+        ".github/proof/zxsh-sweep-disposition-test.py",
+        ".github/proof/zxsh-candidate-agreement.py",
+        ".github/workflows/zxsh-combined-qualify.yml"
+      ],
+      "actual_old_report_replay": {
+        "raw_report_replay": {
+          "policy": "b293-relpath-one-redundant-oracle-diagnostic",
+          "owner_decision": "Allow this one duplicate exception",
+          "owner_decision_received_local": "2026-12-29T08:41:50-08:00",
+          "source": "xsh/docs/snippets/spec/rejected/31-rel-path-unvalidated.xsh",
+          "source_sha256": "f2b1485f63bc6ce88ee37f11e9ab02444d9459f17287a1789f0af95d827c6e24",
+          "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+          "reference_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+          "candidate_sha256": {
+            "zxsh": "f4923db4f47e270b2947b12636c205af400dc24ce12fbeb5dec5639abe6689dd",
+            "zxsht": "1b3fcb9a4cdaf51f29d3a3c40184b75c3eeb24425eb9415f387c56ca742a6e3a",
+            "xsh-test-helper": "1dcef95bd302cbb91d052e0f415f5eb8f4f6332cadfa45d5d6d2eb11d5068467"
+          },
+          "raw_sweep_status": 1,
+          "raw_differ": 1,
+          "raw_invalid": 0,
+          "raw_reference_stderr_sha256": "b407d17fcdc479045766549f9bb0b035215884c9d76e88e11bacdb889e9a41d5",
+          "raw_candidate_stderr_sha256": "9cf85163f0035d302de222df95d71349a5ad30d73de17fed5720482c2fa9585b",
+          "raw_reference_diagnostics": 9,
+          "raw_candidate_diagnostics": 8,
+          "redundant_reference_block_sha256": "29d73480412e43bd15cf39cc45d008e6ece55de3b0152a763699300178227b8e",
+          "redundant_reference_ordinals": [
+            7,
+            8
+          ],
+          "disposition": "approved_exact_oracle_duplicate",
+          "candidate_revision": "ac04e996ef3663e6c3a6cbd4f7b2a828f9b085dc",
+          "candidate_tree": "0f7f41077d581a591ad5dff912a30d8aa5a1a976",
+          "producer_artifact": 18150568854,
+          "producer_zip_sha256": "501c6e2f929807c9f4da4d746aa95075be2ceb85d6220bfa764bae502deaf03b",
+          "raw_sweep_receipt": "20261229T150329Z-sweep-587855",
+          "raw_sweep_receipt_sha256": "141ae74e45624ada30f733138f6d461fb18197cb5f3b1bae6fa26afd7462ca8f"
+        },
+        "controls": {
+          "positive": 1,
+          "negative": 21,
+          "negative_names": [
+            "wrong-mode",
+            "wrong-target",
+            "wrong-source-case",
+            "wrong-source-bytes",
+            "wrong-oracle",
+            "wrong-candidate",
+            "unexpected-effects",
+            "unexpected-problems",
+            "accepted",
+            "signal",
+            "unexpected-stdout",
+            "reference-added",
+            "candidate-added",
+            "candidate-different",
+            "reference-lacks-duplicate",
+            "wrong-span",
+            "wrong-raw-status",
+            "additional-diff",
+            "invalid-case",
+            "wrong-graph-artifact",
+            "extra-raw-difference"
+          ]
+        }
+      },
+      "raw_comparator_unchanged": true,
+      "future_binding": "Future corrected graph's actual immutable artifact, source/tree and triplet must be independently admitted by the existing product verifier and new manifest. Exact approved fixture source hash and raw stderr hashes must match; separate policy receipt retains raw rc1, never masks other gates. Production comparator and strict native partition require unchanged."
     }
   },
   "final_raw_qualification": {
