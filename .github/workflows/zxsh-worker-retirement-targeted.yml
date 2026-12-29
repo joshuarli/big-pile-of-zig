@@ -1,0 +1,154 @@
+name: ZXSH worker retirement targeted proof
+# Exactly one source-derived graph-built native candidate; no native or
+# consumer gate or pin promotion is claimed by this job.
+on:
+  push:
+    branches: [proof/zxsh-worker-retirement-targeted]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-worker-retirement-targeted
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: e44735a113c5218fbffae8022410b0568c02ac55
+  CANDIDATE_TREE: 9fd98a52c4017ad2a05aabdf3a65785677573f83
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          persist-credentials: false
+      - name: Authenticate exact worker retirement candidate
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+      - name: Download independently authenticated source reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18027959571/zip" >"$RUNNER_TEMP/baseline.zip"
+          test "$(wc -c <"$RUNNER_TEMP/baseline.zip")" = 53560994
+          printf '%s  %s\n' 17ecf9b601db66ce650fc5c03c6a0227ca3723ae9636e4279becabc65e6f1741 "$RUNNER_TEMP/baseline.zip" | sha256sum -c -
+      - name: Build actual revision-bound native graph product once
+        id: prepare
+        run: |
+          bash driver/.github/proof/zxsh-candidate.sh prepare first "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
+      - name: Verify actual new product identity and honest build status
+        run: |
+          evidence=/srv/bpoz-q/evidence
+          test "$(cat "$evidence/gates.tsv")" = $'build\t0'
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .revision == $rev and .tree == $tree and
+            .reference == "b29303014216eda9e3ec3625f37d1b89d9003c34" and
+            .install_path == "/srv/bpoz-q/bpoz/zig-out/bin" and
+            .target == "x86_64-linux-musl" and .native_tests == true and .optimize == "ReleaseSafe"
+          ' "$evidence/product.json" >/dev/null
+          test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
+          (cd "$evidence/products"; sha256sum -c ../products.sha256)
+          printf '%s\n' 'GRAPH BUILD ONLY: worker retirement candidate; no full native, consumer or promotion result inherited' >"$evidence/build-only.txt"
+      - name: Retain actual immutable graph-built product and source receipt
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-worker-retirement-products
+          path: |
+            /srv/bpoz-q/evidence/products
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/build.log
+            /srv/bpoz-q/evidence/gates.tsv
+            /srv/bpoz-q/evidence/build-only.txt
+          if-no-files-found: error
+      - name: Exact baseline admission and pinned native helper
+        id: targeted-prepare
+        run: |
+          root=/srv/bpoz-q
+          out="$root/retirement-out"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" "$root/retirement-base"
+          for bin in zxsh zxsht xsh-test-helper; do
+            unzip -p "$RUNNER_TEMP/baseline.zip" "products/$bin" >"$root/retirement-base/$bin"
+            chmod 755 "$root/retirement-base/$bin"
+          done
+          unzip -p "$RUNNER_TEMP/baseline.zip" products.sha256 >"$root/retirement-base/products.sha256"
+          cmp "$root/retirement-base/products.sha256" - <<'HASHES'
+          97588d58439c809e3adff255b59f7530240e1a791347fc5a411fbf5988830294  zxsh
+          984bab0d845be39ab48cf34ce4b85baae978fe9b79172630fe66ce014c4122b1  zxsht
+          9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  xsh-test-helper
+          HASHES
+          (cd "$root/retirement-base"; sha256sum -c products.sha256)
+          unzip -p "$RUNNER_TEMP/baseline.zip" product.json | jq -e '.revision == "8dbf435a7395f410bd80535aa3b8144b60ff22da" and .tree == "6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887" and .native_tests == true and .optimize == "ReleaseSafe"' >/dev/null
+          sudo install -d -o 1000 -g 1000 "$out"
+          install -m 644 driver/.github/proof/worker-retirement-proof.py "$root/evidence/worker-retirement-proof.py"
+          docker exec --user 1000:1000 --workdir "$root/bpoz" --env HOME=/home/compat bpoz-linux-fixtures ./zig test -O ReleaseSafe -lc -target x86_64-linux-musl apps/zxsh/src/worker_retirement.zig >"$root/evidence/worker-retirement-helper.log" 2>&1
+          cat "$root/evidence/worker-retirement-helper.log"
+      - name: Fixed paired worker retirement and original native witness
+        id: targeted
+        run: |
+          root=/srv/bpoz-q
+          target=b29303014216eda9e3ec3625f37d1b89d9003c34
+          reference="$root/bpoz/apps/zxsh/compat/inventory/linux-x86-64-musl/$target/reference.json"
+          oracle="$root/bpoz/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          test "$(git -c "safe.directory=$oracle" -C "$oracle" rev-parse HEAD)" = "$target"
+          source="$oracle/tests/xsh/par-map-repeated-stages.xsh"
+          test "$(git -c "safe.directory=$oracle" -C "$oracle" hash-object "$source")" = 7c70ec1a8759d9f378c3fe47ac151023525bd55e
+          status=0
+          docker exec --user 1000:1000 --workdir "$root/retirement-out" --env HOME=/home/compat bpoz-linux-fixtures python3.15 -I -B "$root/evidence/worker-retirement-proof.py" "$source" "$root/retirement-out" "$root/retirement-base" "$root/bpoz/zig-out/bin" || status=$?
+          printf '%s\n' "$status" >"$root/evidence/worker-retirement.status"
+          (cd "$root/bpoz/zig-out/bin"; sha256sum -c "$root/evidence/products.sha256")
+          (cd "$root/retirement-base"; sha256sum -c products.sha256)
+          exit "$status"
+      - name: Retain all actual attempts including failures
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          root=/srv/bpoz-q
+          mkdir -p "$root/evidence/retirement"
+          if test -d "$root/retirement-out"; then
+            sudo cp -R "$root/retirement-out/." "$root/evidence/retirement/"
+            sudo chown -R "$(id -u):$(id -g)" "$root/evidence/retirement"
+          fi
+          files=(retirement)
+          for f in worker-retirement-helper.log worker-retirement.status; do
+            if test -f "$root/evidence/$f"; then files+=("$f"); fi
+          done
+          tar -C "$root/evidence" -cf "$RUNNER_TEMP/retirement.tar" "${files[@]}"
+          (cd "$RUNNER_TEMP"; sha256sum retirement.tar >retirement.sha256)
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        with:
+          name: zxsh-worker-retirement-targeted-results
+          path: |
+            ${{ runner.temp }}/retirement.tar
+            ${{ runner.temp }}/retirement.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure() && steps.prepare.outcome != 'success'
+        with:
+          name: zxsh-worker-retirement-build-refusal
+          path: /srv/bpoz-q/evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: bash driver/.github/proof/zxsh-candidate.sh cleanup first
