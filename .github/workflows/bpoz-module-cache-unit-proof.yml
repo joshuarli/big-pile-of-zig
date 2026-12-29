@@ -1,0 +1,101 @@
+name: ZXSH prepared-module cache focused units
+on:
+  push:
+    branches: [proof/bpoz-module-cache-unit-run-d507]
+    paths: [.github/workflows/bpoz-module-cache-unit-proof.yml]
+permissions:
+  contents: read
+concurrency:
+  group: bpoz-module-cache-unit-run-d507
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  REVISION: 06c7664f25b459b8318d7af6e267953f24d6e9ac
+  TREE: 6d7c4a829081ed22e3b94b5de7e2592f1e5f0d28
+  CANDIDATE: d507673f3c3f4ca64fccfc50a9539283544c62c4
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  PROOF: ${{ github.workspace }}/module-cache-proof
+  ZIG_ARCHIVE_SHA: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_BINARY_SHA: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+jobs:
+  native-cache-units:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - name: initialize proof
+        run: |
+          mkdir -p "$PROOF/evidence" "$PROOF/cache"
+          uname -a > "$PROOF/evidence/host"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: source
+          fetch-depth: 2
+      - name: admit exact source and native toolchain
+        working-directory: source
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD:apps/zxsh/build.zig)" = a79105024a1b949502306c9a557a73a777aa2277
+          test "$(git rev-parse HEAD:apps/zxsh/src/eval.zig)" = 9c43505a46f4c89a8b20f803ec194dd9145f1f74
+          test "$(git rev-parse HEAD:apps/zxsh/src/prepared_cache.zig)" = 965f099341397dc8121586befde34646fdff77a6
+          test "$(git rev-parse HEAD:apps/zxsh/src/zxsh.zig)" = 75977ef32e67990432c3a112b3841b7a0b1de175
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = apps/zxsh/build.zig
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' HEAD:apps/zxsh/build.zig HEAD:apps/zxsh/src/eval.zig HEAD:apps/zxsh/src/prepared_cache.zig HEAD:apps/zxsh/src/zxsh.zig > "$PROOF/evidence/source-identities"
+          jq -er .target apps/zxsh/compat/pins.json > "$PROOF/evidence/xsh-pin"
+          archive="toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz"
+          printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" "$archive" | sha256sum --check
+          sha256sum "$archive" > "$PROOF/evidence/toolchain-archive"
+          ./zig version > "$PROOF/evidence/zig-version"
+          test "$(cat "$PROOF/evidence/zig-version")" = 0.17.1
+          compiler=".work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA/bin/zig"
+          printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
+          sha256sum "$compiler" > "$PROOF/evidence/toolchain-binary"
+      - name: run only the seven source-bound native unit controls
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/global"
+          cat > "$PROOF/evidence/filters" <<'EOF'
+          prepared module cache admission stays with the ordinary root host
+          prepared module cache real compiler bypass and fail-closed image identity
+          prepared_cache is opt-in by default
+          prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency
+          prepared_cache follows redirected module, directory and config links
+          prepared_cache takes source text from the inputs it checks
+          prepared_cache stores nothing when the loader and the key name different entries
+          EOF
+          status=0
+          cmd=(../../zig build test-module-cache-units -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false "-Dsource-revision=$CANDIDATE" -j1 --summary all --verbose)
+          printf '%q ' "${cmd[@]}" > "$PROOF/evidence/command"
+          printf '\n' >> "$PROOF/evidence/command"
+          "${cmd[@]}" |& tee "$PROOF/evidence/unit.log" || status=$?
+          printf '%s\n' "$status" > "$PROOF/evidence/unit.status"
+          test "$status" = 0
+          # Exact source and filter declaration, with the actual emitted
+          # compiler invocation and runner result, rather than guessed tests.
+          while IFS= read -r filter; do
+            grep -F -- "$filter" "$PROOF/evidence/unit.log" >/dev/null
+          done < "$PROOF/evidence/filters"
+          grep -F '7/7 tests passed' "$PROOF/evidence/unit.log"
+          grep -E 'run test 7 pass \(7 total\)' "$PROOF/evidence/unit.log"
+          # Ordinary test-focused used to pull all three shipping products
+          # through test_paths. This isolated build is required not to.
+          ! grep -E 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|--name (zxsh|zxsht|xsh-test-helper)( |$)' "$PROOF/evidence/unit.log"
+      - name: retain all actual focused proof or failure evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz-module-cache-focused-units-d507
+          path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
