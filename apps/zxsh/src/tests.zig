@@ -8289,6 +8289,42 @@ test "a list pattern's element may have several values" {
     try expectDiagnostic(state.allocator(), "let argv = [\"a\"]\nmatch argv {\n  [\"a\" | 1] => print \"a\"\n  else => print \"b\"\n}\n", "check.type-mismatch");
 }
 
+fn prepareListPatternsUnderAllocator(gpa: std.mem.Allocator, source: []const u8) !void {
+    var state: std.heap.ArenaAllocator = .init(gpa);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "patterns.xsh", source, .run);
+    try testing.expect(program == .program);
+}
+
+test "nested list record patterns and alternatives publish only matched values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Entry = {labels: List[Str], result: Result[Int]}
+        \\let values: List[Entry] = [{labels: ["build", "kernel"], result: Ok(7)}]
+        \\let selected = if let [{labels: ["build", target], result: Ok(count)}, ..rest] = values {
+        \\  f"{target}:{count}:{rest.len()}"
+        \\} else { "other" }
+        \\assert selected == "kernel:7:0"
+        \\let result = match [[99], [7, 8]] {
+        \\  ([[value, ..tail], [99]] | [[99], [value, ..tail]]) as original => {
+        \\    assert original == [[99], [7, 8]]
+        \\    value + tail.len()
+        \\  }
+        \\  else => 0
+        \\}
+        \\assert result == 8
+    ;
+    const program = try zxsh.prepare(arena, "patterns.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, prepareListPatternsUnderAllocator, .{source});
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    try expectDiagnostic(arena, "let selected = [1, 2] is [first, _]\n", "check.pattern-test-binding");
+    try expectDiagnostic(arena, "let selected = [1, 2] is [_, ..tail]\n", "check.pattern-test-binding");
+    try expectDiagnostic(arena, "let selected = match [1] { [left] | [right] => 1, else => 0 }\n", "check.pattern-alternative-binding");
+}
+
 test "a defer reads a list whose item type a later statement gives" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -33915,5 +33951,41 @@ test "a unit branch completes a result constructor and a relayed stream keeps it
         const ran = try runCounted(state.allocator(), program[0], &.{});
         try testing.expectEqual(@as(u8, 0), ran.status);
         try testing.expectEqualStrings(program[1], ran.stdout);
+    }
+}
+
+test "closed and dynamic list pattern aliases and typed predicates preserve matches" {
+    const cases = [_]struct { source: []const u8, expected: ?[]const u8, stdout: []const u8 }{
+        .{ .source = "let source = [1,2]\nif let [head, ..tail] as original = source { var copied = original; copied += [3]; var rest = tail; rest += [4]; assert original == [1,2]; assert tail == [2]; assert source == [1,2]; assert copied == [1,2,3]; assert rest == [2,4]; assert head == 1 }\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "var current = [1,2]\nvar total = 0\nwhile let [head, ..tail] as values = current { assert values.len() == tail.len()+1; total += head; current = tail }\nassert total == 3\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = [{name: \"item\", count: 3}]\nlet selected = match values { [{name, count} as entry] as all => { assert all[0].name == name; assert entry.count == count; count }, else => 0 }\nassert selected == 3\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = [[1,2],[3]]\nlet selected = match values { [[first,..tail] as inner, [last]] => { assert inner == [1,2]; assert tail == [2]; first+last }, else => 0 }\nassert selected == 4\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = [1]\nif let [first, second] as original = values { assert false } else { print \"ok\" }\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "if let [name,..] as name = [1] { print $name }\n", .expected = "check.pattern-binding", .stdout = "" },
+        .{ .source = "if let [head,..] as _ = [1] { print $head }\n", .expected = "parse.pattern-alias-name", .stdout = "" },
+        .{ .source = "let selected = [1] is [1] as original\n", .expected = "check.pattern-test-binding", .stdout = "" },
+        .{ .source = "let selected = [[1]] is [[1] as original]\n", .expected = "check.pattern-test-binding", .stdout = "" },
+        .{ .source = "assert [1] is [(1 | 2)]\nassert [2] is [(1 | 2)]\nassert ! ([3] is [(1 | 2)])\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let selected = [1] is [1 | 2]\n", .expected = "check.pattern-test-alternation", .stdout = "" },
+        .{ .source = "let value = json.decode(\"[7, \\\"kernel\\\"]\")?\nlet selected = if let [count is Int, name is Str] = value { f\"{count + 1}:{name.upper()}\" } else { \"other\" }\nassert selected == \"8:KERNEL\"\nassert value is [_ is Int, _ is Str]\nassert ! (value is [_ is Str, _ is Int])\nlet scalar = json.decode(\"7\")?\nassert ! (scalar is [..])\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = json.decode(\"[null, true, 1.5]\")?\nassert values is [null, true, 1.5]\nassert ! (values is [null, true, 2.5])\nassert [b\"abc\"] is [b\"abc\"]\nassert [2ms] is [2ms]\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let value = json.decode(\"[\\\"bad\\\", 2]\")?\nlet selected = if let [count is Int,name is Str] = value { f\"{count}:{name}\" } else { \"other\" }\nassert selected == \"other\"\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let value = json.decode(\"[1]\")?\nlet selected = value is [count is Int]\n", .expected = "check.pattern-test-binding", .stdout = "" },
+        .{ .source = "let selected = if let [count is Int] = [1] { count } else { 0 }\n", .expected = "check.pattern-type", .stdout = "" },
+        .{ .source = "let value = json.decode(\"[7]\")?\nif let [count is Int] as original = value { let typed: Any = original; assert typed is [_ is Int]; assert count == 7 } else { assert false }\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let value = json.decode(\"7\")?\nif let [..] = value { assert false } else { print \"ok\" }\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let source = [1,2]\nif let [..] as original = source { print original.len() }\n", .expected = "check.irrefutable-pattern-condition", .stdout = "" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        if (case.expected) |code| {
+            try expectDiagnostic(state.allocator(), case.source, code);
+        } else {
+            const ran = try runCounted(state.allocator(), case.source, &.{});
+            try testing.expectEqual(@as(u8, 0), ran.status);
+            try testing.expectEqualStrings(case.stdout, ran.stdout);
+            try testing.expectEqualStrings("", ran.stderr);
+        }
     }
 }

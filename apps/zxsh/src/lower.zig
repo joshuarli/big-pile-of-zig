@@ -8681,18 +8681,20 @@ const Lowerer = struct {
         try self.copyIfValue(dst, value, at);
     }
 
-    fn structuralPatternCondition(self: *Lowerer, value: u32, pattern: ast.StructuralPattern, condition: u32) Error!void {
+    fn structuralPatternCondition(self: *Lowerer, value: u32, pattern: ast.StructuralPattern, condition: u32, selected: ?u32) Error!void {
         switch (pattern) {
             .list => |items| try self.listPatternCondition(value, items, condition),
             .record => |record| try self.recordPatternCondition(value, record.fields, condition),
             .alternation => |alternation| {
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 0 });
                 var successes: std.ArrayList(u32) = .empty;
-                for (alternation.patterns) |alternative| {
+                if (selected) |slot| try self.copyInto(slot, try self.constInt(0));
+                for (alternation.patterns, 0..) |alternative, index| {
                     const alt_condition = try self.temp(.bool);
-                    try self.structuralPatternCondition(value, alternative, alt_condition);
+                    try self.structuralPatternCondition(value, alternative, alt_condition, null);
                     const branch_at = self.here();
                     try self.emit(.{ .op = .branch, .a = alt_condition, .b = branch_at + 1, .c = 0 });
+                    if (selected) |slot| try self.copyInto(slot, try self.constInt(@intCast(index)));
                     try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
                     const done = self.here();
                     try self.emit(.{ .op = .jump });
@@ -8704,7 +8706,78 @@ const Lowerer = struct {
         }
     }
 
+    fn patternTestSpan(entry: ast.ListPattern.Element) ?Span {
+        return switch (entry) {
+            .literals => |literals| literals[0].span,
+            .result => |nested| nested.constructor.span,
+            .typed => |typed| typed.span,
+            .list => |nested| nested.span,
+            .record => |record| record.span,
+            .binding, .discard => null,
+        };
+    }
+
+    fn readPatternField(self: *Lowerer, value: u32, field: ast.ListPattern.RecordPattern.Field) Error!u32 {
+        const ty = self.slots.items[value];
+        const view = self.facts.table.view();
+        const index = view.field(ty, field.name).?;
+        const result = try self.temp(view.desc(ty).record[index].ty);
+        try self.emit(.{ .op = .field_get, .a = result, .b = value, .c = index, .span = try self.span(field.span) });
+        return result;
+    }
+
+    fn elementPatternCondition(self: *Lowerer, value: u32, entry: ast.ListPattern.Element, condition: u32) Error!void {
+        switch (entry) {
+            .literals => |literals| {
+                var hits: std.ArrayList(u32) = .empty;
+                for (literals, 1..) |literal, count| {
+                    try self.emit(.{ .op = .eq, .a = condition, .b = value, .c = try self.expr(literal) });
+                    if (count == literals.len) break;
+                    const hit = self.here();
+                    try hits.append(self.arena, hit);
+                    try self.emit(.{ .op = .branch, .a = condition, .c = hit + 1 });
+                }
+                for (hits.items) |hit| self.body.items[hit].b = self.here();
+            },
+            .result => |nested| {
+                try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value });
+                if (nested.constructor.side == .ok) try self.emit(.{ .op = .not, .a = condition, .b = condition });
+            },
+            .typed => |typed| try self.emit(.{ .op = .is_type, .a = condition, .b = value, .c = @intFromEnum(self.facts.list_type_patterns.get(typed.ty).?) }),
+            .list => |nested| try self.listPatternCondition(value, nested, condition),
+            .record => |record| {
+                try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
+                var misses: std.ArrayList(u32) = .empty;
+                for (record.fields) |field| {
+                    if (patternTestSpan(field.element) == null) continue;
+                    const branch = self.here();
+                    try misses.append(self.arena, branch);
+                    try self.emit(.{ .op = .branch, .a = condition, .b = branch + 1 });
+                    try self.elementPatternCondition(try self.readPatternField(value, field), field.element, condition);
+                }
+                for (misses.items) |branch| self.body.items[branch].c = self.here();
+            },
+            .binding, .discard => unreachable,
+        }
+    }
+
+    fn checkedDynamicList(self: *Lowerer, value: u32, at: Span) Error!u32 {
+        const list = try self.temp(self.shapeListType(.any));
+        try self.emit(.{ .op = .any_require, .a = list, .b = value, .c = @intFromEnum(ir.SchemaCheck.require), .span = try self.spanPair(at, at) });
+        return list;
+    }
+
     fn listPatternCondition(self: *Lowerer, value: u32, pattern: ast.ListPattern, condition: u32) Error!void {
+        if (self.slots.items[value] == .any) {
+            // A scalar/map/record can never reach list extraction. Any list is
+            // a List[Any], so the existing checked conversion is safe here.
+            try self.emit(.{ .op = .is_type, .a = condition, .b = value, .c = @intFromEnum(self.shapeListType(.any)) });
+            const matched = self.here();
+            try self.emit(.{ .op = .branch, .a = condition, .b = matched + 1 });
+            try self.listPatternCondition(try self.checkedDynamicList(value, pattern.span), pattern, condition);
+            self.body.items[matched].c = self.here();
+            return;
+        }
         const length = try self.temp(.int);
         try self.emit(.{ .op = .list_len, .a = length, .b = value });
         const size = try self.constInt(@intCast(pattern.elements.len));
@@ -8712,40 +8785,13 @@ const Lowerer = struct {
         var misses: std.ArrayList(u32) = .empty;
         const element_type = self.facts.table.item(self.slots.items[value]);
         for (pattern.elements, 0..) |entry, index| {
-            const at = switch (entry) {
-                .literals => |literals| literals[0].span,
-                .result => |nested| nested.constructor.span,
-                .list => |nested| nested.span,
-                .binding, .discard => continue,
-            };
+            const at = patternTestSpan(entry) orelse continue;
             const branch = self.here();
             try misses.append(self.arena, branch);
             try self.emit(.{ .op = .branch, .a = condition, .b = branch + 1 });
             const element = try self.temp(element_type);
             try self.emit(.{ .op = .list_index, .a = element, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(at) });
-            switch (entry) {
-                .literals => |literals| {
-                    var hits: std.ArrayList(u32) = .empty;
-                    for (literals, 1..) |literal, count| {
-                        try self.emit(.{ .op = .eq, .a = condition, .b = element, .c = try self.expr(literal) });
-                        if (count == literals.len) break;
-                        const hit = self.here();
-                        try hits.append(self.arena, hit);
-                        try self.emit(.{ .op = .branch, .a = condition, .c = hit + 1 });
-                    }
-                    for (hits.items) |hit| self.body.items[hit].b = self.here();
-                },
-                .result => |nested| {
-                    try self.emit(.{ .op = .is_result_fail, .a = condition, .b = element });
-                    if (nested.constructor.side == .ok) try self.emit(.{ .op = .not, .a = condition, .b = condition });
-                },
-                .list => |nested| {
-                    const nested_condition = try self.temp(.bool);
-                    try self.listPatternCondition(element, nested, nested_condition);
-                    try self.copyInto(condition, nested_condition);
-                },
-                .binding, .discard => unreachable,
-            }
+            try self.elementPatternCondition(element, entry, condition);
         }
         for (misses.items) |branch| self.body.items[branch].c = self.here();
     }
@@ -8753,26 +8799,44 @@ const Lowerer = struct {
     fn bindListPattern(self: *Lowerer, value: u32, items: ast.ListPattern, bindings: []const check.Ref) Error!void {
         var next: usize = 0;
         try self.bindListPatternFrom(value, items, bindings, &next);
+        std.debug.assert(next == bindings.len);
     }
 
-    fn bindListPatternFrom(self: *Lowerer, value: u32, items: ast.ListPattern, bindings: []const check.Ref, next: *usize) Error!void {
-        const subject_type = self.slots.items[value];
-        for (items.elements, 0..) |entry, index| switch (entry) {
-            .literals, .discard => {},
-            .list => |nested| {
-                const item = try self.temp(self.facts.table.item(subject_type));
-                try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(nested.span) });
-                try self.bindListPatternFrom(item, nested, bindings, next);
+    fn patternBindingSpan(entry: ast.ListPattern.Element) ?Span {
+        return switch (entry) {
+            .binding => |name| name,
+            .result => |nested| nested.binding,
+            .typed => |typed| typed.binding,
+            .list => |nested| nested.span,
+            .record => |record| record.span,
+            .literals, .discard => null,
+        };
+    }
+
+    fn bindPatternElement(self: *Lowerer, value: u32, entry: ast.ListPattern.Element, bindings: []const check.Ref, next: *usize) Error!void {
+        switch (entry) {
+            .list => |nested| try self.bindListPatternFrom(value, nested, bindings, next),
+            .record => |record| {
+                for (record.fields) |field| {
+                    if (patternBindingSpan(field.element) == null) continue;
+                    try self.bindPatternElement(try self.readPatternField(value, field), field.element, bindings, next);
+                }
+                if (record.alias != null) {
+                    try self.write(bindings[next.*], value);
+                    next.* += 1;
+                }
+            },
+            .typed => |typed| {
+                if (typed.binding != null) {
+                    const narrowed = try self.temp(self.facts.list_type_patterns.get(typed.ty).?);
+                    // The tag was tested before entering this matched branch.
+                    try self.emit(.{ .op = .any_require, .a = narrowed, .b = value, .span = try self.spanPair(typed.span, typed.span) });
+                    try self.write(bindings[next.*], narrowed);
+                    next.* += 1;
+                }
             },
             .binding, .result => {
-                const name = switch (entry) {
-                    .binding => |binding| binding,
-                    .result => |nested| nested.binding orelse continue,
-                    else => unreachable,
-                };
                 const ref = bindings[next.*];
-                const item = try self.temp(self.facts.table.item(subject_type));
-                try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(name) });
                 const captured = if (entry == .result) blk: {
                     const ty = switch (ref) {
                         .local => |slot| self.slots.items[slot],
@@ -8785,14 +8849,29 @@ const Lowerer = struct {
                     } else {
                         const success = entry.result.constructor.side == .ok;
                         const location = entry.result.constructor.span;
-                        try self.emit(.{ .op = if (success) .result_value else .result_error_value, .a = payload, .b = item, .span = try self.spanPair(location, location) });
+                        try self.emit(.{ .op = if (success) .result_value else .result_error_value, .a = payload, .b = value, .span = try self.spanPair(location, location) });
                     }
                     break :blk payload;
-                } else item;
+                } else value;
                 try self.write(ref, captured);
                 next.* += 1;
             },
-        };
+            .literals, .discard => unreachable,
+        }
+    }
+
+    fn bindListPatternFrom(self: *Lowerer, original: u32, items: ast.ListPattern, bindings: []const check.Ref, next: *usize) Error!void {
+        // An alias retains the original subject type; dynamic Any must not be
+        // published as a List[Any] merely because its pattern was matched.
+        const value = if (self.slots.items[original] == .any and next.* < bindings.len) try self.checkedDynamicList(original, items.span) else original;
+        if (next.* == bindings.len) return;
+        const subject_type = self.slots.items[value];
+        for (items.elements, 0..) |entry, index| {
+            const name = patternBindingSpan(entry) orelse continue;
+            const item = try self.temp(self.facts.table.item(subject_type));
+            try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(name) });
+            try self.bindPatternElement(item, entry, bindings, next);
+        }
         if (items.tail != null) {
             const source = if (self.facts.table.desc(subject_type) == .nonempty) blk: {
                 const plain = try self.temp(self.shapeListType(self.facts.table.item(subject_type)));
@@ -8804,6 +8883,32 @@ const Lowerer = struct {
             try self.write(bindings[next.*], tail);
             next.* += 1;
         }
+        if (items.alias != null) {
+            try self.write(bindings[next.*], original);
+            next.* += 1;
+        }
+    }
+
+    /// Bind only the first completely matched alternative. All paths publish
+    /// the same typed slots, in the order that this alternative captured them.
+    fn bindListAlternatives(self: *Lowerer, subject: u32, alternatives: []const ast.StructuralPattern, plans: []const []const check.Ref, selected: u32) Error!void {
+        var done: std.ArrayList(u32) = .empty;
+        for (alternatives, plans, 0..) |alternative, plan, index| {
+            const next: ?u32 = if (index + 1 < alternatives.len) blk: {
+                const matches = try self.temp(.bool);
+                try self.emit(.{ .op = .eq, .a = matches, .b = selected, .c = try self.constInt(@intCast(index)) });
+                const at = self.here();
+                try self.emit(.{ .op = .branch, .a = matches, .b = at + 1 });
+                break :blk at;
+            } else null;
+            try self.bindListPattern(subject, alternative.list, plan);
+            if (next) |at| {
+                try done.append(self.arena, self.here());
+                try self.emit(.{ .op = .jump });
+                self.body.items[at].c = self.here();
+            }
+        }
+        for (done.items) |at| self.patchTarget(at, self.here());
     }
 
     fn recordPatternCondition(self: *Lowerer, value: u32, fields: []const ast.ErrorFieldLiteral, condition: u32) Error!void {
@@ -9120,6 +9225,8 @@ const Lowerer = struct {
             const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
             const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null or failure_facet) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
             const schema_match = if (self.facts.scalar_type_schema_tests.get(arm)) |result_type| try self.temp(result_type) else null;
+            const list_plans = self.facts.scalar_list_alternatives.get(arm);
+            const selected_alternative: ?u32 = if (list_plans) |plans| if (plans[0].len != 0) try self.temp(.int) else null else null;
             const branch: ?u32 = if (schema_match) |checked| test_schema: {
                 const subject_failure = switch (self.facts.table.desc(subject_type)) {
                     .failure, .error_family => true,
@@ -9147,9 +9254,10 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 break :test_type skip;
-            } else if (arm.structural_pattern != null and (dst == ir.none or index + 1 < match.arms.len)) structural: {
+            } else if (arm.structural_pattern != null and (selected_alternative != null or dst == ir.none or index + 1 < match.arms.len)) structural: {
                 const matches = try self.temp(.bool);
-                try self.structuralPatternCondition(subject, arm.structural_pattern.?, matches);
+                try self.structuralPatternCondition(subject, arm.structural_pattern.?, matches, selected_alternative);
+                if (dst != ir.none and index + 1 == match.arms.len) break :structural null;
                 const at = self.here();
                 try self.emit(.{ .op = .branch, .a = matches, .b = at + 2, .c = at + 1 });
                 const skip = self.here();
@@ -9269,33 +9377,16 @@ const Lowerer = struct {
                 }
                 break :test_patterns skip;
             } else null;
-            if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
-                const items = switch (arm.structural_pattern.?) {
-                    .list => |list_pattern| list_pattern,
+            if (list_plans) |plans| {
+                if (selected_alternative) |selected|
+                    try self.bindListAlternatives(subject, arm.structural_pattern.?.alternation.patterns, plans, selected);
+            } else if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
+                const pattern = switch (arm.structural_pattern.?) {
+                    .list => |items| items,
                     .alternation => |alternation| alternation.patterns[0].list,
                     .record => unreachable,
                 };
-                if (self.facts.scalar_list_alternatives.get(arm)) |orders| {
-                    // One of the patterns matched: the first that does gives the names.
-                    const patterns = arm.structural_pattern.?.alternation.patterns;
-                    const exits = try self.arena.alloc(u32, patterns.len - 1);
-                    for (patterns, orders, 0..) |pattern, order, i| {
-                        const next: ?u32 = if (i < exits.len) blk: {
-                            const hit = try self.temp(.bool);
-                            try self.structuralPatternCondition(subject, pattern, hit);
-                            const branch_at = self.here();
-                            try self.emit(.{ .op = .branch, .a = hit, .b = branch_at + 1 });
-                            break :blk branch_at;
-                        } else null;
-                        try self.bindListPattern(subject, pattern.list, order);
-                        if (next) |branch_at| {
-                            exits[i] = self.here();
-                            try self.emit(.{ .op = .jump });
-                            self.body.items[branch_at].c = self.here();
-                        }
-                    }
-                    for (exits) |exit| self.patchTarget(exit, self.here());
-                } else try self.bindListPattern(subject, items, bindings);
+                try self.bindListPattern(subject, pattern, bindings);
             }
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {

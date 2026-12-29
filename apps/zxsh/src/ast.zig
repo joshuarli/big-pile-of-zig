@@ -812,6 +812,7 @@ pub const ListPattern = struct {
     elements: []const Element,
     rest: bool,
     tail: ?struct { name: Span, pattern: Span },
+    alias: ?Span = null,
     span: Span,
 
     pub const Element = union(enum) {
@@ -819,8 +820,22 @@ pub const ListPattern = struct {
         literals: []const *Expr,
         binding: Span,
         result: struct { constructor: ResultConstructor, binding: ?Span },
+        typed: struct { span: Span, ty: *TypeExpr, binding: ?Span },
         discard,
         list: ListPattern,
+        record: RecordPattern,
+    };
+
+    pub const RecordPattern = struct {
+        span: Span,
+        alias: ?Span = null,
+        fields: []const Field,
+
+        pub const Field = struct {
+            name: []const u8,
+            span: Span,
+            element: Element,
+        };
     };
 };
 

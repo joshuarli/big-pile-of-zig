@@ -1017,6 +1017,9 @@ const Parser = struct {
         if (err == error.OutOfMemory) return error.OutOfMemory;
         for (self.diags.items.items[first..]) |item| {
             if (std.mem.eql(u8, item.code, "parse.pattern-alias-name") or
+                std.mem.eql(u8, item.code, "parse.list-pattern-rest") or
+                std.mem.eql(u8, item.code, "check.pattern-test-binding") or
+                std.mem.eql(u8, item.code, "check.pattern-test-alternation") or
                 (std.mem.eql(u8, item.code, "parse.expected-ident") and
                     std.mem.startsWith(u8, item.message, pattern_alias_name_expected))) return error.Reported;
         }
@@ -7850,7 +7853,11 @@ const Parser = struct {
         return self.fail("parse.pattern-test-alternation", "group alternatives in a pattern test", start.join(end), "write `(P | Q)`");
     }
 
-    fn parseListPattern(self: *Parser, context: union(enum) { test_only, conditional: Span, match_arm }) Error!ast.ListPattern {
+    const ListPatternContext = union(enum) { test_only, conditional: Span, match_arm };
+
+    fn parseListPattern(self: *Parser, context: ListPatternContext) Error!ast.ListPattern {
+        try self.enter(self.tok.span);
+        defer self.leave();
         const open = (try self.expect(.lbracket, "`[`")).span;
         var elements: std.ArrayList(ast.ListPattern.Element) = .empty;
         var rest = false;
@@ -7867,7 +7874,7 @@ const Parser = struct {
                 }
                 if (self.tok.tag == .ident) {
                     if (!self.isIdent("_")) {
-                        if (context == .test_only or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this list pattern binding");
+                        if (isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this list pattern binding");
                         tail = .{ .name = self.tok.span, .pattern = dots.join(self.tok.span) };
                     }
                     self.advance();
@@ -7878,36 +7885,15 @@ const Parser = struct {
                     self.skipNewlines();
                     if (self.tok.tag != .rbracket) {
                         const message = "list rest must occur once, at the end";
-                        return self.fail("parse.list-pattern-rest", message, self.tok.span, message);
+                        const bad: Span = if (self.tok.tag == .dotdot)
+                            .{ .start = self.tok.span.start, .end = self.tok.span.start + 1 }
+                        else self.tok.span;
+                        return self.fail("parse.list-pattern-rest", message, bad, message);
                     }
                 }
                 break;
             }
-            const element: ast.ListPattern.Element = if (self.tok.tag == .lbracket)
-                .{ .list = try self.parseListPattern(context) }
-            else if (self.isIdent("Ok") or self.isIdent("Err")) blk: {
-                const side: @FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else .err;
-                const start = self.tok.span;
-                self.advance();
-                if (self.tok.tag != .lparen) return self.unsupported(start, "this list pattern element");
-                self.advance();
-                const name = self.tok.span;
-                const discard = self.isIdent("_");
-                if (self.tok.tag != .ident or (!discard and (context == .test_only or isKeyword(self.text(name)) or self.capitalized(name)))) {
-                    return self.unsupported(name, "this list pattern binding");
-                }
-                self.advance();
-                const close_result = (try self.expect(.rparen, "`)`")).span;
-                break :blk .{ .result = .{ .constructor = .{ .side = side, .span = start.join(close_result) }, .binding = if (discard) null else name } };
-            } else if (self.tok.tag == .string or self.tok.tag == .int or self.isIdent("true") or self.isIdent("false"))
-                .{ .literals = try self.parseListPatternLiterals(context == .test_only) }
-            else if (self.tok.tag == .ident) blk: {
-                const name = self.tok.span;
-                const discard = self.isIdent("_");
-                if (!discard and (context == .test_only or isKeyword(self.text(name)) or std.ascii.isUpper(self.text(name)[0]))) return self.unsupported(name, "this list pattern binding");
-                self.advance();
-                break :blk if (discard) .discard else .{ .binding = name };
-            } else return self.unsupported(self.tok.span, "this list pattern element");
+            const element = try self.parseListPatternElement(context);
             try elements.append(self.arena, element);
             self.skipNewlines();
             if (self.tok.tag != .comma) break;
@@ -7916,18 +7902,149 @@ const Parser = struct {
         }
         self.skipNewlines();
         const close = (try self.expect(.rbracket, "`]`")).span;
-        return .{ .conditional = if (context == .conditional) context.conditional else null, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
+        var pattern: ast.ListPattern = .{ .conditional = if (context == .conditional) context.conditional else null, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
+        if (context != .match_arm) pattern.alias = try self.parseListNodeAlias(&pattern.span, context);
+        return pattern;
     }
 
-    /// `"a" | "b"` as one element. A pattern test takes no alternatives here.
-    fn parseListPatternLiterals(self: *Parser, one: bool) Error![]const *ast.Expr {
-        var literals: std.ArrayList(*ast.Expr) = .empty;
-        try literals.append(self.arena, try self.parsePrimary());
-        while (!one and self.tok.tag == .pipe) {
+    fn parseListNodeAlias(self: *Parser, at: *Span, context: ListPatternContext) Error!?Span {
+        if (!self.isIdent("as")) return null;
+        self.advance();
+        const alias = try self.parsePatternAlias();
+        at.* = at.join(alias.span);
+        if (context == .test_only) {
+            const message = "pattern tests cannot contain aliases";
+            return self.fail("check.pattern-test-binding", message, at.*, message);
+        }
+        return alias.span;
+    }
+
+    fn parseListPatternElement(self: *Parser, context: ListPatternContext) Error!ast.ListPattern.Element {
+        if (self.tok.tag == .lbracket) {
+            var pattern = try self.parseListPattern(context);
+            if (context == .match_arm) pattern.alias = try self.parseListNodeAlias(&pattern.span, context);
+            return .{ .list = pattern };
+        }
+        if (self.tok.tag == .lbrace) return .{ .record = try self.parseListRecordPattern(context) };
+        if (self.tok.tag == .lparen) {
             self.advance();
             self.skipNewlines();
-            if (self.tok.tag != .string and self.tok.tag != .int and !self.isIdent("true") and !self.isIdent("false")) return self.unsupported(self.tok.span, "this list pattern element");
-            try literals.append(self.arena, try self.parsePrimary());
+            if (!self.startsListPatternLiteral()) return self.unsupported(self.tok.span, "this grouped list pattern element");
+            const literals = try self.parseListPatternLiterals(false);
+            self.skipNewlines();
+            _ = try self.expect(.rparen, "`)`");
+            return .{ .literals = literals };
+        }
+        if (self.isIdent("Ok") or self.isIdent("Err")) {
+            const side: @FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else .err;
+            const start = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .lparen) return self.unsupported(start, "this list pattern element");
+            self.advance();
+            const name = self.tok.span;
+            const discard = self.isIdent("_");
+            if (self.tok.tag != .ident or (!discard and (isKeyword(self.text(name)) or self.capitalized(name)))) {
+                return self.unsupported(name, "this list pattern binding");
+            }
+            self.advance();
+            const close_result = (try self.expect(.rparen, "`)`")).span;
+            return .{ .result = .{ .constructor = .{ .side = side, .span = start.join(close_result) }, .binding = if (discard) null else name } };
+        }
+        if (self.startsListPatternLiteral()) return .{ .literals = try self.parseListPatternLiterals(context == .test_only) };
+        if (self.tok.tag == .ident) {
+            const name = self.tok.span;
+            const discard = self.isIdent("_");
+            if (!discard and (isKeyword(self.text(name)) or self.capitalized(name))) return self.unsupported(name, "this list pattern binding");
+            self.advance();
+            if (self.isIdent("is")) {
+                self.advance();
+                const ty = try self.parseType();
+                return .{ .typed = .{ .span = name.join(ty.span), .ty = ty, .binding = if (discard) null else name } };
+            }
+            return if (discard) .discard else .{ .binding = name };
+        }
+        return self.unsupported(self.tok.span, "this list pattern element");
+    }
+
+    fn parseListRecordPattern(self: *Parser, context: ListPatternContext) Error!ast.ListPattern.RecordPattern {
+        try self.enter(self.tok.span);
+        defer self.leave();
+        const open = (try self.expect(.lbrace, "`{`")).span;
+        var fields: std.ArrayList(ast.ListPattern.RecordPattern.Field) = .empty;
+        self.skipNewlines();
+        while (self.tok.tag != .rbrace) {
+            if (self.tok.tag == .dotdot) {
+                self.advance();
+                self.skipNewlines();
+                if (self.tok.tag == .comma) self.advance();
+                self.skipNewlines();
+                break;
+            }
+            const name_span = (try self.expect(.ident, "field name")).span;
+            const name = self.text(name_span);
+            var element: ast.ListPattern.Element = .{ .binding = name_span };
+            var end = name_span;
+            if (self.tok.tag == .colon) {
+                self.advance();
+                self.skipNewlines();
+                const value_span = self.tok.span;
+                element = try self.parseListPatternElement(context);
+                end = switch (element) {
+                    .binding => |span| span,
+                    .result => |result| result.constructor.span,
+                    .typed => |typed| typed.span,
+                    .list => |list| list.span,
+                    .record => |record| record.span,
+                    .literals => |literals| literals[literals.len - 1].span,
+                    .discard => value_span,
+                };
+            } else if (isKeyword(name)) {
+                try self.keywordLabelBinding(name_span);
+                return error.Reported;
+            }
+            try fields.append(self.arena, .{ .name = name, .span = name_span.join(end), .element = element });
+            self.skipNewlines();
+            if (self.tok.tag != .comma) break;
+            self.advance();
+            self.skipNewlines();
+        }
+        const close = (try self.expect(.rbrace, "`}`")).span;
+        var pattern: ast.ListPattern.RecordPattern = .{ .span = open.join(close), .fields = try fields.toOwnedSlice(self.arena) };
+        pattern.alias = try self.parseListNodeAlias(&pattern.span, context);
+        return pattern;
+    }
+
+    fn startsListPatternLiteral(self: *Parser) bool {
+        return switch (self.tok.tag) {
+            .int, .number_other, .minus, .string => true,
+            .string_other => std.mem.startsWith(u8, self.text(self.tok.span), "b\""),
+            .ident => self.isIdent("true") or self.isIdent("false") or self.isIdent("null"),
+            else => false,
+        };
+    }
+
+    fn parseListPatternLiteral(self: *Parser) Error!*ast.Expr {
+        if (self.tok.tag != .minus) return self.parsePrimary();
+        const sign = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this list pattern element");
+        const literal = try self.parsePrimary();
+        return self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
+    }
+
+    /// `"a" | "b"` as one element; pattern tests require grouping.
+    fn parseListPatternLiterals(self: *Parser, one: bool) Error![]const *ast.Expr {
+        var literals: std.ArrayList(*ast.Expr) = .empty;
+        try literals.append(self.arena, try self.parseListPatternLiteral());
+        while (self.tok.tag == .pipe) {
+            self.advance();
+            self.skipNewlines();
+            if (!self.startsListPatternLiteral()) return self.unsupported(self.tok.span, "this list pattern element");
+            try literals.append(self.arena, try self.parseListPatternLiteral());
+        }
+        if (one and literals.items.len > 1) {
+            const message = "group alternatives in a pattern test";
+            return self.fail("check.pattern-test-alternation", message, literals.items[0].span.join(literals.items[literals.items.len - 1].span), message);
         }
         return literals.toOwnedSlice(self.arena);
     }

@@ -49,7 +49,7 @@ fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
 }
 
 fn supportedListPattern(list: ast.ListPattern) bool {
-    if (list.tail != null) return false;
+    if (list.tail != null or list.alias != null) return false;
     for (list.elements) |element| switch (element) {
         .literals => |literals| if (!supportedItems(literals)) return false,
         .discard => {},
@@ -60,7 +60,7 @@ fn supportedListPattern(list: ast.ListPattern) bool {
 }
 
 fn matchListPattern(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindings, left: ast.ListPattern, right: ast.ListPattern) std.mem.Allocator.Error!bool {
-    if (left.rest != right.rest or left.elements.len != right.elements.len) return false;
+    if (left.alias != null or right.alias != null or left.rest != right.rest or left.elements.len != right.elements.len) return false;
     for (left.elements, right.elements) |a, b| {
         if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
         switch (a) {
@@ -517,4 +517,16 @@ test "replacement recursively expands record values but preserves selector surfa
     try std.testing.expectEqualStrings("{[20]: \"x\"}", (try renderTemplate(arena, &record, "{[K]: V}", &map, "20 \"x\"")).?);
     var index: ast.Expr = .{ .id = 5, .span = .{ .start = 0, .end = 4 }, .kind = .{ .index = .{ .target = &key, .index = &value } } };
     try std.testing.expectEqualStrings("K[V]", (try renderTemplate(arena, &index, "K[V]", &map, "20 \"x\"")).?);
+}
+
+// Aliases are bindings, not merely written punctuation; this deliberately
+// limited written-syntax matcher must not treat them as alias-free patterns.
+test "list pattern aliases are not silently matched as plain syntax" {
+    const plain: ast.ListPattern = .{ .conditional = null, .elements = &.{.discard}, .rest = false, .tail = null, .span = .{ .start = 0, .end = 3 } };
+    var aliased = plain;
+    aliased.alias = .{ .start = 7, .end = 8 };
+    try std.testing.expect(supportedListPattern(plain));
+    try std.testing.expect(!supportedListPattern(aliased));
+    try std.testing.expect(!try matchListPattern(std.testing.allocator, "[_] as x", null, plain, aliased));
+    try std.testing.expect(!try matchListPattern(std.testing.allocator, "[_] as x", null, aliased, plain));
 }
