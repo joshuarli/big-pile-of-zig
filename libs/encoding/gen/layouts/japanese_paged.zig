@@ -37,7 +37,7 @@ fn build(gpa: std.mem.Allocator, entries: []const index.Entry, shift: u5) !Pages
     }
     const cells = try gpa.alloc(u21, kept * size);
     @memset(cells, 0);
-    for (entries) |e| cells[page_of[e.pointer >> shift] << shift | (e.pointer & (size - 1))] = e.cp;
+    for (entries) |e| cells[(page_of[e.pointer >> shift] << shift) | (e.pointer & (size - 1))] = e.cp;
     return .{ .shift = shift, .page_of = page_of, .cells = cells };
 }
 
