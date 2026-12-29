@@ -35,17 +35,20 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           ref: ${{ env.REVISION }}
           path: bpoz
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           repository: laputa-systems/stuff
           persist-credentials: false
           ref: ${{ env.STUFF_REVISION }}
           path: stuff
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           repository: joshuarli/usr
           persist-credentials: false
@@ -56,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/package"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18159448214/zip" > "$RUNNER_TEMP/package.zip"
+          timeout 180s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18159448214/zip" > "$RUNNER_TEMP/package.zip"
           test "$(wc -c < "$RUNNER_TEMP/package.zip")" = 58842529
           printf '%s  %s\n' 4b8e14327b61296702c50b5691d9974e5401e12881ad8cd0a50c0abfc0539957 "$RUNNER_TEMP/package.zip" | sha256sum -c -
           unzip -tq "$RUNNER_TEMP/package.zip"
@@ -123,7 +126,7 @@ jobs:
             local lock=$1 tool=$2 info repo tag asset size sha member
             info=$(jq -er --arg key "$tool" '.tools[$key] | [.repository,.tag,(.assets["x86_64-unknown-linux-musl"]|.name,.size,.sha256)] | @tsv' "$lock")
             IFS=$'\t' read -r repo tag asset size sha <<<"$info"
-            curl -fsSL "https://github.com/$repo/releases/download/$tag/$asset" > "$RUNNER_TEMP/$asset"
+            curl --connect-timeout 20 --max-time 180 -fsSL "https://github.com/$repo/releases/download/$tag/$asset" > "$RUNNER_TEMP/$asset"
             test "$(wc -c < "$RUNNER_TEMP/$asset")" = "$size"
             printf '%s  %s\n' "$sha" "$RUNNER_TEMP/$asset" | sha256sum -c -
             member=$(tar -tf "$RUNNER_TEMP/$asset" | grep -E "^(.*/)?$tool(-x86_64-unknown-linux-musl)?$")
@@ -137,13 +140,13 @@ jobs:
           get_locked stuff/.github/tools.lock.json ast-grep
           test "$("$tools/ast-grep" --version)" = 'ast-grep 0.51.3'
           wheel="$RUNNER_TEMP/ruff.whl"
-          curl -fsSL https://files.pythonhosted.org/packages/8b/b8/0796468423413ea4df1a6e2442ae26cf49b8f7dda0eecf246e0d5d0dde54/ruff-0.17.4-py3-none-musllinux_1_2_x86_64.whl > "$wheel"
+          curl --connect-timeout 20 --max-time 180 -fsSL https://files.pythonhosted.org/packages/8b/b8/0796468423413ea4df1a6e2442ae26cf49b8f7dda0eecf246e0d5d0dde54/ruff-0.17.4-py3-none-musllinux_1_2_x86_64.whl > "$wheel"
           printf '%s  %s\n' 6007e7f3a0e55b0fbdb947af69cf24c21b4928df6be8ef3e767c69b5ccccf496 "$wheel" | sha256sum -c -
           unzip -p "$wheel" '*/scripts/ruff' > "$tools/ruff"
           chmod 755 "$tools/ruff"
           ln -s "$GITHUB_WORKSPACE/usr/dotfiles/base/.local/bin/workflow-lint" "$tools/workflow-lint"
           (cd "$tools"; sha256sum jaq ast-grep ruff workflow-lint) > "$report/repomod-tools.sha256"
-          docker pull --platform linux/amd64 "$FIXTURE_IMAGE"
+          timeout 300s docker pull --platform linux/amd64 "$FIXTURE_IMAGE"
           docker run -d --init --platform linux/amd64 --name "$FIXTURE" \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$GITHUB_WORKSPACE/fixture-home:/home/compat" \
             -v "$GITHUB_WORKSPACE/trial:$GITHUB_WORKSPACE/trial:ro" \
