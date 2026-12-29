@@ -125,7 +125,7 @@ pub fn emitEncode(w: *Writer, gpa: Allocator, src: MultiByte, entries: []const i
         try base.append(gpa, @intCast(pointers.items.len));
         var run_first: ?u32 = null;
         for (pairs[blk.start..][0..blk.len]) |p| {
-            if (blk.run >> @intCast(p.cp % 64) & 1 != 0) {
+            if (((blk.run >> @intCast(p.cp % 64)) & 1) != 0) {
                 if (run_first == null) run_first = p.pointer;
                 continue;
             }
