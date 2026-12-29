@@ -92,3 +92,7 @@ Separate later product qualification must run the unchanged upstream
 module-load-prepared-cache.xsh cases and both launch/scope witnesses on
 the exact admitted real native product. No new TMPDIR environment,
 full graph, fake checked-import/W9 trace, benchmark, or promotion.
+
+## Actual isolated unit result
+
+Run 52580702456 job 162696606133 compiled the exact native unit source and passed 9/9 actual tests without any shipping product. The raw hosted job remains failed because its final predicate erroneously demanded a seven-test aggregate, omitting the two anonymous import tests. The independently authenticated [raw ZIP and selection receipt](bpoz-module-prepared-cache-native-units.json) identifies all seven unique named source controls, exact compiler filter argv, two reachable anonymous tests, prior pinned filter calibration and 27 rejecting admission controls. No rerun was necessary. Source-only unit qualification is complete; unchanged real-product module-load cases and launch/scoped witnesses still require exact product replay. W9 remains independent.

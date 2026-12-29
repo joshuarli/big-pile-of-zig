@@ -1,0 +1,280 @@
+{
+  "schema": 1,
+  "candidate_source": "d507673f3c3f4ca64fccfc50a9539283544c62c4",
+  "unit_source": "06c7664f25b459b8318d7af6e267953f24d6e9ac",
+  "unit_source_tree": "6d7c4a829081ed22e3b94b5de7e2592f1e5f0d28",
+  "workflow_commit": "5f422696c56a0148830e8654f29e1433b38bcf19",
+  "workflow_blob": "047a311d9331aa5ec32ddd54fa4c5ec3ce3676f0",
+  "run_id": 52580702456,
+  "job_id": 162696606133,
+  "raw_job_conclusion": "failure",
+  "raw_unit_status": 0,
+  "artifact_id": 18171055754,
+  "artifact_sha256": "e465895d2d0e98e5ac815bddb719c2fc4d6c979ba07e1a80da6448683a518680",
+  "artifact_zip_bytes": 5317,
+  "artifact_zip_base64": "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",
+  "artifact_members_sha256": {
+    "command": "fbbcfb3dda957a6df7d876103d1cdd37887f09225c1b957f9167980d657c6603",
+    "filters": "bd7228157b1f5c0c3b59f167ebbbb01ae56389bbf4a3e8009a616f0433212ae5",
+    "host": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a",
+    "source-identities": "09aa69782e586d7eef73c4bddb54bb4b7fbf4f177c7f797308a3481bc1dda002",
+    "toolchain-archive": "538c6d14f8a483767602ee87bccad16f65444466678e02508000119410e6befd",
+    "toolchain-binary": "b4a876d88953150e115dcbeb49038b270b5cdd1be14b080f17f42a76c9f95276",
+    "unit.log": "440677a91c6181ab516750295281b2e7aa5ceef68a597c28b306cc812e667d87",
+    "unit.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "xsh-pin": "e0a1ae3126086fce2ca1c73f66d963baf5d68a2908c65f55891c98a180d041ef",
+    "zig-version": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+  },
+  "exact_cand_source_blobs": {
+    "eval.zig": "9c43505a46f4c89a8b20f803ec194dd9145f1f74",
+    "prepared_cache.zig": "965f099341397dc8121586befde34646fdff77a6",
+    "zxsh.zig": "75977ef32e67990432c3a112b3841b7a0b1de175"
+  },
+  "exact_cand_source_sha256": {
+    "eval.zig": "fb01f40036ced4329acd7678160593a82c8dc3a90f4c5d70591dc338ce0519f6",
+    "prepared_cache.zig": "6537905d3f1287999f52e0bccdb823fc8413ea88bb311c30b32b5354dbfd7fdc",
+    "zxsh.zig": "fd97c42865b0e33351eb4430a4817a6c082d7a1772ba8040e2a6d182db849e28"
+  },
+  "build_blob": "a79105024a1b949502306c9a557a73a777aa2277",
+  "native_actual": {
+    "host": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux",
+    "zig": "0.17.1",
+    "compiler_archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+    "compiler_binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "steps": "16/16",
+    "passed": 9,
+    "failed": 0,
+    "skipped": 0,
+    "compiler_filters": [
+      "prepared module cache admission stays with the ordinary root host",
+      "prepared module cache real compiler bypass and fail-closed image identity",
+      "prepared_cache is opt-in by default",
+      "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+      "prepared_cache follows redirected module, directory and config links",
+      "prepared_cache takes source text from the inputs it checks",
+      "prepared_cache stores nothing when the loader and the key name different entries"
+    ],
+    "actual_graph": "one filtered native test binary; no shipping product"
+  },
+  "selection_inference": {
+    "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "base_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+    "base_src_paths": 162,
+    "source_diff": "GitHub exact compare base to unit source shows exactly three changed apps/zxsh/src files; one build file. Reconstructed full base source inventory with exact authenticated replacement blobs.",
+    "named": [
+      {
+        "name": "prepared module cache admission stays with the ordinary root host",
+        "path": "apps/zxsh/src/eval.zig",
+        "line": 2070,
+        "declaration": "test \"prepared module cache admission stays with the ordinary root host\" {"
+      },
+      {
+        "name": "prepared module cache real compiler bypass and fail-closed image identity",
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "line": 1375,
+        "declaration": "test \"prepared module cache real compiler bypass and fail-closed image identity\" {"
+      },
+      {
+        "name": "prepared_cache is opt-in by default",
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "line": 1342,
+        "declaration": "test \"prepared_cache is opt-in by default\" {"
+      },
+      {
+        "name": "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "line": 1533,
+        "declaration": "test \"prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency\" {"
+      },
+      {
+        "name": "prepared_cache follows redirected module, directory and config links",
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "line": 1691,
+        "declaration": "test \"prepared_cache follows redirected module, directory and config links\" {"
+      },
+      {
+        "name": "prepared_cache takes source text from the inputs it checks",
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "line": 1969,
+        "declaration": "test \"prepared_cache takes source text from the inputs it checks\" {"
+      },
+      {
+        "name": "prepared_cache stores nothing when the loader and the key name different entries",
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "line": 2086,
+        "declaration": "test \"prepared_cache stores nothing when the loader and the key name different entries\" {"
+      }
+    ],
+    "anonymous": [
+      {
+        "path": "apps/zxsh/src/tests.zig",
+        "line": 2321,
+        "declaration": "test {"
+      },
+      {
+        "path": "apps/zxsh/src/zxsh.zig",
+        "line": 19,
+        "declaration": "test {"
+      }
+    ],
+    "root_import": "root tests.zig imports zxsh and eval; zxsh unfiltered import test includes prepared_cache; NoMatchingZxshTests guard requires a named test",
+    "calibration_receipt": "bb13d6f151f251ccffd0bb57065491a5006c577e:docs/evidence/bpoz301-list-get-result-body-native-unit.json",
+    "calibration_pinned_results": {
+      "both": 4,
+      "one": 3,
+      "none": "1 pass 1 fail (no matching named test)"
+    },
+    "raw_names_individually_logged": false
+  },
+  "admission": {
+    "decision": "source-bound seven named units plus two anonymous import tests admitted; raw workflow remains red",
+    "positives": 1,
+    "negative_controls": [
+      {
+        "case": "changed-source",
+        "rejected": true,
+        "reason": "exact candidate/source/tree/blobs"
+      },
+      {
+        "case": "changed-tree",
+        "rejected": true,
+        "reason": "exact candidate/source/tree/blobs"
+      },
+      {
+        "case": "changed-source-blob",
+        "rejected": true,
+        "reason": "exact candidate/source/tree/blobs"
+      },
+      {
+        "case": "changed-compiler-version",
+        "rejected": true,
+        "reason": "exact compiler and reference pin"
+      },
+      {
+        "case": "changed-reference-pin",
+        "rejected": true,
+        "reason": "exact compiler and reference pin"
+      },
+      {
+        "case": "changed-compiler-archive",
+        "rejected": true,
+        "reason": "exact toolchain archive"
+      },
+      {
+        "case": "changed-compiler-binary",
+        "rejected": true,
+        "reason": "exact compiler payload"
+      },
+      {
+        "case": "missing-required-name",
+        "rejected": true,
+        "reason": "required names unique and exact"
+      },
+      {
+        "case": "duplicate-required-name",
+        "rejected": true,
+        "reason": "required names unique and exact"
+      },
+      {
+        "case": "missing-actual-filter",
+        "rejected": true,
+        "reason": "exact actual compiler filters"
+      },
+      {
+        "case": "duplicate-actual-filter",
+        "rejected": true,
+        "reason": "exact actual compiler filters"
+      },
+      {
+        "case": "unexpected-actual-filter",
+        "rejected": true,
+        "reason": "exact actual compiler filters"
+      },
+      {
+        "case": "missing-named-source-declaration",
+        "rejected": true,
+        "reason": "exact source named declaration inventory"
+      },
+      {
+        "case": "duplicate-named-source-declaration",
+        "rejected": true,
+        "reason": "exact source named declaration inventory"
+      },
+      {
+        "case": "missing-anonymous-source-declaration",
+        "rejected": true,
+        "reason": "exact source anonymous inventory"
+      },
+      {
+        "case": "extra-anonymous-source-declaration",
+        "rejected": true,
+        "reason": "exact source anonymous inventory"
+      },
+      {
+        "case": "unproven-import",
+        "rejected": true,
+        "reason": "actual import reachability and pinned filter behavior"
+      },
+      {
+        "case": "unproven-compiler-behavior",
+        "rejected": true,
+        "reason": "actual import reachability and pinned filter behavior"
+      },
+      {
+        "case": "changed-root",
+        "rejected": true,
+        "reason": "exact native root/target/profile"
+      },
+      {
+        "case": "shipping-path-substitute",
+        "rejected": true,
+        "reason": "no product-path substitute"
+      },
+      {
+        "case": "missing-actual-native-execution",
+        "rejected": true,
+        "reason": "one actual native test execution"
+      },
+      {
+        "case": "failed-actual-native-build",
+        "rejected": true,
+        "reason": "actual compile/run exit zero"
+      },
+      {
+        "case": "failed-test-count",
+        "rejected": true,
+        "reason": "all-success aggregate, exact denominator"
+      },
+      {
+        "case": "skipped-test",
+        "rejected": true,
+        "reason": "actual nine pass, no skip/fail"
+      },
+      {
+        "case": "unexpected-extra-test",
+        "rejected": true,
+        "reason": "all-success aggregate, exact denominator"
+      },
+      {
+        "case": "shipping-prerequisite",
+        "rejected": true,
+        "reason": "no shipping graph"
+      },
+      {
+        "case": "retroactive-workflow-green",
+        "rejected": true,
+        "reason": "preserve raw workflow conclusion"
+      }
+    ],
+    "negatives_rejected": 27,
+    "workflow_red_reason": "original predicate required exactly 7/7, omitting two unnamed root/import tests; actual compile, link, run and nine tests succeeded",
+    "no_rerun": true,
+    "gate_changed": false,
+    "product_qualification_pending": true
+  },
+  "limitations": [
+    "Named selection is inferred from exact source inventory, actual compiler argv, aggregate count, two reachable anonymous declarations, and independently established pinned filter semantics, not individual raw names.",
+    "Raw hosted outcome remains failure. No shipping artifact, unchanged native module-load script replay, checked-import W9 instrumentation, full graph, benchmark or promotion."
+  ]
+}
