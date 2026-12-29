@@ -791,6 +791,9 @@ pub fn runScript(initial: Options) !u8 {
                 .preparation_observation = options.preparation_observation,
                 .source = p.source,
                 .compile_module = prepareModule,
+                // Preserve preparation-profile scope and injected fixture
+                // behavior. A normal script opts in through its original env.
+                .cache_module_images = !prep_profile.current.active and options.linux_fake == null and options.unix_fake == null,
                 .linux_fake = options.linux_fake,
                 .unix_fake = options.unix_fake,
             }, p.ir);

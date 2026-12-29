@@ -13,6 +13,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const worker_retirement = @import("worker_retirement.zig");
+const prepared_cache = @import("prepared_cache.zig");
 const datetime = @import("datetime");
 const json_codec = @import("json");
 const posix_regex = @import("posix-regex");
@@ -309,6 +310,9 @@ pub const Host = struct {
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
+    /// Only the ordinary script host admits persistence of verified module
+    /// programs. Injected compilers and native test preparation do not.
+    cache_module_images: bool = false,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
     trace: ?*RuntimeTrace = null,
@@ -2060,6 +2064,69 @@ test "worker temporary paths and result transfer clean up on allocation failure"
         }
     }.run;
     try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
+}
+
+
+test "prepared module cache admission stays with the ordinary root host" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    var machine: Machine = .{
+        .arena = memory, .heap = memory, .p = undefined,
+        .host = .{
+            .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+            .source = try Source.init(memory, "module-cache.xsh", ""), .args = &.{}, .executable = "zxsh",
+        },
+    };
+    const path = "/fixture/module.xsh";
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.host.cache_module_images = true;
+    try testing.expect(machine.canCacheModuleImage(path, path));
+    try testing.expect(!machine.canCacheModuleImage("/fixture/link/../module.xsh", path));
+    machine.parallel_depth = 1;
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.parallel_depth = 0;
+    machine.beside_stage = true;
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.beside_stage = false;
+    inline for (.{ "script", "inline_caller", "module_parent", "module_root", "hook_for" }) |field| {
+        @field(machine, field) = &machine;
+        try testing.expect(!machine.canCacheModuleImage(path, path));
+        @field(machine, field) = null;
+    }
+    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0, .outer = null, .signal_answered = true };
+    var worker: ParallelWorker = .{ .stage = &stage, .machine = machine, .arena = .init(memory), .environment = .{ .base = &env } };
+    defer worker.arena.deinit();
+    machine.parallel_worker = &worker;
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.parallel_worker = null;
+    machine.host.scripts = .{ .xsh_bin = "zxsh", .temp_root = ".", .deadline = .none };
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.host.scripts = null;
+    const code = [_]ir.Inst{.{ .op = .const_int }};
+    var bits = [_]u8{0};
+    machine.host.test_coverage = .{ .code = &code, .bits = &bits };
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.host.test_coverage = null;
+    machine.inherited_deadline = Machine.timeoutDeadline(testing.io, 0);
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.inherited_deadline = null;
+    try machine.unwinds.append(memory, .{ .owner = 0, .base = 0, .mode = .{ .exit = 3 }, .active = true });
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.unwinds.clearRetainingCapacity();
+    machine.hook_frame = 1;
+    try testing.expect(!machine.canCacheModuleImage(path, path));
+    machine.hook_frame = null;
+    {
+        defer shutdown.clear();
+        shutdown.record(@intFromEnum(std.posix.SIG.TERM));
+        try testing.expect(!machine.canCacheModuleImage(path, path));
+    }
+    try testing.expect(machine.canCacheModuleImage(path, path));
 }
 
 test "command and status retain their runtime identities" {
@@ -21828,6 +21895,17 @@ const Machine = struct {
         return .{ .failure = .{ .kind = .module_cycle, .detail = .fromText("cyclic module import") } };
     }
 
+    fn canCacheModuleImage(self: *const Machine, host_path: []const u8, absolute: []const u8) bool {
+        if (comptime builtin.os.tag != .linux) return false;
+        return self.host.cache_module_images and self.host.scripts == null and self.host.trace == null and
+            self.host.test_coverage == null and self.host.preparation_observation == null and
+            self.parallel_worker == null and self.parallel_depth == 0 and self.script == null and
+            self.inline_caller == null and !self.beside_stage and self.module_parent == null and
+            self.module_root == null and self.module_image == null and self.hook_frame == null and
+            self.hook_for == null and self.unwinds.items.len == 0 and self.deadlines.items.len == 0 and
+            self.inherited_deadline == null and !shutdown.requested() and std.mem.eql(u8, host_path, absolute);
+    }
+
     fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!ModuleLoad {
         try self.checkTestDeadline();
         const compiler = self.host.compile_module orelse return .{ .failure = .{ .kind = .module_load, .detail = .fromText("module compilation is unavailable") } };
@@ -21879,7 +21957,11 @@ const Machine = struct {
         while (active) |node| : (active = node.module_parent) {
             if (node.initializing and std.mem.eql(u8, node.module_image.?.path, absolute)) return moduleCycle();
         }
-        const prepared = compiler(arena, loaded, self.scriptArguments()) catch |err| switch (err) {
+        const compilation = if (self.canCacheModuleImage(host_path, absolute))
+            prepared_cache.prepareModuleCached(arena, self.host.io, self.host.env, self.cwd, self.activeEnv().get("XSH_MODULE_PATH"), loaded, self.scriptArguments(), fingerprint, compiler)
+        else
+            compiler(arena, loaded, self.scriptArguments());
+        const prepared = compilation catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.VerificationFailed => return self.fail(.{ .rendered = "error: dynamically loaded module failed verification\n" }),
             error.SourceTooLarge => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
