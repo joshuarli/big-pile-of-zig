@@ -4875,7 +4875,10 @@ const Parser = struct {
                 break;
             }
             // The same `?` ends a word in `parseWord`, which would else give an empty one here again and again.
-            if (self.run_stream_form and c == '?' and endsRunExpression(text_all, pos + 1)) {
+            if (self.run_stream_form and propagates(text_all, pos) and endsRunExpression(text_all, pos + 1)) {
+                // In a bare block head a separated marker is not part of the
+                // command. Leave it for the block parser, as XSH does.
+                if (self.field_before_block and self.parenthesized_expr_depth == 0 and pos != end.end) break;
                 pos += 1;
                 break;
             }
@@ -7203,6 +7206,7 @@ const Parser = struct {
                 },
                 .question => {
                     if (postfix == .before_try) return e;
+                    if (e.kind == .run_stream and self.field_before_block and self.parenthesized_expr_depth == 0 and self.tok.span.start != e.span.end) return e;
                     if (postfix == .command_argument) {
                         var probe = self.lex;
                         const next = probe.next();

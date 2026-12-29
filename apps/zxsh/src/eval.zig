@@ -1939,13 +1939,20 @@ const StatusRecord = struct {
     child: u64,
     segments: ?*ListObj,
     usage: ?process.Usage,
+    // The public segment record displays a lossy UTF-8 target and omits errno.
+    // Keep only what its projection loses for equality of failed launches.
+    exec_target: ?[]const u8 = null,
+    exec_errno: ?std.posix.E = null,
 
     var children: std.atomic.Value(u64) = .init(0);
 
     fn eql(a: ?*const StatusRecord, b: ?*const StatusRecord) bool {
         const left = a orelse return b == null;
         const right = b orelse return false;
-        if (left.child != right.child) return false;
+        if (left.child != right.child or left.exec_errno != right.exec_errno) return false;
+        if (left.exec_target) |target| {
+            if (!std.mem.eql(u8, target, right.exec_target orelse return false)) return false;
+        } else if (right.exec_target != null) return false;
         const segments = left.segments orelse return right.segments == null;
         return valuesEqual(.{ .list = segments }, .{ .list = right.segments orelse return false });
     }
@@ -1958,7 +1965,6 @@ const SegmentHistory = union(enum) {
     daemon,
     waited,
     failure,
-    launch,
 
     fn record(self: SegmentHistory) ?*StatusRecord {
         return switch (self) {
@@ -1967,6 +1973,35 @@ const SegmentHistory = union(enum) {
         };
     }
 };
+
+test "failed launch status retains raw identity across allocation failure and transfer" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var machine: Machine = .{ .arena = heap, .heap = heap, .host = undefined, .p = undefined };
+            const failure: Machine.ExecFailure = .{ .kind = .@"exec-format", .message = "executable format error" };
+            const left = try machine.singleStatus("./bad-\xff", .exec, failure, null);
+            defer machine.release(left);
+            const right = try machine.singleStatus("./bad-\xfe", .exec, failure, null);
+            defer machine.release(right);
+            const same = try machine.singleStatus("./bad-\xff", .exec, failure, null);
+            defer machine.release(same);
+            try std.testing.expect(valuesEqual(left, same));
+            try std.testing.expect(!valuesEqual(left, right));
+            const copy = try machine.transferSlot(left, 0);
+            defer machine.release(copy);
+            try std.testing.expect(valuesEqual(left, copy));
+            try std.testing.expect(!valuesEqual(right, copy));
+
+            // The visible segment record omits errno; it still belongs to Status.
+            const first = try machine.singleStatus("./bad", .exec, .{ .kind = .spawn, .message = "reason", .errno = .LOOP }, null);
+            defer machine.release(first);
+            const second = try machine.singleStatus("./bad", .exec, .{ .kind = .spawn, .message = "reason", .errno = .NAMETOOLONG }, null);
+            defer machine.release(second);
+            try std.testing.expect(!valuesEqual(first, second));
+        }
+    };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check.run, .{});
+}
 
 test "error annotations release on allocation failure and transfer" {
     const check = struct {
@@ -4505,6 +4540,7 @@ const Machine = struct {
                 record.refs -= 1;
                 if (record.refs == 0) {
                     if (record.segments) |list| self.release(.{ .list = list });
+                    if (record.exec_target) |target| self.heap.free(target);
                     self.heap.destroy(record);
                 }
             },
@@ -4647,6 +4683,20 @@ const Machine = struct {
         const failed = try self.failureValue(message, "status-kind", span);
         failed.result_fail.test_kind = .@"status-kind";
         return failed;
+    }
+
+    fn statusMethodFailure(self: *Machine, status: @FieldType(Slot, "process_status"), otherwise: []const u8, span: ?u32) Error!Slot {
+        if (status.term != .exec) return self.statusKindFailure(otherwise, span);
+        if (status.segments.record()) |record| if (record.segments) |list| {
+            for (list.items.items) |item| {
+                const kind = netField(item.record, "kind") orelse continue;
+                if (kind != .str or !std.mem.eql(u8, kind.str.bytes, "exec")) continue;
+                const reason = netField(item.record, "error_message") orelse break;
+                if (reason == .str) return self.statusKindFailure(try std.fmt.allocPrint(self.arena, "the program did not start: {s}", .{reason.str.bytes}), span);
+                break;
+            }
+        };
+        return self.statusKindFailure("the program did not start", span);
     }
 
     fn failureValue(self: *Machine, message: []const u8, kind: ?[]const u8, payload_span: ?u32) Error!Slot {
@@ -5118,8 +5168,12 @@ const Machine = struct {
             .process_status => |status| if (status.segments.record()) |record| blk: {
                 const segments = if (record.segments) |list| (try self.transferSlot(.{ .list = list }, span)).list else null;
                 errdefer if (segments) |list| self.release(.{ .list = list });
+                const target = if (record.exec_target) |bytes| try self.heap.dupe(u8, bytes) else null;
+                errdefer if (target) |bytes| self.heap.free(bytes);
                 const copy = try self.statusRecord(segments, record.usage);
                 copy.child = record.child;
+                copy.exec_target = target;
+                copy.exec_errno = record.exec_errno;
                 break :blk .{ .process_status = .{ .term = status.term, .segments = if (status.segments == .available) .{ .available = copy } else .{ .handle = copy } } };
             } else value,
             .tag => |tag| if (tag.payload) |payload| blk: {
@@ -18880,7 +18934,7 @@ const Machine = struct {
                 if (status == .result_fail) return self.failedStatusMethod("signal_number", span);
                 return switch (status.process_status.term) {
                     .signal => |signal| self.successValue(.{ .int = signal }),
-                    else => self.statusKindFailure("status was not a signal", null),
+                    else => self.statusMethodFailure(status.process_status, "status was not a signal", null),
                 };
             },
             .path_readlink => {
@@ -20767,8 +20821,9 @@ const Machine = struct {
     }
 
     const ExecFailure = struct {
-        kind: enum { @"not-found", @"not-executable", @"permission-denied", spawn },
+        kind: enum { @"not-found", @"not-executable", @"permission-denied", @"exec-format", spawn },
         message: []const u8,
+        errno: ?std.posix.E = null,
     };
 
     fn execResolutionError(scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!ExecFailure {
@@ -20778,8 +20833,24 @@ const Machine = struct {
             .not_executable => |reason| .{ .kind = .@"not-executable", .message = reason.message() },
             .errno => |code| switch (code) {
                 .ACCES, .PERM => .{ .kind = .@"permission-denied", .message = "permission denied resolving executable" },
-                else => .{ .kind = .spawn, .message = try osErrorMessage(scratch, code) },
+                else => .{ .kind = .spawn, .message = try osErrorMessage(scratch, code), .errno = code },
             },
+        };
+    }
+
+    // A nonzero refusal comes from the child, not a failure before its launch.
+    // Never invent an errno or convert an unrelated setup failure into Status.
+    fn execLaunchError(scratch: std.mem.Allocator, err: process.SpawnError, refusal: std.posix.E, target: []const u8) Error!?ExecFailure {
+        if (refusal == .SUCCESS) return null;
+        switch (err) {
+            error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => {},
+            else => return null,
+        }
+        return switch (refusal) {
+            .NOEXEC => .{ .kind = .@"exec-format", .message = "executable format error" },
+            .NOENT => .{ .kind = .@"not-found", .message = try executableNotFound(scratch, target) },
+            .ACCES, .PERM => .{ .kind = .@"permission-denied", .message = "permission denied" },
+            else => .{ .kind = .spawn, .message = try osErrorMessage(scratch, refusal), .errno = refusal },
         };
     }
 
@@ -29993,10 +30064,10 @@ const Machine = struct {
                     if (inst.c == 1) switch (s[inst.b].process_status.term) {
                         .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
                         .signal => |signal| self.store(&s[inst.a], try self.successValue(.{ .int = 128 + @as(i64, signal) })),
-                        .exec => self.store(&s[inst.a], try self.statusKindFailure("status was neither an exit nor a signal", inst.span)),
+                        .exec => self.store(&s[inst.a], try self.statusMethodFailure(s[inst.b].process_status, "status was neither an exit nor a signal", inst.span)),
                     } else switch (s[inst.b].process_status.term) {
                         .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
-                        .signal, .exec => self.store(&s[inst.a], try self.statusKindFailure("status was not an exit", null)),
+                        .signal, .exec => self.store(&s[inst.a], try self.statusMethodFailure(s[inst.b].process_status, "status was not an exit", null)),
                     }
                 },
                 .list_new => {
@@ -31803,7 +31874,7 @@ const Machine = struct {
         const list = try self.newList(&.{}, 1);
         errdefer self.release(.{ .list = list });
         try self.appendSegment(list, target, term, false, failure);
-        return .{ .process_status = .{ .term = term, .segments = .{ .available = try self.statusRecord(list, usage) } } };
+        return .{ .process_status = .{ .term = term, .segments = .{ .available = try self.statusRecordWithExec(list, usage, target, failure) } } };
     }
 
     /// What `run.status` gives for a command that a stop signal ended. The
@@ -31838,6 +31909,15 @@ const Machine = struct {
     fn statusRecord(self: *Machine, segments: ?*ListObj, usage: ?process.Usage) error{OutOfMemory}!*StatusRecord {
         const record = try self.heap.create(StatusRecord);
         record.* = .{ .refs = 1, .child = if (usage == null) 0 else StatusRecord.children.fetchAdd(1, .monotonic) + 1, .segments = segments, .usage = usage };
+        return record;
+    }
+
+    fn statusRecordWithExec(self: *Machine, segments: *ListObj, usage: ?process.Usage, target: []const u8, failure: ?ExecFailure) Error!*StatusRecord {
+        const raw_target = if (failure != null and !std.unicode.utf8ValidateSlice(target)) try self.heap.dupe(u8, target) else null;
+        errdefer if (raw_target) |bytes| self.heap.free(bytes);
+        const record = try self.statusRecord(segments, usage);
+        record.exec_target = raw_target;
+        record.exec_errno = if (failure) |cause| cause.errno else null;
         return record;
     }
 
@@ -32801,10 +32881,10 @@ const Machine = struct {
             switch (err) {
                 error.CgroupJoinFailed => self.store(&s[inst.a], try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)),
                 error.CredentialsFailed => self.store(&s[inst.a], try self.hostFailure("credentials", credentials_refused, refusal, inst.span)),
-                else => if (use.capture != null) self.store(&s[inst.a], try self.spawnFailure(err, target, inst.span)) else switch (err) {
-                    error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
-                    else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
-                },
+                else => if (use.capture != null) self.store(&s[inst.a], try self.spawnFailure(err, target, inst.span)) else if (try execLaunchError(self.arena, err, refusal, target)) |failure| {
+                    const status = try self.singleStatus(target, .exec, failure, null);
+                    self.store(&s[inst.a], try self.successValue(status));
+                } else self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
             }
             return;
         };
@@ -33575,12 +33655,14 @@ const Machine = struct {
             const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and sameRedirectionPath(stdout_path.?, stderr_path.?);
             const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, null) orelse return else null;
             defer if (stderr_file) |file| file.close(io);
-            const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
+            var observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
             errdefer if (observation) |file| file.close(io);
             const relayed = if (relaying) try self.relayObservation(allocator, &environment.?) else null;
             if (i == 0) if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
+            var refusal: std.posix.E = .SUCCESS;
             const launched = process.Child.spawn(self.host.gpa, io, .{
                 .executable = executable.path,
+                .refusal = &refusal,
                 .argv = argv,
                 .cwd = self.childCwd(),
                 .environ_map = env,
@@ -33599,7 +33681,22 @@ const Machine = struct {
             const child = launched catch |err| {
                 if (i == 0) if (clock) |active| active.finishWorkerLaunch(null);
                 if (err == error.CgroupJoinFailed) return self.fail(.{ .process = .{ .kind = "cgroup", .message = try cpu_scope.?.joinMessage(self.arena), .span = inst.span } });
-                return self.launchFailed(s, inst, kind, err, argv);
+                if (kind == .status) if (try execLaunchError(self.arena, err, refusal, target)) |failure| {
+                    if (observation) |file| file.close(io);
+                    observation = null;
+                    const describes = statement or kind == .status or !explicit_accept;
+                    unresolved = .{ .argv = argv, .failure = failure };
+                    if (i == 0) {
+                        if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
+                        if (exec_fails or explicit_accept) return self.failPipelineExec(i, argv, failure, describes, inst.span);
+                        const status = try self.singleStatus(target, .exec, failure, null);
+                        defer self.release(status);
+                        return self.storeRunCapture(&s[inst.a], kind, result_type, status, null, inst.span);
+                    }
+                    stages = stages[0..i];
+                    break;
+                };
+                return self.launchFailed(s, inst, kind, err, refusal, argv);
             };
             stage.* = .{ .child = child, .argv = argv, .accept = accept, .observation = observation };
             started += 1;
@@ -33751,7 +33848,11 @@ const Machine = struct {
         };
         for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, stage.cut_short, null);
         if (unresolved) |missing| try self.appendSegment(list, missing.argv[0], .exec, false, missing.failure);
-        const value: Slot = .{ .process_status = .{ .term = status, .segments = .{ .available = try self.statusRecord(list, usage) } } };
+        const record = if (unresolved) |missing|
+            try self.statusRecordWithExec(list, usage, missing.argv[0], missing.failure)
+        else
+            try self.statusRecord(list, usage);
+        const value: Slot = .{ .process_status = .{ .term = status, .segments = .{ .available = record } } };
         _ = share(.{ .list = list });
         defer self.release(value);
         return self.storeRunCapture(&s[inst.a], kind, result_type, value, &captured, inst.span);
@@ -33903,8 +34004,10 @@ const Machine = struct {
         const own = timeoutDeadline(io, limit);
         const scope = self.nearestWithin();
         const foreground = if (self.stageWorker() == null) foregroundTerminal() else null;
+        var refusal: std.posix.E = .SUCCESS;
         const launched = process.Child.spawn(self.host.gpa, io, .{
             .executable = executable.path,
+            .refusal = &refusal,
             .argv = argv,
             .sigpipe_ignored = sigpipeIgnored(),
             .default_signals = &command_signals,
@@ -33923,7 +34026,7 @@ const Machine = struct {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();
             if (err == error.CgroupJoinFailed) return self.fail(.{ .process = .{ .kind = "cgroup", .message = try cpu_scope.?.joinMessage(self.arena), .span = inst.span } });
-            return self.launchFailed(s, inst, launch_form, err, argv);
+            return self.launchFailed(s, inst, launch_form, err, refusal, argv);
         };
         if (worker_clock) |supervisor| {
             worker_group = .{ .pid = child.status.pid, .next = null };
@@ -34242,19 +34345,16 @@ const Machine = struct {
         };
     }
 
-    fn launchFailed(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, err: process.SpawnError, argv: []const []const u8) (Error || error{Failed})!void {
+    fn launchFailed(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, err: process.SpawnError, refusal: std.posix.E, argv: []const []const u8) (Error || error{Failed})!void {
         if (err == error.OutOfMemory) return error.OutOfMemory;
         const kind = form orelse return self.commandFailed(switch (err) {
             error.FileNotFound => .not_found,
             error.InvalidExe => .exec_format,
             else => .{ .spawn = err },
         }, argv, inst.span);
-        if (kind == .status) switch (err) {
-            error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => {
-                self.store(&s[inst.a], .{ .process_status = .{ .segments = .launch, .term = .exec } });
-                return;
-            },
-            else => {},
+        if (kind == .status) if (try execLaunchError(self.arena, err, refusal, argv[0])) |failure| {
+            self.store(&s[inst.a], try self.singleStatus(argv[0], .exec, failure, null));
+            return;
         };
         return switch (err) {
             error.FileNotFound => self.fail(.{ .process = .{ .kind = "not-found", .message = try executableNotFound(self.arena, argv[0]), .span = inst.span, .missing_executable = true } }),
