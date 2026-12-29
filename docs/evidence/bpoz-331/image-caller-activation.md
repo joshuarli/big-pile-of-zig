@@ -95,3 +95,44 @@ native host architecture.
    before production integration.
 
 No hosted job was launched to establish this candidate.
+
+## Native cold/warm gate result — December 29
+
+Exact source `9d0eada4916bbaf97c898003d4e975b00973db73`, tree
+`6dcdf7a6e0f36c64a5f2aab2b205b5599a93132a`, passed both native jobs in
+[run 52562715352](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52562715352)
+(driver `d1e796fcd9c428a1c600e50c9d30fb5ad9d459b7`). The source checkout,
+recipe and both identity lock hashes were independently matched to the
+actual raw source receipts. Both native Docker servers admitted a unique
+absent tag and zero build cache.
+
+| Native architecture | Cold normal qualifier | Actual XSH save/load | Raw receipt |
+| --- | --- | --- | --- |
+| AMD64 | 108 s; native 1/pass 1 | 2 s / 1 s | [18161458209](image-activation-amd64.zip) |
+| ARM64 | 159 s; native 1/pass 1 | 2 s / 1 s | [18163251451](image-activation-arm64.zip) |
+
+Full archive byte size, SHA-256, all 22 distinct member CRCs on each host,
+source/tree, donor and package digests and raw outcomes were independently
+verified. Actual outer isolation logs each retain the guarded probe success;
+the original gate records the fresh/relocated aggregate only after requiring
+both Zig and XSH lines exactly once in each workspace, both populated caches,
+and no sentinel invocation. No individual successful internal logs were
+retained by the unchanged original gate. Cold and warm image config IDs
+and all ten ordered rootfs layer digests are byte-identical per architecture
+after the actual XSH save and removal of only the disposable proof tag and
+reload. All five actual warm runtime/donor SHA-256 values and the exact
+70-row normalized package identity match their locks. The independent
+legacy and XSH capability reports agree on every stable field, including
+`musl` / `1`, native ABI, kernel and block size; available-block counts are
+three blocks lower in the later XSH observation on each architecture and are
+retained unmodified, not treated as immutable capability identity.
+
+See [machine-readable final receipt](image-activation-receipts.json). The
+earlier [zero-job admission refusal](image-proof-admission-failure.json)
+was a GitHub driver context error, not a runtime or native failure. Only two
+job-level path expressions changed before the first actual execution;
+no candidate source, privileges, or gate scope changed. No retry of an
+executed job or full native matrix was performed. This qualifies the
+bounded caller activation product; ordinary PR CI and fleet policy remain
+required on the integrated successor. It does not qualify arbitrary local
+host Python removal or new package/runtime pins.

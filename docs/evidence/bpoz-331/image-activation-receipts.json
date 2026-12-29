@@ -1,0 +1,305 @@
+{
+  "schema": 1,
+  "proof_source": "9d0eada4916bbaf97c898003d4e975b00973db73",
+  "proof_source_tree": "6dcdf7a6e0f36c64a5f2aab2b205b5599a93132a",
+  "driver_head": "d1e796fcd9c428a1c600e50c9d30fb5ad9d459b7",
+  "driver_tree": "01d11fbd1b7de01feef62d74fafdcc5c8ce8aede",
+  "workflow_run": 52562715352,
+  "run_attempt": 1,
+  "prior_admission_refusal": 52562396255,
+  "independent_validation": "archive length/SHA, all unique ZIP members CRC, safe member paths, exact emitted source/tree and independently hashed inputs, native cold status and raw success logs, disposal tag absence/removal, exact cold/warm config and ordered rootfs layers, native donor digests and normalized package identity, raw stable capability fields; available block count intentionally dynamic",
+  "architectures": [
+    {
+      "arch": "arm64",
+      "machine": "aarch64",
+      "artifact_id": 18163251451,
+      "archive_sha256": "15bdd84cc69222169f82267a43077c2ea234f20cb694cc292945ebc557340d91",
+      "archive_bytes": 7535,
+      "archive_members": 22,
+      "source": "9d0eada4916bbaf97c898003d4e975b00973db73",
+      "tree": "6dcdf7a6e0f36c64a5f2aab2b205b5599a93132a",
+      "source_hashes": [
+        "a9d782daf26983fc5f0e0943ea8f48830d4e8004fcca6fea136f08d9ea63f2d3",
+        "c3d646c6359a577c838a1d68677b7ebabb84ce55a259f3b3984ccd7ba662ae53",
+        "9729bafebb8e7a47f609a3ebbcaf6c93f3d2bea2a8c0b2df5e9689bec6d2d80e"
+      ],
+      "image": {
+        "Architecture": "arm64",
+        "Id": "sha256:3d47e265a1dc207b5d771bb1fca8fee24cd707b6170fbd4fac5f42805ffaf4cf",
+        "Os": "linux",
+        "RootFS": {
+          "Layers": [
+            "sha256:f26380d7a45a6a168219b1cf12bcbdc4baf42900db32565a643d093eadbd5660",
+            "sha256:39280e930b3d956e7ec21440c31a2313c6f1e72ce850c3f9886d7f9596b383b0",
+            "sha256:6cf2cf3877f865cff46353539a779a2a0f5ea1f55fcf7126d983ed72d06a0b4e",
+            "sha256:970d7aefa6dd3c3f5075be3c3424670c54ecdb217ed953b23c866a56a77ffea6",
+            "sha256:8958ceb8ea5156abda7bbb86ed117b30ebf226fa0d8b7cca40b22e23c21e16eb",
+            "sha256:6667d6b2b9bc2408c1a234fc7c7d113e27d55065ac6d34bd71906bced53d473f",
+            "sha256:f825201084d207e6f8b012c9fa32cce3c26bc084b1eaa6c469382db5bfe30a13",
+            "sha256:dbc38365eb506056130275e0d49c49ffe1f23f21f0cf7f9adb7e0c4843b6ae59",
+            "sha256:b8f2eab3f71d306ea3b93b7912fb49983ef3ffbc7aff3c344fec9b3c73c61ba6",
+            "sha256:2cbf5c05d0c242f91fdbb8ae0d4518b85e3f2dc6d7c224dac513be09bd14e1a4"
+          ],
+          "Type": "layers"
+        }
+      },
+      "cache_bytes": 75854336,
+      "cache_sha256": "fd80d5156617b1b671bd49d9d90d3e76305ec19eef6454dce025e32b181f2175",
+      "phase_seconds": {
+        "cold": 159,
+        "save": 2,
+        "load": 1
+      },
+      "runtime_sha256": "28e7c77a40f9624ab31e4b15704c4dcc5939b017ff0166b2bc49d78f81fa449c",
+      "package_identity_sha256": "b85ae4221b3c4822eca9e3aec14ed9bf7c4b357e8765c39df13458d56b793744",
+      "donor_files": [
+        {
+          "sha256": "28e7c77a40f9624ab31e4b15704c4dcc5939b017ff0166b2bc49d78f81fa449c",
+          "path": "/opt/laputa/bpoz-qualification-xsh"
+        },
+        {
+          "sha256": "884c7abdb43581e7187d5a39a68165d4f1318db18e3e9843095b76c9f3b13baf",
+          "path": "/opt/laputa/cpython/bin/python3.15"
+        },
+        {
+          "sha256": "2a21a1220d683be52d4133329efa02a69641a88cc7529fdd9a694486f7115dfd",
+          "path": "/opt/laputa/cpython/lib/libpython3.15.so.1.0"
+        },
+        {
+          "sha256": "b18cd88f248c2b0aeb9a68a9274ebf287aa3087d1b4a70db36a15a5e7fefb52a",
+          "path": "/opt/laputa/cpython/lib/python3.15/platform.py"
+        },
+        {
+          "sha256": "32377e6d71725bb019e9ff6d5e9f16b4d5156d6f2c36504191c2d6a7c4d4a44d",
+          "path": "/lib/ld-musl-aarch64.so.1"
+        }
+      ],
+      "cold_result": {
+        "revision": "9d0eada4916bbaf97c898003d4e975b00973db73",
+        "host": "Linux aarch64",
+        "target": "aarch64-linux.7.0...7.0-musl",
+        "compiler": "0.17.1",
+        "execution": "native",
+        "capabilities": {
+          "abi": "aarch64",
+          "filesystem_available_blocks": 25930227,
+          "filesystem_block_bytes": 4096,
+          "kernel": "7.0.0-1024-azure",
+          "libc": "musl",
+          "libc_version": "1"
+        },
+        "counts": {
+          "native": 1,
+          "emulated": 0,
+          "cross_compiled": 0,
+          "pass": 1,
+          "fail": 0,
+          "skip": 0,
+          "unavailable": 0
+        },
+        "profiles": [
+          {
+            "profile": "isolation",
+            "execution": "native",
+            "status": "pass",
+            "detail": "exit 0; see logs/isolation.log"
+          }
+        ]
+      },
+      "legacy_capabilities": {
+        "abi": "aarch64",
+        "filesystem_available_blocks": 26187987,
+        "filesystem_block_bytes": 4096,
+        "kernel": "7.0.0-1024-azure",
+        "libc": "musl",
+        "libc_version": "1"
+      },
+      "xsh_capabilities": {
+        "abi": "aarch64",
+        "filesystem_available_blocks": 26187984,
+        "filesystem_block_bytes": 4096,
+        "kernel": "7.0.0-1024-azure",
+        "libc": "musl",
+        "libc_version": "1"
+      },
+      "dynamic_available_blocks_delta": -3,
+      "raw_outer": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable",
+      "raw_isolation": "gate-linux: isolation PASS; loopback and AF_UNIX preserved, egress and source reads denied, child status propagated, fresh and relocated caches",
+      "admission_build_cache_count": 0,
+      "cold_warm_image_exact": true,
+      "artifact_member_paths": [
+        "admission.log",
+        "cache-sha256.txt",
+        "cache-size.txt",
+        "cold-image.json",
+        "cold-record/logs/isolation.log",
+        "cold-record/logs/outer-isolation.log",
+        "cold-record/results.json",
+        "cold-status.txt",
+        "cold.log",
+        "final-status.txt",
+        "legacy-capabilities.json",
+        "load-status.txt",
+        "load.log",
+        "save-status.txt",
+        "save.log",
+        "source.log",
+        "tag-absent.log",
+        "tag-remove.log",
+        "unexpected-image.log",
+        "warm-image.json",
+        "warm-observations.log",
+        "xsh-capabilities.json"
+      ],
+      "raw_git_blob": "a731765a79a70fe80a30ecef052dbe0b6ca69799",
+      "job_id": 162633874931,
+      "archive_path": "image-activation-arm64.zip"
+    },
+    {
+      "arch": "amd64",
+      "machine": "x86_64",
+      "artifact_id": 18161458209,
+      "archive_sha256": "32f368d5a606158e7c8b52efadfab25307d143c6b884a0f738703bf3960dced6",
+      "archive_bytes": 7529,
+      "archive_members": 22,
+      "source": "9d0eada4916bbaf97c898003d4e975b00973db73",
+      "tree": "6dcdf7a6e0f36c64a5f2aab2b205b5599a93132a",
+      "source_hashes": [
+        "a9d782daf26983fc5f0e0943ea8f48830d4e8004fcca6fea136f08d9ea63f2d3",
+        "c3d646c6359a577c838a1d68677b7ebabb84ce55a259f3b3984ccd7ba662ae53",
+        "9729bafebb8e7a47f609a3ebbcaf6c93f3d2bea2a8c0b2df5e9689bec6d2d80e"
+      ],
+      "image": {
+        "Architecture": "amd64",
+        "Id": "sha256:dadeca027c633e6240ce1984f9e427a6a0e97187ea10e3d29619df23612868eb",
+        "Os": "linux",
+        "RootFS": {
+          "Layers": [
+            "sha256:49a3d30cff52c902fae32911a085b50bc7177409471ea6c5d61fd9444a18cc59",
+            "sha256:6d4b517272eeec6fcd6964dc48cabb28780f07e2e9ad40757754a97ef5d9daaf",
+            "sha256:95a50ac5d03b067124325a9d9c3b44616081c5cfd87f23e5bbc19e643a8b463d",
+            "sha256:fc75b116e7ca8a7813955a02a51464079f3c787cee15ecb65bd32046f548f450",
+            "sha256:a72e20a20059f2e8e12ae298057040440232da4acd52174aaebf557bc06cc986",
+            "sha256:58f946e84b2653ecc953d21f0fa292016f977ef953bed7519694baa06cc669e7",
+            "sha256:804111a7d4565b83402ba0ab89597d4580629d71ca243c38b2a9086c6e6d0ac9",
+            "sha256:ef6e8411891e4eaf13c24970fd850f2aaa552445018a85a2ccbca52351ee8ae1",
+            "sha256:1839b231d7c668ce2fb4be81d6f58200dccf69d8d33f6c6aa36d6f3ad51a642b",
+            "sha256:254aad9498af95af6db80113431d0cf463c39838869e1580133e1df70bf0a4d0"
+          ],
+          "Type": "layers"
+        }
+      },
+      "cache_bytes": 77956608,
+      "cache_sha256": "af527b9ff784cc984ac00014cadec8f53458cbaeafbe50c91e126247fd02bf82",
+      "phase_seconds": {
+        "cold": 108,
+        "save": 2,
+        "load": 1
+      },
+      "runtime_sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+      "package_identity_sha256": "4aa429ee52030471514621042ff11ac871e484d41a3a988dad0a950531d0ca7d",
+      "donor_files": [
+        {
+          "sha256": "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f",
+          "path": "/opt/laputa/bpoz-qualification-xsh"
+        },
+        {
+          "sha256": "73c65e32f9e09e9d749eef30ca708b48ebc8d19ff50db89735894f3c48e1ffa4",
+          "path": "/opt/laputa/cpython/bin/python3.15"
+        },
+        {
+          "sha256": "2aadaa41a70ebe0534dffd367055753575c2f6cc9cb7d5f2fd636609771ce99a",
+          "path": "/opt/laputa/cpython/lib/libpython3.15.so.1.0"
+        },
+        {
+          "sha256": "b18cd88f248c2b0aeb9a68a9274ebf287aa3087d1b4a70db36a15a5e7fefb52a",
+          "path": "/opt/laputa/cpython/lib/python3.15/platform.py"
+        },
+        {
+          "sha256": "38d022ce7425ff105ccfb53598f606e6e5f5f0a34bfbc793d65e6f34c9d72806",
+          "path": "/lib/ld-musl-x86_64.so.1"
+        }
+      ],
+      "cold_result": {
+        "revision": "9d0eada4916bbaf97c898003d4e975b00973db73",
+        "host": "Linux x86_64",
+        "target": "x86_64-linux.7.0...7.0-musl",
+        "compiler": "0.17.1",
+        "execution": "native",
+        "capabilities": {
+          "abi": "x86_64",
+          "filesystem_available_blocks": 21658692,
+          "filesystem_block_bytes": 4096,
+          "kernel": "7.0.0-1021-aws",
+          "libc": "musl",
+          "libc_version": "1"
+        },
+        "counts": {
+          "native": 1,
+          "emulated": 0,
+          "cross_compiled": 0,
+          "pass": 1,
+          "fail": 0,
+          "skip": 0,
+          "unavailable": 0
+        },
+        "profiles": [
+          {
+            "profile": "isolation",
+            "execution": "native",
+            "status": "pass",
+            "detail": "exit 0; see logs/isolation.log"
+          }
+        ]
+      },
+      "legacy_capabilities": {
+        "abi": "x86_64",
+        "filesystem_available_blocks": 21916371,
+        "filesystem_block_bytes": 4096,
+        "kernel": "7.0.0-1021-aws",
+        "libc": "musl",
+        "libc_version": "1"
+      },
+      "xsh_capabilities": {
+        "abi": "x86_64",
+        "filesystem_available_blocks": 21916368,
+        "filesystem_block_bytes": 4096,
+        "kernel": "7.0.0-1021-aws",
+        "libc": "musl",
+        "libc_version": "1"
+      },
+      "dynamic_available_blocks_delta": -3,
+      "raw_outer": "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable",
+      "raw_isolation": "gate-linux: isolation PASS; loopback and AF_UNIX preserved, egress and source reads denied, child status propagated, fresh and relocated caches",
+      "admission_build_cache_count": 0,
+      "cold_warm_image_exact": true,
+      "artifact_member_paths": [
+        "admission.log",
+        "cache-size.txt",
+        "cache-sha256.txt",
+        "cold-image.json",
+        "cold-record/logs/isolation.log",
+        "cold-record/logs/outer-isolation.log",
+        "cold-record/results.json",
+        "cold-status.txt",
+        "cold.log",
+        "final-status.txt",
+        "legacy-capabilities.json",
+        "load-status.txt",
+        "load.log",
+        "save-status.txt",
+        "save.log",
+        "source.log",
+        "tag-absent.log",
+        "unexpected-image.log",
+        "tag-remove.log",
+        "warm-image.json",
+        "warm-observations.log",
+        "xsh-capabilities.json"
+      ],
+      "raw_git_blob": "702df4b497a2ba431c6581678f1b0d5452434143",
+      "job_id": 162633875365,
+      "archive_path": "image-activation-amd64.zip"
+    }
+  ]
+}
