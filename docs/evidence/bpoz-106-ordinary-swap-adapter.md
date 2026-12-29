@@ -120,3 +120,110 @@ new parallel full qualification matrix. Until then, only this new
 isolated module and its source-bound standalone native proof are held.
 BPOZ-106 remains open for actual integration and the wider capability
 scope.
+
+## Independent actual failure and descriptor audit
+
+No adapter source change. A separate private standalone native test
+imports the exact module above and exercises 24 repetitions each of
+five cases (120 total): owned read-only ordinary image must return
+EACCES on writable acquisition, too-small ordinary image returns the
+exact reference message; valid ordinary image succeeds, directory
+refused as nonregular, missing ordinary path returns ENOENT. Descriptor
+count from the caller's own read-only /proc/self/fd snapshot remains
+9 after every call, starting and ending at 9. Both denied and small
+file bytes are independently compared unchanged. UID1000, CapEff zero,
+native 4096 page, same pinned static musl toolchain and dependencies.
+No system paths were written (only private test files). Source was not
+installed or wired into the runtime.
+
+Independent native static ELF test SHA
+`251018e4a56d6157ddd8fd013445f547e70998aefe94c032d83a1e8d4118021b`,
+raw output SHA
+`a2b9f010d6084dede9b4f8d5891e2e6b31b1c8cfbb24998c89866cb43ab8e64b`:
+
+```text
+1/1 independent.test.independent private permission refusal and descriptors...actual status: EACCES/too-small/success/nonregular/ENOENT, 24 each, descriptors 9->9; denied and small bytes unchanged
+OK
+All 1 tests passed.
+```
+
+Actual test fixture SHA `025436f87a86d5a4e13cb12c3cf5b3ebdc08be2fa29c385fe4d48d1b7a12898f`.
+Compile it as the standalone root exactly like the adapter tests, with
+`--test-filter "independent private permission refusal"` and with the
+same adapter and module roots:
+
+```zig
+const std = @import("std");
+const testing = std.testing;
+const adapter = @import("host_swap_image.zig");
+
+fn count() !usize {
+    const dir = try std.Io.Dir.cwd().openDir(testing.io, "/proc/self/fd", .{ .iterate = true });
+    defer dir.close(testing.io);
+    var it = dir.iterate();
+    var n: usize = 0;
+    while (try it.next(testing.io)) |_| n += 1;
+    return n;
+}
+
+fn path(tmp: testing.TmpDir, name: []const u8) ![:0]u8 {
+    return std.Io.Dir.path.joinZ(testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, name });
+}
+
+test "independent private permission refusal and descriptors" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const readonly = try tmp.dir.createFile(testing.io, "readonly", .{ .read = true });
+    defer readonly.close(testing.io);
+    const small = try tmp.dir.createFile(testing.io, "small", .{ .read = true });
+    defer small.close(testing.io);
+    const good = try tmp.dir.createFile(testing.io, "good", .{ .read = true });
+    defer good.close(testing.io);
+    try tmp.dir.createDir(testing.io, "directory", .default_dir);
+    const paths = [_][:0]u8{ try path(tmp, "readonly"), try path(tmp, "small"), try path(tmp, "good"), try path(tmp, "directory"), try path(tmp, "missing") };
+    defer for (paths) |p| testing.allocator.free(p);
+    const image = try testing.allocator.alloc(u8, 10 * std.heap.pageSize());
+    defer testing.allocator.free(image);
+    @memset(image, 0x39);
+    try readonly.writePositionalAll(testing.io, image, 0);
+    try readonly.setPermissions(testing.io, .fromMode(0o400));
+    defer readonly.setPermissions(testing.io, .fromMode(0o600)) catch {};
+    try small.writePositionalAll(testing.io, "owned", 0);
+    try good.writePositionalAll(testing.io, image, 0);
+    const before = try count();
+    for (0..24) |_| {
+        const denied = adapter.initialize(testing.io, paths[0]).?;
+        try testing.expect(denied == .errno and denied.errno == .ACCES);
+        try testing.expectEqual(before, try count());
+        const too_small = adapter.initialize(testing.io, paths[1]).?;
+        try testing.expect(too_small == .message);
+        try testing.expectEqualStrings("swap area needs to be at least 10 pages", too_small.message);
+        try testing.expectEqual(before, try count());
+        try testing.expect(adapter.initialize(testing.io, paths[2]) == null);
+        try testing.expectEqual(before, try count());
+        const directory = adapter.initialize(testing.io, paths[3]).?;
+        try testing.expect(directory == .message);
+        try testing.expectEqualStrings("swap image must be a regular file", directory.message);
+        try testing.expectEqual(before, try count());
+        const missing = adapter.initialize(testing.io, paths[4]).?;
+        try testing.expect(missing == .errno and missing.errno == .NOENT);
+        try testing.expectEqual(before, try count());
+    }
+    try testing.expectEqual(image.len, try readonly.readPositionalAll(testing.io, image, 0));
+    for (image) |b| try testing.expectEqual(@as(u8, 0x39), b);
+    var small_bytes: [5]u8 = undefined;
+    try testing.expectEqual(@as(usize, 5), try small.readPositionalAll(testing.io, &small_bytes, 0));
+    try testing.expectEqualStrings("owned", &small_bytes);
+    std.debug.print("actual status: EACCES/too-small/success/nonregular/ENOENT, 24 each, descriptors {d}->{d}; denied and small bytes unchanged\n", .{ before, try count() });
+}
+```
+
+This independently exercises actual writable-open denial and success
+loops. Source cleanup audit: failed initial pin closes on kind/stat
+failure; proc root closes on every branch; acquired proc directory and
+independent witness are always deferred; writable descriptor closes
+immediately on re-observation failure or via writePinned defer;
+initialize closes the acquired O_PATH pin after all results. The
+zero-buffer writer allocates nothing and the adapter never closes
+someone else's descriptor. This is a local native test and source
+audit, not a claim that every OS failure was dynamically induced.
