@@ -33,6 +33,7 @@ jobs:
           printf '%s\n' "$CANDIDATE_REVISION" > "$RECEIPT/candidate.expected"
           printf '%s\n' 'not-run' > "$RECEIPT/build.status"
           printf '%s\n' 'not-admitted' > "$RECEIPT/unit.status"
+          printf '%s\n' 'not-run' > "$RECEIPT/direct.status"
           cat > "$RECEIPT/filters.expected" <<'FILTERS'
           nested list record patterns and alternatives publish only matched values
           closed and dynamic list pattern aliases and typed predicates preserve matches
@@ -156,14 +157,16 @@ jobs:
           printf '%s\n' 'authenticated' > "$RECEIPT/preflight.status"
 
       - name: Run only selected in-process native units
-        timeout-minutes: 22
+        timeout-minutes: 25
         working-directory: source/apps/zxsh
         run: |
           export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/bpoz-pattern-zig-global"
           export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/bpoz-pattern-zig-local"
-          printf '%s\n' '../../zig build test-pattern-cohort-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -j1 --summary all --color off --verbose' > "$RECEIPT/argv.txt"
+          args=(../../zig build test-pattern-cohort-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false "-Dsource-revision=$CANDIDATE_REVISION" -j1 --summary all --color off --verbose)
+          printf '%q ' "${args[@]}" > "$RECEIPT/argv.txt"
+          printf '\n' >> "$RECEIPT/argv.txt"
           set +e
-          timeout --signal=TERM --kill-after=30s 20m ../../zig build test-pattern-cohort-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -j1 --summary all --color off --verbose 2>&1 | tee "$RECEIPT/build.log"
+          timeout --signal=TERM --kill-after=30s 20m "${args[@]}" 2>&1 | tee "$RECEIPT/build.log"
           statuses=("${PIPESTATUS[@]}")
           set -e
           printf '%s\n' "${statuses[0]}" > "$RECEIPT/build.status"
@@ -194,7 +197,59 @@ jobs:
           grep -F 'run test 17 pass (17 total)' "$RECEIPT/build.log" > "$RECEIPT/native.count.actual"
           test "$(wc -l < "$RECEIPT/native.count.actual")" -eq 1
           test "$(grep -c 'run test ' "$RECEIPT/build.log")" -eq 1
-          printf '%s\n' '15 exact named + 2 anonymous; actual 17 pass, zero skip/fail; one native unit executable' > "$RECEIPT/unit.status"
+          # Authenticate the real generated build options consumed by that compiler.
+          grep -oE -- ' -Mzxsh_options=[^ ]+' "$RECEIPT/compiler.argv" | sed 's/^ -Mzxsh_options=//' > "$RECEIPT/build-options.path"
+          test "$(wc -l < "$RECEIPT/build-options.path")" -eq 1
+          build_options="$(cat "$RECEIPT/build-options.path")"
+          test -f "$build_options"
+          test ! -L "$build_options"
+          [[ "$(realpath -e "$build_options")" == "$ZIG_LOCAL_CACHE_DIR/"* ]]
+          cp "$build_options" "$RECEIPT/build-options.zig"
+          sha256sum "$build_options" > "$RECEIPT/build-options.sha256"
+          grep -Fx 'pub const native_tests: bool = false;' "$RECEIPT/build-options.zig"
+          grep -F 'pub const source_revision:' "$RECEIPT/build-options.zig" | grep -F "\"$CANDIDATE_REVISION\";"
+          printf '%s\n' '17 pass in one native unit executable; replay pending' > "$RECEIPT/build-admission.status"
+          # Replay that exact emitted test executable, not another compile or a
+          # different test selection. Strip only the build runner protocol flag.
+          native_line="$(cat "$RECEIPT/native.argv")"
+          read -r -a native_args <<< "${native_line#info(verbose): }"
+          test "${#native_args[@]}" -eq 4
+          test "${native_args[3]}" = '--listen=-'
+          binary="${native_args[0]}"
+          [[ "${native_args[1]}" == --cache-dir="$ZIG_LOCAL_CACHE_DIR/"* ]]
+          [[ "${native_args[2]}" =~ ^--seed=0x[0-9a-f]+$ ]]
+          test -f "$binary"
+          test -x "$binary"
+          test ! -L "$binary"
+          [[ "$binary" == "$ZIG_LOCAL_CACHE_DIR/"*/o/*/test ]]
+          test "$(realpath -e "$binary")" = "$binary"
+          sha256sum "$binary" > "$RECEIPT/unit-binary.sha256"
+          direct=("${native_args[@]:0:3}")
+          printf '%q ' "${direct[@]}" > "$RECEIPT/direct-command"
+          printf '\n' >> "$RECEIPT/direct-command"
+          set +e
+          timeout --signal=TERM --kill-after=15s 3m "${direct[@]}" 2>&1 | tee "$RECEIPT/direct.log"
+          direct_status=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${direct_status[0]}" > "$RECEIPT/direct.status"
+          printf '%s\n' "${direct_status[1]}" > "$RECEIPT/direct-tee.status"
+          test "${direct_status[0]}" -eq 0
+          test "${direct_status[1]}" -eq 0
+          sha256sum -c "$RECEIPT/unit-binary.sha256"
+          # The pinned W9 direct replay establishes these exact anonymous names.
+          sed -E 's@^apps/zxsh/src/([^:]+)\.zig:[0-9]+:test "(.*)" \{$@\1.test.\2@' "$RECEIPT/named.expected" > "$RECEIPT/direct-names.expected"
+          printf '%s\n' 'tests.test_0' 'zxsh.test_0' >> "$RECEIPT/direct-names.expected"
+          grep -E '^[0-9]+/17 .*\.\.\.OK$' "$RECEIPT/direct.log" > "$RECEIPT/direct-outcomes.actual"
+          test "$(wc -l < "$RECEIPT/direct-outcomes.actual")" -eq 17
+          sed -E 's@^([0-9]+)/17 .*@\1@' "$RECEIPT/direct-outcomes.actual" > "$RECEIPT/direct-ordinals.actual"
+          seq 1 17 > "$RECEIPT/direct-ordinals.expected"
+          cmp "$RECEIPT/direct-ordinals.expected" "$RECEIPT/direct-ordinals.actual"
+          sed -E 's@^[0-9]+/17 (.*)\.\.\.OK$@\1@' "$RECEIPT/direct-outcomes.actual" > "$RECEIPT/direct-names.actual"
+          LC_ALL=C sort "$RECEIPT/direct-names.expected" > "$RECEIPT/direct-names.expected.sorted"
+          LC_ALL=C sort "$RECEIPT/direct-names.actual" > "$RECEIPT/direct-names.actual.sorted"
+          cmp "$RECEIPT/direct-names.expected.sorted" "$RECEIPT/direct-names.actual.sorted"
+          test "$(grep -Fxc 'All 17 tests passed.' "$RECEIPT/direct.log")" -eq 1
+          printf '%s\n' '15 exact named + 2 anonymous; 17 pass, zero skip/fail in build and same-binary direct replay' > "$RECEIPT/unit.status"
 
       - uses: actions/upload-artifact@v7.0.2
         if: always()
