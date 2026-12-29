@@ -1,0 +1,27 @@
+{
+  "artifact": 18110411735,
+  "job": 162214330318,
+  "driver": "ed19a713db0ef84f0d2cd99ed2c1cff69276a0ce",
+  "metadata": {
+    "revision": "4b885ddbf7ac9f9318550e5273f146de05db0b1e",
+    "tree": "7ef5d82b193510f0b67e6bd8d05a8655805d077a",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": true,
+    "runner": "GitHub Actions 1000073669",
+    "run": "52438179033",
+    "attempt": "1",
+    "mode": "first"
+  },
+  "products": {
+    "zxsh": "8387415ef3d19ac6aa8e11e6ad44137cf399d84fd08b6ebecf917d00783aa43b",
+    "zxsht": "228976ce88e49f69a5a386ecfd263146e548de1da7744b0aa9acc4a8610407ae",
+    "xsh-test-helper": "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"
+  },
+  "outer_sha256": "42f46bcb505df7e692ff9861df5903b86a6a2f380330d87ede56fc5ea007edc2",
+  "outer_bytes": 53570376,
+  "host": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux",
+  "fixture": "64b35c8bc75e831a60efee00becde62657eae890fb3c9bf16ec1bb6359167798 oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f [apparmor=unconfined]"
+}

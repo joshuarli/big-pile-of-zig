@@ -1,0 +1,188 @@
+name: ZXSH combined reference qualification
+# Two fresh runners consume one independently verified graph-built product.
+# This is isolated steps 2–4 evidence, not the owner's step 5 pin decision.
+on:
+  push:
+    branches: [proof/zxsh-b293-combined-qualify]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-b293-combined-qualify
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: 4b885ddbf7ac9f9318550e5273f146de05db0b1e
+  CANDIDATE_TREE: 7ef5d82b193510f0b67e6bd8d05a8655805d077a
+jobs:
+  candidate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-combined-qualify'
+    name: candidate-${{ matrix.run }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [first, second]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+      - name: Download the independent source reference artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ matrix.run }}
+        run: |
+          case "$RUN" in
+            first) id=17962940897 ;;
+            second) id=17962114493 ;;
+            *) exit 2 ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18110411735/zip" > "$RUNNER_TEMP/candidate.zip"
+      - name: Authenticate and restore the exact graph-built candidate
+        id: prepare
+        env:
+          RUN: ${{ matrix.run }}
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip"
+      - name: Retain admitted exact triplet and independent execution provenance
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-proof-products-${{ matrix.run }}
+          path: |
+            /srv/bpoz-q/evidence/products
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/producer-*
+          if-no-files-found: error
+      - name: Verify the named curl fixture on the admitted native image
+        id: curl-fixture
+        if: ${{ matrix.run == 'first' }}
+        run: |
+          root=/srv/bpoz-q
+          name=docs/snippets/tour/25-retry-curl.xsh
+          target=b29303014216eda9e3ec3625f37d1b89d9003c34
+          reference="$root/bpoz/apps/zxsh/compat/inventory/linux-x86-64-musl/$target/reference.json"
+          oracle="$root/bpoz/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          sha256sum "$oracle/$name" >"$root/evidence/curl-fixture.source"
+          grep -Fxq "5242da749a30dbc36d1f46f66e52e863b0ca114e0ece5f916de2d176223727ef  $oracle/$name" "$root/evidence/curl-fixture.source"
+          test "$(git -c "safe.directory=$root/bpoz" -C "$root/bpoz" hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
+          env_config=(PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=/home/compat LC_ALL=C.UTF-8 'https_proxy=http://[' 'HTTPS_PROXY=http://[' 'ALL_PROXY=http://[' NO_PROXY=)
+          docker exec --user 1000:1000 bpoz-linux-fixtures env -i "${env_config[@]}" curl --version >"$root/evidence/curl-fixture.version"
+          grep -Fq 'curl 8.23.0 (x86_64-alpine-linux-musl)' "$root/evidence/curl-fixture.version"
+          rc=0
+          docker exec --user 1000:1000 bpoz-linux-fixtures env -i "${env_config[@]}" curl -fsS https://mirror.example.org/releases/index.json >"$root/evidence/curl-fixture.stdout" 2>"$root/evidence/curl-fixture.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$root/evidence/curl-fixture.status"
+          test "$rc" = 5
+          test ! -s "$root/evidence/curl-fixture.stdout"
+          grep -Fxq "curl: (5) Unsupported proxy syntax in 'http://[': Bad IPv6 address" "$root/evidence/curl-fixture.stderr"
+      - name: Collect independent complete native comparison from the admitted products
+        id: native
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && (matrix.run != 'first' || steps.curl-fixture.outcome == 'success') }}
+        env:
+          RUN: ${{ matrix.run }}
+        run: bash driver/.github/proof/zxsh-candidate.sh native "$RUN"
+      - name: Archive raw native checkpoint and original nested evidence paths
+        id: native-checkpoint
+        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        run: python3 -I -B driver/.github/proof/evidence-archive.py pack /srv/bpoz-q/evidence "$RUNNER_TEMP/native-report.tar" "$RUNNER_TEMP/native-report.json"
+      - name: Retain the native checkpoint before running remaining gates
+        if: ${{ !cancelled() && steps.native-checkpoint.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-native-checkpoint-${{ matrix.run }}
+          path: |
+            ${{ runner.temp }}/native-report.tar
+            ${{ runner.temp }}/native-report.json
+          if-no-files-found: error
+      - name: Collect remaining gates from the same runner and unchanged products
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+        env:
+          RUN: ${{ matrix.run }}
+        run: bash driver/.github/proof/zxsh-candidate.sh remaining "$RUN"
+      - name: Archive complete original evidence including nested colon names
+        id: final-report
+        if: always()
+        run: python3 -I -B driver/.github/proof/evidence-archive.py pack /srv/bpoz-q/evidence "$RUNNER_TEMP/report.tar" "$RUNNER_TEMP/report.json"
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ always() && steps.final-report.outcome == 'success' }}
+        with:
+          name: zxsh-candidate-${{ matrix.run }}
+          path: |
+            ${{ runner.temp }}/report.tar
+            ${{ runner.temp }}/report.json
+          if-no-files-found: error
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        env:
+          RUN: ${{ matrix.run }}
+        run: bash driver/.github/proof/zxsh-candidate.sh cleanup "$RUN"
+
+  candidate-agreement:
+    needs: candidate
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-combined-qualify' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          sparse-checkout: |
+            apps/zxsh/compat
+            apps/zxsh/parity
+            scripts
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: zxsh-candidate-*
+          path: runs
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: zxsh-proof-products-*
+          path: products
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: zxsh-native-checkpoint-*
+          path: checkpoints
+      - name: Independently compare candidate results and reference inventories
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          for run in first second; do
+            python3 -I -B driver/.github/proof/evidence-archive.py unpack "runs/zxsh-candidate-$run/report.tar" "runs/zxsh-candidate-$run/report.json" "unpacked/$run"
+            python3 -I -B driver/.github/proof/evidence-archive.py check-checkpoint "checkpoints/zxsh-native-checkpoint-$run/native-report.tar" "checkpoints/zxsh-native-checkpoint-$run/native-report.json" "unpacked/$run"
+          done
+          first=unpacked/first
+          second=unpacked/second
+          candidate/scripts/zxsh-reference.sh compare "$first/reference.jsonl" "$second/reference.jsonl"
+          python3 -I driver/.github/proof/zxsh-candidate-agreement.py candidate "$first" "$second" products/zxsh-proof-products-first products/zxsh-proof-products-second observed-native-gaps.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zxsh-observed-native-gap-baseline
+          path: observed-native-gaps.json
+          if-no-files-found: ignore
