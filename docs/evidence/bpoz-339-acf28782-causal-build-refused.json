@@ -35,5 +35,34 @@
     "helper": "built"
   },
   "proposed_correction": "Replace old array repetition syntax with existing pinned Zig fleet convention `var slots: [capacity]Slot = @splat(.{});`. No semantic, handler, clock, gate, descriptor, or sample changes. Rebind source/tree/blob/driver identities. No further activation without review.",
-  "release": "HOLD: original repeated wrong-success evidence unchanged."
+  "release": "HOLD: original repeated wrong-success evidence unchanged.",
+  "local_repair": {
+    "source": "ed2aa8385560bf1479983ed2f2eca77149e129a1",
+    "tree": "998b27e0ee32d9150c50765446dafc9faddd84e2",
+    "driver": "dc65b64a030b7ccf765994a236aa577d86599997",
+    "compiler": "0.17.1",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "initializer_test": "1/1 native pass; all 256 slots zero/not-ready, one slot mutation leaves next unchanged",
+    "standalone_intermediate_refusal": "Linux std.c.fstat has type void; detected in local isolated recorder compilation before any corrected hosted activation.",
+    "admission_correction": "Exact existing Linux statx AT_EMPTY_PATH with required TYPE/MODE/UID/SIZE mask; unchanged owner, regular, size, magic and CLOEXEC conditions.",
+    "standalone_recorder_controls": {
+      "absent_fd": "refused",
+      "wrong_magic": "refused unchanged",
+      "wrong_size": "refused unchanged",
+      "nonregular_pipe": "refused",
+      "valid_owner_marker": "accepted",
+      "cloexec": "verified before emission",
+      "clock_domain_bracket": [
+        52825488034444,
+        52825488038259,
+        52825488038333
+      ],
+      "sealed_late_event": "excluded",
+      "footer": "end\t4\t0\t0\t0\t0\t15\t0",
+      "trace_sha256": "854c233dbe86b6b1d4a10a51eb64bed084fb5024e3ebb26ca4ed190bfc2361f0"
+    },
+    "stdlib_source": "Pinned std/Io/Threaded.zig SHA256 7d783807ef7ebd04c422995c1611094d57f682c5a4ec86cf40731854dae7b4d4: clockToPosix(.awake) maps Linux to MONOTONIC, .boot maps Linux to BOOTTIME; actual recorder bracket checks .awake against MONOTONIC.",
+    "scope": "Local standalone module/control only; no full graph or behavior qualification. Corrected hosted driver requires root review before activation."
+  }
 }
