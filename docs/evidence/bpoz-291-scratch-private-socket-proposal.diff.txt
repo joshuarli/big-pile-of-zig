@@ -1,0 +1,93 @@
+--- a/libs/process/src/root.zig
++++ b/libs/process/src/root.zig
+@@ -55,6 +55,9 @@
+     stdout: Stream = .pipe,
+     stderr: Stream = .pipe,
+     inherited_file: ?Io.File = null,
++    /// One additional internal native-runner socket. It must already be
++    /// CLOEXEC, remain caller-owned, and not alias any ordinary descriptor.
++    private_inherited_socket: ?Io.File = null,
+     process_group: ProcessGroup = .new,
+     new_session: bool = false,
+     controlling_tty: ?Io.File = null,
+@@ -180,6 +183,36 @@
+     }
+ };
+ 
++fn validPrivateSocket(options: SpawnOptions, fd: fd_t) bool {
++    if (comptime builtin.os.tag != .linux) return false;
++    const linux = std.os.linux;
++    if (fd < 3 or options.executable_fd == fd) return false;
++    if (options.cpu_scope) |scope| if (scope.directory == fd) return false;
++    for ([_]?Io.File{ options.inherited_file, options.controlling_tty, options.foreground_tty, options.landlock_ruleset }) |file| {
++        if (file) |value| if (value.handle == fd) return false;
++    }
++    for ([_]Stream{ options.stdin, options.stdout, options.stderr }) |stream| {
++        if (stream == .file and stream.file.handle == fd) return false;
++    }
++    const flags = c.fcntl(fd, c.F.GETFD);
++    if (flags < 0 or flags & c.FD_CLOEXEC == 0) return false;
++    var kind: c_int = 0;
++    var size: c.socklen_t = @sizeOf(c_int);
++    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.TYPE, &kind, &size) != 0 or size != @sizeOf(c_int) or
++        kind != @as(c_int, @intCast(c.SOCK.STREAM))) return false;
++    var domain: c_int = 0;
++    size = @sizeOf(c_int);
++    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.DOMAIN, &domain, &size) != 0 or size != @sizeOf(c_int) or
++        domain != @as(c_int, @intCast(c.AF.UNIX))) return false;
++    const Credentials = extern struct { pid: pid_t, uid: c.uid_t, gid: c.gid_t };
++    var cred: Credentials = undefined;
++    size = @sizeOf(Credentials);
++    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.PEERCRED, &cred, &size) != 0 or size != @sizeOf(Credentials)) return false;
++    // The private inherited socket is created by this spawning process,
++    // not an arbitrary received socket.
++    return cred.pid == c.getpid() and cred.uid == c.geteuid();
++}
++
+ pub const Child = struct {
+     gpa: Allocator,
+     status: *Status,
+@@ -193,6 +226,9 @@
+         try refuseNul(options);
+         if (options.new_session and options.process_group != .new) return error.Unsupported;
+         if (options.landlock_ruleset) |file| if (builtin.os.tag != .linux or file.handle < 3) return error.Unsupported;
++        if (options.private_inherited_socket) |file| {
++            if (builtin.os.tag != .linux or !validPrivateSocket(options, file.handle)) return error.Unsupported;
++        }
+ 
+         var arena_state: std.heap.ArenaAllocator = .init(gpa);
+         defer arena_state.deinit();
+@@ -285,6 +321,7 @@
+             .child_fds = child_fds,
+             .close_fds = all_fds[0..fd_count],
+             .inherited_fd = if (options.inherited_file) |file| file.handle else null,
++            .private_inherited_fd = if (options.private_inherited_socket) |file| file.handle else null,
+             .process_group = switch (options.process_group) {
+                 .new => 0,
+                 .inherited => null,
+--- a/libs/process/src/post_fork.zig
++++ b/libs/process/src/post_fork.zig
+@@ -66,6 +66,7 @@
+     child_fds: [3]fd_t,
+     close_fds: []const fd_t,
+     inherited_fd: ?fd_t = null,
++    private_inherited_fd: ?fd_t = null,
+     process_group: ?pid_t,
+     join_process_group: bool,
+     new_session: bool,
+@@ -156,6 +157,15 @@
+     if (setup.inherited_fd) |fd| {
+         if (fd < 3 or fd == report or c.fcntl(fd, c.F.SETFD, @as(c_int, 0)) < 0) return failure(.descriptors);
+     }
++    if (setup.private_inherited_fd) |fd| {
++        // Child only: never clear the caller's CLOEXEC flag. The explicit
++        // private socket must not collide with the ordinary inherited FD.
++        if (fd < 3 or fd == report or setup.inherited_fd == fd or setup.executable_fd == fd)
++            return failure(.descriptors);
++        const flags = c.fcntl(fd, c.F.GETFD);
++        if (flags < 0 or flags & c.FD_CLOEXEC == 0 or c.fcntl(fd, c.F.SETFD, @as(c_int, 0)) < 0)
++            return failure(.descriptors);
++    }
+ 
+     if (setup.cwd) |directory| {
+         if (c.chdir(directory) != 0) return failure(.chdir);

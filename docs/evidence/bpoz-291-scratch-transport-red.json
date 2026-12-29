@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "scope": "inert authenticated scratch transport candidate, red nested native proof; no active worker/child/discovery caller and no process ABI mutation",
+  "base": "5b6be228373cafb7270d6a5874379e723750d88f",
+  "base_tree": "34ffcde4dd405653159abd4bb6d1921bef822c61",
+  "base_native_source": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "prior_walker_receipt": "docs/evidence/bpoz-291-owned-scratch-walker-foundation.json",
+  "candidate_sha256": "25b355594a9cf60a55c1b797c8d46078a45d6a63b59778a876d9a29ae5a35adf",
+  "available": "Linux only, no Darwin proof",
+  "actual_native": {
+    "toolchain": "Zig0.17.1 x86_64-linux-musl executable SHA256 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "rootfs_blobs": {
+      "root.zig": "427291837168904e7a7d79380762cd2470a084c7",
+      "Rooted.zig": "fa858004f45558280d0e8127c0fb3d4a1c88bacb",
+      "confine.zig": "f678bb6cdb750429de003a410ca00c861bfa006c",
+      "sysstat.zig": "c749aed1f3104f9aa19e5954597698c9a5c531dd"
+    },
+    "command": "zig test -O Debug -target x86_64-linux-musl -lc --dep rootfs -Mroot=runner_scratch.zig -Mrootfs=libs/rootfs/src/root.zig",
+    "timeout_sec": 90,
+    "fmt_check_status": 0,
+    "initial_compile_refusal": {
+      "sha256": "cfdbdf0d06c86c56d689cfae22c9013e04294400b42bef3c4061cdfdd220207e",
+      "error": "runner_scratch.zig:182:35: expected type '[*]os.linux.pollfd', found '*os.linux.pollfd' (c.poll(&poll,1,...)); fixed one-element array only",
+      "not_executed": true
+    },
+    "actual_status": 1,
+    "actual_log": "1/2 runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers...expected 0, found 4608\nFAIL (TestExpectedEqual)\n2/2 runner_scratch.test.descriptor transfer rejects forged path identity and extra rights...OK\n1 passed; 0 skipped; 1 failed.",
+    "limits": "Raw worker wait status4608 (exit18) proves initial worker scope transfer passed its checks; owned nested grandchild was nonzero or unexpected waitpid result, distinct nested status not retained in this original test. Cannot attribute the nested failure to any particular predicate. The second real control rejected forged metadata and two actual SCM_RIGHTS rights with fd inventory preserved. No full source or product gate.",
+    "diagnostic_refusal": {
+      "scope": "one filtered diagnostic-only copy reporting exact nested peer/parent native identity and raw nested wait status",
+      "status": 134,
+      "log": "fatal error: error in backend: IO failure on output stream: No space left on device; thread13 panic DWARF TODO: NoSpaceLeft while updating incomplete constant; no diagnostic program executed",
+      "host_after": "/tmp tmpfs 4.9G 99% 58MiB free; /workspace 20G 98% 419MiB free; own disposable dirs cleaned by trap, no shared cache deletion; no more builds authorized"
+    }
+  },
+  "mechanism_witness": {
+    "language": "independent actual host Python disposable own-process diagnostic; not Zig source qualification or product proof",
+    "method": "pre-fork AF_UNIX stream socketpair supervisor forks worker; worker checks SO_PEERCRED + getppid + /proc/<peer>/status PPid and own/peer exe st_dev/st_ino, receives SCM_RIGHTS with MSG_CMSG_CLOEXEC; worker creates second socketpair and forks grandchild, forwards same directory fd; grandchild rechecks peer/ancestry/exe/metadata; both waitpid returned0, temp directory mode0700",
+    "actual_raw": [
+      "{\"worker\": {\"self\": 6, \"ppid\": 5, \"peer\": 5, \"uid\": 1000, \"euid\": 1000, \"peer_parent\": \"PPid:\\t2\", \"expected_creator\": 5, \"same_exe\": true}}",
+      "{\"nested\": {\"self\": 7, \"ppid\": 6, \"peer\": 6, \"uid\": 1000, \"euid\": 1000, \"peer_parent\": \"PPid:\\t5\", \"expected_creator\": 5, \"same_exe\": true}}",
+      "{\"nested_cloexec\": true, \"identity\": true, \"statmode\": \"0o700\"}",
+      "status 0"
+    ],
+    "conclusion": "Actual host pre-fork SO_PEERCRED semantics match intended actual parent, second peer's parent is creator, actual FD identities same and CLOEXEC. This does not establish why the original Zig nested hop failed."
+  },
+  "source_contract": [
+    "Transport receives an actual private directory descriptor with SCM_RIGHTS, atomic MSG_CMSG_CLOEXEC, strict one descriptor; rejects extra/truncated rights and closes copies. Scope is canonical absolute path, exact xsh-run random-shaped basename not authority, private dir euid mode0700 and actual statx TYPE/MODE/UID/INO returned mask plus device/inode, no-follow rootfs confined parent lookup must match held descriptor.",
+    "Existing-worker channel peer must be actual parent PID and euid, same native binary /proc/self/exe vs /proc/<pid>/exe actual device+inode, no path string equality short-cut. Worker creator must equal peer. Nested peer must be actual parent same native executable and euid, creator must equal peer's actual PPid and same native executable; recheck ppid/exe after receiving frame. No ambient env, user glob, or self-asserting file marker.",
+    "Context.descendant only supplies scope-relative candidate for strict ancestor discovery; Walker capability rechecks actual inode. This helper is not used by any active caller and candidate remains red. Do not add fallback that trusts path/name, remove parent/owner check, or special-case missing source."
+  ],
+  "resumption": {
+    "disposition": "HOLD_RED_NATIVE_NESTED_TRANSPORT",
+    "next_only_if_capacity": "One bounded native proof on quiet available Linux musl host: copy exact runner_scratch.zig and exact rootfs blobs into disposable test directory, apply docs/evidence/bpoz-291-scratch-transport-diagnose.diff.txt to the copy only; pinned compiler command above plus --test-filter 'pre-fork peer credentials', timeout90. This adds diagnostic observations at real parent authentication, received FD+metadata, frame creator/identity/peer parent, exact path verification/final parent/exe, and raw nested wait status, no changes to auth logic. Preserve complete log, actual status, source and environment digests. If nested failure doesn't reproduce or timing is ambiguous, hold rather than trigger additional runs or loosen checks. If concrete isolated source bug is proven, review narrow fix and rerun both native controls once with own disposable processes.",
+    "unapplied_process_abi_proposal": "docs/evidence/bpoz-291-scratch-private-socket-proposal.diff.txt (not compiled or applied). Existing inherited_file remains ordinary prep observation FD; additional opt-in Linux socket only if CLOEXEC and AF_UNIX SOCK_STREAM, actual creator peer creds self, distinct from standard streams/tty/exec/landlock/cpu/old inherited fd. Parent flags unchanged; post_fork clears only explicitly passed child endpoint. No active callers or ABI mutation in this branch.",
+    "integration_after_green": [
+      "Prequeue scope frame and real SCM_RIGHTS onto fresh private socket before spawn, with bounded nonblocking send (no evaluator wait/deadline perturbation), retained caller ends CLOEXEC. If enqueue fails, fail closed before spawn; close both endpoints, kernel discards staged rights. Use existing worker socketpair as channel, no second inherited FD required for worker. Add one versioned private worker startup flag and context reception before ordinary result/assignment channel frames.",
+      "Supervisor creates one actual PrivateScope using existing rootfs/walk foundation from 5b6be228 in canonical TMPDIR, keeps same per-test root basename inside stable scope. Scope creator descriptor lives through all child/worker joins; --keep-temp leaves it. Cleanup rmdir only owned empty ancestor after exact identity and known joins, never recursively delete an ambiguous replacement; older per-case cleanup unchanged, no synthetic global errors. Outer root ordinary tests (without --cov) still need scope because nested coverage can be called by them.",
+      "Direct nested coverage invocation only: eval.runProcess after actual exec resolution and `sameNativeExecutable(resolved.path)` against current native runner, original argv command `test` and real `--cov|--cov-json` before `--`, no list; add hidden startup prefix carrying only private socket fd. Create fresh pair and prequeue authenticated context. Child receives private socket as bounded second FD via reviewed process proposal; keep existing preparation observation fd unchanged. Close parent pair on spawn result; child consumes private prefix before user CLI/environment and closes socket, received directory fd atomically CLOEXEC. Existing raw user argv/nested command trace stays original. Indirect shell or other process invocation receives no context and normal discovery. Verify actual own process direct hop only.",
+      "Pass received Context to current Coverage.discover, not a user config. Discovery.scripts default whole-project collect only gets root-relative scope from Context.descendant when strict ancestor; excluded owned directory may prune only after OwnedDirectory.fromValidatedOwner validates actual held same inode, no symlink. Explicit include paths (including inside scope), cwd equal/inside scope, ordinary script/check/discovery never prune via this context. Required missing include remains error; unselected/ordinary lookalike/newly added files remain report scope.",
+      "After transport native leaf green, prove bounded process launch exact old primary + new private endpoint surviving child exec, all unrelated descendants no inherited socket, ordinary no-private launch unchanged, non-CLOEXEC/wrong type/foreign creator/aliased fd rejected before spawn, all owned children joined and FD inventory constant. Then one exact native captured runner proof of original tooling-test nested coverage and simultaneous sibling cleanup; separate root `[coverage]` source exclusions and complete source AST admission still pending. No known-gap closure until actual original same-case native execution passes."
+    ]
+  },
+  "disposition": "HOLD_SOURCE_TRANSPORT_RED_NO_ACTIVE_CALLER"
+}

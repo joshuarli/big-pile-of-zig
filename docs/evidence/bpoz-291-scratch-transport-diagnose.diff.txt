@@ -1,0 +1,55 @@
+--- a/runner_scratch.zig
++++ b/runner_scratch.zig
+@@ -315,8 +315,10 @@
+     if (comptime !available) return error.UntrustedScratch;
+     if (channel < 3 or c.fcntl(channel, c.F.SETFD, @as(c_int, c.FD_CLOEXEC)) < 0) return error.UntrustedScratch;
+     const peer = try authenticatedParent(channel);
++    std.debug.print("scope receive hop={s} self={d} peer={d} ppid={d}\n", .{ @tagName(hop), c.getpid(), peer, c.getppid() });
+     const deadline = Deadline.init(io);
+     const descriptor = try receiveDescriptor(deadline, channel);
++    std.debug.print("scope rights fd={d} cloexec={any} metadata={any}\n", .{ descriptor, isCloexec(descriptor), metadata(descriptor) });
+     errdefer closeFd(descriptor);
+     var frame: [32]u8 = undefined;
+     try receiveBytes(deadline, channel, &frame);
+@@ -325,6 +327,7 @@
+     const creator = std.mem.readInt(i32, frame[12..16], .little);
+     const device = std.mem.readInt(u64, frame[16..24], .little);
+     const inode = std.mem.readInt(u64, frame[24..32], .little);
++    std.debug.print("scope frame length={d} creator={d} dev={d} inode={d} peerParent={any} nativeCreator={any}\n", .{ length, creator, device, inode, parentOf(arena, io, peer), nativePid(creator) });
+     if (length == 0 or length > max_path or creator <= 1) return error.UntrustedScratch;
+     switch (hop) {
+         .worker => if (creator != peer) return error.UntrustedScratch,
+@@ -333,7 +336,9 @@
+     const path = try arena.alloc(u8, length);
+     errdefer arena.free(path);
+     try receiveBytes(deadline, channel, path);
++    std.debug.print("scope path={s} before verify\n", .{path});
+     const actual = try verifyScope(arena, io, path, descriptor);
++    std.debug.print("scope verified dev={d} inode={d} ppid={d} nativePeer={any}\n", .{ actual.device, actual.inode, c.getppid(), nativePid(peer) });
+     if (device != actual.device or inode != actual.inode or c.getppid() != peer or !nativePid(peer))
+         return error.UntrustedScratch;
+     return .{ .path = path, .fd = descriptor, .creator = creator, .device = device, .inode = inode };
+@@ -386,7 +391,10 @@
+             closeFd(nested_pair[0]);
+             var nested_threaded = std.Io.Threaded.init(std.heap.page_allocator, .{});
+             var nested_memory: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+-            const nested = receive(nested_memory.allocator(), nested_threaded.io(), nested_pair[1], .nested) catch c._exit(14);
++            const nested = receive(nested_memory.allocator(), nested_threaded.io(), nested_pair[1], .nested) catch |failure| {
++                std.debug.print("nested receive failed {s}; pid={d} ppid={d}\n", .{ @errorName(failure), c.getpid(), c.getppid() });
++                c._exit(14);
++            };
+             closeFd(nested_pair[1]);
+             if (nested.creator != context.creator or nested.device != id.device or nested.inode != id.inode or !isCloexec(nested.fd))
+                 c._exit(15);
+@@ -403,7 +411,10 @@
+         };
+         closeFd(nested_pair[0]);
+         var nested_status: c_int = 0;
+-        if (c.waitpid(nested_pid, &nested_status, 0) != nested_pid or nested_status != 0) c._exit(18);
++        if (c.waitpid(nested_pid, &nested_status, 0) != nested_pid or nested_status != 0) {
++            std.debug.print("nested exact waitpid status={d}\n", .{nested_status});
++            c._exit(18);
++        }
+         worker.close();
+         c._exit(0);
+     }
