@@ -9,6 +9,7 @@ pub fn help(topic: ?[]const u8) ?[]const u8 {
     var sections = std.mem.splitSequence(u8, help_text, topic_delimiter);
     const root = sections.next().?;
     const name = topic orelse return root;
+    if (std.mem.eql(u8, name, "module-graph")) return @import("xsht_module_graph.zig").help;
     while (sections.next()) |section| {
         const separator = std.mem.indexOf(u8, section, " ===\n") orelse unreachable;
         if (std.mem.eql(u8, section[0..separator], name)) return section[separator + " ===\n".len ..];
