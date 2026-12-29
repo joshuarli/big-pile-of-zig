@@ -1,0 +1,147 @@
+name: ZXSH exact core remaining native gaps
+# Artifact-only diagnostic of three original IDs; no build, no promotion.
+on:
+  push:
+    branches: [proof/zxsh-b293-core-remaining-three]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-b293-core-remaining-three
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: 8a535ee5fe08b045a84d6b8a999ce2c0fdceb519
+  CANDIDATE_TREE: 6353c5978e379b8794eca718a73598ce910bb556
+jobs:
+  remaining-three:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Bounded proof-driver checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: .github/proof
+      - name: Bounded exact original product source checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Authenticate exact source, product plan and frozen controls
+        timeout-minutes: 3
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C driver hash-object .github/proof/zxsh-core-artifact-prepare.sh)" = 58fcbacc108d4ae3961a4dd71d62ee22c5133c85
+          test "$(git -C driver hash-object .github/proof/zxsh-core-remaining-three.py)" = 1dde0be1f62e8610feb453199d7471951347b38e
+          test "$(git -C driver hash-object .github/proof/core-ledgers/core-remaining-direct.json)" = 408d983cf5a85114e969033d1321271f5fe53c77
+          test "$(git -C candidate hash-object apps/zxsh/src/check.zig)" = 574cf1f70a7296cb6b24f94f92a87c8885024da4
+          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 8df5912f94ee41dd56659ad9bdfbf9a406d33223
+          test "$(git -C candidate hash-object apps/zxsh/parity/cases/broad-ok-diagnostic-span.xsh)" = 8f3dcf84b8630067b1acd036977487e631a53bd9
+          test "$(git -C candidate hash-object apps/zxsh/parity/cases/loop-literal-empty-reachability.xsh)" = 2a968d8b58308da3caa0dfe035b7d6ba82848868
+          test "$(git -C candidate hash-object apps/zxsh/src/ir.zig)" = aeb7496afdd3400833083f5492586f25bd873962
+          test "$(git -C candidate hash-object apps/zxsh/src/lower.zig)" = f05462d4674383d4990ad775f2a1b1015822a8bf
+          test "$(git -C candidate hash-object apps/zxsh/src/tests.zig)" = 996a951c41b53b7b4fa8ac30eee67b146f4de28c
+          test "$(git -C candidate hash-object apps/zxsh/src/verify.zig)" = 17a7bb56a57ab3ca2727cf70dbef8b7e23530c99
+          test "$(git -C candidate hash-object apps/zxsh/src/checked_leaf_cache.zig)" = ba88265515521bdcc7a524c42488193dcb413575
+          test "$(git -C candidate hash-object apps/zxsh/src/prepared_cache.zig)" = 965f099341397dc8121586befde34646fdff77a6
+          test "$(git -C candidate hash-object apps/zxsh/src/zxsh.zig)" = dbd8aa831772af49efa02308853db3c367cdf028
+          test "$(git -C candidate hash-object apps/zxsh/compat/pins.json)" = dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = bd01b826031ac4c203d56f2998d6f43d21f04ef5
+          test "$(git -C candidate hash-object apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json)" = b5f45051eeedbee20fa6068af67b32e9cb25efe5
+          test "$(git -C candidate hash-object apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv)" = 591834f76a56640ff6cf6a6f50c30cb811718e71
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+          test "$(git -C candidate hash-object apps/zxsh/src/worker_retirement.zig)" = 64726c3f47a712e94bd76a14f16cb6c04e98f5be
+          test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
+          printf '%s  %s\n' 4a741a1dfd3b81b558f366ccc85d272ae870b590dad2e5776acc080850b33521 driver/.github/proof/core-ledgers/core-remaining-direct.json | sha256sum -c -
+      - name: Acquire only exact already-built original core and pinned reference archives
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18177965097/zip" >"$RUNNER_TEMP/core-products.zip"
+          test "$(wc -c <"$RUNNER_TEMP/core-products.zip")" = 54507150
+          printf '%s  %s\n' b14bcce4d9fc28d460115845743190e84811f47c9c99fb71442307e92e7e9611 "$RUNNER_TEMP/core-products.zip" | sha256sum -c -
+          printf '%s  %s\n' 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 "$RUNNER_TEMP/reference.zip" | sha256sum -c -
+      - name: Restore the existing exact triplet and original fixture, without building
+        id: admit
+        timeout-minutes: 10
+        run: |
+          bash driver/.github/proof/zxsh-core-artifact-prepare.sh prepare first "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/core-products.zip"
+          evidence=/srv/bpoz-q/evidence
+          test "$(cat "$evidence/gates.tsv")" = $'artifact-admission\t0'
+          test "$(cat "$evidence/producer-artifact.id")" = 18177965097
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .revision == $rev and .tree == $tree and .reference == "b29303014216eda9e3ec3625f37d1b89d9003c34" and
+            .origin == "restored-exact-build-artifact" and .producer_artifact == 18177965097 and
+            .target == "x86_64-linux-musl" and .native_tests == true and .optimize == "ReleaseSafe"
+          ' "$evidence/product.json" >/dev/null
+          (cd /srv/bpoz-q/bpoz/zig-out/bin; sha256sum -c "$evidence/products.sha256")
+          cp driver/.github/proof/core-ledgers/core-remaining-direct.json "$evidence/local-direct-witnesses.json"
+      - name: Run only three unchanged pinned native exact IDs
+        if: steps.admit.outcome == 'success'
+        timeout-minutes: 8
+        run: |
+          root=/srv/bpoz-q
+          evidence="$root/evidence"
+          checkout="$root/bpoz"
+          fixture=bpoz-linux-fixtures
+          reference="$checkout/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json"
+          oracle="$checkout/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$reference" | cut -d' ' -f1)"
+          test "$(docker inspect --format '{{.Id}}' "$fixture")" = "$(cat "$evidence/fixture.id")"
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          docker exec --user 1000:1000 "$fixture" mkdir "$root/remaining-three"
+          status=0
+          docker exec -i --user 1000:1000 --workdir "$checkout" --env "XSH_REPO=$oracle" "$fixture" python3.15 -I -B - \
+              "$checkout" "$oracle" "$root/remaining-three" \
+              <driver/.github/proof/zxsh-core-remaining-three.py | tee "$evidence/remaining-three.log" || status=$?
+          printf 'remaining-three\t%s\n' "$status" >"$evidence/remaining-three-status.tsv"
+          for receipt in remaining-three.json remaining-three-summary.json; do
+            if test -f "$root/remaining-three/$receipt"; then
+              cp "$root/remaining-three/$receipt" "$evidence/"
+            fi
+          done
+          (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .source == $rev and .tree == $tree and .protected_count_unchanged == 17774 and
+            (.exact_original_ids | length) == 3 and .all_reference_passed == true
+          ' "$evidence/remaining-three-summary.json" >/dev/null
+          # The actual gap outcomes remain raw. Expected known failures still
+          # return red; this diagnostic does not waive or promote them.
+          test "$status" = 0
+      - name: Retain immutable artifact admission and all exact raw witness results
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-core-remaining-three-8a535ee
+          path: |
+            /srv/bpoz-q/evidence/producer-artifact.*
+            /srv/bpoz-q/evidence/producer-product.json
+            /srv/bpoz-q/evidence/producer-products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/gates.tsv
+            /srv/bpoz-q/evidence/artifact-admission.log
+            /srv/bpoz-q/evidence/local-direct-witnesses.json
+            /srv/bpoz-q/evidence/remaining-three*
+          if-no-files-found: warn
+      - name: Remove only this proof fixture
+        if: always()
+        run: bash driver/.github/proof/zxsh-core-artifact-prepare.sh cleanup first
