@@ -1,0 +1,884 @@
+{
+  "schema": "zxsh.recovered-212-launch-stream-oracle.v1",
+  "state": "source-only candidate, actual reference and rejected predecessor replay; no candidate build or promotion",
+  "source": {
+    "commit": "21fb08eb848e0fc3548d9dfe408572c57c458b8e",
+    "tree": "7927e3bab817df875b81b21988c4e57bb06bc8f7",
+    "blobs": [
+      {
+        "path": "apps/zxsh/src/eval.zig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "31cef9c1ce5cbe023ac479d03bfb00208d034064"
+      },
+      {
+        "path": "apps/zxsh/src/parser.zig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "4f49a8f3da4ed861175e84e819897333b67009cf"
+      }
+    ]
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+  },
+  "previous": {
+    "revision": "4364e55286926737a588924c3dcd730add89d0f5",
+    "tree": "75717799e4ce89bf2067c81cd5caf162e534336a",
+    "run": 52588161152,
+    "product_artifact": 18174716130,
+    "archive_bytes": 53574200,
+    "archive_sha256": "944e0b422283576a5172fd9a257ce47002495bf0d8359391644c2598f44f053b",
+    "zxsh_sha256": "be8fc181f508e33e95cbf5ff520d065cb1a7734d41cd7469de7cf5dc78a95eb0"
+  },
+  "scope": {
+    "direct_count": 36,
+    "predecessor_matches": 16,
+    "predecessor_differences": 20,
+    "strict_exact_rust_controls": 33,
+    "only_exempt_predecessor_holds": [
+      "stream-splice-separated",
+      "stream-splice-attached",
+      "stream-splice-double"
+    ],
+    "timed_out": 0,
+    "changed_fixture_files": 0
+  },
+  "normalization": "Only disposable fixture root and actual executable path; raw stdout/stderr hex retained. Linux processes use PATH=/usr/bin:/bin, HOME/TMPDIR disposable fixture, LC_ALL=C, prepared cache off; fresh fixture per arm. Actual predecessor memfd path normalized only as executable.",
+  "source_reconciliation": {
+    "status_record": "Eight projected fields unchanged; private owned non-UTF8 target and generic errno retained to match Rust equality. Worker transfer copies private target and frees on failure; normal status child identity unchanged. Actual postfork process refusal only, no synthetic failed child identities. Existing prior pipeline wait preserved. Unit has allocation-failure and transfer ownership assertions.",
+    "parser": "Bare block head detached single marker left at original token; attached, parenthesized, EOL initializer and double marker retained. Existing stream-splice unsupported controls held byte-for-byte only; ordinary splice/typed-stream original positive retained.",
+    "proof_qualified": false
+  },
+  "rows": [
+    {
+      "id": "wait-copy-worker",
+      "source": "let first = wait (spawn run /bin/true ?) ?\nlet second = wait (spawn run /bin/true ?) ?\nlet third = run.status /bin/true\nlet copies = [first, first, second, third] |> par-map(jobs: 2) { |s| s }\nprint f\"{first == first} {first == second} {first == third} {copies[0] == first} {copies[1] == first} {copies[0] == copies[1]} {copies[2] == second} {copies[3] == third}\"\nlet p = run /bin/false | run /bin/true\nlet q = run /bin/false | run /bin/true\nprint f\"{p == p} {p == q} {p.segments[0] == p.segments[0]} {p.segments[0] == q.segments[0]}\"\n",
+      "source_sha256": "80a6dfc49d8c8a879645001ef29387e97a156b871ff98cf78ab4073886ddc51e",
+      "rust": {
+        "status": 0,
+        "stdout": "true false false true true true true true\ntrue false true true\n",
+        "stderr": "",
+        "stdout_hex": "747275652066616c73652066616c7365207472756520747275652074727565207472756520747275650a747275652066616c7365207472756520747275650a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "true false false true true true true true\ntrue false true true\n",
+        "stderr": "",
+        "stdout_hex": "747275652066616c73652066616c7365207472756520747275652074727565207472756520747275650a747275652066616c7365207472756520747275650a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "exec-status-identity",
+      "source": "let invalid = run.status ./bad-exec\nlet repeated = run.status ./bad-exec\nlet different = run.status ./other-exec\nlet missing = run.status ./missing\nlet nonexec = run.status ./not-exec\nprint f\"{invalid.kind} {invalid == repeated} {invalid == different} {invalid == missing} {invalid == nonexec}\"\nprint f\"{missing == run.status ./missing} {missing == run.status ./other-missing}\"\nmatch invalid.exit_code() {\n    Ok(code) => print f\"unexpected {code}\"\n    Err(failure) => print $failure.message\n}\n",
+      "source_sha256": "67f174c451398a347243419f1be6051fb3cd030dccc78332ff2062813dab3d65",
+      "rust": {
+        "status": 0,
+        "stdout": "exec true false false false\ntrue false\nthe program did not start: executable format error\n",
+        "stderr": "",
+        "stdout_hex": "6578656320747275652066616c73652066616c73652066616c73650a747275652066616c73650a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "exec true true false false\ntrue false\nstatus was not an exit\n",
+        "stderr": "",
+        "stdout_hex": "65786563207472756520747275652066616c73652066616c73650a747275652066616c73650a73746174757320776173206e6f7420616e20657869740a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "exec-format-reject",
+      "source": "run ./bad-exec ?\n",
+      "source_sha256": "151915e67696874a3892cd27a09e977c159f0ac9ec01bea51340f2a1b9ae7366",
+      "rust": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: exec-format: `./bad-exec` failed to execute: executable format error\ncwd: <FIXTURE>\nargv: ./bad-exec\nexecutable: <EXECUTABLE>\nat <FIXTURE>/exec-format-reject.xsh:1:1-1:15\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a20657865632d666f726d61743a20602e2f6261642d6578656360206661696c656420746f20657865637574653a2065786563757461626c6520666f726d6174206572726f720a6377643a202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70306433386d6875330a617267763a202e2f6261642d657865630a65786563757461626c653a202f746d702f646f742d7a7873682d73746f726167652e696d6c546d4a2f727573742d62696e2f7873680a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70306433386d6875332f657865632d666f726d61742d72656a6563742e7873683a313a312d313a31350a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: exec-format: `./bad-exec` failed to execute: executable format error\ncwd: <FIXTURE>\nargv: ./bad-exec\nexecutable: <EXECUTABLE>\nat <FIXTURE>/exec-format-reject.xsh:1:1-1:15\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a20657865632d666f726d61743a20602e2f6261642d6578656360206661696c656420746f20657865637574653a2065786563757461626c6520666f726d6174206572726f720a6377643a202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7061793732617868720a617267763a202e2f6261642d657865630a65786563757461626c653a202f6d656d66643a63616e6469646174652d7a787368202864656c65746564290a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7061793732617868722f657865632d666f726d61742d72656a6563742e7873683a313a312d313a31350a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "nonexec-reject",
+      "source": "run ./not-exec ?\n",
+      "source_sha256": "31ab94730111e5375706e47d3160e6006f801e695f27f4fcc276559544f03199",
+      "rust": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: not-executable: `./not-exec` failed to execute: path is not an executable file\ncwd: <FIXTURE>\nargv: ./not-exec\nexecutable: <EXECUTABLE>\nat <FIXTURE>/nonexec-reject.xsh:1:1-1:15\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a206e6f742d65786563757461626c653a20602e2f6e6f742d6578656360206661696c656420746f20657865637574653a2070617468206973206e6f7420616e2065786563757461626c652066696c650a6377643a202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706d62736f63317a720a617267763a202e2f6e6f742d657865630a65786563757461626c653a202f746d702f646f742d7a7873682d73746f726167652e696d6c546d4a2f727573742d62696e2f7873680a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706d62736f63317a722f6e6f6e657865632d72656a6563742e7873683a313a312d313a31350a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: not-executable: `./not-exec` failed to execute: path is not an executable file\ncwd: <FIXTURE>\nargv: ./not-exec\nexecutable: <EXECUTABLE>\nat <FIXTURE>/nonexec-reject.xsh:1:1-1:15\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a206e6f742d65786563757461626c653a20602e2f6e6f742d6578656360206661696c656420746f20657865637574653a2070617468206973206e6f7420616e2065786563757461626c652066696c650a6377643a202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706e643234315f32610a617267763a202e2f6e6f742d657865630a65786563757461626c653a202f6d656d66643a63616e6469646174652d7a787368202864656c65746564290a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706e643234315f32612f6e6f6e657865632d72656a6563742e7873683a313a312d313a31350a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "not-found-reject",
+      "source": "run ./missing ?\n",
+      "source_sha256": "d56366873c211c20d79bfc00f0239ce288393317a6a690bc93b85cc313833f99",
+      "rust": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: not-found: `./missing` failed to execute: executable not found: \"./missing\"\ncwd: <FIXTURE>\nargv: ./missing\nexecutable: <EXECUTABLE>\nat <FIXTURE>/not-found-reject.xsh:1:1-1:14\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a206e6f742d666f756e643a20602e2f6d697373696e6760206661696c656420746f20657865637574653a2065786563757461626c65206e6f7420666f756e643a20222e2f6d697373696e67220a6377643a202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70676e706e6a366d380a617267763a202e2f6d697373696e670a65786563757461626c653a202f746d702f646f742d7a7873682d73746f726167652e696d6c546d4a2f727573742d62696e2f7873680a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70676e706e6a366d382f6e6f742d666f756e642d72656a6563742e7873683a313a312d313a31340a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: not-found: `./missing` failed to execute: executable not found: \"./missing\"\ncwd: <FIXTURE>\nargv: ./missing\nexecutable: <EXECUTABLE>\nat <FIXTURE>/not-found-reject.xsh:1:1-1:14\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a206e6f742d666f756e643a20602e2f6d697373696e6760206661696c656420746f20657865637574653a2065786563757461626c65206e6f7420666f756e643a20222e2f6d697373696e67220a6377643a202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706d6b366b346a75720a617267763a202e2f6d697373696e670a65786563757461626c653a202f6d656d66643a63616e6469646174652d7a787368202864656c65746564290a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706d6b366b346a75722f6e6f742d666f756e642d72656a6563742e7873683a313a312d313a31340a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "typed-splice-question",
+      "source": "proc show(parts: List[Str]) -> Result[Unit] {\n  run /bin/echo @parts?? ?\n  let out = run.bytes /bin/echo ?? ?\n  print f\"{out.len()}\"\n  for line in run.stream --text /bin/echo (parts[0])?? { print $line }\n  Ok()\n}\nshow([\"x\", \"y\"])?\n",
+      "source_sha256": "3a3617cc60aea3568787cadc29fa8736d8d8d34430bfb5985271cc1267ae78b2",
+      "rust": {
+        "status": 0,
+        "stdout": "x y ??\n3\nx ??\n",
+        "stderr": "",
+        "stdout_hex": "782079203f3f0a330a78203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "x y ??\n3\nx ??\n",
+        "stderr": "",
+        "stdout_hex": "782079203f3f0a330a78203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-invalid-single-question",
+      "source": "proc show(parts: List[Str]) -> Result[Unit] {\n  run /bin/echo @parts?? ?\n  let out = run.bytes /bin/echo ?? ?\n  print f\"{out.len()}\"\n  for line in run.stream --text /bin/echo (parts[0])?? ? { print $line }\n  Ok()\n}\nshow([\"x\", \"y\"])?\n",
+      "source_sha256": "c8cf84f3476a18134b516ce6928ca8db65c1a414709c1cf37405e9285a7aa898",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-invalid-single-question.xsh:5:56\n    for line in run.stream --text /bin/echo (parts[0])?? ? { print $line }\n                                                         ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706932306c79796d322f73747265616d2d696e76616c69642d73696e676c652d7175657374696f6e2e7873683a353a35360a20202020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f202870617274735b305d293f3f203f207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "x y ??\n3\nx ??\n",
+        "stderr": "",
+        "stdout_hex": "782079203f3f0a330a78203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-worker-copies",
+      "source": "let first = run.status ./bad-exec\nlet second = run.status ./other-exec\nlet same = run.status ./bad-exec\nlet statuses = [first, first, second, same] |> par-map(jobs: 2) { |status| status }\nprint f\"{first == first} {first == same} {first == second} {statuses[0] == first} {statuses[1] == first} {statuses[2] == second} {statuses[3] == first}\"\nprint f\"{statuses[0].segments[0] == first.segments[0]} {statuses[0].segments[0] == second.segments[0]}\"\n",
+      "source_sha256": "fb939b92141328b7c8728b1a6474c9a9df950fbcaae5a48306ec0281fe330706",
+      "rust": {
+        "status": 0,
+        "stdout": "true true false true true true true\ntrue false\n",
+        "stderr": "",
+        "stdout_hex": "7472756520747275652066616c736520747275652074727565207472756520747275650a747275652066616c73650a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "true true true true true true true\n",
+        "stderr": "err[zxsh.unsupported]: segments for launch process status are not supported by zxsh yet\n  <FIXTURE>/failed-worker-copies.xsh:6:10\n  print f\"{statuses[0].segments[0] == first.segments[0]} {statuses[0].segments[0] == second.segments[0]}\"\n           ^^^^^^^^^^^^^^^^^^^^ unsupported\n",
+        "stdout_hex": "747275652074727565207472756520747275652074727565207472756520747275650a",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a207365676d656e747320666f72206c61756e63682070726f636573732073746174757320617265206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70396534756f3163712f6661696c65642d776f726b65722d636f706965732e7873683a363a31300a20207072696e742066227b73746174757365735b305d2e7365676d656e74735b305d203d3d2066697273742e7365676d656e74735b305d7d207b73746174757365735b305d2e7365676d656e74735b305d203d3d207365636f6e642e7365676d656e74735b305d7d220a20202020202020202020205e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-shell-propagation",
+      "source": "let status = run.status ./bad-exec\nlet _ = status.shell_code()?\n",
+      "source_sha256": "51274e5a563d99887139cc409f487c9b5b1f8d3b1ec2ad5e88ebe78800c4ea8a",
+      "rust": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: status-kind: the program did not start: executable format error\nexecutable: <EXECUTABLE>\nat <FIXTURE>/failed-shell-propagation.xsh:2:9-2:29\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a207374617475732d6b696e643a207468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a65786563757461626c653a202f746d702f646f742d7a7873682d73746f726167652e696d6c546d4a2f727573742d62696e2f7873680a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70667638376f77316d2f6661696c65642d7368656c6c2d70726f7061676174696f6e2e7873683a323a392d323a32390a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: status-kind: status was neither an exit nor a signal\nexecutable: <EXECUTABLE>\nat <FIXTURE>/failed-shell-propagation.xsh:2:9-2:29\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a207374617475732d6b696e643a2073746174757320776173206e65697468657220616e2065786974206e6f722061207369676e616c0a65786563757461626c653a202f6d656d66643a63616e6469646174652d7a787368202864656c65746564290a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7075733068687a6e722f6661696c65642d7368656c6c2d70726f7061676174696f6e2e7873683a323a392d323a32390a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-signal-propagation",
+      "source": "let status = run.status ./bad-exec\nlet _ = status.signal_number()?\n",
+      "source_sha256": "64206003dce0986519b6d31ef2286d65dc9ac8524cf7eaf18711abf762b360bf",
+      "rust": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: status-kind: the program did not start: executable format error\nexecutable: <EXECUTABLE>\nat <FIXTURE>/failed-signal-propagation.xsh:2:9-2:32\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a207374617475732d6b696e643a207468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a65786563757461626c653a202f746d702f646f742d7a7873682d73746f726167652e696d6c546d4a2f727573742d62696e2f7873680a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70777a706d636267772f6661696c65642d7369676e616c2d70726f7061676174696f6e2e7873683a323a392d323a33320a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: status-kind: status was not a signal\nexecutable: <EXECUTABLE>\nat <FIXTURE>/failed-signal-propagation.xsh:2:9-2:32\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a207374617475732d6b696e643a2073746174757320776173206e6f742061207369676e616c0a65786563757461626c653a202f6d656d66643a63616e6469646174652d7a787368202864656c65746564290a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7067636874737578382f6661696c65642d7369676e616c2d70726f7061676174696f6e2e7873683a323a392d323a33320a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "single-stream-question-simple",
+      "source": "for line in run.stream --text /bin/echo a ? { print $line }\n",
+      "source_sha256": "7e9e9fc46877676e54cac350e338a149b11855153ff72f14e6999f913b003bd1",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/single-stream-question-simple.xsh:1:43\n  for line in run.stream --text /bin/echo a ? { print $line }\n                                            ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70633839347a3061332f73696e676c652d73747265616d2d7175657374696f6e2d73696d706c652e7873683a313a34330a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f2061203f207b207072696e7420246c696e65207d0a20202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-question-text",
+      "source": "for line in run.stream --text /bin/echo a?? ?? { print $line }\n",
+      "source_sha256": "3383009466cd4e9c78ce129c21556d72abe1e61635041fc1a02e93a1bc2048e2",
+      "rust": {
+        "status": 0,
+        "stdout": "a?? ??\n",
+        "stderr": "",
+        "stdout_hex": "613f3f203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a?? ??\n",
+        "stderr": "",
+        "stdout_hex": "613f3f203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-quoted-question",
+      "source": "for line in run.stream --text /bin/echo \"?\" \"??\" { print $line }\n",
+      "source_sha256": "942b5e2e6aec90adfb32c6045c31820c71fd9a8d464519c7f92a4b140f8c1a97",
+      "rust": {
+        "status": 0,
+        "stdout": "? ??\n",
+        "stderr": "",
+        "stdout_hex": "3f203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "? ??\n",
+        "stderr": "",
+        "stdout_hex": "3f203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-explicit-question-call",
+      "source": "let out = run.text /bin/echo a ?\nprint $out\n",
+      "source_sha256": "d6e847c2179001ea6e07429b362919b652addeaf50b9c6927748493903cdfc69",
+      "rust": {
+        "status": 0,
+        "stdout": "a\n\n",
+        "stderr": "",
+        "stdout_hex": "610a0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a\n\n",
+        "stderr": "",
+        "stdout_hex": "610a0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-question-adjacent-word",
+      "source": "for line in run.stream --text /bin/echo a? { print $line }\n",
+      "source_sha256": "5c0b5db9df59caaba3956bd6a51b326eff38439977c5f9aa5718a8a5532370d6",
+      "rust": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-separated-at-eol",
+      "source": "let source = run.stream --text /bin/echo a ?\nfor line in source { print $line }\n",
+      "source_sha256": "3c8afa049eaf97c66f1b8cda834fc329602eaae26a3cdbbd4c1cd0b66da421be",
+      "rust": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-attached-at-eol",
+      "source": "let source = run.stream --text /bin/echo a?\nfor line in source { print $line }\n",
+      "source_sha256": "8eb49caad7081d1693ad837e5f96dd67cac57c60f1f1a09f537581ae4db65c6b",
+      "rust": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-parenthesized-separated",
+      "source": "for line in (run.stream --text /bin/echo a ?) { print $line }\n",
+      "source_sha256": "ba6c7b20315f6c18b1f98249b9f416aed034638fcd0018da51c68b6fabef6ea1",
+      "rust": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-parenthesized-attached",
+      "source": "for line in (run.stream --text /bin/echo a?) { print $line }\n",
+      "source_sha256": "ba0d004444f94d641be79e3011b026bb21d56ffb181b176e9e0d472381368fb1",
+      "rust": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": "",
+        "stdout_hex": "610a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-typed-separated",
+      "source": "let value = \"hello\"\nfor line in run.stream --text /bin/echo (value) ? { print $line }\n",
+      "source_sha256": "38e2fb1f6fc669f9b84da5dea07c3022b87ca37ae23173b1a8df8987ee6d9662",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-typed-separated.xsh:2:49\n  for line in run.stream --text /bin/echo (value) ? { print $line }\n                                                  ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70363770776c6963372f73747265616d2d74797065642d7365706172617465642e7873683a323a34390a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f202876616c756529203f207b207072696e7420246c696e65207d0a20202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "hello\n",
+        "stderr": "",
+        "stdout_hex": "68656c6c6f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-typed-attached",
+      "source": "let value = \"hello\"\nfor line in run.stream --text /bin/echo (value)? { print $line }\n",
+      "source_sha256": "6391e457c45b35e71f030a68fff350cf20cc1fcf20bc0b9a085fabd66283c778",
+      "rust": {
+        "status": 0,
+        "stdout": "hello\n",
+        "stderr": "",
+        "stdout_hex": "68656c6c6f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "hello\n",
+        "stderr": "",
+        "stdout_hex": "68656c6c6f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-splice-separated",
+      "source": "let words = [\"hello\", \"world\"]\nfor line in run.stream --text /bin/echo @words ? { print $line }\n",
+      "source_sha256": "96bc6a4ed29e63704904254f58c4167b21c0ef15ab76dce9fad52265f8a153a2",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-splice-separated.xsh:2:48\n  for line in run.stream --text /bin/echo @words ? { print $line }\n                                                 ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7066323569687566722f73747265616d2d73706c6963652d7365706172617465642e7873683a323a34380a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f2040776f726473203f207b207072696e7420246c696e65207d0a202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: splices is not supported by zxsh yet\n  <FIXTURE>/stream-splice-separated.xsh:2:41\n  for line in run.stream --text /bin/echo @words ? { print $line }\n                                          ^^^^^^ unsupported\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a2073706c69636573206973206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d707a797969356964342f73747265616d2d73706c6963652d7365706172617465642e7873683a323a34310a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f2040776f726473203f207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020205e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-standalone-question-word",
+      "source": "for line in run.stream --text /bin/echo ? a { print $line }\n",
+      "source_sha256": "9c5ddb48060b44a013cef633e7c9dd9b0003180a345984117787c9bdc61bc78d",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-standalone-question-word.xsh:1:41\n  for line in run.stream --text /bin/echo ? a { print $line }\n                                          ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d707131686a713576352f73747265616d2d7374616e64616c6f6e652d7175657374696f6e2d776f72642e7873683a313a34310a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f203f2061207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-standalone-question-word.xsh:1:43\n  for line in run.stream --text /bin/echo ? a { print $line }\n                                            ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70736a7930777464702f73747265616d2d7374616e64616c6f6e652d7175657374696f6e2d776f72642e7873683a313a34330a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f203f2061207b207072696e7420246c696e65207d0a20202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-attached-question-before-word",
+      "source": "for line in run.stream --text /bin/echo a? b { print $line }\n",
+      "source_sha256": "a76ebf6f6e550805839f880ab2fef0bb0dc0da624792b0907aaa84e47b18c32a",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-attached-question-before-word.xsh:1:44\n  for line in run.stream --text /bin/echo a? b { print $line }\n                                             ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7037787861787371792f73747265616d2d61747461636865642d7175657374696f6e2d6265666f72652d776f72642e7873683a313a34340a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f20613f2062207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-attached-question-before-word.xsh:1:44\n  for line in run.stream --text /bin/echo a? b { print $line }\n                                             ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7062625f39696965302f73747265616d2d61747461636865642d7175657374696f6e2d6265666f72652d776f72642e7873683a313a34340a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f20613f2062207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-empty-target",
+      "source": "for line in run.stream --text ? { print $line }\n",
+      "source_sha256": "d3de7496f5f4a83b0388a24b010cec7f8db54fac9c057eda9834f1854b813dc3",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-command-arg]: expected command argument\n  <FIXTURE>/stream-empty-target.xsh:1:31\n  for line in run.stream --text ? { print $line }\n                                ^ expected command argument\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d636f6d6d616e642d6172675d3a20657870656374656420636f6d6d616e6420617267756d656e740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706a79766d6f376b662f73747265616d2d656d7074792d7461726765742e7873683a313a33310a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874203f207b207072696e7420246c696e65207d0a20202020202020202020202020202020202020202020202020202020202020205e20657870656374656420636f6d6d616e6420617267756d656e740a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-command-arg]: expected command argument\n  <FIXTURE>/stream-empty-target.xsh:1:33\n  for line in run.stream --text ? { print $line }\n                                  ^ expected command argument\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d636f6d6d616e642d6172675d3a20657870656374656420636f6d6d616e6420617267756d656e740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706a75726861757a652f73747265616d2d656d7074792d7461726765742e7873683a313a33330a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874203f207b207072696e7420246c696e65207d0a202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420636f6d6d616e6420617267756d656e740a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-bytes-separated",
+      "source": "for chunk in run.stream --bytes /bin/echo a ? { print f\"{chunk.len()}\" }\n",
+      "source_sha256": "172104eba95843712a64dc4c70ea6617a7a90949606da6457188cf2fe5649369",
+      "rust": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `{` to start block\n  <FIXTURE>/stream-bytes-separated.xsh:1:45\n  for chunk in run.stream --bytes /bin/echo a ? { print f\"{chunk.len()}\" }\n                                              ^ expected `{` to start block\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b70617273652e65787065637465642d746f6b656e5d3a20657870656374656420607b6020746f20737461727420626c6f636b0a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706a33733833776b6e2f73747265616d2d62797465732d7365706172617465642e7873683a313a34350a2020666f72206368756e6b20696e2072756e2e73747265616d202d2d6279746573202f62696e2f6563686f2061203f207b207072696e742066227b6368756e6b2e6c656e28297d22207d0a202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020205e20657870656374656420607b6020746f20737461727420626c6f636b0a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "2\n",
+        "stderr": "",
+        "stdout_hex": "320a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-exit-propagation",
+      "source": "let status = run.status ./bad-exec\nlet _ = status.exit_code()?\n",
+      "source_sha256": "71a43ab9d6d1b99fcbc5d2a41ceeee10c7a1e976cdb0dba37b18719588d68a30",
+      "rust": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: status-kind: the program did not start: executable format error\nexecutable: <EXECUTABLE>\nat <FIXTURE>/failed-exit-propagation.xsh:2:9-2:28\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a207374617475732d6b696e643a207468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a65786563757461626c653a202f746d702f646f742d7a7873682d73746f726167652e696d6c546d4a2f727573742d62696e2f7873680a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7069613830326734722f6661696c65642d657869742d70726f7061676174696f6e2e7873683a323a392d323a32380a",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 3,
+        "stdout": "",
+        "stderr": "err: status-kind: status was not an exit\nexecutable: <EXECUTABLE>\nat <FIXTURE>/failed-exit-propagation.xsh:2:9-2:28\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572723a207374617475732d6b696e643a2073746174757320776173206e6f7420616e20657869740a65786563757461626c653a202f6d656d66643a63616e6469646174652d7a787368202864656c65746564290a6174202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7068726f38316e32692f6661696c65642d657869742d70726f7061676174696f6e2e7873683a323a392d323a32380a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failure-segments-methods",
+      "source": "let invalid = run.status ./bad-exec\nlet missing = run.status ./missing\nlet nonexec = run.status ./not-exec\nfor status in [invalid, missing, nonexec] {\n  print ${json.encode(status.segments)?}\n  print f\"{status.ok} {status.exited()} {status.signaled()}\"\n  for outcome in [status.exit_code(), status.signal_number(), status.shell_code()] {\n    match outcome {\n      Ok(code) => print f\"unexpected {code}\"\n      Err(failure) => print $failure.message\n    }\n  }\n  match status.usage() {\n    Ok(value) => print \"unexpected usage\"\n    Err(failure) => print $failure.message\n  }\n}\n",
+      "source_sha256": "54d11c265e07fe8752e2e0e467ff558104a5bc9d078cc2a80e227a0478496829",
+      "rust": {
+        "status": 0,
+        "stdout": "[{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./bad-exec\"}]\nfalse false false\nthe program did not start: executable format error\nthe program did not start: executable format error\nthe program did not start: executable format error\nno process was reaped for this status\n[{\"code\":null,\"error_kind\":\"not-found\",\"error_message\":\"executable not found: \\\"./missing\\\"\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./missing\"}]\nfalse false false\nthe program did not start: executable not found: \"./missing\"\nthe program did not start: executable not found: \"./missing\"\nthe program did not start: executable not found: \"./missing\"\nno process was reaped for this status\n[{\"code\":null,\"error_kind\":\"not-executable\",\"error_message\":\"path is not an executable file\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./not-exec\"}]\nfalse false false\nthe program did not start: path is not an executable file\nthe program did not start: path is not an executable file\nthe program did not start: path is not an executable file\nno process was reaped for this status\n",
+        "stderr": "",
+        "stdout_hex": "5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6261642d65786563227d5d0a66616c73652066616c73652066616c73650a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a6e6f2070726f63657373207761732072656170656420666f722074686973207374617475730a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a226e6f742d666f756e64222c226572726f725f6d657373616765223a2265786563757461626c65206e6f7420666f756e643a205c222e2f6d697373696e675c22222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6d697373696e67227d5d0a66616c73652066616c73652066616c73650a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c65206e6f7420666f756e643a20222e2f6d697373696e67220a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c65206e6f7420666f756e643a20222e2f6d697373696e67220a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c65206e6f7420666f756e643a20222e2f6d697373696e67220a6e6f2070726f63657373207761732072656170656420666f722074686973207374617475730a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a226e6f742d65786563757461626c65222c226572726f725f6d657373616765223a2270617468206973206e6f7420616e2065786563757461626c652066696c65222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6e6f742d65786563227d5d0a66616c73652066616c73652066616c73650a7468652070726f6772616d20646964206e6f742073746172743a2070617468206973206e6f7420616e2065786563757461626c652066696c650a7468652070726f6772616d20646964206e6f742073746172743a2070617468206973206e6f7420616e2065786563757461626c652066696c650a7468652070726f6772616d20646964206e6f742073746172743a2070617468206973206e6f7420616e2065786563757461626c652066696c650a6e6f2070726f63657373207761732072656170656420666f722074686973207374617475730a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: segments for launch process status are not supported by zxsh yet\n  <FIXTURE>/failure-segments-methods.xsh:5:23\n    print ${json.encode(status.segments)?}\n                        ^^^^^^^^^^^^^^^ unsupported\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a207365676d656e747320666f72206c61756e63682070726f636573732073746174757320617265206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d707864747733646d662f6661696c7572652d7365676d656e74732d6d6574686f64732e7873683a353a32330a202020207072696e7420247b6a736f6e2e656e636f6465287374617475732e7365676d656e7473293f7d0a2020202020202020202020202020202020202020202020205e5e5e5e5e5e5e5e5e5e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "path-alias-failure",
+      "source": "let a = run.status ./bad-exec\nlet b = run.status bad-exec\nlet c = run.status (Path(\"./bad-exec\"))\nlet d = run.status ./alias-exec\nprint f\"{a == b} {a == c} {a == d}\"\nprint ${json.encode(a.segments)?}\nprint ${json.encode(b.segments)?}\nprint ${json.encode(c.segments)?}\nprint ${json.encode(d.segments)?}\n",
+      "source_sha256": "0cea91bfa04d3962eb666d43076e702f7e87275d02904827994b429238f452d9",
+      "rust": {
+        "status": 0,
+        "stdout": "false true false\n[{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./bad-exec\"}]\n[{\"code\":null,\"error_kind\":\"not-found\",\"error_message\":\"executable not found: \\\"bad-exec\\\"\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"bad-exec\"}]\n[{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./bad-exec\"}]\n[{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./alias-exec\"}]\n",
+        "stderr": "",
+        "stdout_hex": "66616c736520747275652066616c73650a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6261642d65786563227d5d0a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a226e6f742d666f756e64222c226572726f725f6d657373616765223a2265786563757461626c65206e6f7420666f756e643a205c226261642d657865635c22222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a226261642d65786563227d5d0a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6261642d65786563227d5d0a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f616c6961732d65786563227d5d0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "false true true\n",
+        "stderr": "err[zxsh.unsupported]: segments for launch process status are not supported by zxsh yet\n  <FIXTURE>/path-alias-failure.xsh:6:21\n  print ${json.encode(a.segments)?}\n                      ^^^^^^^^^^ unsupported\n",
+        "stdout_hex": "66616c7365207472756520747275650a",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a207365676d656e747320666f72206c61756e63682070726f636573732073746174757320617265206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706d736e6177656d6e2f706174682d616c6961732d6661696c7572652e7873683a363a32310a20207072696e7420247b6a736f6e2e656e636f646528612e7365676d656e7473293f7d0a202020202020202020202020202020202020202020205e5e5e5e5e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "loop-long-resolution",
+      "source": "let looped = run.status ./loop\nlet long = run.status (Path(\"./\" + (\"x\".repeat(300)?)))\nprint ${json.encode(looped.segments)?}\nprint ${json.encode(long.segments)?}\nprint f\"{looped == long} {looped == run.status ./loop}\"\n",
+      "source_sha256": "67d48b86cdf193c91d684227467bd632115b6839ca8c10a0df017a7eddbc537d",
+      "rust": {
+        "status": 0,
+        "stdout": "[{\"code\":null,\"error_kind\":\"spawn\",\"error_message\":\"Symbolic link loop (os error 40)\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./loop\"}]\n[{\"code\":null,\"error_kind\":\"spawn\",\"error_message\":\"Filename too long (os error 36)\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]\nfalse true\n",
+        "stderr": "",
+        "stdout_hex": "5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22737061776e222c226572726f725f6d657373616765223a2253796d626f6c6963206c696e6b206c6f6f7020286f73206572726f7220343029222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6c6f6f70227d5d0a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22737061776e222c226572726f725f6d657373616765223a2246696c656e616d6520746f6f206c6f6e6720286f73206572726f7220333629222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878227d5d0a66616c736520747275650a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 0,
+        "stdout": "[{\"code\":null,\"error_kind\":\"spawn\",\"error_message\":\"Symbolic link loop (os error 40)\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./loop\"}]\n[{\"code\":null,\"error_kind\":\"spawn\",\"error_message\":\"Filename too long (os error 36)\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]\nfalse true\n",
+        "stderr": "",
+        "stdout_hex": "5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22737061776e222c226572726f725f6d657373616765223a2253796d626f6c6963206c696e6b206c6f6f7020286f73206572726f7220343029222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6c6f6f70227d5d0a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22737061776e222c226572726f725f6d657373616765223a2246696c656e616d6520746f6f206c6f6e6720286f73206572726f7220333629222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878227d5d0a66616c736520747275650a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-path-bytes",
+      "source": "let a = run.status (Path.parse_bytes(b\"./bad-\\xff\")?)\nlet b = run.status (Path.parse_bytes(b\"./bad-\\xfe\")?)\nprint f\"{a == b} {a == a}\"\nprint ${json.encode(a.segments)?}\nprint ${json.encode(b.segments)?}\n",
+      "source_sha256": "e041b4a2ff0effd51eb5a4f25715aa38bcf08c2c1cd461e9b7d269e15b8a06fa",
+      "rust": {
+        "status": 0,
+        "stdout": "false true\n[{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./bad-�\"}]\n[{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./bad-�\"}]\n",
+        "stderr": "",
+        "stdout_hex": "66616c736520747275650a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6261642defbfbd227d5d0a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6261642defbfbd227d5d0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "true true\n",
+        "stderr": "err[zxsh.unsupported]: segments for launch process status are not supported by zxsh yet\n  <FIXTURE>/failed-path-bytes.xsh:4:21\n  print ${json.encode(a.segments)?}\n                      ^^^^^^^^^^ unsupported\n",
+        "stdout_hex": "7472756520747275650a",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a207365676d656e747320666f72206c61756e63682070726f636573732073746174757320617265206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7078786274683572732f6661696c65642d706174682d62797465732e7873683a343a32310a20207072696e7420247b6a736f6e2e656e636f646528612e7365676d656e7473293f7d0a202020202020202020202020202020202020202020205e5e5e5e5e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-pipeline-first",
+      "source": "let s = run.status ./bad-exec | run /bin/echo skipped\nprint ${json.encode(s.segments)?}\nmatch s.exit_code() { Ok(code) => print $code; Err(failure) => print $failure.message }\n",
+      "source_sha256": "1e4cc612a43e6d81bb16e14e0f9b689fd6b38419caaafe97516e7d6754593564",
+      "rust": {
+        "status": 0,
+        "stdout": "[{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./bad-exec\"}]\nthe program did not start: executable format error\n",
+        "stderr": "",
+        "stdout_hex": "5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6261642d65786563227d5d0a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: segments for launch process status are not supported by zxsh yet\n  <FIXTURE>/failed-pipeline-first.xsh:2:21\n  print ${json.encode(s.segments)?}\n                      ^^^^^^^^^^ unsupported\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a207365676d656e747320666f72206c61756e63682070726f636573732073746174757320617265206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d706237666e397137732f6661696c65642d706970656c696e652d66697273742e7873683a323a32310a20207072696e7420247b6a736f6e2e656e636f646528732e7365676d656e7473293f7d0a202020202020202020202020202020202020202020205e5e5e5e5e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-pipeline-second",
+      "source": "let s = run.status /bin/true | run ./bad-exec\nprint ${json.encode(s.segments)?}\nmatch s.exit_code() { Ok(code) => print $code; Err(failure) => print $failure.message }\n",
+      "source_sha256": "69dcdd5d7f96757ba63a0c6e69e55bf37976c69c6cd5b682262ff5524c994c30",
+      "rust": {
+        "status": 0,
+        "stdout": "[{\"code\":0,\"error_kind\":null,\"error_message\":null,\"index\":0,\"kind\":\"exit\",\"ok\":true,\"success\":true,\"target\":\"/bin/true\"},{\"code\":null,\"error_kind\":\"exec-format\",\"error_message\":\"executable format error\",\"index\":1,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./bad-exec\"}]\nthe program did not start: executable format error\n",
+        "stderr": "",
+        "stdout_hex": "5b7b22636f6465223a302c226572726f725f6b696e64223a6e756c6c2c226572726f725f6d657373616765223a6e756c6c2c22696e646578223a302c226b696e64223a2265786974222c226f6b223a747275652c2273756363657373223a747275652c22746172676574223a222f62696e2f74727565227d2c7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a22657865632d666f726d6174222c226572726f725f6d657373616765223a2265786563757461626c6520666f726d6174206572726f72222c22696e646578223a312c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6261642d65786563227d5d0a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c6520666f726d6174206572726f720a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: segments for launch process status are not supported by zxsh yet\n  <FIXTURE>/failed-pipeline-second.xsh:2:21\n  print ${json.encode(s.segments)?}\n                      ^^^^^^^^^^ unsupported\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a207365676d656e747320666f72206c61756e63682070726f636573732073746174757320617265206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d703070775f7161747a2f6661696c65642d706970656c696e652d7365636f6e642e7873683a323a32310a20207072696e7420247b6a736f6e2e656e636f646528732e7365676d656e7473293f7d0a202020202020202020202020202020202020202020205e5e5e5e5e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-splice-attached",
+      "source": "let words = [\"hello\", \"world\"]\nfor line in run.stream --text /bin/echo @words? { print $line }\n",
+      "source_sha256": "aef544f6a1370d8d12d983b0343368a17f7e901f0f99a1207adf8f6f74495a54",
+      "rust": {
+        "status": 0,
+        "stdout": "hello world\n",
+        "stderr": "",
+        "stdout_hex": "68656c6c6f20776f726c640a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: splices is not supported by zxsh yet\n  <FIXTURE>/stream-splice-attached.xsh:2:41\n  for line in run.stream --text /bin/echo @words? { print $line }\n                                          ^^^^^^ unsupported\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a2073706c69636573206973206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70765f61376e3137692f73747265616d2d73706c6963652d61747461636865642e7873683a323a34310a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f2040776f7264733f207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020205e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "stream-splice-double",
+      "source": "let words = [\"hello\", \"world\"]\nfor line in run.stream --text /bin/echo @words?? { print $line }\n",
+      "source_sha256": "e227b539ac997c221b3d44deea043ff17246d0b5cbefc7cd46f7e669f0cdb76a",
+      "rust": {
+        "status": 0,
+        "stdout": "hello world ??\n",
+        "stderr": "",
+        "stdout_hex": "68656c6c6f20776f726c64203f3f0a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: splices is not supported by zxsh yet\n  <FIXTURE>/stream-splice-double.xsh:2:41\n  for line in run.stream --text /bin/echo @words?? { print $line }\n                                          ^^^^^^ unsupported\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a2073706c69636573206973206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d70776730343967787a2f73747265616d2d73706c6963652d646f75626c652e7873683a323a34310a2020666f72206c696e6520696e2072756e2e73747265616d202d2d74657874202f62696e2f6563686f2040776f7264733f3f207b207072696e7420246c696e65207d0a2020202020202020202020202020202020202020202020202020202020202020202020202020202020205e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    },
+    {
+      "id": "failed-interpreter",
+      "source": "let denied = run.status ./denied-interpreter\nlet missing = run.status ./missing-interpreter\nprint ${json.encode(denied.segments)?}\nprint ${json.encode(missing.segments)?}\nprint f\"{denied == denied} {denied == missing} {denied == run.status ./denied-interpreter}\"\nfor status in [denied, missing] { match status.exit_code() { Ok(code) => print $code; Err(failure) => print $failure.message } }\n",
+      "source_sha256": "e871990216debe2a3dcadc19b5936ddf9a00ba39afbb5c1e695a9a564ca89def",
+      "rust": {
+        "status": 0,
+        "stdout": "[{\"code\":null,\"error_kind\":\"permission-denied\",\"error_message\":\"permission denied\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./denied-interpreter\"}]\n[{\"code\":null,\"error_kind\":\"not-found\",\"error_message\":\"executable not found: \\\"./missing-interpreter\\\"\",\"index\":0,\"kind\":\"exec\",\"ok\":false,\"success\":false,\"target\":\"./missing-interpreter\"}]\ntrue false true\nthe program did not start: permission denied\nthe program did not start: executable not found: \"./missing-interpreter\"\n",
+        "stderr": "",
+        "stdout_hex": "5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a227065726d697373696f6e2d64656e696564222c226572726f725f6d657373616765223a227065726d697373696f6e2064656e696564222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f64656e6965642d696e746572707265746572227d5d0a5b7b22636f6465223a6e756c6c2c226572726f725f6b696e64223a226e6f742d666f756e64222c226572726f725f6d657373616765223a2265786563757461626c65206e6f7420666f756e643a205c222e2f6d697373696e672d696e7465727072657465725c22222c22696e646578223a302c226b696e64223a2265786563222c226f6b223a66616c73652c2273756363657373223a66616c73652c22746172676574223a222e2f6d697373696e672d696e746572707265746572227d5d0a747275652066616c736520747275650a7468652070726f6772616d20646964206e6f742073746172743a207065726d697373696f6e2064656e6965640a7468652070726f6772616d20646964206e6f742073746172743a2065786563757461626c65206e6f7420666f756e643a20222e2f6d697373696e672d696e746572707265746572220a",
+        "stderr_hex": "",
+        "effects_unchanged": true,
+        "timeout": false
+      },
+      "candidate": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: segments for launch process status are not supported by zxsh yet\n  <FIXTURE>/failed-interpreter.xsh:3:21\n  print ${json.encode(denied.segments)?}\n                      ^^^^^^^^^^^^^^^ unsupported\n",
+        "stdout_hex": "",
+        "stderr_hex": "6572725b7a7873682e756e737570706f727465645d3a207365676d656e747320666f72206c61756e63682070726f636573732073746174757320617265206e6f7420737570706f72746564206279207a787368207965740a20202f776f726b73706163652f736372617463682f3665333561626439356133322f746d7066677936326136342f6661696c65642d696e7465727072657465722e7873683a333a32310a20207072696e7420247b6a736f6e2e656e636f64652864656e6965642e7365676d656e7473293f7d0a202020202020202020202020202020202020202020205e5e5e5e5e5e5e5e5e5e5e5e5e5e5e20756e737570706f727465640a",
+        "effects_unchanged": true,
+        "timeout": false
+      }
+    }
+  ]
+}
