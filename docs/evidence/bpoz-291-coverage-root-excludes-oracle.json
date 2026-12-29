@@ -326,11 +326,72 @@
         "stderr": "xsht: configured include './missing_required' does not exist\n",
         "report_created": false
       }
+    },
+    "external_import": {
+      "status": 0,
+      "stdout": "running 1 tests\ntests/main.xsh::test_pass ... ok 2ms\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+      "report": {
+        "source_coverage": [
+          {
+            "branches": [],
+            "category": "root",
+            "covered_branch_arms": 0,
+            "covered_lines": 1,
+            "covered_procs": 1,
+            "denominator_basis": "ast",
+            "executable_line_numbers": [
+              4,
+              5
+            ],
+            "executable_lines": 2,
+            "file": "../external/helper.xsh",
+            "fused_branch_points": 0,
+            "line_tests": {
+              "4": [
+                "tests/main.xsh::test_pass"
+              ]
+            },
+            "total_branch_arms": 0,
+            "total_procs": 1
+          }
+        ],
+        "source_scope": {
+          "files": 1,
+          "observed_files": 1
+        },
+        "source_totals_by_basis": {
+          "ast": {
+            "covered_lines": 1,
+            "covered_procs": 1,
+            "executable_lines": 2,
+            "fused_branch_points": 0,
+            "total_procs": 1
+          },
+          "lines": {
+            "covered_lines": 0,
+            "covered_procs": 0,
+            "executable_lines": 0,
+            "fused_branch_points": 0,
+            "total_procs": 0
+          }
+        },
+        "test_collection": {
+          "tests/main.xsh::test_pass": "complete"
+        },
+        "unavailable_sources": [],
+        "unobserved_children_possible": true
+      },
+      "inputs": {
+        "xsht-config.ini": "module_path = ../external\n[coverage]\nexclude = **\n",
+        "tests/main.xsh": "use helper\n\ntest test_pass {\n  assert helper.value() == 1\n}\n",
+        "../external/helper.xsh": "##! An externally resolved library.\n## Returns the test value.\nexport pure value() -> Int {\n  return 1\n}\n"
+      },
+      "native_source_disposition": "Loaded file identity is absolute (loader.zig exact600 source canonicalizes with identity). Coverage.display leaves identities outside root absolute, exclusion false; existing register requires relative in-root path and bind refuses missing outside source. Explicit unsupported rather than excluding the externally observed source; future authentic relative external display/source identity needed. Exact native product not executed in this isolated tranche (no new graph)."
     }
   },
   "candidate": {
     "source_hashes": {
-      "apps/zxsh/src/Coverage.zig": "26085c0ef1c771be5957ed2b70d174707449e8338ac0781ad1f43169e5e659be",
+      "apps/zxsh/src/Coverage.zig": "a389b9de75b0353ce2feb1a8f927997bb4f5f2ac3f69d364273e271b789fbde5",
       "apps/zxsh/src/xsht_discovery.zig": "509dbfd5ab2d92532182ce66d9b9dc6528621742f94ecbc32cbaea6d71879691"
     },
     "zig": {
@@ -339,13 +400,14 @@
       "fmt_check_status": 0
     },
     "unit_control": "synthetic renderer observation control, not execution; unrun",
-    "scope": "ordinary discovery unchanged, skip excluded metadata, selected excluded still strict source/site plan and real observation; root-only report filtering",
+    "scope": "ordinary discovery unchanged, skip excluded metadata, selected excluded still strict source/site plan and real observation; root-only report filtering; defensive refusal to apply root exclusions to relative parent-traversal spellings",
     "remaining": [
       "no runner scratch owner context or directory pruning",
       "no generalized source AST/line fallback",
       "excluded direct child source not admitted unless available under existing validated contract",
       "no API or counted-wire changes",
-      "no new native qualification; this is independent bounded source candidate"
+      "no new native qualification; this is independent bounded source candidate",
+      "external module identity/display and observed source registration remain explicit unsupported, not dropped"
     ]
   },
   "disposition": "HOLD_SOURCE_ONLY"

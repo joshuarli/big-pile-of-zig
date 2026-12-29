@@ -116,7 +116,15 @@ fn display(self: Coverage, absolute: Id) Id {
 }
 
 fn excluded(self: Coverage, path: Id) bool {
-    return !std.fs.path.isAbsolute(path) and discovery_mod.matchesExclusionPatterns(self.exclude_patterns, relative(path));
+    const local = relative(path);
+    if (std.fs.path.isAbsolute(local)) return false;
+    // Callers pass the relative spelling of an absolute loaded identity.
+    // An external relative spelling is never a root-owned coverage match.
+    var parts = std.mem.splitScalar(u8, local, '/');
+    while (parts.next()) |part| {
+        if (std.mem.eql(u8, part, "..")) return false;
+    }
+    return discovery_mod.matchesExclusionPatterns(self.exclude_patterns, local);
 }
 
 fn simple(expr: *const zxsh.ast.Expr) bool {
@@ -981,6 +989,11 @@ test "coverage root exclusion retains nonselected rows and real collection" {
     try std.testing.expect(coverage.excluded("./tests/main.xsh"));
     try std.testing.expect(!coverage.excluded("nested/tests/main.xsh"));
     try std.testing.expect(!coverage.excluded("/outside/excluded/file.xsh"));
+    var all = coverage;
+    all.exclude_patterns = "**";
+    try std.testing.expect(all.excluded("tests/main.xsh"));
+    try std.testing.expect(!all.excluded("../external/helper.xsh"));
+    try std.testing.expect(!all.excluded("/outside/external/helper.xsh"));
 
     var selected: File = .{ .source = try zxsh.Source.init(arena, "tests/main.xsh", "test test_pass { assert true }\n"), .reported = false };
     try selected.executable.put(arena, 1, {});
