@@ -1,0 +1,170 @@
+﻿2026-12-29T14:11:14.9460800Z Current runner version: '2.338.2'
+2026-12-29T14:11:14.9495320Z ##[group]Runner Image Provisioner
+2026-12-29T14:11:14.9496286Z Hosted Compute Agent
+2026-12-29T14:11:14.9497096Z Version: 20261207.648
+2026-12-29T14:11:14.9497788Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-29T14:11:14.9498607Z Build Date: 2026-12-07T12:11:09Z
+2026-12-29T14:11:14.9499740Z Worker ID: {9cc6ccbb-9970-4b38-80ed-593c3f9a1ae1}
+2026-12-29T14:11:14.9500506Z Region: northcentralus
+2026-12-29T14:11:14.9501220Z Cloud: Azure
+2026-12-29T14:11:14.9501792Z ##[endgroup]
+2026-12-29T14:11:14.9504020Z ##[group]Operating System
+2026-12-29T14:11:14.9504948Z Ubuntu
+2026-12-29T14:11:14.9505523Z 26.04.1
+2026-12-29T14:11:14.9506171Z LTS
+2026-12-29T14:11:14.9506699Z ##[endgroup]
+2026-12-29T14:11:14.9507266Z ##[group]Runner Image
+2026-12-29T14:11:14.9508032Z Image: ubuntu-26.04-arm
+2026-12-29T14:11:14.9508659Z Version: 20261213.214.1
+2026-12-29T14:11:14.9510522Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26-arm64/20261213.214/images/ubuntu/Ubuntu2604-Arm64-Readme.md
+2026-12-29T14:11:14.9512137Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26-arm64%2F20261213.214
+2026-12-29T14:11:14.9513316Z ##[endgroup]
+2026-12-29T14:11:14.9514592Z ##[group]GITHUB_TOKEN Permissions
+2026-12-29T14:11:14.9518104Z Contents: read
+2026-12-29T14:11:14.9518768Z Metadata: read
+2026-12-29T14:11:14.9519822Z ##[endgroup]
+2026-12-29T14:11:14.9523123Z Secret source: Actions
+2026-12-29T14:11:14.9524324Z Cache mode: write
+2026-12-29T14:11:14.9525224Z Prepare workflow directory
+2026-12-29T14:11:15.0148241Z Prepare all required actions
+2026-12-29T14:11:15.0224460Z Getting action download info
+2026-12-29T14:11:15.3415773Z Download action repository 'actions/checkout@v7.0.1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-29T14:11:15.4480939Z Download action repository 'actions/cache@v6.1.0' (SHA:55cc8345863c7cc4c66a329aec7e433d2d1c52a9)
+2026-12-29T14:11:15.5772375Z Download action repository 'actions/upload-artifact@v7.0.2' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-29T14:11:15.7573487Z Complete job name: native-isolation (arm64, aarch64, ubuntu-26.04-arm, AArch64, 9a1c6ab7cca7757a3c1d89b62bd298fe46cf...
+2026-12-29T14:11:15.8639066Z ##[group]Run actions/checkout@v7.0.1
+2026-12-29T14:11:15.8641134Z with:
+2026-12-29T14:11:15.8641916Z   ref: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+2026-12-29T14:11:15.8642979Z   path: bpoz
+2026-12-29T14:11:15.8643764Z   persist-credentials: false
+2026-12-29T14:11:15.8644616Z   repository: joshuarli/big-pile-of-zig
+2026-12-29T14:11:15.8649081Z   token: ***
+2026-12-29T14:11:15.8650094Z   ssh-strict: true
+2026-12-29T14:11:15.8650974Z   ssh-user: git
+2026-12-29T14:11:15.8651620Z   clean: true
+2026-12-29T14:11:15.8652355Z   sparse-checkout-cone-mode: true
+2026-12-29T14:11:15.8653168Z   fetch-depth: 1
+2026-12-29T14:11:15.8653809Z   fetch-tags: false
+2026-12-29T14:11:15.8654596Z   show-progress: true
+2026-12-29T14:11:15.8655276Z   lfs: false
+2026-12-29T14:11:15.8655899Z   submodules: false
+2026-12-29T14:11:15.8656754Z   set-safe-directory: true
+2026-12-29T14:11:15.8657552Z   allow-unsafe-pr-checkout: false
+2026-12-29T14:11:15.8659087Z env:
+2026-12-29T14:11:15.8660199Z   ARCH: arm64
+2026-12-29T14:11:15.8661132Z   MACHINE: aarch64
+2026-12-29T14:11:15.8661892Z   ELF: AArch64
+2026-12-29T14:11:15.8662782Z   ORIGINAL_SHA: 9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc
+2026-12-29T14:11:15.8664241Z   CACHE_SHA: 59dff98720964c1a720af43dbb5c7fdaab1d370f61751d2b08b45bf7e376b8d0
+2026-12-29T14:11:15.8665513Z   IMAGE_ID: sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255
+2026-12-29T14:11:15.8666788Z   PROOF_SOURCE: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+2026-12-29T14:11:15.8667884Z   PROOF_TREE: 8a0f99c402ee9c59f519e948c1a66b12e919cea4
+2026-12-29T14:11:15.8668776Z ##[endgroup]
+2026-12-29T14:11:15.9633981Z Syncing repository: joshuarli/big-pile-of-zig
+2026-12-29T14:11:15.9637282Z ##[group]Getting Git version info
+2026-12-29T14:11:15.9638615Z Working directory is '/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz'
+2026-12-29T14:11:15.9641867Z [command]/usr/bin/git version
+2026-12-29T14:11:15.9642667Z git version 2.56.1
+2026-12-29T14:11:15.9653096Z ##[endgroup]
+2026-12-29T14:11:15.9667503Z Temporarily overriding HOME='/home/runner/work/_temp/c617006d-ade5-4e1b-ba06-31695fdb0565' before making global git config changes
+2026-12-29T14:11:15.9670320Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T14:11:15.9674341Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz
+2026-12-29T14:11:15.9858276Z ##[group]Determining repository object format
+2026-12-29T14:11:15.9877370Z ##[endgroup]
+2026-12-29T14:11:15.9879613Z ##[group]Initializing the repository
+2026-12-29T14:11:15.9881136Z [command]/usr/bin/git init /home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz
+2026-12-29T14:11:16.0492617Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-29T14:11:16.0494189Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-29T14:11:16.0495452Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-29T14:11:16.0497231Z hint: call:
+2026-12-29T14:11:16.0497927Z hint:
+2026-12-29T14:11:16.0498861Z hint: 	git config --global init.defaultBranch <name>
+2026-12-29T14:11:16.0500275Z hint:
+2026-12-29T14:11:16.0501219Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-29T14:11:16.0502654Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-29T14:11:16.0503675Z hint:
+2026-12-29T14:11:16.0504357Z hint: 	git branch -m <name>
+2026-12-29T14:11:16.0505174Z hint:
+2026-12-29T14:11:16.0506093Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-29T14:11:16.0634354Z Initialized empty Git repository in /home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git/
+2026-12-29T14:11:16.0645678Z [command]/usr/bin/git remote add origin https://github.com/joshuarli/big-pile-of-zig
+2026-12-29T14:11:16.0732065Z ##[endgroup]
+2026-12-29T14:11:16.0733410Z ##[group]Disabling automatic garbage collection
+2026-12-29T14:11:16.0736499Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-29T14:11:16.0769602Z ##[endgroup]
+2026-12-29T14:11:16.0771624Z ##[group]Setting up auth
+2026-12-29T14:11:16.0773111Z Removing SSH command configuration
+2026-12-29T14:11:16.0774763Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T14:11:16.0808100Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-29T14:11:16.3004314Z Removing HTTP extra header
+2026-12-29T14:11:16.3008675Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T14:11:16.3048745Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-29T14:11:16.3310388Z Removing includeIf entries pointing to credentials config files
+2026-12-29T14:11:16.3312964Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T14:11:16.3348038Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-29T14:11:16.3628731Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-29T14:11:16.3672832Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git.path /home/runner/work/_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:11:16.3706763Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:11:16.3740355Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/bpoz/.git.path /github/runner_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:11:16.3772391Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/bpoz/.git/worktrees/*.path /github/runner_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:11:16.3801890Z ##[endgroup]
+2026-12-29T14:11:16.3803180Z ##[group]Fetching the repository
+2026-12-29T14:11:16.3808101Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+2026-12-29T14:39:14.4112418Z ##[error]The operation was canceled.
+2026-12-29T14:39:14.4314801Z ##[group]Run actions/upload-artifact@v7.0.2
+2026-12-29T14:39:14.4315336Z with:
+2026-12-29T14:39:14.4315705Z   name: bpoz331-isolation-receipts-arm64
+2026-12-29T14:39:14.4316133Z   path: /home/runner/work/_temp/bpoz331/out/
+2026-12-29T14:39:14.4316514Z   if-no-files-found: error
+2026-12-29T14:39:14.4316893Z   retention-days: 14
+2026-12-29T14:39:14.4317182Z   compression-level: 6
+2026-12-29T14:39:14.4317442Z   overwrite: false
+2026-12-29T14:39:14.4317872Z   include-hidden-files: false
+2026-12-29T14:39:14.4318172Z   archive: true
+2026-12-29T14:39:14.4318485Z env:
+2026-12-29T14:39:14.4318714Z   ARCH: arm64
+2026-12-29T14:39:14.4318943Z   MACHINE: aarch64
+2026-12-29T14:39:14.4319288Z   ELF: AArch64
+2026-12-29T14:39:14.4320027Z   ORIGINAL_SHA: 9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc
+2026-12-29T14:39:14.4320702Z   CACHE_SHA: 59dff98720964c1a720af43dbb5c7fdaab1d370f61751d2b08b45bf7e376b8d0
+2026-12-29T14:39:14.4321416Z   IMAGE_ID: sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255
+2026-12-29T14:39:14.4321992Z   PROOF_SOURCE: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+2026-12-29T14:39:14.4322495Z   PROOF_TREE: 8a0f99c402ee9c59f519e948c1a66b12e919cea4
+2026-12-29T14:39:14.4322959Z ##[endgroup]
+2026-12-29T14:39:14.5508286Z ##[error]No files were found with the provided path: /home/runner/work/_temp/bpoz331/out/. No artifacts will be uploaded.
+2026-12-29T14:39:14.5766384Z Post job cleanup.
+2026-12-29T14:39:14.6537840Z [command]/usr/bin/git version
+2026-12-29T14:39:14.6574554Z git version 2.56.1
+2026-12-29T14:39:14.6608401Z Temporarily overriding HOME='/home/runner/work/_temp/f1996b30-1c6c-4160-9ada-ee1f736d2b28' before making global git config changes
+2026-12-29T14:39:14.6610304Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T14:39:14.6613161Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz
+2026-12-29T14:39:14.6651168Z Removing SSH command configuration
+2026-12-29T14:39:14.6658946Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T14:39:14.6696008Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-29T14:39:14.7043686Z Removing HTTP extra header
+2026-12-29T14:39:14.7044689Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T14:39:14.7093733Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-29T14:39:14.7363005Z Removing includeIf entries pointing to credentials config files
+2026-12-29T14:39:14.7369528Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T14:39:14.7393801Z includeif.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git.path
+2026-12-29T14:39:14.7395323Z includeif.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git/worktrees/*.path
+2026-12-29T14:39:14.7395913Z includeif.gitdir:/github/workspace/bpoz/.git.path
+2026-12-29T14:39:14.7396534Z includeif.gitdir:/github/workspace/bpoz/.git/worktrees/*.path
+2026-12-29T14:39:14.7404085Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git.path
+2026-12-29T14:39:14.7426745Z /home/runner/work/_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:39:14.7437290Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-9ef09bac\-9827\-4a2d\-877d\-5a555a4ce862\.config
+2026-12-29T14:39:14.7471929Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git/worktrees/*.path
+2026-12-29T14:39:14.7497321Z /home/runner/work/_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:39:14.7507095Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/big-pile-of-zig/big-pile-of-zig/bpoz/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-9ef09bac\-9827\-4a2d\-877d\-5a555a4ce862\.config
+2026-12-29T14:39:14.7538334Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/bpoz/.git.path
+2026-12-29T14:39:14.7559981Z /github/runner_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:39:14.7568244Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/bpoz/.git.path \/github\/runner_temp\/git\-credentials\-9ef09bac\-9827\-4a2d\-877d\-5a555a4ce862\.config
+2026-12-29T14:39:14.7599849Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/bpoz/.git/worktrees/*.path
+2026-12-29T14:39:14.7621919Z /github/runner_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config
+2026-12-29T14:39:14.7629092Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/bpoz/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-9ef09bac\-9827\-4a2d\-877d\-5a555a4ce862\.config
+2026-12-29T14:39:14.7661944Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-29T14:39:14.7931328Z Removing credentials config '/home/runner/work/_temp/git-credentials-9ef09bac-9827-4a2d-877d-5a555a4ce862.config'
+2026-12-29T14:39:14.8077719Z Cleaning up orphan processes
+2026-12-29T14:39:14.8433952Z Terminate orphan process: pid (2340) (git)
+2026-12-29T14:39:14.8529938Z Terminate orphan process: pid (2341) (git)
+2026-12-29T14:39:14.8754791Z Terminate orphan process: pid (2342) (git-remote-https)
