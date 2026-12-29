@@ -1187,7 +1187,384 @@
         "after": "differ",
         "protected": false,
         "actual": "Both native reports assert ran.status.exited_with(0), then xsht reports ENOENT on a sibling test scratch path ./tmp/xsh-test-…-0-test_process_output. Concurrency mechanism not yet proven. Not masked."
-      }
+      },
+      "known_gap_analysis": {
+        "cases": [
+          {
+            "id": "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks",
+            "before": "unsupported",
+            "after": "differ",
+            "protected": false,
+            "severity": "high",
+            "class": "false acceptance",
+            "recommendation": "Expected check.loop-no-break at empty-string iteration; both final check status0/no diagnostics. Fix checker reachability. Independent checker lane owns; not a waiver.",
+            "raw_first": {
+              "paragraph": "---- tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks ----\nAssertionError.Failed: assertion failed: failures.is_empty(): empty-string-loop-body-return-is-unreachable.xsh: expected status 2: xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)",
+              "source_stdout_sha256": "8096ce47c90887f3a631732bede0deba0e7acbd99f0279594f6a89f252876ac4",
+              "matching_differences": [
+                "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks: differ"
+              ]
+            },
+            "raw_second": {
+              "paragraph": "---- tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks ----\nAssertionError.Failed: assertion failed: failures.is_empty(): empty-string-loop-body-return-is-unreachable.xsh: expected status 2: xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)",
+              "source_stdout_sha256": "f40225b60e7b3ac3d1e266fa5a6934e752e52098865cdfc28ce25105ab2cbec7",
+              "matching_differences": [
+                "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks: differ"
+              ]
+            }
+          },
+          {
+            "id": "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+            "before": "differ",
+            "after": "unsupported",
+            "protected": false,
+            "severity": "medium",
+            "class": "conservative unsupported",
+            "recommendation": "Old 4b885 runtime source identical to f95 under apps/zxsh/src, but separately versioned artifact directly fails missing trace files count0; final exact product explicitly refuses branch-bearing child coverage. Preserve gap. Add qualified child branch/source-site plan and counted wire; no fake trace, never count as pass.",
+            "raw_first": {
+              "paragraph": null,
+              "source_stdout_sha256": null,
+              "matching_differences": []
+            },
+            "raw_second": {
+              "paragraph": null,
+              "source_stdout_sha256": null,
+              "matching_differences": []
+            }
+          },
+          {
+            "id": "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+            "before": "unsupported",
+            "after": "differ",
+            "protected": false,
+            "severity": "medium",
+            "class": "diagnostic/runtime error path",
+            "recommendation": "Correct OOB runtime failure/status3 occurs but expected caller frame and caller span missing. Fix call-path propagation for nested expression failures; explicit narrowly reviewed diagnostic disposition possible only if owner accepts still-open gap.",
+            "raw_first": {
+              "paragraph": "---- tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions ----\nAssertionError.Failed: test.expect: the script did not behave as expected\n  stderr does not contain \":1:23-1:34\\ncall path:\\n  1. proc read at \"\n  stderr does not contain \":2:9-2:15\\n\"\nstatus: 3\nstdout:",
+              "source_stdout_sha256": "55779fc3edbd31e41c06991714f22062e9db9b09e32658bd899dfa2fe305e0a7",
+              "matching_differences": [
+                "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions: differ"
+              ]
+            },
+            "raw_second": {
+              "paragraph": "---- tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions ----\nAssertionError.Failed: test.expect: the script did not behave as expected\n  stderr does not contain \":1:23-1:34\\ncall path:\\n  1. proc read at \"\n  stderr does not contain \":2:9-2:15\\n\"\nstatus: 3\nstdout:",
+              "source_stdout_sha256": "7b2331c32b7b84a3d699c0961f12b680cf50cd1d91ac35a92e7a324e0455cfac",
+              "matching_differences": [
+                "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions: differ"
+              ]
+            }
+          },
+          {
+            "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+            "before": "unsupported",
+            "after": "differ",
+            "protected": false,
+            "severity": "high",
+            "class": "cache functionality gap",
+            "recommendation": "Expected cached program count1; actual0 before warm build-failure behavior is tested. Implement verified module-cache publication, invalidation, and catchable errors with exact controls. No evidence warm failure correctness achieved.",
+            "raw_first": {
+              "paragraph": "---- tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache ----\nAssertionError.Failed: assertion failed: stored.len() == 1\nleft: 0\nright: 1",
+              "source_stdout_sha256": "8e0f1dce8f9d33b49f350874c4e44f5dbc23cd7e49e6b79d312ee2656285d2c7",
+              "matching_differences": [
+                "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache: differ"
+              ]
+            },
+            "raw_second": {
+              "paragraph": "---- tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache ----\nAssertionError.Failed: assertion failed: stored.len() == 1\nleft: 0\nright: 1",
+              "source_stdout_sha256": "8e0f1dce8f9d33b49f350874c4e44f5dbc23cd7e49e6b79d312ee2656285d2c7",
+              "matching_differences": [
+                "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache: differ"
+              ]
+            }
+          },
+          {
+            "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+            "before": "unsupported",
+            "after": "differ",
+            "protected": false,
+            "severity": "medium",
+            "class": "cache functionality/performance gap",
+            "recommendation": "Cold module load executes far enough to check cache entry count, actual0 vs1. Implement reusable revision-bound module program cache; avoid claiming semantic completion.",
+            "raw_first": {
+              "paragraph": "---- tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program ----\nAssertionError.Failed: assertion failed: stored.len() == 1: the cold run should cache one module program\nleft: 0\nright: 1",
+              "source_stdout_sha256": "8e0f1dce8f9d33b49f350874c4e44f5dbc23cd7e49e6b79d312ee2656285d2c7",
+              "matching_differences": [
+                "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program: differ"
+              ]
+            },
+            "raw_second": {
+              "paragraph": "---- tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program ----\nAssertionError.Failed: assertion failed: stored.len() == 1: the cold run should cache one module program\nleft: 0\nright: 1",
+              "source_stdout_sha256": "8e0f1dce8f9d33b49f350874c4e44f5dbc23cd7e49e6b79d312ee2656285d2c7",
+              "matching_differences": [
+                "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program: differ"
+              ]
+            }
+          },
+          {
+            "id": "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts",
+            "before": "differ",
+            "after": "spurious",
+            "protected": false,
+            "severity": "low",
+            "class": "diagnostic-only classification",
+            "recommendation": "Both products report check.type-mismatch for script5 line2, column40 vs37. The case is scored spurious due nested diagnostic position difference, not demonstrated false acceptance. Fix precise source span or explicitly document owner disposition; maintain negative result.",
+            "raw_first": {
+              "paragraph": null,
+              "source_stdout_sha256": "7c4f76a6291381117310df16aba4df8a79f378a6560646586c08a27d919bf458",
+              "matching_differences": [
+                "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts: spurious",
+                "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts: zxsh [('check.type-mismatch', '<test>/script.xsh-5', 2, 40)]; Rust [('check.type-mismatch', '<test>/script.xsh-5', 2, 37)]"
+              ]
+            },
+            "raw_second": {
+              "paragraph": null,
+              "source_stdout_sha256": "289d356d3c72a3eeb42e34abed2fd1cf66afc952aac9bf79973f73b9d48f8f3f",
+              "matching_differences": [
+                "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts: spurious",
+                "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts: zxsh [('check.type-mismatch', '<test>/script.xsh-5', 2, 40)]; Rust [('check.type-mismatch', '<test>/script.xsh-5', 2, 37)]"
+              ]
+            }
+          },
+          {
+            "id": "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+            "before": "unsupported",
+            "after": "differ",
+            "protected": false,
+            "severity": "medium",
+            "class": "cache trace/instrumentation gap",
+            "recommendation": "load-shared-cache-1/trace.tsv absent; expected checked-import reuse tracing not observed. Add real revision-bound instrumentation/cache evidence; distinct from module-graph admission.",
+            "raw_first": {
+              "paragraph": "---- tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports ----\nfs-read: /srv/bpoz-q/bpoz/.work/rw9__dgs/tests__xsh__stdlib__module.xsh/work/tmp/xsh-test-253620-1798561023828946313-57-test_module_load_reuses_checked_imports/load-shared-cache-1/trace.tsv: No such file or directory (os error 2)",
+              "source_stdout_sha256": "b1724f750486b41efee129145a61f0871802128d30b3ba33cb59dcc2585e4fce",
+              "matching_differences": [
+                "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports: differ"
+              ]
+            },
+            "raw_second": {
+              "paragraph": "---- tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports ----\nfs-read: /srv/bpoz-q/bpoz/.work/z9qencyx/tests__xsh__stdlib__module.xsh/work/tmp/xsh-test-253566-1798561307715205496-57-test_module_load_reuses_checked_imports/load-shared-cache-1/trace.tsv: No such file or directory (os error 2)",
+              "source_stdout_sha256": "54e29408c643224dcbe2cc2672744f51735b5cc0198cb3890ee7e5e24f4fcc5a",
+              "matching_differences": [
+                "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports: differ"
+              ]
+            }
+          },
+          {
+            "id": "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+            "before": "unsupported",
+            "after": "differ",
+            "protected": false,
+            "severity": "medium",
+            "class": "discovery lifetime/coverage gap",
+            "recommendation": "Both hosted ENOENT on sibling scratch path. Final Coverage.discover scans project '.', Discovery.collect maps transient walker FileNotFound to exact message. Local bounded concurrent probe reproduced static plan refusal but not ENOENT; fix only runner-owned scratch exclusion or source snapshot preserving required source failure semantics. Independent coverage lane owns.",
+            "raw_first": {
+              "paragraph": "---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): xsht: ./tmp/xsh-test-262088-1798561053322136427-0-test_process_output: No such file or directory (os error 2)",
+              "source_stdout_sha256": "f1f8196f6888e316824c0005ebab49a5893051a2b90d00219af4f7e0b0219dd0",
+              "matching_differences": [
+                "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections: differ"
+              ]
+            },
+            "raw_second": {
+              "paragraph": "---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): xsht: ./tmp/xsh-test-262019-1798561341068319798-0-test_process_output: No such file or directory (os error 2)",
+              "source_stdout_sha256": "39cd1922d3f4facf2ca83b94656a3102c464c0cdef6ec53de6f7e5f41fea51eb",
+              "matching_differences": [
+                "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections: differ"
+              ]
+            }
+          }
+        ],
+        "no_new_gap_ids": true,
+        "raw_status_reason": "69 differ + 4 spurious still present; ratchet reports a gain; count ceilings alone do not discharge strict partition requirements.",
+        "local_coverage_probe": {
+          "source_hashes": {
+            "tests/xsh/tooling-test.xsh": "e0a1c35b272502b2468ca88a207e7fc19555290133ee0b4e2839429950ba7b2a",
+            "tests/xsh/coverage-decisions.xsh": "f2700d2c2aca6826291d80e02d3fb18ab4c512cadcc5dbf0fbc0d544272ad92b",
+            "tests/xsh/basic.xsh": "239e1491f47f6067cac43fb9638f3311d4bda48dec4c1a6b25c694f5b8eb061b",
+            "xsht-config.ini": "1958905061da92e0364b34222010008547cb601f753b293f167ca3232e7bd73d"
+          },
+          "rows": [
+            {
+              "product": "rust",
+              "name": "counted",
+              "rc": 0,
+              "stdout": "running 1 tests\ntests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in ... ok 44ms\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "rust",
+              "name": "coverage-only",
+              "rc": 0,
+              "stdout": "running 1 tests\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... ok 58ms\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "rust",
+              "name": "direct-cov",
+              "rc": 0,
+              "stdout": "running 1 tests\ntests/xsh/basic.xsh::test_pass ... ok 1ms\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 0 source files (0 observed)\nsource lines (ast): 0/0 (n/a)\nproc entries (ast): 0/0 (n/a)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 0/0 (n/a)\nproc entries: 0/0 (n/a)\n\nleast covered source files\n  none\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "rust",
+              "name": "parallel-0",
+              "rc": 0,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok 33ms\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... ok 57ms\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "rust",
+              "name": "parallel-1",
+              "rc": 0,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok 35ms\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... ok 71ms\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "rust",
+              "name": "parallel-2",
+              "rc": 0,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok 55ms\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... ok 81ms\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "rust",
+              "name": "parallel-3",
+              "rc": 0,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok 53ms\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... ok 75ms\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "counted",
+              "rc": 1,
+              "stdout": "running 1 tests\ntests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in ... FAILED\n\nfailures:\n\n---- tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in ----\nAssertionError.Failed: assertion failed: status.exited_with(0): err[zxsh.unsupported]: child coverage requires verified branch-free source sites\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "coverage-only",
+              "rc": 1,
+              "stdout": "running 1 tests\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "direct-cov",
+              "rc": 2,
+              "stdout": "",
+              "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+            },
+            {
+              "product": "zig",
+              "name": "parallel-0",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "parallel-1",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "parallel-2",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "parallel-3",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "parallel-4",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "parallel-5",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "parallel-6",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            },
+            {
+              "product": "zig",
+              "name": "parallel-7",
+              "rc": 1,
+              "stdout": "running 2 tests\ntests/xsh/tooling-test.xsh::test_runner_captures_process_output_by_default ... ok\ntests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ... FAILED\n\nfailures:\n\n---- tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections ----\nAssertionError.Failed: assertion failed: ran.status.exited_with(0): err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+              "stderr": ""
+            }
+          ]
+        },
+        "previous_runtime_coverage_probe": {
+          "source_revision": "4b885ddbf7ac9f9318550e5273f146de05db0b1e",
+          "scope": "prior runtime source identical to f95 under apps/zxsh/src; not f95 exact product",
+          "fixture_sha256": "f2700d2c2aca6826291d80e02d3fb18ab4c512cadcc5dbf0fbc0d544272ad92b",
+          "rc": 1,
+          "stderr": "",
+          "stdout": "running 1 tests\ntests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in ... FAILED\n\nfailures:\n\n---- tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in ----\nAssertionError.Failed: assertion failed: files.len() == 1\nleft: 0\nright: 1\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n"
+        },
+        "coverage_source_identity": {
+          "coverage": "0d847a803900f9575d6f312b89fdc6c98243bd55",
+          "discovery": "12876cc07ad8e9bd98e6a3c95d8dd22c21498bdf",
+          "walk": "b13d58455dd3398890df83e8725342111461d3c2"
+        },
+        "fixture_source_identities": {
+          "checker-control-flow": "c7ec665ec98c27f5af2ff0e4ed325b1c119875a7",
+          "coverage-decisions": "3a6ddcb2bb7301846d753f47aa7503849cf73fcc",
+          "in-place-error-parity": "8814933fc84f44b9e366e00de9605b21ce5969bd",
+          "module-load-prepared-cache": "db747d19aacf3b9c8a7fda589f367399436bfc33",
+          "result-contexts": "91f72decf04eabaa64f14a6aaca6f103f0fcb8ba",
+          "stdlib/module": "d373468b86eba8c44607e1a48b58625c82ab90ce",
+          "tooling-test": "43a77977a930a5a3e3eca3c953a547d2acfbf1d8"
+        }
+      },
+      "read_only_native_ratchet": "zxsh-parity: ratchet: 17774 ids in the baseline, 0 lost, 157 new\n{\"result\": \"new\", \"before_after_sha256\": \"8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f\", \"paths\": 1338, \"matched\": 17931, \"no_write\": true}\n"
     }
+  },
+  "archived_two_fixture_proposal": {
+    "status": "design only; requires root review and owner gate disposition; no active validator or promotion change",
+    "constraint": "Existing --promote-native uses one identical expected provenance dict, strictly nonoverlapping chronological native runs, same execution/host/path fields and local .zig-cache product. Do not run it unmodified against independent parallel hosted archives and never synthesize or rewrite receipt provenance.",
+    "inputs": {
+      "exact_graph_artifact": 18159263094,
+      "graph_sha256": "c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
+      "actual_receipt_archives": [
+        18160933269,
+        18162302390
+      ],
+      "per_runner_admissions": [
+        18161170146,
+        18160081891
+      ],
+      "reference_archives": [
+        17962940897,
+        17962114493
+      ],
+      "old_protected_blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae",
+      "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+      "target": "b29303014216eda9e3ec3625f37d1b89d9003c34"
+    },
+    "admission": [
+      "Authenticate original ZIP bytes, strict unique member names and regular TAR entries, per-member digest/size, qualifying source/tree and actual candidate triplet. Reject altered raw receipts and unsafe staging paths.",
+      "Authenticate each runner-specific product and fixture envelope, independent runner/fixture/archive identities, same exact static artifact, independent pinned reference archive with canonical Rust triplet/reference inventory. Preserve real host, execution, candidate path and timing fields. Require each actual run completed after its own start; do not require parallel runs to be sequential or fabricate matching host provenance.",
+      "Refactor native promotion validation to reuse per-run exact outcome/count/inventory/coverage/live-failure checks without relaxation; per-receipt expected provenance from authenticated envelope only. Permit independent archive mode only via distinct admitted runner/fixture, never generic ignore-provenance switch. Both outcomes, live-failure exclusions, and unmeasured policy must agree; no protected loss, complete 1338-file/18939-ID inventory, Ratchet.NEW, no missing/extra/slow reference invalidity.",
+      "After final raw gates and explicit dispositions, use existing passing_ratchet writer on a scratch copy of exact committed passing.txt to produce proposal-only file. Verify exact 17931 IDs, +157, zero protected deletion and expected sorted-ID digest c4a97204…; never write canonical or mark PR until review. Preserve raw rc1 and known gap classification transitions; proposal does not certify full parity.",
+      "Frontier raw results must independently agree and show no clean-file regression/crash. Use existing --frontier --update-baseline against verified exact artifact in isolated checkout to generate prospective frontier file, unless full tool-generated proposal is already archived. Never reconstruct manually from aggregate counts or allow-check-regression; preserve raw gate evidence. No new native graph build."
+    ]
   }
 }
