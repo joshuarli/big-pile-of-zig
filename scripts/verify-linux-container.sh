@@ -75,13 +75,24 @@ if [ "$mode" = verify ]; then
         "$image" \
         sh /src-ro/scripts/verify-linux-container-inner.sh
 else
+    set -- -e "VERIFY_EXECUTION=$execution" -e "TLS_INTEROP_PYTHON=$container_python" \
+        -e "GATE_LINUX_PROFILES=${GATE_LINUX_PROFILES-}" \
+        -v "$source:/src-ro:ro" -v "$outdir:/out"
+    if [ -n "${BPOZ_QUALIFICATION_SHADOW_ROOT:-}" ]; then
+        shadow=$BPOZ_QUALIFICATION_SHADOW_ROOT
+        case "$shadow" in /*) ;; *) die 'shadow runtime root must be absolute' ;; esac
+        [ ! -L "$shadow" ] && [ -d "$shadow" ] || die 'invalid shadow runtime root'
+        for runtime in rust zig; do
+            [ ! -L "$shadow/$runtime" ] && [ -f "$shadow/$runtime" ] &&
+                [ -x "$shadow/$runtime" ] || die "missing verified shadow runtime: $runtime"
+        done
+        [ "$execution" = native ] && [ "${GATE_LINUX_PROFILES:-}" = isolation ] ||
+            die 'shadow runtime requires the native isolation-only proof'
+        set -- "$@" --network none -e BPOZ_QUALIFICATION_SHADOW=1 -v "$shadow:/opt/laputa/bpoz-shadow:ro"
+    fi
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
         --cap-add=SYS_ADMIN --cap-add=NET_ADMIN \
         --security-opt apparmor=unconfined \
-        -e "VERIFY_EXECUTION=$execution" -e "TLS_INTEROP_PYTHON=$container_python" \
-        -e "GATE_LINUX_PROFILES=${GATE_LINUX_PROFILES-}" \
-        -v "$source:/src-ro:ro" -v "$outdir:/out" \
-        "$image" \
-        sh /src-ro/tests/gates/linux/container-inner.sh
+        "$@" "$image" sh /src-ro/tests/gates/linux/container-inner.sh
 fi
 printf 'verify-linux-container: results copied to %s\n' "$outdir"

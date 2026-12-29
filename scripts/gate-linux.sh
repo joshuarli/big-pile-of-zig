@@ -161,6 +161,9 @@ run_isolation() {
     mkdir -p "$ws/gate-linux/src"
     cp tests/gates/linux/src/main.zig "$ws/gate-linux/src/main.zig"
     cp tests/gates/linux/probe.py "$ws/gate-linux/probe.py"
+    if [ "${BPOZ_QUALIFICATION_SHADOW:-}" = 1 ]; then
+        cp tests/gates/linux/probe.xsh "$ws/gate-linux/probe.xsh"
+    fi
     (
         cd "$ws/gate-linux" || exit 1
         "$ws/compiler/zig" build-exe src/main.zig -femit-bin=isolation-consumer
@@ -186,6 +189,15 @@ run_isolation() {
             sandbox-exec -p "$profile" "$dir/compiler/zig" build-exe src/main.zig -femit-bin=isolation-consumer > "$log" 2>&1 || exit 1
             sandbox-exec -p "$profile" ./isolation-consumer >> "$log" 2>&1 || exit 1
             sandbox-exec -p "$profile" python3 probe.py >> "$log" 2>&1 || exit 1
+            if [ "${BPOZ_QUALIFICATION_SHADOW:-}" = 1 ]; then
+                for runtime in rust zig; do
+                    shadow_log="$logs_dir/shadow-isolation-$label-$runtime.log"
+                    timeout 30 sandbox-exec -p "$profile" \
+                        env BPOZ_ISOLATED_PROBE=1 "/opt/laputa/bpoz-shadow/$runtime" probe.xsh \
+                        > "$shadow_log" 2>&1 || { cat "$shadow_log" >&2; exit 1; }
+                    (check_success_line "$shadow_log" "$py_line" "shadow isolation $label $runtime") || exit 1
+                done
+            fi
         ) || status=$?
         if [ "$status" -ne 0 ]; then
             cat "$log" >&2

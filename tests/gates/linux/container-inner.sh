@@ -33,6 +33,26 @@ if ! timeout 30 /src-ro/tests/gates/linux/sandbox-exec \
     exit 1
 fi
 cat /out/linux-qualification/logs/outer-isolation.log
+if [ "${BPOZ_QUALIFICATION_SHADOW:-}" = 1 ]; then
+    for runtime in rust zig; do
+        executable="/opt/laputa/bpoz-shadow/$runtime"
+        shadow_log="/out/linux-qualification/logs/shadow-outer-$runtime.log"
+        status=0
+        "$executable" /src-ro/tests/gates/linux/probe.xsh "$probe_dir/hidden" > "$shadow_log.guard" 2>&1 || status=$?
+        [ "$status" -eq 1 ] && grep -Fxq 'gate linux: FAIL; the denied source is visible inside the isolated namespace' "$shadow_log.guard" ||
+            { cat "$shadow_log.guard" >&2; exit 1; }
+        status=0
+        "$executable" /src-ro/tests/gates/linux/probe.xsh > "$shadow_log.optin" 2>&1 || status=$?
+        [ "$status" -eq 1 ] && grep -Fxq 'gate linux: FAIL; isolation probe requires the qualified gate opt-in' "$shadow_log.optin" ||
+            { cat "$shadow_log.optin" >&2; exit 1; }
+        timeout 30 /src-ro/tests/gates/linux/sandbox-exec \
+            -p "(deny file-read* (subpath \"$probe_dir/hidden\"))" \
+            env BPOZ_ISOLATED_PROBE=1 "$executable" /src-ro/tests/gates/linux/probe.xsh "$probe_dir/hidden" \
+            > "$shadow_log" 2>&1 || { cat "$shadow_log" >&2; exit 1; }
+        cmp -s /out/linux-qualification/logs/outer-isolation.log "$shadow_log" ||
+            { cat "$shadow_log" >&2; exit 1; }
+    done
+fi
 [ -f "$probe_dir/hidden/marker" ] || { printf '%s\n' 'gate-linux: isolation changed the outer mount' >&2; exit 1; }
 probe_cleanup 0 ""
 

@@ -1,0 +1,251 @@
+name: BPOZ-331 exact integrated helper shadow
+on:
+  push:
+    branches: [proof/bpoz331-helper-integration]
+    paths: [.github/workflows/bpoz331-integrated-helper-proof.yml]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  native-shadow:
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            runner: ubuntu-26.04
+            elf: Advanced Micro Devices X86-64
+            reference_id: '17962940897'
+            reference_zip: 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5
+            reference_member: srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh
+            reference_sha: f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc
+            cache_sha: 2bf2d0f2cb34be28204181f00420ef42f85a8d19ffb87afe027e2d707d00d3d4
+            image_id: sha256:61dc9a578997fdf35d5ece06cc73a49e9757a842c9ac096a250cce2760ef30ba
+          - arch: arm64
+            machine: aarch64
+            runner: ubuntu-26.04-arm
+            elf: AArch64
+            reference_id: '18030941624'
+            reference_zip: b6729e65b3ca49cfc87fcf37ca06786307bb0ae581152047dbf0eb556f7875d3
+            reference_member: products/rust/xsh
+            reference_sha: 66a01645e88d09c3cc54d2029fcda6f080dd785fd69802652646f91bed75aa3c
+            cache_sha: 59dff98720964c1a720af43dbb5c7fdaab1d370f61751d2b08b45bf7e376b8d0
+            image_id: sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+      ELF: ${{ matrix.elf }}
+      CACHE_SHA: ${{ matrix.cache_sha }}
+      IMAGE_ID: ${{ matrix.image_id }}
+      NATIVE_REFERENCE_ID: ${{ matrix.reference_id }}
+      NATIVE_REFERENCE_ZIP: ${{ matrix.reference_zip }}
+      NATIVE_REFERENCE_MEMBER: ${{ matrix.reference_member }}
+      NATIVE_REFERENCE_SHA: ${{ matrix.reference_sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 3
+          path: bpoz
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/buildlib
+          ref: c15befa75a744f5b6f6e3b48de2b0691a8894096
+          path: buildlib
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /bootstrap/buildlib-tasks
+      - name: Acquire and recheck the independent Buildlib bootstrap
+        run: |
+          [ "$(uname -s):$(uname -m)" = "Linux:$MACHINE" ]
+          [ "$(git -C bpoz rev-parse HEAD)" = "$GITHUB_SHA" ]
+          [ "$(git -C bpoz rev-parse HEAD~2)" = f95f0d4047e7d72aabe1813d836346b7701e498c ]
+          git -C bpoz diff --exit-code HEAD~2 HEAD -- apps libs vendor build.zig build.zig.zon zig toolchain provenance.json tests/xsh-contract
+          helper="$GITHUB_WORKSPACE/buildlib/bootstrap/buildlib-tasks"
+          [ "$(git -C buildlib rev-parse HEAD)" = c15befa75a744f5b6f6e3b48de2b0691a8894096 ]
+          [ "$(git hash-object "$helper")" = aabac0a4fb9e00a86b71a7f1f142a0286e6cfbf4 ]
+          lock="$GITHUB_WORKSPACE/bpoz/tests/gates/linux/qualification.xsh-runtime.lock"
+          [ "$(git hash-object "$lock")" = 911433dc1cc11e8cea1beb55defa4d4498328987 ]
+          proof="$RUNNER_TEMP/bpoz331"
+          mkdir -p "$proof"/{bin,input/products,input/views,out}
+          buildlib_program=bpoz-qualification-xsh
+          unset BUILDLIB_XSH_RUNTIME_ASSET XSH_MODULE_PATH
+          . "$helper"
+          select_target
+          parse_lock "$lock"
+          [ -n "$runtime_url" ]
+          [ "$runtime_source" = b29303014216eda9e3ec3625f37d1b89d9003c34 ]
+          select_cache
+          [ ! -e "$cache/$runtime_digest" ]
+          acquire_runtime "$cache"
+          cold_product=$runtime_product
+          acquire_runtime "$cache"
+          [ "$cold_product" = "$runtime_product" ]
+          install -m 0555 "$runtime_product" "$proof/bin/rust"
+          cmp "$proof/bin/rust" "$runtime_product"
+          {
+            printf 'buildlib=%s\nlock=%s\ntarget=%s\nrevision=%s\n' "$(git hash-object "$helper")" "$(git hash-object "$lock")" "$target" "$runtime_source"
+            printf 'digest=%s\nsize=%s\ncold_acquisition=pass\nwarm_reuse=pass\n' "$runtime_digest" "$runtime_size"
+            "$proof/bin/rust" --version
+          } > "$proof/out/bootstrap.txt"
+          {
+            git -C bpoz rev-parse HEAD HEAD^{tree} HEAD~2
+            uname -a
+          } > "$proof/out/source-host.txt"
+      - name: Restore the known immutable qualification image
+        uses: actions/cache/restore@v6.1.0
+        id: qualification-image
+        with:
+          path: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
+          key: linux-qualification-image-${{ matrix.arch }}-${{ hashFiles('bpoz/tests/peers/ssh/Dockerfile.openssh', 'bpoz/tests/peers/ssh/entry-openssh.sh', 'bpoz/tests/peers/ssh/licenses/**') }}
+      - name: Load the cached image through the exact Buildlib XSH
+        env:
+          CACHE_HIT: ${{ steps.qualification-image.outputs.cache-hit }}
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          [ "$CACHE_HIT" = true ] || { echo 'exact qualified image unavailable; hold' | tee "$proof/out/cache-hold.txt"; exit 77; }
+          tar="$RUNNER_TEMP/qualification-image-$ARCH.tar"
+          printf '%s  %s\n' "$CACHE_SHA" "$tar" | sha256sum -c -
+          QUALIFICATION_IMAGE_TAR="$tar" "$proof/bin/rust" bpoz/tests/gates/linux/qualification_image.xsh load | tee "$proof/out/prebuild-load.txt"
+          [ "$(docker image inspect "bpoz-linux-qualification:$ARCH" --format '{{.Id}}')" = "$IMAGE_ID" ]
+          [ "$(docker image inspect "bpoz-linux-qualification:$ARCH" --format '{{.Architecture}}')" = "$ARCH" ]
+          docker image inspect "bpoz-linux-qualification:$ARCH" > "$proof/out/image.json"
+      - name: Build exact native candidate and bind the original Rust evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          (
+            cd bpoz
+            ./zig version
+            ./zig build zxsh-build -Dtarget="$MACHINE-linux-musl" -Doptimize=ReleaseSafe -Dzxsh-native-tests=true -j2 --prefix "$proof/product" --summary all
+          ) 2>&1 | tee "$proof/out/build.txt"
+          install -m 0555 "$proof/product/bin/zxsh" "$proof/bin/zig"
+          install -m 0555 "$proof/bin/zig" "$proof/input/products/candidate"
+          gh api "repos/joshuarli/big-pile-of-zig/actions/artifacts/$NATIVE_REFERENCE_ID/zip" > "$proof/reference.zip"
+          printf '%s  %s\n' "$NATIVE_REFERENCE_ZIP" "$proof/reference.zip" | sha256sum -c -
+          unzip -tq "$proof/reference.zip"
+          unzip -p "$proof/reference.zip" "$NATIVE_REFERENCE_MEMBER" > "$proof/input/products/reference"
+          printf '%s  %s\n' "$NATIVE_REFERENCE_SHA" "$proof/input/products/reference" | sha256sum -c -
+          chmod 0555 "$proof/input/products/reference"
+          rm "$proof/reference.zip"
+          for product in "$proof/bin/rust" "$proof/bin/zig" "$proof/input/products/reference"; do
+            elf="$proof/out/$(basename "$product").elf"
+            readelf -h -l -d "$product" > "$elf"
+            grep -F "$ELF" "$elf"
+            if grep -Eq 'INTERP|NEEDED' "$elf"; then exit 1; fi
+          done
+          sha256sum "$proof/bin/rust" "$proof/bin/zig" "$proof/input/products/reference" > "$proof/out/products.sha256"
+          "$proof/bin/zig" --version > "$proof/out/candidate.version"
+      - name: Replay the frozen validator matrix and actual legacy caller
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/18025862894/zip > "$proof/native.zip"
+          printf '%s  %s\n' 67a35d4385120ac27a68bea8d92d9fd9b54a24e70f59d322ec8b6ddc53c28773 "$proof/native.zip" | sha256sum -c -
+          unzip -tq "$proof/native.zip"
+          unzip -q "$proof/native.zip" -d "$proof/input/native"
+          [ "$(find "$proof/input/native" -type f | wc -l)" -eq 66 ]
+          rm "$proof/native.zip"
+          cat > "$proof/out/sources.lock" <<'LOCK'
+          record 1c22b902124f0af5de662ab07c608460c00600e8 tests/gates/linux/test_check_record_port.py ba2acec865b6ea328f3f77dd58160b3e2b97bd94
+          record local tests/gates/linux/check_record.xsh c63ed7fd57f110ed39cfd6ab565a1d5a1237b3e1
+          record local tests/gates/linux/check_record_payload.xsh b5b9ca7c630787a8087bd8416c14202d3a6f3837
+          record local tests/gates/linux/check_record.py 723930429f5318201558a6e2787c9145744fbbac
+          shadow 678298a37b3e4ff7d7ebde8349656182e99eab86 tests/gates/linux/check_sharded_record.xsh aba137eef776cb8704289c59a10c4c4daa4b2e50
+          shadow 678298a37b3e4ff7d7ebde8349656182e99eab86 tests/gates/linux/test_check_sharded_record_port.py 8f3fb01408924dba97738a06665a76bd46216f5d
+          shadow a2b426bd479c844732cbd0cea6003295b67cc973 tests/gates/linux/check_sharded_record.py 2da79a4e980d4296258f8b9f00a6ad64b8ca0c73
+          shadow a2b426bd479c844732cbd0cea6003295b67cc973 tests/gates/linux/test_check_sharded_record.py 713444aa8dd4aa655934dd3e046e19557b6d31f0
+          primary local tests/gates/linux/check_sharded_record.xsh de301c7ccc1532cc8a95b3f2e64afc11f7997dc1
+          primary 1c22b902124f0af5de662ab07c608460c00600e8 tests/gates/linux/test_check_sharded_record_port.py 88199247564ca65df059dea16c4fd69fb7a19d5e
+          primary local tests/gates/linux/check_sharded_record.py cc8d92b02699b26514314e33aa838a7c2c0c2ef7
+          primary local tests/gates/linux/test_check_sharded_record.py 10a53993fbe46647650caa689ef6537819d0417e
+          record local tests/xsh-contract/registry.tsv 8ac649ad80cec435f4f0a8e494a6420a17ae9b00
+          LOCK
+          while read -r lane ref path blob; do
+            target="$proof/input/views/$lane/$path"
+            mkdir -p "$(dirname "$target")"
+            if [ "$ref" = local ]; then
+              cp "bpoz/$path" "$target"
+            else
+              curl --proto '=https' -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/joshuarli/big-pile-of-zig/$ref/$path" > "$target"
+            fi
+            [ "$(git hash-object "$target")" = "$blob" ]
+          done < "$proof/out/sources.lock"
+          for lane in shadow primary; do
+            cp "$proof/input/views/record/tests/gates/linux/"{check_record_payload.xsh,check_record.py} "$proof/input/views/$lane/tests/gates/linux/"
+            mkdir -p "$proof/input/views/$lane/tests/xsh-contract"
+            cp "$proof/input/views/record/tests/xsh-contract/registry.tsv" "$proof/input/views/$lane/tests/xsh-contract/"
+          done
+          donor=5e1f7f287cfb65deeb4c624081d3b16c3e1594cb
+          tool=tools/qualification/bpoz331-native-shadow/replay.py
+          curl --proto '=https' -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/joshuarli/big-pile-of-zig/$donor/$tool" > "$proof/input/replay.py"
+          [ "$(git hash-object "$proof/input/replay.py")" = 79bf3c7fcfd6a63a87783e4925b5e2b9b74cf087 ]
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$proof/input:/proof:ro" -v "$proof/out:/out:rw" \
+            --entrypoint /opt/laputa/cpython/bin/python3.15 "bpoz-linux-qualification:$ARCH" /proof/replay.py
+          export EXPECTED_REVISION=a2b426bd479c844732cbd0cea6003295b67cc973
+          for producer in amd64 arm64; do
+            export QUALIFICATION_ARCH="$producer"
+            shards="$proof/input/native/qualification-shards-$producer"
+            current=0
+            for record in "$shards"/*/results.json; do
+              directory=$(dirname "$record")
+              python3 bpoz/tests/gates/linux/check_record.py "$directory" > "$proof/out/old-record.txt"
+              "$proof/bin/rust" bpoz/tests/gates/linux/check_record.xsh "$directory" > "$proof/out/bootstrap-record.txt"
+              cmp "$proof/out/old-record.txt" "$proof/out/bootstrap-record.txt"
+              current=$((current+1))
+            done
+            expected=9
+            [ "$producer" != arm64 ] || expected=10
+            [ "$current" -eq "$expected" ]
+            python3 bpoz/tests/gates/linux/check_sharded_record.py "$shards" > "$proof/out/old-sharded-$producer.txt"
+            "$proof/bin/rust" bpoz/tests/gates/linux/check_sharded_record.xsh "$shards" > "$proof/out/bootstrap-sharded-$producer.txt"
+            cmp "$proof/out/old-sharded-$producer.txt" "$proof/out/bootstrap-sharded-$producer.txt"
+            printf '%s: %s single records and one sharded envelope match\n' "$producer" "$current" >> "$proof/out/bootstrap-validator.txt"
+          done
+      - name: Replay the real cache and installed capability observations
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          mkdir -p "$proof/helpers"
+          cp "$proof/bin/rust" "$proof/helpers/bootstrap"
+          cp "$proof/bin/zig" "$proof/helpers/native"
+          cp bpoz/tests/gates/linux/{qualification_image.xsh,capabilities.xsh,capabilities.py} "$proof/helpers/"
+          donor=5e1f7f287cfb65deeb4c624081d3b16c3e1594cb
+          tool=tools/qualification/bpoz331-native-shadow/bootstrap.py
+          curl --proto '=https' -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/joshuarli/big-pile-of-zig/$donor/$tool" > "$proof/helpers/bootstrap.py"
+          [ "$(git hash-object "$proof/helpers/bootstrap.py")" = 2da167edeca912a49d02e9dda46ba2f91c5da4d2 ]
+          python3 "$proof/helpers/bootstrap.py" live "$proof/helpers" "$RUNNER_TEMP/qualification-image-$ARCH.tar" "$IMAGE_ID" "$ARCH" | tee "$proof/out/cache-replay.jsonl"
+          docker run --rm --network none -w /tmp \
+            -v "$proof/helpers:/proof:ro" --entrypoint /opt/laputa/cpython/bin/python3.15 \
+            "bpoz-linux-qualification:$ARCH" /proof/bootstrap.py capabilities /proof | tee "$proof/out/capability-replay.jsonl"
+      - name: Execute original isolation plus optional exact shadow
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          BPOZ_LINUX_QUALIFICATION_IMAGE="bpoz-linux-qualification:$ARCH" \
+          BPOZ_QUALIFICATION_SHADOW_ROOT="$proof/bin" GATE_LINUX_PROFILES=isolation \
+            sh bpoz/scripts/verify-linux-container.sh "$ARCH" native "$GITHUB_WORKSPACE/bpoz" "$proof/out/isolation" qualify \
+            2>&1 | tee "$proof/out/isolation.txt"
+          logs="$proof/out/isolation/linux-qualification/logs"
+          for runtime in rust zig; do
+            for stage in outer isolation-fresh isolation-relocated; do
+              test -s "$logs/shadow-$stage-$runtime.log"
+            done
+            test -s "$logs/shadow-outer-$runtime.log.guard"
+            test -s "$logs/shadow-outer-$runtime.log.optin"
+          done
+          EXPECTED_REVISION="$GITHUB_SHA" "$proof/bin/rust" bpoz/tests/gates/linux/check_record.xsh "$proof/out/isolation/linux-qualification"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-exact-shadow-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bpoz331/out/
+          if-no-files-found: error
+          retention-days: 14
