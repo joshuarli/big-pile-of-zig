@@ -1,0 +1,268 @@
+{
+  "schema": 1,
+  "scope": "Exact combined core product focused admission only; no full native inventory qualification or promotion",
+  "disposition": "FOCUSED_PASS_AFTER_APPROVED_EXACT_FIXTURE_IDENTITY_DISPOSITION",
+  "source": {
+    "revision": "8a535ee5fe08b045a84d6b8a999ce2c0fdceb519",
+    "tree": "6353c5978e379b8794eca718a73598ce910bb556",
+    "proof_driver": "6b38596c3ed01c1655c2b1d540ef900cd3190e34",
+    "proof_driver_tree": "1adf37cdf4fe29ce5243ea117e388c693faf2445"
+  },
+  "run": 52594880897,
+  "job": 162745543096,
+  "raw_workflow_conclusion": "failure",
+  "product_artifact": {
+    "id": 18177965097,
+    "bytes": 54507150,
+    "sha256": "b14bcce4d9fc28d460115845743190e84811f47c9c99fb71442307e92e7e9611",
+    "member_count": 14,
+    "all_crc_verified": true,
+    "metadata": {
+      "revision": "8a535ee5fe08b045a84d6b8a999ce2c0fdceb519",
+      "tree": "6353c5978e379b8794eca718a73598ce910bb556",
+      "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+      "target": "x86_64-linux-musl",
+      "optimize": "ReleaseSafe",
+      "native_tests": true,
+      "runner": "GitHub Actions 1000075574",
+      "run": "52594880897",
+      "attempt": "1",
+      "mode": "first"
+    },
+    "actual_triplet": {
+      "zxsh": {
+        "sha256": "b637de2f13820a5cd8e473210438a65f5237631b189b0bfa013dab5982437912",
+        "bytes": 80107560,
+        "crc32": "bbce1ef7"
+      },
+      "zxsht": {
+        "sha256": "b4b63947755430308687eda16fcf2f65659809828afd85470ff00aeb7fcc0362",
+        "bytes": 96440216,
+        "crc32": "4cfdfcdc"
+      },
+      "xsh-test-helper": {
+        "sha256": "d1a30589333f1a96185c0fc89a20f407fe3c806ed07c736e5e3ac038c93ecf63",
+        "bytes": 4720152,
+        "crc32": "9d16b68f"
+      }
+    },
+    "reference_archive_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "extract_scope": "stream verified all three, extracted only exact zxsh for actual relative replay; real ELF static and version stamp exact"
+  },
+  "focus_artifact": {
+    "id": 18177486263,
+    "bytes": 61581,
+    "sha256": "f8569528fe381582b893ea5e7e190265123f5656196e3e5966cc8da52aacd412",
+    "member_count": 25,
+    "all_crc_verified": true,
+    "member_hashes": {
+      "applet-focus-status.tsv": {
+        "sha256": "af747ffaaeed36857d7443e8e6995b40fc435f77e8bbe8b8338ecbf421e98e25",
+        "bytes": 29,
+        "crc32": "0be45827"
+      },
+      "applet-original-native.json": {
+        "sha256": "c812b5a947c4633de9c91c8b00a6dd2c15fbd07b49fbb29633c4bbe5f61bb9ab",
+        "bytes": 6735,
+        "crc32": "86c40c61"
+      },
+      "applet-original-native.log": {
+        "sha256": "0ca18858bc14c28ed4503f226f525bef75c177903c226c52e7d93ecb52dbb7f3",
+        "bytes": 1187,
+        "crc32": "e542fbfa"
+      },
+      "baseline-product.json": {
+        "sha256": "8fdd1d65e0bd72b523a497dd1c98481ee731906e14cce1eb3d345a32a37036e5",
+        "bytes": 412,
+        "crc32": "cee27956"
+      },
+      "baseline-products.sha256": {
+        "sha256": "c043be43a29ede5aea90af8a16f23cef34ccab45592c0ef9d567e15730123409",
+        "bytes": 225,
+        "crc32": "c9083f60"
+      },
+      "checked-applet-controls.json": {
+        "sha256": "9e02af177e9da05213436aee49c186eb525ab4531da4def3ba752e8c270793f4",
+        "bytes": 14813,
+        "crc32": "f0d3b8c7"
+      },
+      "checked-applet-controls.log": {
+        "sha256": "9e02af177e9da05213436aee49c186eb525ab4531da4def3ba752e8c270793f4",
+        "bytes": 14813,
+        "crc32": "f0d3b8c7"
+      },
+      "build.log": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "crc32": "00000000"
+      },
+      "checker-focus-status.tsv": {
+        "sha256": "54d410d6c1dcdb8920ed0e12f81cc51bdcc06bc294b43bd004ad65f13b82d213",
+        "bytes": 16,
+        "crc32": "ae6302d6"
+      },
+      "checker-focus.json": {
+        "sha256": "964d831f27f17cab49d0d99193fb4968dcfb5da2ecbe3bfbe135d09fe636ad26",
+        "bytes": 404592,
+        "crc32": "13581628"
+      },
+      "checker-focused.log": {
+        "sha256": "6e61ad919c6e4040e46a1b1c08d483a3ab3404c2199bbab51280e09140b1c492",
+        "bytes": 3766,
+        "crc32": "75dea586"
+      },
+      "core-paired-ids": {
+        "sha256": "c0031cd6ee61e3d5d2871b469aaabdc69f5966066004f98faf9e5073a1534222",
+        "bytes": 383,
+        "crc32": "f8e05240"
+      },
+      "core-paired-observed-ids": {
+        "sha256": "4b219c84a408fd2a2127ad4a901c765baa6a0c1d23885a9c44828a0ebe26aefa",
+        "bytes": 383,
+        "crc32": "b50108a3"
+      },
+      "core-paired-status.tsv": {
+        "sha256": "40153310600e419b8451444cecf59880aaebec68b771b266bf34fbaf8c627274",
+        "bytes": 14,
+        "crc32": "3a27cb28"
+      },
+      "core-paired.json": {
+        "sha256": "cce0441228f043bba61f24ab9b927f42f600728de34213cbc55b4ae1108aef19",
+        "bytes": 4671,
+        "crc32": "652846c5"
+      },
+      "core-paired.log": {
+        "sha256": "2ac990063c18b3d28a7964995725b6287fd70b5ed75e9346af184c4fbf90b956",
+        "bytes": 924,
+        "crc32": "82a5bc88"
+      },
+      "core-runtime-status.tsv": {
+        "sha256": "557ae8f9b4d6b58ba581484fba54776844f4475d0afceef924455c978badddf3",
+        "bytes": 15,
+        "crc32": "87bead57"
+      },
+      "direct-checks.json": {
+        "sha256": "23a15a912d749660a081d72bf6c44f9740e251966eaa2f6b9c64a285c6d4f14f",
+        "bytes": 382004,
+        "crc32": "7a4ae882"
+      },
+      "core-runtime.log": {
+        "sha256": "5930b9c2ad1a1d2f685b875245d94db4a5a726dc47f996c34d98b1a02ce54fad",
+        "bytes": 2233,
+        "crc32": "dc2ddd6e"
+      },
+      "core-runtime-summary.json": {
+        "sha256": "fc44d07c9cf6a966ec4a2cc954d42de0bb212522c6d33e889712f54b473b5c3e",
+        "bytes": 831,
+        "crc32": "30d1ba2e"
+      },
+      "fused-focus.json": {
+        "sha256": "be3a586cfc8c6d9f3eee350b48fa5d1b0b3556e93c75f01e23f4d6f138c08fa0",
+        "bytes": 43213,
+        "crc32": "3eac43a3"
+      },
+      "gates.tsv": {
+        "sha256": "244e1dc17067515b9e53ccd1907256ee1284948eb28a7ef89ced603162716ac6",
+        "bytes": 8,
+        "crc32": "be83c7cb"
+      },
+      "module-direct.json": {
+        "sha256": "419ed3b5b1ffeb5a26ad7792578d961513117200d6896c7dc96d720297b3d3d5",
+        "bytes": 42547,
+        "crc32": "197dc033"
+      },
+      "module-native.json": {
+        "sha256": "7dfd3ec5d0bf4ac0adac27e622d0591b3ca34d082d0047fe7645c8c3dbb01f97",
+        "bytes": 65166,
+        "crc32": "b410355a"
+      },
+      "native-checks.json": {
+        "sha256": "318ef8adae2dc21aab7926f8187f23b7c0fd71ad28cd77850ac72a84c0108bcb",
+        "bytes": 13774,
+        "crc32": "f4c80ad3"
+      }
+    }
+  },
+  "actual_summary": {
+    "checker": {
+      "match": 94,
+      "held-unchanged": 9,
+      "held-restored": 1
+    },
+    "checker_native": 2,
+    "applet_protected": 28,
+    "applet_controls": 26,
+    "module_native": {
+      "match": 4,
+      "unsupported": 3
+    },
+    "module_direct": 24,
+    "fused_raw": {
+      "match": 19,
+      "proof_predicate_red": 1
+    },
+    "fused_after_exact_replay": 20,
+    "paired": 11,
+    "retained_unsupported": [
+      "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export",
+      "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace",
+      "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name"
+    ]
+  },
+  "import_eager_proof_disposition": {
+    "source_sha256": "d8cc40803f9fc8c0cf87a1bb3f89076497e5b4a18c25b126e29acd15badc7692",
+    "helper_sha256": "e87338daa359d3fa72ee36f31cd023a48651a62cc50370860f5ccd857c215f93",
+    "ledger_blob": "0a28b86f6bfe9176d0eff6ae6f2cdcf4354b3dae",
+    "original_absolute_invocation_false_red": {
+      "rust": {
+        "raw_stderr_hex": "6572723a20696e6465782d6f75742d6f662d626f756e64733a206c69737420696e6465782030206973206f7574206f6620626f756e64730a65786563757461626c653a202f7372762f62706f7a2d712f62706f7a2f2e776f726b2f746d702f7873682d6f7261636c652f7a7873682d7265666572656e63652d303034356630396532316239363137663138646366383165373033653931323634366434303332653465633633343538663133303634346665353536643539632f7461726765742f7838365f36342d756e6b6e6f776e2d6c696e75782d6d75736c2f766572696669636174696f6e2f7873680a6174202f7372762f62706f7a2d712f62706f7a2f2e776f726b2f747033616e7071372f66757365642d696d706f72742d65616765722d727573742f68656c7065722e7873683a333a36302d333a37300a63616c6c20706174683a0a2020312e2070726f63202f7372762f62706f7a2d712f62706f7a2f2e776f726b2f747033616e7071372f66757365642d696d706f72742d65616765722d727573742f68656c7065722e7873682e72656164206174202f7372762f62706f7a2d712f62706f7a2f2e776f726b2f747033616e7071372f66757365642d696d706f72742d65616765722d727573742f742e7873683a323a392d323a32340a",
+        "actual_helper": "/srv/bpoz-q/bpoz/.work/tp3anpq7/fused-import-eager-rust/helper.xsh",
+        "actual_caller": "/srv/bpoz-q/bpoz/.work/tp3anpq7/fused-import-eager-rust/t.xsh",
+        "raw_matches_full_expected_absolute_fixture_structure": true
+      },
+      "zig": {
+        "raw_stderr_hex": "6572723a20696e6465782d6f75742d6f662d626f756e64733a206c69737420696e6465782030206973206f7574206f6620626f756e64730a65786563757461626c653a202f7372762f62706f7a2d712f62706f7a2f7a69672d6f75742f62696e2f7a7873680a6174202f7372762f62706f7a2d712f62706f7a2f2e776f726b2f747033616e7071372f66757365642d696d706f72742d65616765722d7a69672f68656c7065722e7873683a333a36302d333a37300a63616c6c20706174683a0a2020312e2070726f63202f7372762f62706f7a2d712f62706f7a2f2e776f726b2f747033616e7071372f66757365642d696d706f72742d65616765722d7a69672f68656c7065722e7873682e72656164206174202f7372762f62706f7a2d712f62706f7a2f2e776f726b2f747033616e7071372f66757365642d696d706f72742d65616765722d7a69672f742e7873683a323a392d323a32340a",
+        "actual_helper": "/srv/bpoz-q/bpoz/.work/tp3anpq7/fused-import-eager-zig/helper.xsh",
+        "actual_caller": "/srv/bpoz-q/bpoz/.work/tp3anpq7/fused-import-eager-zig/t.xsh",
+        "raw_matches_full_expected_absolute_fixture_structure": true
+      }
+    },
+    "actual_relative_invocation_replay": {
+      "rust": {
+        "raw_stderr_hex": "6572723a20696e6465782d6f75742d6f662d626f756e64733a206c69737420696e6465782030206973206f7574206f6620626f756e64730a65786563757461626c653a202f776f726b73706163652f736372617463682f3665333561626439356133322f62706f7a2d6c696e75782d636c6f737572652e4657673465772f72656765782d623239332d7769746e6573732f7873680a61742068656c7065722e7873683a333a36302d333a37300a63616c6c20706174683a0a2020312e2070726f63202f776f726b73706163652f736372617463682f3665333561626439356133322f7a7873682d77392d62367575766138372f636f72652d70726f647563742d7265706c61792f727573742f68656c7065722e7873682e7265616420617420742e7873683a323a392d323a32340a",
+        "raw_sha256": "efcb82746f216d3b5dacd5fe40e04e986daf77c0970e9d07c243a96bf2110296",
+        "actual_helper_owner": "/workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/core-product-replay/rust/helper.xsh",
+        "canonical_stderr_hex": "6572723a20696e6465782d6f75742d6f662d626f756e64733a206c69737420696e6465782030206973206f7574206f6620626f756e64730a65786563757461626c653a207a7873680a61742068656c7065722e7873683a333a36302d333a37300a63616c6c20706174683a0a2020312e2070726f632068656c7065722e7873682e7265616420617420742e7873683a323a392d323a32340a",
+        "canonical_sha256": "cd6ba69bb22de272916a471ed35f981ff5f2f88e1ee1a290927b7ec763fc67fb",
+        "status": 3,
+        "source_sha256": "d8cc40803f9fc8c0cf87a1bb3f89076497e5b4a18c25b126e29acd15badc7692",
+        "helper_sha256": "e87338daa359d3fa72ee36f31cd023a48651a62cc50370860f5ccd857c215f93",
+        "single_exact_owner_binding": true,
+        "accepted": true
+      },
+      "zig": {
+        "raw_stderr_hex": "6572723a20696e6465782d6f75742d6f662d626f756e64733a206c69737420696e6465782030206973206f7574206f6620626f756e64730a65786563757461626c653a202f776f726b73706163652f736372617463682f3665333561626439356133322f7a7873682d77392d62367575766138372f636f72652d70726f647563742d7265706c61792f7a7873680a61742068656c7065722e7873683a333a36302d333a37300a63616c6c20706174683a0a2020312e2070726f63202f776f726b73706163652f736372617463682f3665333561626439356133322f7a7873682d77392d62367575766138372f636f72652d70726f647563742d7265706c61792f7a69672f68656c7065722e7873682e7265616420617420742e7873683a323a392d323a32340a",
+        "raw_sha256": "fde4a2659899c25a72f0bcb7f519171d64e44319107fb9606fd0ffff2d30e97f",
+        "actual_helper_owner": "/workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/core-product-replay/zig/helper.xsh",
+        "canonical_stderr_hex": "6572723a20696e6465782d6f75742d6f662d626f756e64733a206c69737420696e6465782030206973206f7574206f6620626f756e64730a65786563757461626c653a207a7873680a61742068656c7065722e7873683a333a36302d333a37300a63616c6c20706174683a0a2020312e2070726f632068656c7065722e7873682e7265616420617420742e7873683a323a392d323a32340a",
+        "canonical_sha256": "cd6ba69bb22de272916a471ed35f981ff5f2f88e1ee1a290927b7ec763fc67fb",
+        "status": 3,
+        "source_sha256": "d8cc40803f9fc8c0cf87a1bb3f89076497e5b4a18c25b126e29acd15badc7692",
+        "helper_sha256": "e87338daa359d3fa72ee36f31cd023a48651a62cc50370860f5ccd857c215f93",
+        "single_exact_owner_binding": true,
+        "accepted": true
+      }
+    },
+    "binding": "Root explicitly approved one control-specific fixture identity binding after raw diagnosis: verify exact helper/source bytes/digests, canonical helper path under the private arm cwd, exactly one complete proc-owner field and exact executable field, substitute just those exact fields; require complete remaining raw output including origin/caller spans and one true frame equal both actual pinned Rust and frozen ledger. No generic or production diagnostic normalization. Raw original runtime=1 and raw initial relative exact-ledger predicate false are retained; actual product behavior matches, no source change or recompile."
+  },
+  "known_existing_gaps": [
+    "default caller frame",
+    "coverage scratch/counted wire",
+    "remaining unqualified native inventory",
+    "module graph acf excluded",
+    "legacy held checker cases"
+  ],
+  "raw_gate_status": "build=0, checker-focus=0, applet-controls=0, original-native=0, core-runtime=1, core-paired=0; no alteration",
+  "further_qualification": "Original 18,939 inventory and protected 17,774; both independent actual final product fixtures, full paired/sweep/frontier and consumer checks remain held pending narrow eight changed native gap reconciliation and root review. No live PR, pin or ratchet change."
+}
