@@ -183,5 +183,19 @@
     "build_and_focused_proof": 52544725989,
     "driver": "3fe98b2fb980912584d55b80e6dfa4ee4342b924",
     "qualification": "pending; one runtime build and original restricted native file plus direct controls; no broad qualification or ratchet edits"
+  },
+  "same_seam_defensive_audit": {
+    "status": "source-audited; narrow guard pending exact successor decision",
+    "finding": "The length-delimited INI value can contain a zero byte. The active checked applet file loader needs to refuse a byte string that cannot safely be represented as one C path before the path conversion. No file-opening behavior was exercised by this audit.",
+    "evidence": {
+      "zig": "0.17.1",
+      "ini_reader_blob": "5e938f24894ef04043f98256fa191cb5c4b0d727",
+      "ini_xsh_codec_blob": "ba157a0da051f6a0a94c13e2c231a46b42f9f0c0",
+      "inert_decoder_control_blob": "bf88595e4a7df2891cc88a0014f618d5bda294eb",
+      "actual": "1/1 audit.test.INI text preserves every byte of a valid text value...OK\nAll 1 tests passed.\n",
+      "scope": "Pure in-memory decoder; verified equality with inert text input containing a zero byte. No checkout files or configured applet paths were touched."
+    },
+    "guard": "Reject an embedded NUL in the applet path before `dupeSentinel` or `std.c.open`, without including raw invalid bytes in the diagnostic.",
+    "required_negative": "Contract loading returns a rejection for an invalid path and performs no open or repair of the invalid target; valid regular and bounded nonregular cases retain previous behavior. Additional qualification and final source decision pending."
   }
 }
