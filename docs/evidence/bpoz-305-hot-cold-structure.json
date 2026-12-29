@@ -1,0 +1,44 @@
+{
+  "accept": true,
+  "baseline": {
+    "all_probe_calls": 1,
+    "code_bytes": 156073,
+    "frame_reservation": 84184,
+    "probe": true,
+    "sha256": "ea64efb89961b3d98c944eccf533f36ec6ba6cc5a490c72f74fad8fd80bd4536",
+    "symbol": "eval.Machine.runInstructions"
+  },
+  "checks": {
+    "cold_separate": true,
+    "driver_calls_wrapper": true,
+    "driver_no_direct_cold": true,
+    "frozen_original_large_frame": true,
+    "frozen_original_product": true,
+    "thin_frame_no_probe": true
+  },
+  "cold": {
+    "all_probe_calls": 1,
+    "code_bytes": 157174,
+    "frame_reservation": 84072,
+    "probe": true,
+    "sha256": "6160f57051ce7913d17c547bf4547f4458a8e692a131ab7208fa176567c76887",
+    "symbol": "eval.Machine.runColdInstructions"
+  },
+  "driver": {
+    "all_probe_calls": 1,
+    "code_bytes": 68981,
+    "frame_reservation": 54424,
+    "probe": true,
+    "sha256": "6160f57051ce7913d17c547bf4547f4458a8e692a131ab7208fa176567c76887",
+    "symbol": "eval.Machine.driveLocal"
+  },
+  "hot": {
+    "all_probe_calls": 0,
+    "code_bytes": 868,
+    "frame_reservation": 296,
+    "probe": false,
+    "sha256": "6160f57051ce7913d17c547bf4547f4458a8e692a131ab7208fa176567c76887",
+    "symbol": "eval.Machine.runInstructions"
+  },
+  "scope": "compiled stack/code structure only; no benchmark"
+}
