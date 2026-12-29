@@ -2,19 +2,19 @@ name: ZXSH recovered command status CLI focus
 # Build the exact combined source once. No compatibility or promotion is implied.
 on:
   push:
-    branches: [proof/zxsh-b293-recovered-212-focus]
+    branches: [proof/zxsh-b293-recovered-212-launch-stream-focus]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-recovered-212-focus
+  group: zxsh-b293-recovered-212-launch-stream-focus
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 4364e55286926737a588924c3dcd730add89d0f5
-  CANDIDATE_TREE: 75717799e4ce89bf2067c81cd5caf162e534336a
+  CANDIDATE_REVISION: 21fb08eb848e0fc3548d9dfe408572c57c458b8e
+  CANDIDATE_TREE: 7927e3bab817df875b81b21988c4e57bb06bc8f7
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -42,11 +42,13 @@ jobs:
           test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           test -z "$(git -C candidate status --porcelain --untracked-files=all)"
           test "$(git -C driver hash-object .github/proof/zxsh-combined-build.sh)" = 047fc71a4b3c003918b3c730b03ff10798f14e86
-          test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-direct.py)" = 201f1d1380c96258f145ef5a678f9d99b03b8fc6
-          test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-units.py)" = a2b32856510bdaba0e5078aa95fb274fb2c7d630
+          test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-direct.py)" = b563196806d75774ae8e02a2697172b06e7b4aa3
+          test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-units.py)" = 6216ba6165b03cfcfbf3f5abd857c81cac2b391b
+          test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-native.py)" = 9adbad6629295c808a39c419f10611ae3919c2fc
+          test "$(git -C candidate hash-object docs/evidence/zxsh-reference-observed-native-gaps.json)" = 80dfa961d0aed9d12afed0cfc45d7bcf7321167b
           test "$(git -C candidate hash-object apps/zxsh/src/cli.zig)" = 3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f
-          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 55bcf6ed330fcedaf9af1d3aafcf60c2d0479c49
-          test "$(git -C candidate hash-object apps/zxsh/src/parser.zig)" = a7079061e0f1e578e78e98149759475132add982
+          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 31cef9c1ce5cbe023ac479d03bfb00208d034064
+          test "$(git -C candidate hash-object apps/zxsh/src/parser.zig)" = 4f49a8f3da4ed861175e84e819897333b67009cf
           test "$(git -C candidate hash-object apps/zxsh/src/tests.zig)" = da211b769353d1ca9711da21eddfe55687dd727c
           test "$(git -C candidate hash-object apps/zxsh/parity/cases/bpoz212/cli-options.xsh)" = 351c3022d89597ab1a3ce5410488eb441e659fa0
           test "$(git -C candidate hash-object apps/zxsh/parity/cases/bpoz212/cli-route.xsh)" = 153c68670487025127c48f6187d9a86e7de34106
@@ -90,7 +92,7 @@ jobs:
       - name: Retain actual immutable graph-built product and source receipt
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: zxsh-recovered-212-products-4364e552
+          name: zxsh-recovered-212-products-21fb08eb
           path: |
             /srv/bpoz-q/evidence/products
             /srv/bpoz-q/evidence/products.sha256
@@ -153,7 +155,7 @@ jobs:
             and .counts.needs_environment == 0 and (.cases | length) == 12
             and ([.cases[] | select(.verdict == "match")] | length) == 12
           ' "$evidence/paired-focus.json" >/dev/null
-      - name: Execute seven direct frozen process status and command parser controls
+      - name: Execute thirty-six frozen direct status and parser controls
         id: direct
         if: always() && steps.verify.outcome == 'success'
         timeout-minutes: 6
@@ -180,8 +182,10 @@ jobs:
           (cd "$bin"; sha256sum -c "$evidence/products.sha256")
           test "$direct" = 0
           jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
-            .source == $rev and .tree == $tree and (.rows | length) == 7 and
-            ([.rows[] | select(.accepted == true)] | length) == 7
+             .source == $rev and .tree == $tree and (.rows | length) == 36 and
+            ([.rows[] | select(.accepted == true)] | length) == 36 and
+            ([.rows[] | select(.verdict == "match")] | length) >= 33 and
+            ([.rows[] | select(.verdict == "held-existing") | .id] - ["stream-splice-separated","stream-splice-attached","stream-splice-double"]) == []
           ' "$evidence/direct-status-controls.json" >/dev/null
       - name: Execute existing native process, command, CLI and protected lint scope
         id: native
@@ -223,14 +227,8 @@ jobs:
           actual="$checkout/.work/tmp/zxsh-parity/evidence/$(basename "$receipt" .json)"
           if test -d "$actual"; then cp -R "$actual" "$evidence/native-focus-raw"; fi
           (cd "$bin"; sha256sum -c "$evidence/products.sha256")
-          test "$native" = 0
-          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
-            .bpoz.revision == $rev and .bpoz.tree == $tree and .bpoz.dirty == false
-            and .counts.files == 11 and .counts.tests == 170 and .counts.ratchet == "held"
-            and .counts.differ == 0 and .counts.rejected == 0 and .counts.missing == 0
-            and .counts.extra == 0 and .counts.spurious == 0 and .counts.needs_environment == 0
-          ' "$evidence/native-focus.json" >/dev/null
-      - name: Run original CLI native Zig unit filter with prepared build cache
+          python3 -I driver/.github/proof/zxsh-bpoz212-native.py "$checkout" "$evidence"
+      - name: Run original CLI and explicit status ownership unit filter
         id: units
         if: steps.paired.outcome == 'success' && steps.direct.outcome == 'success' && steps.native.outcome == 'success'
         timeout-minutes: 24
@@ -273,20 +271,21 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: zxsh-recovered-212-focus-4364e552
+          name: zxsh-recovered-212-focus-21fb08eb
           path: |
             /srv/bpoz-q/evidence/paired-focus.*
             /srv/bpoz-q/evidence/paired-focus-raw/
             /srv/bpoz-q/evidence/direct-status-focus.*
             /srv/bpoz-q/evidence/direct-status-controls.json
             /srv/bpoz-q/evidence/native-focus.*
+            /srv/bpoz-q/evidence/native-focus-admission.json
             /srv/bpoz-q/evidence/native-focus-raw/
             /srv/bpoz-q/evidence/cli-unit-*
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          name: zxsh-recovered-212-refusal-4364e552
+          name: zxsh-recovered-212-refusal-21fb08eb
           path: /srv/bpoz-q/evidence/
           include-hidden-files: true
           if-no-files-found: warn

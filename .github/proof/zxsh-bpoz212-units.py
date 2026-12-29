@@ -122,6 +122,8 @@ def verify(checkout, evidence):
     root_named, _ = source_declarations(root)
     root_expected = {name for name, _ in root_named if FILTER in name}
     require(ROOT_TESTS <= root_expected, "recovered root CLI tests missing")
+    require(any(name == "eval.test.cli status preserves failed launch identity across allocation failure and transfer"
+                for _, _, name, _ in outcomes), "new exact allocation-failure/transfer unit did not execute")
     actual_root = {name.split(".test.", 1)[1] for _, _, name, _ in outcomes
                    if name.startswith("tests.test.")}
     require(actual_root == root_expected, "actual root CLI selection incomplete or contains non-filtered names")
