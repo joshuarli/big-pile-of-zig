@@ -1,0 +1,174 @@
+name: BPOZ-331 ARM64 admitted isolation-only proof
+on:
+  push:
+    branches: [proof/bpoz331-isolation-arm-admission]
+    paths: [.github/workflows/bpoz331-isolation-reproof.yml]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  native-isolation:
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            machine: aarch64
+            runner: ubuntu-26.04-arm
+            elf: AArch64
+            candidate_sha: 9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc
+            cache_sha: 59dff98720964c1a720af43dbb5c7fdaab1d370f61751d2b08b45bf7e376b8d0
+            image_id: sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+      ELF: ${{ matrix.elf }}
+      ORIGINAL_SHA: ${{ matrix.candidate_sha }}
+      CACHE_SHA: ${{ matrix.cache_sha }}
+      IMAGE_ID: ${{ matrix.image_id }}
+      PROOF_SOURCE: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+      PROOF_TREE: 8a0f99c402ee9c59f519e948c1a66b12e919cea4
+    steps:
+      - name: Bounded exact source checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: 4a57c688bf8ed49a68a651fabcb4f5ffc5260000
+          path: bpoz
+          persist-credentials: false
+      - name: Verify first checkout and make independent full clean clone
+        timeout-minutes: 3
+        run: |
+          [ "$(uname -s):$(uname -m)" = "Linux:$MACHINE" ]
+          [ "$(git -C bpoz rev-parse HEAD)" = "$PROOF_SOURCE" ]
+          [ "$(git -C bpoz rev-parse HEAD^{tree})" = "$PROOF_TREE" ]
+          [ -z "$(git -C bpoz status --porcelain)" ]
+          git clone --local --no-hardlinks --no-tags "$GITHUB_WORKSPACE/bpoz" "$GITHUB_WORKSPACE/isolation"
+          git -C isolation checkout --detach "$PROOF_SOURCE"
+          [ "$(git -C isolation rev-parse HEAD)" = "$PROOF_SOURCE" ]
+          [ "$(git -C isolation rev-parse HEAD^{tree})" = "$PROOF_TREE" ]
+          [ -d isolation/.git ] && [ ! -e isolation/.git/objects/info/alternates ]
+          [ -z "$(git -C isolation status --porcelain)" ]
+      - name: Bounded Buildlib helper checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
+        with:
+          repository: laputa-systems/buildlib
+          ref: c15befa75a744f5b6f6e3b48de2b0691a8894096
+          path: buildlib
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /bootstrap/buildlib-tasks
+      - name: Admit exact native source and pinned bootstrap
+        run: |
+          [ "$(uname -s):$(uname -m)" = "Linux:$MACHINE" ]
+          proof="$RUNNER_TEMP/bpoz331"
+          mkdir -p "$proof"/{bin,out}
+          for checkout in bpoz isolation; do
+            [ "$(git -C "$checkout" rev-parse HEAD)" = "$PROOF_SOURCE" ]
+            [ "$(git -C "$checkout" rev-parse HEAD^{tree})" = "$PROOF_TREE" ]
+            [ -z "$(git -C "$checkout" status --porcelain)" ]
+          done
+          helper="$GITHUB_WORKSPACE/buildlib/bootstrap/buildlib-tasks"
+          [ "$(git -C buildlib rev-parse HEAD)" = c15befa75a744f5b6f6e3b48de2b0691a8894096 ]
+          [ "$(git hash-object "$helper")" = aabac0a4fb9e00a86b71a7f1f142a0286e6cfbf4 ]
+          lock="$GITHUB_WORKSPACE/bpoz/tests/gates/linux/qualification.xsh-runtime.lock"
+          [ "$(git hash-object "$lock")" = 911433dc1cc11e8cea1beb55defa4d4498328987 ]
+          unset BUILDLIB_XSH_RUNTIME_ASSET XSH_MODULE_PATH
+          buildlib_program=bpoz-qualification-xsh
+          . "$helper"
+          select_target
+          parse_lock "$lock"
+          [ -n "$runtime_url" ]
+          [ "$runtime_source" = b29303014216eda9e3ec3625f37d1b89d9003c34 ]
+          select_cache
+          acquire_runtime "$cache"
+          install -m 0555 "$runtime_product" "$proof/bin/rust"
+          cmp "$proof/bin/rust" "$runtime_product"
+          {
+            printf 'source_commit=%s\nsource_tree=%s\nbootstrap_digest=%s\nbootstrap_size=%s\n' "$PROOF_SOURCE" "$PROOF_TREE" "$runtime_digest" "$runtime_size"
+            uname -a
+            "$proof/bin/rust" --version
+          } > "$proof/out/source-host.txt"
+      - name: Restore the known immutable qualification image
+        uses: actions/cache/restore@v6.1.0
+        id: qualification-image
+        with:
+          path: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
+          key: linux-qualification-image-${{ matrix.arch }}-${{ hashFiles('bpoz/tests/peers/ssh/Dockerfile.openssh', 'bpoz/tests/peers/ssh/entry-openssh.sh', 'bpoz/tests/peers/ssh/licenses/**') }}
+      - name: Load the admitted image via the pinned bootstrap
+        env:
+          CACHE_HIT: ${{ steps.qualification-image.outputs.cache-hit }}
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          [ "$CACHE_HIT" = true ] || { echo 'exact qualified image unavailable; hold' | tee "$proof/out/cache-hold.txt"; exit 77; }
+          tar="$RUNNER_TEMP/qualification-image-$ARCH.tar"
+          printf '%s  %s\n' "$CACHE_SHA" "$tar" | sha256sum -c -
+          QUALIFICATION_IMAGE_TAR="$tar" "$proof/bin/rust" bpoz/tests/gates/linux/qualification_image.xsh load | tee "$proof/out/prebuild-load.txt"
+          [ "$(docker image inspect "bpoz-linux-qualification:$ARCH" --format '{{.Id}}')" = "$IMAGE_ID" ]
+          [ "$(docker image inspect "bpoz-linux-qualification:$ARCH" --format '{{.Architecture}}')" = "$ARCH" ]
+          docker image inspect "bpoz-linux-qualification:$ARCH" > "$proof/out/image.json"
+      - name: Rebuild the exact native candidate once and compare bytes
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          (
+            cd bpoz
+            ./zig version
+            ./zig build zxsh-build -Dtarget="$MACHINE-linux-musl" -Doptimize=ReleaseSafe -Dzxsh-native-tests=true -j2 --prefix "$proof/product" --summary all
+          ) 2>&1 | tee "$proof/out/build.txt"
+          install -m 0555 "$proof/product/bin/zxsh" "$proof/bin/zig"
+          for product in rust zig; do
+            readelf -h -l -d "$proof/bin/$product" > "$proof/out/$product.elf"
+            grep -F "$ELF" "$proof/out/$product.elf"
+            if grep -Eq 'INTERP|NEEDED' "$proof/out/$product.elf"; then exit 1; fi
+          done
+          (cd "$proof/bin" && sha256sum rust zig) > "$proof/out/products.sha256"
+          rebuilt=$(sha256sum "$proof/bin/zig")
+          rebuilt=${rebuilt%% *}
+          match=no
+          [ "$rebuilt" != "$ORIGINAL_SHA" ] || match=yes
+          printf 'original=%s\nrebuild=%s\nbyte_identical=%s\n' "$ORIGINAL_SHA" "$rebuilt" "$match" | tee "$proof/out/identity.txt"
+          "$proof/bin/zig" --version > "$proof/out/candidate.version"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz331-isolation-products-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/bpoz331/bin/
+            ${{ runner.temp }}/bpoz331/out/source-host.txt
+            ${{ runner.temp }}/bpoz331/out/products.sha256
+            ${{ runner.temp }}/bpoz331/out/identity.txt
+            ${{ runner.temp }}/bpoz331/out/*.elf
+          if-no-files-found: error
+          retention-days: 14
+      - name: Execute the original isolated profile beside both runtimes
+        run: |
+          proof="$RUNNER_TEMP/bpoz331"
+          [ "$(git -C isolation rev-parse HEAD)" = "$PROOF_SOURCE" ]
+          [ "$(git -C isolation rev-parse HEAD^{tree})" = "$PROOF_TREE" ]
+          git -C isolation status --porcelain --untracked-files=all > "$proof/out/isolation-checkout-status.txt"
+          test ! -s "$proof/out/isolation-checkout-status.txt"
+          (cd "$proof/bin" && sha256sum -c "$proof/out/products.sha256")
+          BPOZ_LINUX_QUALIFICATION_IMAGE="bpoz-linux-qualification:$ARCH" \
+          BPOZ_QUALIFICATION_SHADOW_ROOT="$proof/bin" GATE_LINUX_PROFILES=isolation \
+            sh isolation/scripts/verify-linux-container.sh "$ARCH" native "$GITHUB_WORKSPACE/isolation" "$proof/out/isolation" qualify \
+            2>&1 | tee "$proof/out/isolation.txt"
+          logs="$proof/out/isolation/linux-qualification/logs"
+          for runtime in rust zig; do
+            for stage in outer isolation-fresh isolation-relocated; do
+              test -s "$logs/shadow-$stage-$runtime.log"
+            done
+            test -s "$logs/shadow-outer-$runtime.log.guard"
+            test -s "$logs/shadow-outer-$runtime.log.optin"
+          done
+          EXPECTED_REVISION="$PROOF_SOURCE" "$proof/bin/rust" isolation/tests/gates/linux/check_record.xsh "$proof/out/isolation/linux-qualification"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-isolation-receipts-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bpoz331/out/
+          if-no-files-found: error
+          retention-days: 14
