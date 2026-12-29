@@ -1,0 +1,127 @@
+name: Zig 0.18 paired float evidence
+
+on:
+  push:
+    branches: [dot/zig18-float-paired-proof]
+    paths: [.github/workflows/zig18-float-proof.yml, tools/qualification/zig18-float-proof/**]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zig18-float-proof
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  x86:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    env:
+      HISTORICAL: 8e124e85aa99ad8bbca9ff20cca88cdb92a1a03f
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /zig
+            /toolchain/SHA256SUMS
+            /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+            /tools/qualification/zig18-float-proof/
+
+      - name: Verify the exact stable and development inputs
+        run: |
+          mkdir -p .work/zig18-proof/{lab/toolchain,proof}
+          cd .work/zig18-proof
+          git fetch --no-tags --depth=1 origin "$HISTORICAL"
+          git show "$HISTORICAL:zig" > lab/zig
+          chmod +x lab/zig
+          git show "$HISTORICAL:toolchain/SHA256SUMS" > lab/toolchain/SHA256SUMS
+          git show "$HISTORICAL:toolchain/dev/pin" > proof/dev.pin
+          cmp lab/toolchain/SHA256SUMS ../../toolchain/SHA256SUMS
+          version=$(awk '$1 == "version" { print $2 }' proof/dev.pin)
+          [ "$version" = 0.18.0-dev.2026+93ba569b8 ]
+          [ "$(uname -sm)" = 'Linux x86_64' ]
+          expected=$(awk '$1 == "sha256" && $2 == "x86_64-linux" { print $3 }' proof/dev.pin)
+          [ "$expected" = 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab ]
+          name=zig-x86_64-linux-$version
+          curl --proto '=https' -fsSL --retry 2 --max-time 90 -o "$name.tar.xz" "https://ziglang.org/builds/$name.tar.xz"
+          printf '%s  %s.tar.xz\n' "$expected" "$name" | sha256sum -c - | tee proof/archive-check.txt
+          # The same digest was signature-verified in run 52068968554. This
+          # isolated replay rechecks the digest and needs no host package installs.
+          tar -xJf "$name.tar.xz"
+          mkdir -p lab/prefix/{bin,lib}
+          mv "$name/zig" lab/prefix/bin/zig
+          mv "$name/lib" lab/prefix/lib/zig
+          (cd lab/prefix && find . -type f -exec sha256sum {} + | sort | sha256sum | cut -d' ' -f1) > payload
+          cp payload proof/dev.payload
+          getconf GNU_LIBC_VERSION > proof/oracle-libc.txt
+          git rev-parse HEAD > proof/source.txt
+          lscpu > proof/cpu.txt
+          uname -a > proof/kernel.txt
+          printf '%s\n' "${ImageOS-} ${ImageVersion-}" > proof/runner-image.txt
+
+      - name: Compare a glibc correctness oracle and static-musl timing products
+        run: |
+          cd .work/zig18-proof
+          source="$GITHUB_WORKSPACE/tools/qualification/zig18-float-proof/main.zig"
+          stable() { "$GITHUB_WORKSPACE/zig" "$@"; }
+          next() {
+            ZIG_CANDIDATE_PREFIX="$PWD/lab/prefix" \
+              ZIG_CANDIDATE_VERSION=0.18.0-dev.2026+93ba569b8 \
+              ZIG_CANDIDATE_PAYLOAD_SHA256="$(cat payload)" "$PWD/lab/zig" "$@"
+          }
+          sha256sum "$source" | tee proof/fixture-sha256.txt
+          for compiler in stable next; do
+            "$compiler" version | tee "proof/$compiler.version"
+            "$compiler" build-exe "$source" -OReleaseSafe -mcpu=baseline -lc "-femit-bin=check-$compiler"
+            "./check-$compiler" check > "proof/$compiler.rows" 2> "proof/$compiler.oracle"
+            cat "proof/$compiler.oracle"
+            grep -F '.parse64 = 0, .parse32 = 0, .round_trip = 0, .not_shortest = 0' "proof/$compiler.oracle"
+            "$compiler" build-exe "$source" -OReleaseSafe -mcpu=baseline -target x86_64-linux-musl -static -lc "-femit-bin=bench-$compiler"
+            readelf -l "bench-$compiler" > "proof/$compiler.segments"
+            readelf -d "bench-$compiler" > "proof/$compiler.dynamic"
+            if grep -Eq 'INTERP|Requesting program interpreter' "proof/$compiler.segments" ||
+               grep -q 'NEEDED' "proof/$compiler.dynamic"; then
+              echo "timing product is not static: $compiler" >&2
+              exit 1
+            fi
+          done
+          cmp proof/stable.rows proof/next.rows
+          [ "$(wc -l < proof/stable.rows)" -eq 210181 ]
+          grep -F '.decimals2 = 0, .fixed17 = 0, .fixed40 = 0' proof/next.oracle
+          grep -Fx 'f80 round trips wrong: 0' proof/next.oracle
+          grep -Fx 'f128 round trips wrong: 0' proof/next.oracle
+          wc -c bench-stable bench-next | tee proof/size.txt
+          sha256sum bench-stable bench-next proof/*.rows | tee proof/hashes.txt
+          rm proof/*.rows
+
+          # A/A start/end controls bracket alternating, same-core A/B arms.
+          cpu=$(taskset -pc $$ | awk '{print $NF}')
+          cpu=${cpu%%[,-]*}
+          printf '%s\n' "$cpu" | tee proof/affinity.txt
+          slot=0
+          for compiler in stable stable stable next next stable next stable stable next stable stable; do
+            slot=$((slot+1))
+            taskset -c "$cpu" "./bench-$compiler" bench 2> "proof/arm-$slot.tsv"
+            awk -F '\t' -v s="$slot" -v c="$compiler" '
+              $1 == "corpus" && NF == 3 { print s "\t" c "\t" $0; h++ }
+              $1 == "timing" && NF == 3 && $2 > 0 && $3 > 0 { print s "\t" c "\t" $0; n++ }
+              END { if (h != 1 || n != 25 || NR != 26) exit 1 }
+            ' "proof/arm-$slot.tsv" | tee -a proof/samples.tsv
+          done
+          [ "$(awk -F '\t' '$3 == "corpus" { print $4 "\t" $5 }' proof/samples.tsv | sort -u | wc -l)" -eq 1 ]
+          [ "$(awk -F '\t' '$3 == "corpus" { print $5 }' proof/samples.tsv | sort -u)" -eq 100000 ]
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: zig18-float-proof-x86
+          path: .work/zig18-proof/proof
+          retention-days: 14
+          include-hidden-files: true
