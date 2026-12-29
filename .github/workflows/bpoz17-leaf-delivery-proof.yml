@@ -1,0 +1,120 @@
+name: BPOZ17 isolated native-only leaf proof
+on:
+  push:
+    branches: [proof/bpoz17-leaf-delivery-native-only-run]
+permissions:
+  contents: read
+concurrency:
+  group: bpoz17-leaf-delivery-proof-run
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  BASE: a1ef53b42c587501eae3e49b3c5339f82864cd2c
+  SOURCE: 4c6befa367f5c8c2292fc3040ef06ce9c01805dd
+  DRIVER: d74906597ee247f207e24b2b33e70e38762b2efe
+  DRIVER_TREE: 76bc3d26b0e63bc3edccc445fb3053084cfafd48
+  CHECKOUT: ${{ github.workspace }}/source
+  PROOF: ${{ github.workspace }}/bpoz17-proof
+  ZIG_ARCHIVE_SHA: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_BINARY_SHA: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+jobs:
+  bounded-leaf-proof:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 28
+    steps:
+      - name: initialize bounded evidence
+        run: |
+          umask 077
+          mkdir -p "$PROOF/evidence" "$PROOF/cache" "$PROOF/replay"
+          uname -a > "$PROOF/evidence/host"
+          df -h . > "$PROOF/evidence/disk"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.DRIVER }}
+          path: source
+          fetch-depth: 6
+      - name: authenticate exact source preimages and pinned compiler
+        timeout-minutes: 4
+        working-directory: source
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          test "$(git rev-parse HEAD)" = "$DRIVER"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$DRIVER_TREE"
+          test "$(git rev-parse HEAD:docs/evidence/bpoz17-delivery-proof/leaf-root.zig.txt)" = 6a4e7aef7738128847013e4afcfa9089ddf76a04
+          test "$(git rev-parse HEAD:docs/evidence/bpoz17-delivery-proof/build-tail.zig.txt)" = 1c6636f8a303e2c9b864662ec8d54d977b0a2082
+          test "$(git rev-parse HEAD:docs/evidence/bpoz17-delivery-proof/verify.py.txt)" = 7dd99d1cc7112b3aa7fc0d4c5bcb43f88d5dea3d
+          test "$(git rev-parse HEAD:docs/evidence/bpoz-17-zxsh-qualified-leaf-delivery-lint.json)" = d6cced09e3732d38ec5362d78082a6fb7ed1b4aa
+          test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
+          python3 docs/evidence/bpoz17-delivery-proof/verify.py.txt preflight
+          archive=toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+          printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" "$archive" | sha256sum --check
+          sha256sum "$archive" > "$PROOF/evidence/toolchain-archive"
+          ./zig version > "$PROOF/evidence/zig-version"
+          test "$(cat "$PROOF/evidence/zig-version")" = 0.17.1
+          compiler=".work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA/bin/zig"
+          printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
+          sha256sum "$compiler" > "$PROOF/evidence/toolchain-binary"
+      - name: one exact 26-leaf native graph and standalone replay
+        timeout-minutes: 17
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/leaf-local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/leaf-global"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          for file in bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig; do
+            test ! -e "$file" && test ! -L "$file"
+          done
+          trap 'rm -f -- bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig' EXIT
+          git show "$BASE:apps/zxsh/src/host_system.zig" > src/bpoz17-original-host-system.zig
+          test "$(git hash-object src/bpoz17-original-host-system.zig)" = d7658cb8df514383ea03a7b1f5b4a20b1415d77e
+          cp "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/leaf-root.zig.txt" bpoz17-delivery-leaf.zig
+          test "$(git hash-object bpoz17-delivery-leaf.zig)" = 6a4e7aef7738128847013e4afcfa9089ddf76a04
+          awk '/^    const root = b.createModule\(/ {exit} {print}' build.zig > bpoz17-delivery-leaf-build.zig
+          cat "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/build-tail.zig.txt" >> bpoz17-delivery-leaf-build.zig
+          sha256sum bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig > "$PROOF/evidence/test-harness.sha256"
+          cmd=(../../zig build --build-file bpoz17-delivery-leaf-build.zig -Dtarget=x86_64-linux-musl -Doptimize=Debug "-Dsource-revision=$SOURCE" -j1 --summary all --color off --verbose test)
+          printf '%q ' "${cmd[@]}" > "$PROOF/evidence/native-build.command"
+          printf '\n' >> "$PROOF/evidence/native-build.command"
+          set +e
+          "${cmd[@]}" |& tee "$PROOF/evidence/native-build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$PROOF/evidence/native-build.status"
+          test "${statuses[*]}" = '0 0'
+          elf=$(python3 "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/verify.py.txt" locate)
+          readelf -h "$elf" > "$PROOF/evidence/leaf-elf-header"
+          readelf -l "$elf" > "$PROOF/evidence/leaf-elf-program-headers"
+          readelf -d "$elf" > "$PROOF/evidence/leaf-elf-dynamic"
+          grep -q 'Advanced Micro Devices X86-64' "$PROOF/evidence/leaf-elf-header"
+          ! grep -q INTERP "$PROOF/evidence/leaf-elf-program-headers"
+          ! grep -q '(NEEDED)' "$PROOF/evidence/leaf-elf-dynamic"
+          sha256sum "$elf" > "$PROOF/evidence/leaf-elf.sha256"
+          gzip -n -c "$elf" > "$PROOF/evidence/leaf-test.elf.gz"
+          sha256sum "$PROOF/evidence/leaf-test.elf.gz" > "$PROOF/evidence/leaf-compressed.sha256"
+          (
+            cd "$PROOF/replay"
+            set +e
+            "$elf" --seed=0xba172 |& tee "$PROOF/evidence/native-replay.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$PROOF/evidence/native-replay.status"
+            test "${statuses[*]}" = '0 0'
+          )
+          sha256sum --check "$PROOF/evidence/leaf-elf.sha256"
+          python3 "$CHECKOUT/docs/evidence/bpoz17-delivery-proof/verify.py.txt" native
+          rm -- bpoz17-delivery-leaf.zig bpoz17-delivery-leaf-build.zig src/bpoz17-original-host-system.zig
+          trap - EXIT
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: retain exact native-only evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz17-26-leaf-native-only-proof
+          path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
