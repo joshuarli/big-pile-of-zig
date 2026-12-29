@@ -1,7 +1,7 @@
 name: BPOZ305 scalar corridor correctness proof
 on:
   push:
-    branches: [proof/bpoz305-scalar-corridor-8c45]
+    branches: [proof/bpoz305-scalar-corridor-8c45-v2]
     paths: [.github/workflows/bpoz305-scalar-corridor.yml]
 permissions:
   contents: read
@@ -79,6 +79,8 @@ jobs:
                   out=root/"evidence"/"controls"
                   receipts=0
                   for n in z.namelist():
+                      if not n.startswith("bare-entry-scope/"):
+                          continue
                       rel=pathlib.PurePosixPath(n).relative_to("bare-entry-scope")
                       if ".." in rel.parts: raise ValueError("unsafe archived path")
                       if n.endswith(".xsh") or ("control-" in n and n.endswith("baseline/receipt.json")):
