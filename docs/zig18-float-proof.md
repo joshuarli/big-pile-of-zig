@@ -85,3 +85,33 @@ recovered from the remote job log and saved here for use after the artifact
 expires. They include twelve corpus rows and 300 timings in nanoseconds per
 100,000 values. Raw TSV SHA-256:
 `66c15dd08682bd1482ccd981419e7d38baeeb120b6070fd4fcc7850bd2dbf98c`.
+
+### Result: 2026-12-29, native Linux ARM64
+
+The [exact ARM replay](https://github.com/joshuarli/big-pile-of-zig/commit/86d107dc831267a2460ce12309e3aa6ce067aa87)
+passed [job 162205459461](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52435507821/job/162205459461)
+on Ubuntu 26.04 ARM runner image 20261213.214.1. The compiler versions, source
+fixture, common corpus hash, static-musl timing flags, affinity policy and
+all-sample method match the x86 run. The versioned ARM development archive's
+historical signature and independently rechecked SHA-256 are architecture-specific.
+
+| f64 metric | Stable ns/value | Development ns/value | Median adjacent A/B speedup | Pair range | Largest A/A ratio departure |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shortest scientific formatting | 53.26 | 34.29 | 1.552× | 1.522–1.554× | 1.13% |
+| Parsing the same decimal strings | 41.71 | 33.51 | 1.246× | 1.236–1.252× | 0.09% |
+
+Both glibc oracle arms again emitted 210,181 byte-identical rows with the same
+digest as x86; fixed-precision and f80 outcomes also reproduced. Both timing
+binaries passed the no-interpreter/no-needed-library check. The ARM ReleaseSafe
+fixture grew from 5,108,320 to 5,524,864 bytes (+8.2%).
+
+The [full ARM receipts](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52435507821/artifacts/18109456921)
+are artifact 18109456921 (11,991 bytes, SHA-256
+`96443e82f6306659b8e8462add1ceea1d77f76d9cedae8f553153758eba8ea95`).
+The [raw ARM samples](evidence/zig18-float-52435507821.tsv) were recovered from
+the remote job log and retain twelve corpus rows and 300 timings.
+Raw TSV SHA-256: `8c1602f6a2e2b017a116848b4bed51c508b9a14a3b386c7e83dbf534632b55d9`.
+
+These results qualify this fixture on the two tested native Linux architectures
+only. They do not qualify BPOZ packages, change either production pin, or
+establish an end-to-end ZXSH improvement.
