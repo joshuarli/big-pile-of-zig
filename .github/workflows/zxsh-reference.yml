@@ -1,7 +1,7 @@
 name: ZXSH reference
 
 # The Rust XSH that ZXSH is being qualified against, built from source and run twice
-# (scripts/zxsh-reference.sh). The two jobs build on their own, so equal hashes say that the build can be
+# (scripts/zxsh-reference.xsh). The two jobs build on their own, so equal hashes say that the build can be
 # repeated. A job keeps its binaries in the cache and leaves them, with its events, as an artifact.
 
 permissions:
@@ -13,9 +13,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/zxsh-reference.yml
-      - scripts/zxsh-reference.sh
+      - scripts/zxsh-reference.xsh
       - scripts/zxsh-inventory.py
-      - scripts/zxsh-unmeasured.sh
       - apps/zxsh/compat/candidate.json
 
 concurrency:
@@ -29,6 +28,7 @@ defaults:
 
 env:
   ROOT: /srv/zxsh-reference
+  # The independently pinned static XSH is supplied by the fleet policy checkout.
 
 jobs:
   run:
@@ -45,29 +45,26 @@ jobs:
           persist-credentials: false
           path: bpoz
 
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
+
       - name: Check out the candidate
-        run: |
-          revision=$(jq -r .revision bpoz/apps/zxsh/compat/candidate.json)
-          echo "REVISION=$revision" >>"$GITHUB_ENV"
-          sudo install -d -o "$(id -u)" "$ROOT"
-          git clone --quiet https://github.com/laputa-systems/xsh "$ROOT/xsh"
-          git -C "$ROOT/xsh" checkout --quiet --detach "$revision"
-          git config --global --add safe.directory "$ROOT/xsh"
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh prepare "$GITHUB_WORKSPACE/bpoz" "$ROOT"
 
       - name: Restore the binaries
         id: binaries
         uses: actions/cache/restore@v6.1.0
         with:
           path: /srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh*
-          key: zxsh-reference-${{ matrix.run }}-${{ hashFiles('bpoz/apps/zxsh/compat/candidate.json', 'bpoz/scripts/zxsh-reference.sh') }}
+          key: zxsh-reference-${{ matrix.run }}-${{ hashFiles('bpoz/apps/zxsh/compat/candidate.json', 'bpoz/scripts/zxsh-reference.xsh') }}
 
       - name: Build
         if: steps.binaries.outputs.cache-hit != 'true'
-        run: |
-          bpoz/scripts/zxsh-reference.sh build "$REVISION" "$ROOT"
-          sudo find "$ROOT/xsh/target" -mindepth 1 -maxdepth 1 ! -name x86_64-unknown-linux-musl -exec rm -rf {} +
-          cd "$ROOT/xsh/target/x86_64-unknown-linux-musl/verification"
-          sudo rm -rf deps build incremental .fingerprint examples ./*.d
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh build-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$REVISION"
 
       # Kept before the suite runs, so that a failure there does not cost another build.
       - name: Keep the binaries
@@ -78,11 +75,9 @@ jobs:
           key: ${{ steps.binaries.outputs.cache-primary-key }}
 
       - name: Native suite
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
-          bpoz/scripts/zxsh-reference.sh run "$REVISION" "$ROOT" ${{ matrix.run }}
-          cd "$ROOT/xsh/target/x86_64-unknown-linux-musl/verification"
-          sha256sum xsh xsht xsh-test-helper | tee "$RUNNER_TEMP/sha256"
+        env:
+          RUN_NAME: ${{ matrix.run }}
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh native-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$REVISION" "$RUN_NAME" "$RUNNER_TEMP/sha256"
 
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -101,33 +96,24 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          path: bpoz
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: zxsh-reference-*
           path: runs
       - name: Compare the runs
-        run: |
-          find runs -type f
-          first=$(find runs/zxsh-reference-first -name first.jsonl) second=$(find runs/zxsh-reference-second -name second.jsonl)
-          cmp "$(find runs/zxsh-reference-first -name sha256)" "$(find runs/zxsh-reference-second -name sha256)" || echo "::warning::the two builds differ"
-          grep -E '^(FAIL|test .* FAILED|.* \.\.\. (FAILED|TIMEOUT))' "$(find runs/zxsh-reference-second -name second.log)" || true
-          scripts/zxsh-reference.sh compare "$first" "$second"
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh compare-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$GITHUB_WORKSPACE/runs"
 
       # The committed inventory has to be the outcomes and the binaries of this pair.
       - name: Check the inventory
         if: always()
-        run: |
-          revision=$(jq -r .revision apps/zxsh/compat/candidate.json)
-          sudo install -d -o "$(id -u)" "$ROOT"
-          git clone --quiet https://github.com/laputa-systems/xsh "$ROOT/xsh"
-          git -C "$ROOT/xsh" checkout --quiet --detach "$revision"
-          binaries=$ROOT/xsh/target/x86_64-unknown-linux-musl/verification
-          mkdir -p "$binaries" "$ROOT/scratch"
-          for name in xsh xsht xsh-test-helper; do
-            install -m 755 "$(find runs/zxsh-reference-first -name "$name" -type f)" "$binaries/$name"
-          done
-          cp "$(find runs/zxsh-reference-first -name first.jsonl)" "$ROOT/first.jsonl"
-          scripts/zxsh-reference.sh inventory "$revision" "$ROOT" first
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh inventory-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$GITHUB_WORKSPACE/runs"
 
   # The native cases that a machine without IPv6, /proc/modules, `mountpoint --show` or VPCLMULQDQ leaves
   # unmeasured, with ZXSH against the outcomes of the reference.
@@ -140,16 +126,18 @@ jobs:
         with:
           persist-credentials: false
           path: bpoz
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
       - name: Make room for the reference
-        run: sudo install -d -o "$(id -u)" "$ROOT"
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh make-room "$GITHUB_WORKSPACE/bpoz" "$ROOT"
       - uses: actions/cache/restore@v6.1.0
         with:
           path: /srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh*
-          key: zxsh-reference-first-${{ hashFiles('bpoz/apps/zxsh/compat/candidate.json', 'bpoz/scripts/zxsh-reference.sh') }}
+          key: zxsh-reference-first-${{ hashFiles('bpoz/apps/zxsh/compat/candidate.json', 'bpoz/scripts/zxsh-reference.xsh') }}
           fail-on-cache-miss: true
       - name: Run the cases
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
-          # The cases run as another user, who may not enter the runner's home.
-          cp -a bpoz "$ROOT/bpoz"
-          "$ROOT/bpoz/scripts/zxsh-unmeasured.sh" "$ROOT"
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh unmeasured-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT"

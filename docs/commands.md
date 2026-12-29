@@ -473,8 +473,13 @@ docker run -d --init --platform linux/amd64 --name "$ZXSH_PARITY_FIXTURE_CONTAIN
 ./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-milestone=Z5
 ```
 
-The reference at `b2930301` has no release. `scripts/zxsh-reference.sh` builds
-it from source in XSH's own test image. Below `/srv/zxsh-reference` the build
+The reference at `b2930301` has no source-built verification release. `scripts/zxsh-reference.xsh` builds
+it from source in XSH's own test image on the independently pinned Stuff XSH runtime.
+The runtime and source driver are mounted read-only for the native suite; the native
+runner sets numeric uid/gid/groups 1000, umask 0022 and appends both output streams to
+one log using typed process commands. The existing inventory and parity oracle
+implementations stay unchanged. Historical reference receipts identify the original
+shell driver verbatim. Below `/srv/zxsh-reference` the build
 gives the bytes that the inventory names, about 15 minutes on four cores. Copy
 them to where the restore looks, which then verifies them and downloads nothing.
 
@@ -482,7 +487,9 @@ them to where the restore looks, which then verifies them and downloads nothing.
 revision=b29303014216eda9e3ec3625f37d1b89d9003c34
 git clone https://github.com/laputa-systems/xsh /srv/zxsh-reference/xsh
 git -C /srv/zxsh-reference/xsh checkout --detach "$revision"
-scripts/zxsh-reference.sh build "$revision" /srv/zxsh-reference
+# STUFF is a clean Stuff checkout at the recorded policy revision.
+test "$(git -C "$STUFF" rev-parse HEAD)" = fc0581bcff6da98bc236730fcad6f1604d6a6f57
+"$STUFF/fleet/xsh" scripts/zxsh-reference.xsh build "$PWD" /srv/zxsh-reference "$revision"
 inventory="apps/zxsh/compat/inventory/linux-x86-64-musl/$revision"
 oracle="$PWD/.work/tmp/xsh-oracle/zxsh-reference-$(sha256sum "$inventory/reference.json" | cut -d' ' -f1)"
 verification=target/x86_64-unknown-linux-musl/verification
