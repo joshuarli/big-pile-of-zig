@@ -8,11 +8,19 @@
   "source_fixtures": "507afbd500f6732b427287adb8608e867fdd73cf",
   "candidate": {
     "source": "dccd239cf9223f74a1db29b2b92539b2ccb5253b",
-    "sha256": "b6a0c597c9fe88347ff1a9db106382d4d426eddb41656930946d0159fe01c3e6"
+    "sha256": "b6a0c597c9fe88347ff1a9db106382d4d426eddb41656930946d0159fe01c3e6",
+    "product_artifact": {
+      "id": 18110902950,
+      "sha256": "3736226e9bb903dd11b30157b430416d6ae1f8d82a94807211eb35c6cb6af171"
+    }
   },
   "reference": {
     "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
-    "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+    "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "source_archive_artifact": {
+      "id": 17962940897,
+      "sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5"
+    }
   },
   "original_missing_fixture_run": 52441225368,
   "original_raw_artifact": 18110094460,
@@ -1395,5 +1403,7 @@
         }
       }
     }
-  ]
+  ],
+  "original_raw_artifact_sha256": "4c5c89fcc0410fe684a34c8c211bc277c95aa17c23e55cf9c3b0bfb99a493c65",
+  "reconstruct": "Use the exact 67 IDs and 53 source fixture blobs in source_fixtures, the exact Rust and ZXSH product archive hashes, and the env columns of the published selection. Workdir prefix redaction affects only two output fields; executable/source hashes and recorded statuses are unchanged."
 }
