@@ -205,6 +205,7 @@ run_isolation() {
     ) || die 'could not build the Linux isolation consumer'
 
     zig_line='gate linux: PASS; local peers reachable, egress denied, source hidden, child status propagated'
+    socketpair_line='gate linux: PASS; anonymous AF_UNIX socketpair exchanged bytes and closed both peers'
     probe_line='gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable'
     run_isolated() {
         label=$1
@@ -230,8 +231,10 @@ run_isolation() {
             return "$status"
         fi
         check_success_line "$log" "$zig_line" "isolation $label" || return 1
+        check_success_line "$log" "$socketpair_line" "isolation $label socketpair" || return 1
         check_success_line "$log" "$probe_line" "isolation $label" || return 1
-        check_fresh_cache "$cache" "isolation $label"
+        check_fresh_cache "$cache" "isolation $label" || return 1
+        printf 'gate-linux: isolation %s anonymous AF_UNIX socketpair PASS\n' "$label"
     }
 
     mkdir -p "$work/cache/isolation-fresh/global" "$work/cache/isolation-fresh/local" \
