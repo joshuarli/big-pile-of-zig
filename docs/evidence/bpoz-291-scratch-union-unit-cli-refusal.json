@@ -1,0 +1,141 @@
+{
+  "schema": 1,
+  "task": "BPOZ-291/302",
+  "disposition": "HOLD_UNIT_PROOF_DRIVER_ARGUMENT_REFUSAL_NO_SOURCE_COMPILE",
+  "source": "8223f8ea0039d0358ebc42b105c07e7696eded64",
+  "tree": "980a844e015d90aace80306fd1ea6fa5e0d78c2c",
+  "driver": "70809691fb7c727470393b5ad9eff46574d106a8",
+  "run": 52596398736,
+  "job": 162750749024,
+  "artifact": {
+    "id": 18176008336,
+    "size": 16750,
+    "sha256": "a61527af4b27e03a66c4b177be1f7f4db07eb2ad358562943e35ac6409256fa6",
+    "all_member_crc_verified": true,
+    "members": {
+      "app-derived-build.zig": {
+        "len": 8910,
+        "sha": "e68c4bacff5d2fad9342dabb02cedff95308068de6eba1a76234fe62912291e2"
+      },
+      "app-emit.diff": {
+        "len": 617,
+        "sha": "c0fffbc260cc19f8f5398d0503b1f33a39fafe8f0d92086addd43fcdb47968ef"
+      },
+      "app-original-build.zig": {
+        "len": 8733,
+        "sha": "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa"
+      },
+      "app.build.log": {
+        "len": 93,
+        "sha": "014287bf04a5bde09d39f0a1f7eabacb043a9290bfed187de68f271c25229f5c"
+      },
+      "app.build.status": {
+        "len": 2,
+        "sha": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "driver.revision": {
+        "len": 41,
+        "sha": "da850abdab30332b7ac038606bdd1c075b9c79611dfdd4b28db5525fa49d2cfd"
+      },
+      "host.txt": {
+        "len": 375,
+        "sha": "684a0ff76ed37de897874309dfdd5fb91b99e719c80f6a99394bce70bec554c6"
+      },
+      "process-derived-build.zig": {
+        "len": 4277,
+        "sha": "ba531520ba918e853b95b9deaf92636faca17e91ab431eae85a10c4840acc430"
+      },
+      "process-emit.diff": {
+        "len": 1230,
+        "sha": "6ae42c5e6c67e128715399e4d9b2c2a8ed21a21f14b0ece7aab090a7dd96859c"
+      },
+      "process-original-build.zig": {
+        "len": 3927,
+        "sha": "51617fbbd14151c4338449177f4ebb74a66d7721fc73ece5141e9befcb209b7b"
+      },
+      "process.build.log": {
+        "len": 93,
+        "sha": "014287bf04a5bde09d39f0a1f7eabacb043a9290bfed187de68f271c25229f5c"
+      },
+      "process.build.status": {
+        "len": 2,
+        "sha": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source-before.sha256": {
+        "len": 1999,
+        "sha": "dd8aadcf95d9f04c11133448db8e2d8f7437a4df89afd6534916216d6d42c0a0"
+      },
+      "source-blobs.txt": {
+        "len": 1379,
+        "sha": "d1f5f66f432105153abba6310ddd3f5ffe2c6a36b562c3df6fde577d0f6db978"
+      },
+      "source-derived.sha256": {
+        "len": 1999,
+        "sha": "f7cae23607760f8a2db82d40335457568248923bf30a6365f356a88f74d203ee"
+      },
+      "source.revision": {
+        "len": 41,
+        "sha": "39a2b3de7fb897f346836e6a9b92a2b4865f1e37ab17938bb9a310233e833172"
+      },
+      "source.tree": {
+        "len": 41,
+        "sha": "48bb11cc0ce51a6d190e602a553bd419ffb423102ca4cfbe1cdf496d71709228"
+      },
+      "validate.py": {
+        "len": 5157,
+        "sha": "44a0d330fac041d474beb93cf156ca5a5bc10f3e9ed58e111e825fcf5be3642f"
+      },
+      "validation.json": {
+        "len": 509,
+        "sha": "f10aa487ac9f28b7c6691cc2e547797b0b077fa85f3836091c68a9d2cb3ef7ae"
+      },
+      "zig.sha256": {
+        "len": 225,
+        "sha": "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+      },
+      "zig.version": {
+        "len": 7,
+        "sha": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+      }
+    }
+  },
+  "raw": {
+    "app_build_status": 1,
+    "process_build_status": 1,
+    "app_log": "info: to access the help menu: zig build -h\nerror: unrecognized argument: --global-cache-dir\n",
+    "process_log": "info: to access the help menu: zig build -h\nerror: unrecognized argument: --global-cache-dir\n",
+    "app_execution": "not run",
+    "process_execution": "not run",
+    "validator": {
+      "disposition": "HOLD_UNIT_PROOF_FAILED",
+      "errors": [
+        "missing/nonzero actual app build status",
+        "missing/nonzero actual process build status",
+        "missing actual execution: app",
+        "missing actual execution: process-admission",
+        "missing actual execution: process-post-fork",
+        "expected 11 independently executed named tests, got 0"
+      ],
+      "expected_named": 11,
+      "named_passes": 0,
+      "results": {},
+      "scope": "source-only unit controls, not integrated runner/product qualification"
+    }
+  },
+  "pinned_cli_audit": {
+    "compiler_version": "0.17.1",
+    "exe_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "maker_sha256": "556f1dda12852269ade4f2f146d005c313039b9fad7908054d9e1e8ca0fde79b",
+    "std_zig_sha256": "ea5af67ab5cfefbcf4800a7dc3f175d9f72e2c6a9def47e7a0210c6612a8873c",
+    "source": [
+      "compiler/Maker.zig:270 reads EnvVar.ZIG_LOCAL_CACHE_DIR",
+      "Maker.zig:374 --cache-dir is accepted; no --global-cache-dir parser arm; actual fatal unknown argument at602",
+      "Maker.zig:624–631 resolves graph.local_cache_root from local cache env/flag",
+      "std/zig.zig:1708 resolveGlobalCacheDir explicitly checks ZIG_GLOBAL_CACHE_DIR",
+      "Maker.zig:1183–1184 passes both cache flags to child build-exe configuration compiler, not top-level build",
+      "Maker.zig:326 -D, 359 --verbose,397 --prefix,456 --summary,128 summary enum all, 596 -j recognized by pinned parser."
+    ],
+    "local_runtime": "Pinned zig env attempt in read-only local host refused opening own global cache; no compilation, no successful local run claimed. Actual compiler source defines both environment variables."
+  },
+  "correction": "Only driver command cache plumbing: export ZIG_GLOBAL_CACHE_DIR=$work/global-cache and per-package ZIG_LOCAL_CACHE_DIR=$work/app-cache or process-cache, remove top-level cache flags; source, exact emit-only patches, filters, validator and native acceptance unchanged. Prior branch and raw artifacts preserved; new unique proof branch requires root review."
+}
