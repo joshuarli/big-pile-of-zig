@@ -1,0 +1,94 @@
+name: ZXSH combined reference graph
+# Build the exact combined source once. No compatibility or promotion is implied.
+on:
+  push:
+    branches: [proof/zxsh-b293-combined-build]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-b293-combined-build
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: 4b885ddbf7ac9f9318550e5273f146de05db0b1e
+  CANDIDATE_TREE: 7ef5d82b193510f0b67e6bd8d05a8655805d077a
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          persist-credentials: false
+      - name: Authenticate exact combined source and frozen controls
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 988265f0f05d2799a541b7cf8eca67edb8815bba
+          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 22db2168450b118ac38a13b0fc209689aad1bfd4
+          test "$(git -C candidate hash-object apps/zxsh/src/worker_retirement.zig)" = 64726c3f47a712e94bd76a14f16cb6c04e98f5be
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = d8e851b466a394af8b30558ff8ab04bc20dddfb5
+          jq -e '.answers == [] and .fulfillment == []' candidate/work/decisions/bpoz-338-reference.json >/dev/null
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+      - name: Download independently authenticated source reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" >"$RUNNER_TEMP/reference.zip"
+      - name: Build actual revision-bound native graph product once
+        id: prepare
+        run: |
+          bash driver/.github/proof/zxsh-combined-build.sh prepare first "$PWD/candidate" "$RUNNER_TEMP/reference.zip"
+      - name: Verify actual new product identity and honest build status
+        run: |
+          evidence=/srv/bpoz-q/evidence
+          test "$(cat "$evidence/gates.tsv")" = $'build\t0'
+          jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
+            .revision == $rev and .tree == $tree and
+            .reference == "b29303014216eda9e3ec3625f37d1b89d9003c34" and
+            .install_path == "/srv/bpoz-q/bpoz/zig-out/bin" and
+            .target == "x86_64-linux-musl" and .native_tests == true and .optimize == "ReleaseSafe"
+          ' "$evidence/product.json" >/dev/null
+          test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
+          (cd "$evidence/products"; sha256sum -c ../products.sha256)
+          printf '%s\n' 'GRAPH BUILD ONLY: exact combined b293 scope; no compatibility or promotion result inherited' >"$evidence/build-only.txt"
+      - name: Retain actual immutable graph-built product and source receipt
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-combined-graph-products
+          path: |
+            /srv/bpoz-q/evidence/products
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/product-abi.log
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/fixture
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/reference-receipt.json
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/build.log
+            /srv/bpoz-q/evidence/gates.tsv
+            /srv/bpoz-q/evidence/build-only.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: zxsh-combined-graph-refusal
+          path: /srv/bpoz-q/evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: bash driver/.github/proof/zxsh-combined-build.sh cleanup first
