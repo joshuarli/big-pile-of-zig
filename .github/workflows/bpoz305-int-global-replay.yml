@@ -1,0 +1,54 @@
+name: BPOZ305 artifact-only identical executable path
+on:
+  push:
+    branches: [dot/bpoz305-int-global-replay-activate]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz305-int-global-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: controller
+          persist-credentials: false
+      - name: Retrieve exact retained products and original failed comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash -euo pipefail {0}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18027959571/zip" > "$RUNNER_TEMP/baseline.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18110987486/zip" > "$RUNNER_TEMP/opt.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18111132194/zip" > "$RUNNER_TEMP/receipts.zip"
+          test ! -e /srv/bpoz-q
+          sudo install -d -o "$(id -u)" /srv/bpoz-q
+          python3 -B controller/scripts/zxsh-int-global-store-replay.py "$RUNNER_TEMP/baseline.zip" "$RUNNER_TEMP/opt.zip" "$RUNNER_TEMP/receipts.zip" /srv/bpoz-q
+      - name: Actual identical-path replay then fixed quiet timing
+        shell: bash -euo pipefail {0}
+        run: |
+          test "$(uname -s):$(uname -m)" = Linux:x86_64
+          sudo chown -R 1000:1000 /srv/bpoz-q
+          status=0
+          docker run --rm --init --platform linux/amd64 --network none --user 1000:1000 \
+            -v /srv/bpoz-q:/srv/bpoz-q \
+            -v "$PWD/controller/scripts:/driver:ro" \
+            oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f \
+            python3.15 -I -B /driver/zxsh-int-global-store-experiment.py /srv/bpoz-q/evidence/receipts /srv/bpoz-q/evidence/products /driver || status=$?
+          sudo chown -R "$(id -u):$(id -g)" /srv/bpoz-q/evidence
+          for arm in baseline opt; do
+            (cd "/srv/bpoz-q/evidence/products/$arm/bin"; sha256sum -c "/srv/bpoz-q/evidence/receipts/$arm-products.sha256")
+          done
+          exit "$status"
+      - name: Retain actual replay receipts
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bpoz305-int-global-replay
+          path: /srv/bpoz-q/evidence/receipts/
+          if-no-files-found: error
+          compression-level: 6
