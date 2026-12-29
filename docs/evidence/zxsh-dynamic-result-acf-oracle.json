@@ -1,0 +1,681 @@
+{
+  "schema": 1,
+  "scope": "Exact Rust oracle only; no candidate code or build",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "frozen_candidate_source": "acf287828320630b8c121a94069d80538362580b",
+  "candidate_tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+  "prior_receipt": "0172edf2347ef74f2e767b703841694f650ca0b7",
+  "normalization": "Only absolute temporary fixture root and exact local XSH binary path replaced with <FIXTURE> and <XSH> in stderr; stdout and source bytes exact",
+  "cases": [
+    {
+      "name": "typed-handle",
+      "source": "pure failed() -> Result[Int, Str] {\n  Err(\"boom\")\n}\nlet dynamic: Pure = failed\nlet value: Any = dynamic.call()\nprint \"returned\"\n",
+      "source_sha256": "18fe2244a9bdccaaf1762415fb3067ab137da0c9143acc7f5eea7d1474892ff6",
+      "exit": 0,
+      "stdout": "returned\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-direct",
+      "source": "let result: Result[Int, Str] = Err(\"boom\")\nlet dynamic: Any = result\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(error) => print ${error.require(Str)?}\n  else => print \"not result\"\n}\n",
+      "source_sha256": "9ffa882ea77bd176b2975990372c1dc7cbe2cdc7ace6d4a1092dc493b0a41f52",
+      "exit": 0,
+      "stdout": "boom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "ordinary-error-match",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nlet r = failed()\nmatch r {\n  Ok(_) => print \"ok\"\n  Err(error) => {\n    let ordinary: Any = error\n    match ordinary {\n      Ok(_) => print \"bad ok\"\n      Err(_) => print \"bad err\"\n      else => print \"ordinary Error\"\n    }\n  }\n}\n",
+      "source_sha256": "d543da11da10ba09ea3937085e70a533f664293013d760b1883cea721f488b15",
+      "exit": 0,
+      "stdout": "ordinary Error\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "schema-error",
+      "source": "let dynamic: Any = \"not an error\"\nmatch dynamic.require(Error) {\n  Ok(_) => print \"accepted\"\n  Err(e) => print ${e.message}\n}\n",
+      "source_sha256": "6abeb8ee32dc411d2b32c1508791d05954ec4fc9231c303c1ba91efdc187bc92",
+      "exit": 0,
+      "stdout": "schema check failed at $: expected Error, found Str\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "plain-fallback",
+      "source": "pure ordinary() -> Int { 5 }\nlet dynamic: Pure = ordinary\nmatch dynamic.call() {\n  Ok(_) => print \"ok\"\n  Err(_) => print \"err\"\n  else => print \"else\"\n}\n",
+      "source_sha256": "bc96907ad3edb8d8242b6ec04761bba754e4bd5aa1acde944514d04a56041d1a",
+      "exit": 0,
+      "stdout": "else\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "err-as-error",
+      "source": "let result: Result[Int, Str] = Err(\"boom\")\nlet dynamic: Any = result\nmatch dynamic.require(Error) {\n  Ok(_) => print \"accepted\"\n  Err(e) => print ${e.message}\n}\n",
+      "source_sha256": "cfec8564cc8eda3eb6b293ce406b0e1c0eba138357fa69fdda31e1af85ced9aa",
+      "exit": 0,
+      "stdout": "schema check failed at $: expected Error, found Result\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-direct-payload-rejection",
+      "source": "let result: Result[Int, Str] = Err(\"boom\")\nlet dynamic: Any = result\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(error) => {\n    match error.require(Error) {\n      Ok(_) => print \"accepted\"\n      Err(e) => print ${e.message}\n    }\n  }\n}\n",
+      "source_sha256": "2d3fbf46696f639b236feb464a6217ee8c9dc5e3c78453a30deaad4b6b13b3e0",
+      "exit": 0,
+      "stdout": "schema check failed at $: expected Error, found Str\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "broad-err-payload",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nlet dynamic: Pure = failed\nmatch dynamic.call() {\n  Ok(_) => print \"ok\"\n  Err(error) => {\n    print ${error.require(Error)?.message}\n    match error.require(Str) {\n      Ok(_) => print \"accepted\"\n      Err(e) => print ${e.message}\n    }\n  }\n}\n",
+      "source_sha256": "9155b1c89191b62ace6f256f137dee72981d8231604d8421a23cb463cccb7974",
+      "exit": 0,
+      "stdout": "boom\nschema check failed at $: expected Str, found Error\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "ordinary-error-require",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nmatch failed() {\n  Ok(_) => print \"ok\"\n  Err(error) => {\n    let ordinary: Any = error\n    print ${ordinary.require(Error)?.message}\n    match ordinary.require(Result[Int]) {\n      Ok(_) => print \"accepted\"\n      Err(e) => print ${e.message}\n    }\n  }\n}\n",
+      "source_sha256": "c34e73ae668d026696a77ca157b5a399aa83de0c0bf92ed0aa34acf445437796",
+      "exit": 0,
+      "stdout": "boom\nschema check failed at $: expected Result[Int, Error], found Error\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-null-payload",
+      "source": "let value: Result[Int, Null] = Err(null)\nlet dynamic: Any = value\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(payload) => {\n    let null_payload = payload.require(Null)?\n    print \"null\"\n  }\n}\n",
+      "source_sha256": "e3b464365c9af57b061a3fd7aeb11abf76928910974ca91362bc61cd8f13fb26",
+      "exit": 0,
+      "stdout": "null\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "optional-null-payload",
+      "source": "let value: Result[Int, Str?> = Err(null)\nlet dynamic: Any = value\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(payload) => {\n    let null_payload = payload.require(Null)?\n    print \"null\"\n  }\n}\n",
+      "source_sha256": "e2941f7e4b9c2f355e00633c5e7c1c288e13ea37da9c324ba3fb72690d941762",
+      "exit": 0,
+      "stdout": "null\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "optional-string-payload",
+      "source": "let value: Result[Int, Str?> = Err(\"x\")\nlet dynamic: Any = value\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(payload) => print ${payload.require(Str)?}\n}\n",
+      "source_sha256": "1bde1a80c2555cc16f12fe57424af906e39e5a48e9c51ed4a50955789fa23fd5",
+      "exit": 0,
+      "stdout": "x\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "unit-success",
+      "source": "let value: Result[Unit] = Ok()\nlet dynamic: Any = value\nmatch dynamic {\n  Ok(payload) => {\n    let unit = payload.require(Unit)?\n    print \"unit\"\n  }\n  Err(_) => print \"err\"\n}\n",
+      "source_sha256": "28566d1b26f7a664eedc1c2583d275886348b7e37feeec984c83f0194a553c5c",
+      "exit": 0,
+      "stdout": "unit\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "plain-no-arm",
+      "source": "pure ordinary() -> Int { 5 }\nlet dynamic: Pure = ordinary\nmatch dynamic.call() {\n  Ok(_) => print \"ok\"\n  Err(_) => print \"err\"\n}\n",
+      "source_sha256": "b34770cbcc1ec95ad3763289cebd83999391d4d9b6dbc795417184828592afc1",
+      "exit": 3,
+      "stdout": "",
+      "stderr": "err[runtime.error]: match did not match any arm\n  <FIXTURE>/plain-no-arm.xsh:3:1\n  match dynamic.call() {\n  ^^^^^^^^^^^^^^^^^^^^^^\nerr: match-no-arm: match did not match any arm\nexecutable: <XSH>\nat <FIXTURE>/plain-no-arm.xsh:3:1-6:2\n",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-schema",
+      "source": "let value: Result[Int, Str] = Err(\"boom\")\nlet dynamic: Any = value\nlet validated = dynamic.require(Result[Int, Str])?\nmatch validated {\n  Ok(_) => print \"ok\"\n  Err(error) => print $error\n}\n",
+      "source_sha256": "143c840c5c7b75b87aade8aac1d9eb95179c27c1e5e007f4e5069987b38be82b",
+      "exit": 0,
+      "stdout": "boom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-err-to-broad-schema",
+      "source": "let value: Result[Int, Str] = Err(\"boom\")\nlet dynamic: Any = value\nmatch dynamic.require(Result[Int]) {\n  Ok(_) => print \"accepted\"\n  Err(e) => print ${e.message}\n}\n",
+      "source_sha256": "032ca2deee52f655307196eaa4345083b0656abca4d28c98aaba7e2d394e363d",
+      "exit": 0,
+      "stdout": "schema check failed at $: expected Result[Int, Error], found Result\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-err-other-success-schema",
+      "source": "let value: Result[Int, Str] = Err(\"boom\")\nlet dynamic: Any = value\nmatch dynamic.require(Result[Bool, Str]) {\n  Ok(_) => print \"accepted\"\n  Err(e) => print ${e.message}\n}\n",
+      "source_sha256": "6b64443e14e55344ac0ccb60073319cad520748dcd04b2f1f1df28faf5d9df8d",
+      "exit": 0,
+      "stdout": "accepted\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-ok-other-failure-schema",
+      "source": "let value: Result[Int, Str] = Ok(11)\nlet dynamic: Any = value\nmatch dynamic.require(Result[Int]) {\n  Ok(_) => print \"accepted\"\n  Err(e) => print ${e.message}\n}\n",
+      "source_sha256": "14c958aa02b5795bc6425429671287abfbfea0aba0bd66134fbd7a4aa52cde60",
+      "exit": 0,
+      "stdout": "accepted\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "broad-err-to-typed-schema",
+      "source": "let value: Result[Int] = error.fail(\"boom\")\nlet dynamic: Any = value\nmatch dynamic.require(Result[Int,Str]) {\n  Ok(_) => print \"accepted\"\n  Err(e) => print ${e.message}\n}\n",
+      "source_sha256": "37ecd5e3e61e08c05c9310c4900630afb58148360906daedccb80380f7bd055f",
+      "exit": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/broad-err-to-typed-schema.xsh:1:26\n  let value: Result[Int] = error.fail(\"boom\")\n                           ^^^^^^^^^^^^^^^^^^ expected Result[Int, Error], found Result[Unit, Error]\n",
+      "scope": "Initial invalid spelling, actual checker negative; corrected separate row retained"
+    },
+    {
+      "name": "broad-nominal-payload",
+      "source": "error E = Broken(message: Str, code: Int)\npure failed() -> Result[Int, E] { Err(E.Broken(\"broken\", 47)) }\nlet broad: Result[Int] = failed()\nlet dynamic: Any = broad\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(payload) => {\n    let e = payload.require(Error)?\n    print ${e.message}\n    match Err(e) {\n      Err(E.Broken {code}) => print $code\n      else => print \"lost\"\n    }\n  }\n}\n",
+      "source_sha256": "ab4c8a4edde7999d8dadb9cc910c46c1d10bb338cd2b8785f1be24885217a6fc",
+      "exit": 0,
+      "stdout": "broken\n47\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "nominal-error-as-erased-error",
+      "source": "error E = Broken(message: Str, code: Int)\nlet broad: Error = E.Broken(\"broken\", 47)\nlet dynamic: Any = broad\nlet e = dynamic.require(Error)?\nmatch dynamic {\n  Ok(_) => print \"bad\"\n  Err(_) => print \"bad\"\n  else => print ${e.message}\n}\nmatch Err(e) {\n  Err(E.Broken {code}) => print $code\n  else => print \"lost\"\n}\n",
+      "source_sha256": "3bfa100e2e70d84a3f9669224e3834bf7949ec33b140b326c2d631a43717f33c",
+      "exit": 0,
+      "stdout": "broken\n47\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "ordinary-tag-in-any-list",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nmatch failed() {\n  Ok(_) => print \"ok\"\n  Err(error) => {\n    let ordinary: Any = error\n    let list: List[Any] = [ordinary]\n    let chosen = list[0]?\n    match chosen {\n      Ok(_) => print \"bad\"\n      Err(_) => print \"bad\"\n      else => print ${chosen.require(Error)?.message}\n    }\n  }\n}\n",
+      "source_sha256": "0aa3943c1075bcb8b0fadbbd5be5e7979ec1eb20a2497e3d998e9746a6b9f70c",
+      "exit": 2,
+      "stdout": "",
+      "stderr": "err[check.dynamic-boundary]: unchecked Any used as a propagated value must be validated; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/ordinary-tag-in-any-list.xsh:7:18\n      let chosen = list[0]?\n                   ^^^^^^^^ unchecked Any used as a propagated value must be validated; validate with `.require(Type)` or use a checked type pattern\n",
+      "scope": "Initial invalid spelling, actual checker negative; corrected separate row retained"
+    },
+    {
+      "name": "ordinary-arg-return",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\npure pass(value: Any) -> Any { value }\nmatch failed() {\n  Ok(_) => print \"ok\"\n  Err(error) => {\n    let chosen = pass(error)\n    match chosen {\n      Ok(_) => print \"bad\"\n      Err(_) => print \"bad\"\n      else => print ${chosen.require(Error)?.message}\n    }\n  }\n}\n",
+      "source_sha256": "9d82f1309ed887a284ef836be286d2a6b0fba2f59e3ab8f72e5c7fb302ca1e2d",
+      "exit": 0,
+      "stdout": "boom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "ordinary-return-as-any",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\npure captured() -> Any {\n  match failed() {\n    Ok(_) => \"bad\"\n    Err(error) => error\n  }\n}\nlet chosen = captured()\nmatch chosen {\n  Ok(_) => print \"bad\"\n  Err(_) => print \"bad\"\n  else => print ${chosen.require(Error)?.message}\n}\n",
+      "source_sha256": "4cc79d2ed3eb4430147c913251f44db26501192f4ae40121999af3991a6becb2",
+      "exit": 0,
+      "stdout": "boom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "once",
+      "source": "proc marked() -> Any {\n  print \"once\"\n  let value: Result[Int, Str] = Err(\"boom\")\n  return value\n}\nmatch marked() {\n  Ok(_) => print \"ok\"\n  Err(payload) => print ${payload.require(Str)?}\n}\n",
+      "source_sha256": "2299c99e22b75e04b0bfa45815db9800c6349b000fb2529c17a17ad030b86990",
+      "exit": 0,
+      "stdout": "once\nboom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "ordinary-rethrow",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\npure captured() -> Result[Int] {\n  match failed() {\n    Ok(_) => Ok(1)\n    Err(error) => {\n      let dynamic: Any = error\n      Err(dynamic.require(Error)?)\n    }\n  }\n}\nmatch captured() {\n  Ok(_) => print \"ok\"\n  Err(error) => print ${error.message}\n}\n",
+      "source_sha256": "4aa5a2c83c70128c3a50ebe7f8f0f85f0825e9dc5a14f60340ca7abae5fb5935",
+      "exit": 0,
+      "stdout": "boom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "broad-err-to-typed-schema-corrected",
+      "source": "let value: Result[Unit] = error.fail(\"boom\")\nlet dynamic: Any = value\nmatch dynamic.require(Result[Int, Str]) {\n  Ok(_) => print \"accepted\"\n  Err(e) => print ${e.message}\n}\n",
+      "source_sha256": "a2f3563b881436416d6e4b513550369e03a154c0da86654d11e6216bac842bfd",
+      "exit": 0,
+      "stdout": "schema check failed at $: expected Result[Int, Str], found Result\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "ordinary-tag-in-any-list-corrected",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nmatch failed() {\n  Ok(_) => print \"ok\"\n  Err(error) => {\n    let ordinary: Any = error\n    let list: List[Any] = [ordinary]\n    let chosen = list[0]\n    match chosen {\n      Ok(_) => print \"bad\"\n      Err(_) => print \"bad\"\n      else => print ${chosen.require(Error)?.message}\n    }\n  }\n}\n",
+      "source_sha256": "ca5e5105b32f45ab9e7bc653b524deaf7e4850d29d4fd614001880c34e31ddf4",
+      "exit": 0,
+      "stdout": "boom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "nominal-err-as-any-hold",
+      "source": "error E = Broken(message: Str, code: Int)\nlet value: Result[Int,E] = Err(E.Broken(\"broken\", 47))\nlet dynamic: Any = value\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(payload) => {\n    let e = payload.require(Error)?\n    match Err(e) {\n      Err(E.Broken {code}) => print $code\n      else => print \"lost\"\n    }\n  }\n}\n",
+      "source_sha256": "c5685948d4036a6e33aad429e88201938511cd9083f0c89d029922dcf586873b",
+      "exit": 0,
+      "stdout": "47\n",
+      "stderr": "",
+      "scope": "Rust behavior observed; explicitly held initial candidate erasure domains, no blanket widening"
+    },
+    {
+      "name": "nested-result-err-as-any-hold",
+      "source": "let inner: Result[Int, Str] = Err(\"inner\")\nlet outer: Result[Unit, Result[Int, Str]] = Err(inner)\nlet dynamic: Any = outer\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(payload) => {\n    let nested = payload.require(Result[Int, Str])?\n    match nested {\n      Ok(_) => print \"bad\"\n      Err(message) => print $message\n    }\n  }\n}\n",
+      "source_sha256": "18f7b4de92d0cf4b4178498fd7be3a61f964f1d7e61fe166ed2e989b0a9b5af7",
+      "exit": 0,
+      "stdout": "inner\n",
+      "stderr": "",
+      "scope": "Rust behavior observed; explicitly held initial candidate erasure domains, no blanket widening"
+    },
+    {
+      "name": "cause-context-rethrow",
+      "source": "pure original() -> Result[Unit] { error.fail(\"inner\") }\npure outer() -> Result[Unit] { error.fail(\"outer\") }\npure captured() -> Result[Unit] {\n  match original() {\n    Ok(_) => Ok()\n    Err(cause) => match outer() {\n      Ok(_) => Ok()\n      Err(error) => Err(error, cause: cause).context(\"outer-context\", \"note\")\n    }\n  }\n}\nlet result = captured()\nlet dynamic: Any = result\nmatch dynamic {\n  Ok(_) => print \"ok\"\n  Err(payload) => {\n    let e = payload.require(Error)?\n    print ${e.message}\n    print ${e == e}\n    let rethrow: Result[Unit] = Err(e)\n    rethrow?\n  }\n}\n",
+      "source_sha256": "aad96a9b35a51018736811dd64c2c03a5e7c8a95a7ba4fcaca048e9b5956d9be",
+      "exit": 3,
+      "stdout": "outer (outer-context: note)\ntrue\n",
+      "stderr": "err: Error.validation: \"outer (outer-context: note)\" context \"outer-context\": \"note\"\nexecutable: <XSH>\ncaused by: Error.validation: \"inner\"\nat <FIXTURE>/cause-context-rethrow.xsh:21:5-21:13\n",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "result-error-disjoint-equality",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nlet result = failed()\nmatch result {\n  Ok(_) => print \"bad\"\n  Err(error) => {\n    let ordinary: Any = error\n    let result_data: Any = result\n    print ${ordinary == result_data}\n    print ${ordinary == error}\n  }\n}\n",
+      "source_sha256": "3d2c1f0a95ef700e6d2d7899711d8bc055a498f961dd4518193d35e78cb3f1ce",
+      "exit": 0,
+      "stdout": "false\ntrue\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "typed-result-error-json",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nmatch failed() {\n  Ok(_) => print \"bad\"\n  Err(error) => {\n    let ordinary: Any = error\n    match json.encode(ordinary) {\n      Ok(data) => print $data\n      Err(e) => print ${e.message}\n    }\n  }\n}\n",
+      "source_sha256": "2449d56388dba373af63367105ed1916618e69850f3269b5914312c6b4212bbf",
+      "exit": 0,
+      "stdout": "Error is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "result-failure-kind-equality",
+      "source": "let typed: Result[Int, Str] = Err(\"boom\")\nlet broad: Result[Unit] = error.fail(\"boom\")\nlet a: Any = typed\nlet b: Any = broad\nprint ${a == b}\nprint ${a == a}\n",
+      "source_sha256": "2b4f32fd9a76cfb40cfd3b9f837c1f3c32b9ef1353d420b67912f16afa375c8f",
+      "exit": 0,
+      "stdout": "false\ntrue\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "ordinary-error-return-cleanup",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nproc data() -> Any {\n  defer { print \"defer-data\" }\n  errdefer { print \"BAD-errdefer-data\" }\n  match failed() {\n    Ok(_) => \"bad\"\n    Err(error) => error\n  }\n}\nproc genuine() -> Result[Unit] {\n  defer { print \"defer-result\" }\n  errdefer { print \"errdefer-result\" }\n  failed()\n}\nlet x = data()\nprint ${x.require(Error)?.message}\nlet r = genuine()\nmatch r {\n  Ok(_) => print \"bad\"\n  Err(error) => print ${error.message}\n}\n",
+      "source_sha256": "40c83400066a0da9903f87b7130f5ab2e1989a2899d05a09a60ef0ebe175a782",
+      "exit": 0,
+      "stdout": "defer-data\nboom\nerrdefer-result\ndefer-result\nboom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "worker-payload-retention",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nlet ordinary: Any = match failed() {\n  Ok(_) => \"bad\"\n  Err(error) => error\n}\nlet values = [ordinary, ordinary, ordinary] |> par-map(jobs: 2) { |value| value }\nfor value in values {\n  match value {\n    Ok(_) => print \"bad\"\n    Err(_) => print \"bad\"\n    else => print ${value.require(Error)?.message}\n  }\n}\n",
+      "source_sha256": "aa99b6f5644fca21097d0a1b4e34b74e8d752388b40081b761046b22b41f453d",
+      "exit": 0,
+      "stdout": "boom\nboom\nboom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    },
+    {
+      "name": "worker-mixed-result-identities",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nlet result: Any = failed()\nlet ordinary: Any = match failed() {\n  Ok(_) => \"bad\"\n  Err(error) => error\n}\nlet values: List[Any] = [result, ordinary]\nlet moved = values |> par-map(jobs: 2) { |value| value }\nfor item in moved {\n  match item {\n    Ok(_) => print \"bad\"\n    Err(payload) => print f\"result ${payload.require(Error)?.message}\"\n    else => print f\"error ${item.require(Error)?.message}\"\n  }\n}\n",
+      "source_sha256": "92b8231368a4b262d9a3dbf4c5ec06300e649e38329cd01cfe5e31ca0679b8a3",
+      "exit": 2,
+      "stdout": "",
+      "stderr": "err[parse.fmt-dollar-interpolation]: f-strings interpolate with `{expr}`, not `${expr}`\n  <FIXTURE>/worker-mixed-result-identities.xsh:12:36\n      Err(payload) => print f\"result ${payload.require(Error)?.message}\"\n                                     ^^ `${` is command-word interpolation\nnote: a literal `$` before a brace is written `${{`\nhelp: write `{` -> {\n\nerr[parse.fmt-dollar-interpolation]: f-strings interpolate with `{expr}`, not `${expr}`\n  <FIXTURE>/worker-mixed-result-identities.xsh:13:27\n      else => print f\"error ${item.require(Error)?.message}\"\n                            ^^ `${` is command-word interpolation\nnote: a literal `$` before a brace is written `${{`\nhelp: write `{` -> {\n",
+      "scope": "Initial invalid f-string spelling; corrected separate row retained"
+    },
+    {
+      "name": "worker-mixed-result-identities-corrected",
+      "source": "pure failed() -> Result[Unit] { error.fail(\"boom\") }\nlet result: Any = failed()\nlet ordinary: Any = match failed() {\n  Ok(_) => \"bad\"\n  Err(error) => error\n}\nlet values: List[Any] = [result, ordinary]\nlet moved = values |> par-map(jobs: 2) { |value| value }\nfor item in moved {\n  match item {\n    Ok(_) => print \"bad\"\n    Err(payload) => print f\"result {payload.require(Error)?.message}\"\n    else => print f\"error {item.require(Error)?.message}\"\n  }\n}\n",
+      "source_sha256": "0ee46f1cab070f95660e47864b481376496b6726cba80484561f153069bf7053",
+      "exit": 0,
+      "stdout": "result boom\nerror boom\n",
+      "stderr": "",
+      "scope": "Semantic/control candidate obligation"
+    }
+  ],
+  "counts": {
+    "0": 33,
+    "2": 3,
+    "3": 2
+  },
+  "unchanged_native_rel_path": {
+    "source": "tests/xsh/stdlib/rel_path.xsh",
+    "blob": "ec9d8092b8a22fe4d1cf163d6cc9d476bf0741e6",
+    "events_sha256": "c8e0206fc32b28b9e03cc2736fc9f4351247c8865dbb66ffbf927cccbb65d8ec",
+    "events": [
+      {
+        "event": "run_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "selected": [
+          "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected",
+          "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter",
+          "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths",
+          "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected",
+          "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected",
+          "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path",
+          "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written",
+          "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked",
+          "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths",
+          "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths",
+          "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths",
+          "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path",
+          "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary"
+        ],
+        "workers": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 154625,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected",
+        "duration_ns": 7995803,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 8224850,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_dynamic_call_tests_the_validation_at_the_parameter",
+        "duration_ns": 13157984,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 21525684,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_fs_root_takes_a_rel_path",
+        "duration_ns": 2404682,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 23983672,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_joins_rel_paths",
+        "duration_ns": 854775,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 24881453,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_interpolating_literal_that_may_escape_is_rejected",
+        "duration_ns": 7559879,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 32488610,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_literal_that_is_not_a_rel_path_is_rejected",
+        "duration_ns": 6568644,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 39106797,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_other_operations_read_the_value_as_its_path",
+        "duration_ns": 3584112,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 42748112,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_parent_and_normalize_keep_the_guarantee",
+        "duration_ns": 664833,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 43455360,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_literals_are_judged_where_written",
+        "duration_ns": 552549,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 44043314,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_rel_path_type_is_well_formed_only_where_it_can_be_checked",
+        "duration_ns": 6138364,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 50228355,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_stream_and_dynamic_call_read_rel_paths_as_paths",
+        "duration_ns": 8690858,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 58956853,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_strip_prefix_returns_a_rel_path_or_fails",
+        "duration_ns": 1513257,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 60660642,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_paths_never_fits_the_structure_of_rel_paths",
+        "duration_ns": 10586174,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 71295859,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_structure_of_rel_paths_fits_the_structure_of_paths",
+        "duration_ns": 716099,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 72043960,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_unvalidated_path_never_fits_rel_path",
+        "duration_ns": 4850093,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary",
+        "event": "case_started",
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "start_offset_ns": 76930477,
+        "worker": 0
+      },
+      {
+        "case_id": "tests/xsh/stdlib/rel_path.xsh::test_validation_runs_once_at_the_explicit_boundary",
+        "duration_ns": 897061,
+        "event": "case_finished",
+        "outcome": "passed",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1
+      },
+      {
+        "completed": 16,
+        "counts": {
+          "passed": 16,
+          "failed": 0,
+          "skipped": 0,
+          "timed_out": 0,
+          "cancelled": 0,
+          "not_executed": 0
+        },
+        "duration_ns": 77862623,
+        "event": "run_finished",
+        "reason": null,
+        "run_id": "2-1798557967176786184",
+        "schema": 1,
+        "selected": 16,
+        "status": 0
+      }
+    ]
+  }
+}
