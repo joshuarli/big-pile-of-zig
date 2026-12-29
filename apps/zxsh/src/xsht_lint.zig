@@ -1172,6 +1172,7 @@ pub const Findings = struct {
                         .code = signature.code(),
                         .message = try std.fmt.allocPrint(self.arena, "zxsh.unsupported: cannot check arguments to applet `{s}`", .{signature.name}),
                         .span = span,
+                        .label = "the native parser could not judge these literal arguments",
                         .primary_marker = '^',
                     }),
                 }
