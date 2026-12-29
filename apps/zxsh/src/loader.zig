@@ -249,9 +249,9 @@ pub const Embedded = enum {
     /// Whether a file can name a function that the source of this module defines.
     fn usedBy(module: Embedded, source: []const u8) bool {
         return switch (module) {
-            .template => std.mem.indexOf(u8, source, "template") != null,
+            .template => std.mem.find(u8, source, "template") != null,
             .sqlite => for ([_][]const u8{ "sqlite.rows", "sqlite.migrate", "sqlite.check" }) |name| {
-                if (std.mem.indexOf(u8, source, name) != null) break true;
+                if (std.mem.find(u8, source, name) != null) break true;
             } else false,
         };
     }
@@ -275,7 +275,7 @@ fn appendEmbedded(arena: std.mem.Allocator, files: *std.ArrayList(File)) Error!u
         for (files.items[0..first]) |file| {
             if (file.invalid_utf8_offset == null and module.usedBy(file.text)) break;
         } else continue;
-        const path = try std.fmt.allocPrint(arena, "<stdlib/{t}.xsh>", .{module});
+        const path = try arena.print("<stdlib/{t}.xsh>", .{module});
         try files.append(arena, .{
             .display = path,
             .import_path = path,
@@ -562,12 +562,12 @@ fn resolve(
     if (segments.len == 1 and isStandard(segments[0])) return .standard;
     const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
     const importer_file = files.items[importer];
-    const beside = std.fs.path.dirname(importer_file.import_path) orelse "";
+    const beside = std.Io.Dir.path.dirname(importer_file.import_path) orelse "";
     var candidates: std.ArrayList([]const u8) = .empty;
     for (0..search.len + 1) |i| {
         const dir = if (i == 0) beside else search[i - 1];
-        const candidate = try std.fs.path.join(arena, &.{ dir, relative });
-        if (std.mem.eql(u8, std.fs.path.basename(candidate), std.fs.path.basename(importer_file.import_path)) and
+        const candidate = try std.Io.Dir.path.join(arena, &.{ dir, relative });
+        if (std.mem.eql(u8, std.Io.Dir.path.basename(candidate), std.Io.Dir.path.basename(importer_file.import_path)) and
             std.mem.eql(u8, try absoluteSpelling(arena, cwd, candidate), try absoluteSpelling(arena, cwd, importer_file.import_path))) continue;
         if (for (candidates.items) |previous| {
             if (std.mem.eql(u8, previous, candidate)) break true;
@@ -586,7 +586,7 @@ fn resolve(
                 try absent_paths.append(arena, path);
                 continue;
             },
-            else => return .{ .read_error = try std.fmt.allocPrint(arena, "`{s}`: {s}", .{ candidate, @errorName(err) }) },
+            else => return .{ .read_error = try arena.print("`{s}`: {s}", .{ candidate, @errorName(err) }) },
         };
         const display = try diagnosticPath(arena, cwd, candidate);
         const index: u32 = @intCast(files.items.len);
@@ -622,7 +622,7 @@ pub fn childModulePath(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, en
     if (try projectRoots(arena, io, cwd, entry_path, try absolute(arena, cwd, entry_path), &roots, null, null) == null) {
         for (roots.items) |root| {
             const full = try absolute(arena, cwd, root);
-            if (std.mem.indexOfScalar(u8, full, ':') != null) return null;
+            if (std.mem.findScalar(u8, full, ':') != null) return null;
             for (entries.items) |entry| {
                 if (std.mem.eql(u8, entry, full)) break;
             } else try entries.append(arena, full);
@@ -634,17 +634,17 @@ pub fn childModulePath(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, en
 }
 
 fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{OutOfMemory}![]const u8 {
-    return std.fs.path.resolvePosix(arena, &.{ cwd, path });
+    return std.Io.Dir.path.resolvePosix(arena, &.{ cwd, path });
 }
 
 fn diagnosticPath(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) Error![]const u8 {
-    if (std.mem.indexOfScalar(u8, path, '/') == null) return path;
+    if (std.mem.findScalar(u8, path, '/') == null) return path;
     return absoluteSpelling(arena, cwd, path);
 }
 
 fn absoluteSpelling(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) Error![]const u8 {
-    const is_absolute = std.fs.path.isAbsolutePosix(path);
-    if (!is_absolute and !std.fs.path.isAbsolutePosix(cwd)) return path;
+    const is_absolute = std.Io.Dir.path.isAbsolutePosix(path);
+    if (!is_absolute and !std.Io.Dir.path.isAbsolutePosix(cwd)) return path;
     var display: std.ArrayList(u8) = .empty;
     const double_root = std.mem.startsWith(u8, path, "//") and !std.mem.startsWith(u8, path, "///");
     try display.appendSlice(arena, if (!is_absolute) cwd else if (double_root) "//" else "/");
@@ -671,26 +671,26 @@ fn projectRoots(
     config_files: ?*std.ArrayList(ConfigFile),
     absent_paths: ?*std.ArrayList([]const u8),
 ) error{OutOfMemory}!?[]const u8 {
-    var dir = std.fs.path.dirname(entry_abs) orelse "/";
+    var dir = std.Io.Dir.path.dirname(entry_abs) orelse "/";
     while (true) {
-        const config_path = try std.fs.path.join(arena, &.{ dir, "xsht-config.ini" });
+        const config_path = try std.Io.Dir.path.join(arena, &.{ dir, "xsht-config.ini" });
         const stat = std.Io.Dir.cwd().statFile(io, config_path, .{}) catch null;
         if (stat != null and stat.?.kind == .file) {
-            const shown_dir = if (!std.fs.path.isAbsolutePosix(entry))
+            const shown_dir = if (!std.Io.Dir.path.isAbsolutePosix(entry))
                 relativeBelow(cwd, dir) orelse dir
             else
                 dir;
-            const shown_path = try std.fs.path.join(arena, &.{ shown_dir, "xsht-config.ini" });
+            const shown_path = try std.Io.Dir.path.join(arena, &.{ shown_dir, "xsht-config.ini" });
             const config = std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(1024 * 1024)) catch |err| switch (err) {
                 // Removed since the stat: absent, so the search continues above.
                 error.FileNotFound => {
                     if (absent_paths) |list| try list.append(arena, config_path);
-                    dir = std.fs.path.dirname(dir) orelse return null;
+                    dir = std.Io.Dir.path.dirname(dir) orelse return null;
                     continue;
                 },
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
-                    const message = try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': {s}", .{ shown_path, @errorName(err) });
+                    const message = try arena.print("failed to read xsht-config.ini '{s}': {s}", .{ shown_path, @errorName(err) });
                     return message;
                 },
             };
@@ -700,27 +700,27 @@ fn projectRoots(
                 try list.append(arena, .{ .path = config_path, .canonical = try identity(arena, io, config_path), .size = config.len, .digest = digest });
             }
             if (!std.unicode.utf8ValidateSlice(config)) {
-                const message = try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8", .{shown_path});
+                const message = try arena.print("failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8", .{shown_path});
                 return message;
             }
             switch (try modulePath(arena, config)) {
                 .entries => |roots| {
-                    for (roots) |root| try out.append(arena, if (std.fs.path.isAbsolutePosix(root)) root else try std.fs.path.join(arena, &.{ shown_dir, root }));
+                    for (roots) |root| try out.append(arena, if (std.Io.Dir.path.isAbsolutePosix(root)) root else try std.Io.Dir.path.join(arena, &.{ shown_dir, root }));
                     return null;
                 },
                 .invalid_ini => |reason| {
-                    const message = try std.fmt.allocPrint(arena, "invalid xsht-config.ini '{s}': {s}", .{ shown_path, reason });
+                    const message = try arena.print("invalid xsht-config.ini '{s}': {s}", .{ shown_path, reason });
                     return message;
                 },
                 .module_path_section => {
-                    const message = try std.fmt.allocPrint(arena, "invalid xsht-config.ini module_path: expected a list of directories, not a section in '{s}'", .{shown_path});
+                    const message = try arena.print("invalid xsht-config.ini module_path: expected a list of directories, not a section in '{s}'", .{shown_path});
                     return message;
                 },
             }
         } else if (absent_paths) |list| {
             try list.append(arena, config_path);
         }
-        const parent = std.fs.path.dirname(dir) orelse return null;
+        const parent = std.Io.Dir.path.dirname(dir) orelse return null;
         if (std.mem.eql(u8, parent, dir)) return null;
         dir = parent;
     }
@@ -751,7 +751,7 @@ fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}!M
     var blanks: usize = 0;
     var remaining = config;
     while (remaining.len != 0) {
-        const end = std.mem.indexOfAny(u8, remaining, "\r\n") orelse remaining.len;
+        const end = std.mem.findAny(u8, remaining, "\r\n") orelse remaining.len;
         const raw = remaining[0..end];
         const terminator: usize = if (std.mem.startsWith(u8, remaining[end..], "\r\n")) 2 else 1;
         remaining = remaining[@min(end + terminator, remaining.len)..];
@@ -788,24 +788,24 @@ fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}!M
                     break;
                 }
             }
-            const section_end = close orelse return .{ .invalid_ini = if (std.mem.indexOfScalar(u8, line, ']') != null)
+            const section_end = close orelse return .{ .invalid_ini = if (std.mem.findScalar(u8, line, ']') != null)
                 "unexpected text after the section header"
             else
                 "missing `]` of the section header" };
             section = line[1..section_end];
             in_section = true;
-            if (root_keys.contains(section)) return .{ .invalid_ini = try std.fmt.allocPrint(arena, "`{s}` is a key and a section", .{section}) };
+            if (root_keys.contains(section)) return .{ .invalid_ini = try arena.print("`{s}` is a key and a section", .{section}) };
             const group = try sections.getOrPut(arena, section);
             if (!group.found_existing) group.value_ptr.* = .empty;
             if (std.mem.eql(u8, section, "module_path")) module_path_section = true;
             continue;
         }
-        const delimiter = std.mem.indexOfAny(u8, line, "=:") orelse return .{ .invalid_ini = "expected `=` or `:` after the key" };
+        const delimiter = std.mem.findAny(u8, line, "=:") orelse return .{ .invalid_ini = "expected `=` or `:` after the key" };
         const key = std.mem.trimEnd(u8, line[0..delimiter], " \t");
         if (key.len == 0) return .{ .invalid_ini = "missing key before the delimiter" };
         const keys = if (in_section) sections.getPtr(section).? else &root_keys;
         if ((try keys.getOrPut(arena, key)).found_existing) {
-            return .{ .invalid_ini = try std.fmt.allocPrint(arena, "duplicate key `{s}`", .{key}) };
+            return .{ .invalid_ini = try arena.print("duplicate key `{s}`", .{key}) };
         }
         pending_indent = indent;
         collecting = !in_section and std.mem.eql(u8, key, "module_path");
@@ -871,7 +871,7 @@ test "a same-name import skips the importing path before trying the next root" {
     try tmp.dir.createDir(testing.io, "lib", .default_dir);
     const module = "export const root = \"project\"\n";
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/origin.xsh", .data = module });
-    const search = try std.fmt.allocPrint(arena, "{s}:lib", .{cwd});
+    const search = try arena.print("{s}:lib", .{cwd});
     const entry = "use origin\nprint ${origin.root}\n";
     const graph = (try load(arena, testing.io, cwd, "origin.xsh", entry, search)).loaded;
     try testing.expectEqual(2, graph.files.len);
