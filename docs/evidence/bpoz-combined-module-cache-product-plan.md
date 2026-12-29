@@ -19,9 +19,22 @@ Inputs:
 Exact source d507673f3c3f4ca64fccfc50a9539283544c62c4 qualifies seven named
 native unit controls plus two harness imports, 9/9 actual tests
 (d258c489a77afdb17e120c9087ed812db4ea784f); raw workflow remains red due to
-an aggregate predicate error, not a compile or test error. W9 successor
-must be independently reviewed and actual units qualified before combined
-promotion; record exact final source and blobs, not a transient worktree.
+an aggregate predicate error, not a compile or test error. Exact W9
+successor f70a3e8f59faca02a2b13c8786d7b4e79330e2ad, tree
+85c50f76c18b74bd3d86b970b0f0146fdd1be1cb, was independently read-only
+reviewed against exact full Git source and matched the four reviewed
+source blobs: check b9e06c8159ff0fbe45953c216ba060a09f6afe71,
+checked_leaf_cache 3f893ee271ec267debb789dfbe2fb89edd83460b,
+eval 20a6061308d2d45afb1e2ee9ef68024220c9bab0,
+zxsh 5778ec50c8ce0a29f7099d2851be45360ef6cb7f; prepared_cache remains
+965f099341397dc8121586befde34646fdff77a6 from d507. The source review
+found narrow absolute real-file identity, nonallocating persistent/receipt
+intent guard, all five scalar class controls including private/public
+bindings and bounds, duplicate/reserved/negative-zero fallback, exact
+scope guards, trace path preflight and fresh closure ownership. Standalone
+Cache controls 3/3 passed per its review receipt; integrated checker/eval
+unit and actual product controls remain pending. Do not interpret this
+source review as full W9 or release qualification.
 
 Against base600, acf287828320630b8c121a94069d80538362580b changes nine files:
 loader.zig, main_xsht.zig, prepared_cache.zig, stdlib/git.xsh,
