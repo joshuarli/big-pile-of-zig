@@ -1,0 +1,136 @@
+name: BPOZ authenticated scratch standalone correction
+
+on:
+  push:
+    branches: [proof/bpoz291-scratch-proc-stream-fix]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz291-scratch-proc-stream-fix
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REVISION: 07e54175309449f55f4d8fc44861dd6fc937b2e7
+  TREE: 3bfbd23460c3c8e2d2d09551feec411729de1d11
+  SOURCE_SHA256: 34869ec6834a0ac35f4dfb272ded4f86d0b3a082553bab1fed8b8bf99a1920fd
+  ZIG_ARCHIVE_SHA256: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_EXE_SHA256: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+
+jobs:
+  standalone-owned-process-correction:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: source
+      - name: Admit exact inert source and prior diagnostic
+        id: admit
+        timeout-minutes: 3
+        run: |
+          e="$GITHUB_WORKSPACE/evidence"
+          work="$RUNNER_TEMP/bpoz291-scratch-proc-stream-fix"
+          mkdir "$e" "$work" "$work/tmp" "$work/home"
+          test "$GITHUB_REF" = refs/heads/proof/bpoz291-scratch-proc-stream-fix
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(id -u)" != 0
+          test "$(awk '/^CapEff:/{print $2}' /proc/self/status)" = 0000000000000000
+          {
+            uname -a
+            id
+            grep -E '^(CapEff|CapPrm|NoNewPrivs|Seccomp):' /proc/self/status
+            df -h "$RUNNER_TEMP"
+          } > "$e/host.txt"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')" -ge 1048576
+          test "$(git -C source rev-parse HEAD)" = "$REVISION"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          test "$(git -C source hash-object apps/zxsh/src/runner_scratch.zig)" = 3312d5a9e7b011178c83279e15e98b558d6c5d2d
+          test "$(git -C source hash-object libs/rootfs/src/root.zig)" = 427291837168904e7a7d79380762cd2470a084c7
+          test "$(git -C source hash-object libs/rootfs/src/Rooted.zig)" = fa858004f45558280d0e8127c0fb3d4a1c88bacb
+          test "$(git -C source hash-object libs/rootfs/src/confine.zig)" = f678bb6cdb750429de003a410ca00c861bfa006c
+          test "$(git -C source hash-object libs/rootfs/src/sysstat.zig)" = c749aed1f3104f9aa19e5954597698c9a5c531dd
+          test "$(git -C source hash-object zig)" = bc758a6e98254a97f0bf2bfa6177c7a3ac09a9ab
+          test "$(git -C source hash-object toolchain/SHA256SUMS)" = 62b8b88311d7c82d1ae56aa4c5dd474def263622
+          test "$(git -C source hash-object docs/evidence/bpoz-291-scratch-transport-red.json)" = 3ffc881ab1c0791b5e43600b4291547af1f0b54a
+          test "$(git -C source hash-object docs/evidence/bpoz-291-scratch-proc-stream-diagnostic.json)" = d768d5fd8b70c1541f2da69ad37f804bb7493c09
+          printf '%s  %s\n' "$SOURCE_SHA256" source/apps/zxsh/src/runner_scratch.zig | sha256sum -c -
+          cp source/apps/zxsh/src/runner_scratch.zig "$e/runner_scratch.zig"
+          cp source/docs/evidence/bpoz-291-scratch-transport-red.json "$e/prior-red.json"
+          cp source/docs/evidence/bpoz-291-scratch-proc-stream-diagnostic.json "$e/prior-diagnostic.json"
+          printf '%s\n' "$REVISION" > "$e/source.revision"
+          printf '%s\n' "$TREE" > "$e/source.tree"
+          printf '%s\n' "$GITHUB_SHA" > "$e/driver.revision"
+      - name: Compile exact standalone 3-test native helper
+        id: build
+        timeout-minutes: 8
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          e="$GITHUB_WORKSPACE/evidence"
+          work="$RUNNER_TEMP/bpoz291-scratch-proc-stream-fix"
+          source="$GITHUB_WORKSPACE/source"
+          unset ZIG_CANDIDATE_PREFIX ZIG_CANDIDATE_PAYLOAD_SHA256 ZIG_EXE ZIG_LIB_DIR
+          printf '%s  %s\n' "$ZIG_ARCHIVE_SHA256" "$source/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz" | sha256sum -c -
+          timeout 180s "$source/zig" version > "$e/zig.version"
+          test "$(cat "$e/zig.version")" = 0.17.1
+          zig="$source/.work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA256/bin/zig"
+          printf '%s  %s\n' "$ZIG_EXE_SHA256" "$zig" | sha256sum -c -
+          sha256sum "$zig" > "$e/zig.sha256"
+          cd "$work"
+          set +e
+          timeout 420s "$source/zig" test -O Debug -target x86_64-linux-musl -lc \
+            --cache-dir "$work/cache" --global-cache-dir "$work/global-cache" \
+            --test-no-exec "-femit-bin=$work/runner-scratch-tests" \
+            --dep rootfs "-Mroot=$source/apps/zxsh/src/runner_scratch.zig" "-Mrootfs=$source/libs/rootfs/src/root.zig" \
+            > "$e/compile.log" 2>&1
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$e/compile.status"
+          cat "$e/compile.log"
+          test "$status" = 0
+          test -x "$work/runner-scratch-tests"
+          LC_ALL=C readelf -h -l -d "$work/runner-scratch-tests" > "$e/binary.elf"
+          grep -q 'Advanced Micro Devices X86-64' "$e/binary.elf"
+          if grep -qE 'INTERP|\(NEEDED\)' "$e/binary.elf"; then exit 1; fi
+          sha256sum "$work/runner-scratch-tests" > "$e/binary.sha256"
+          git -C "$source" diff --exit-code
+      - name: Execute exact 3-test owned-process standalone acceptance
+        id: run
+        timeout-minutes: 2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          e="$GITHUB_WORKSPACE/evidence"
+          work="$RUNNER_TEMP/bpoz291-scratch-proc-stream-fix"
+          cd "$work"
+          set +e
+          timeout 45s env -i HOME="$work/home" TMPDIR="$work/tmp" PATH=/usr/bin:/bin \
+            "$work/runner-scratch-tests" --seed=0x5578439a > "$e/run.log" 2>&1
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$e/run.status"
+          cat "$e/run.log"
+          printf '{"source":"%s","source_sha256":"%s","status":%s,"scope":"standalone_three_tests_not_runner_qualification"}\n' \
+            "$REVISION" "$SOURCE_SHA256" "$status" > "$e/result.json"
+          test "$status" = 0
+          grep -Fx '1/3 runner_scratch.test.proc status streaming admission rejects incomplete and over-limit input...OK' "$e/run.log"
+          grep -Fx '2/3 runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers...OK' "$e/run.log"
+          grep -Fx '3/3 runner_scratch.test.descriptor transfer rejects forged path identity and extra rights...OK' "$e/run.log"
+          grep -Fx 'All 3 tests passed.' "$e/run.log"
+          test "$(grep -cE '^[0-9]+/[0-9]+ runner_scratch.test\.' "$e/run.log")" = 3
+      - name: Retain raw correction and prior red receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bpoz291-scratch-proc-stream-fix-report
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
