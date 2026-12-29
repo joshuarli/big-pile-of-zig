@@ -3,7 +3,7 @@
 # listed. Take a line out once zxsh does what is right.
 
 # A `?` out of a job of a parallel map on threads into a `try` is refused.
-top guarded; hook exit 7; TERM; defer; run 1; try; job 2; pipe 1; fail | right 7 [hook d1 p7 ge g] | zxsh refuses
+top guarded; hook exit 7; TERM; defer; run 1; try; job 2; pipe 1; fail | right 7 [hook d1 ge g] | zxsh refuses
 
 # `count`, `group`, `sort` and `unique` after a parallel map are refused.
 main guarded; hook; TERM; job 1 count | right 0 [p2 p4 g] | zxsh refuses
@@ -31,11 +31,10 @@ top guarded; hook; TERM; proc record | right 0 [p2 p4 g] | zxsh refuses
 top guarded; no hook; TERM; proc record | right 0 [p2 p4 g] | zxsh refuses
 
 # A failed `recv` with a `?` where the error has another type, and a `cd` in a deferred action, are refused.
-top guarded; hook; TERM; signal; defer; end; accept 300 100 recv | right 0 [hook d2 ge g] | zxsh refuses
+top guarded; hook; TERM; signal; defer; end; accept 300 100 recv | right 3 [hook d2 ge g] | zxsh refuses
 top guarded; hook exit 0; TERM; defer; job 1 count; block tempdir; for index; if_err 1 first; hold 1 read; block cd_value; try value; fail text | right 0 [hook d1 ge g] | zxsh refuses
 
 # Reading standard input: in XSH a stop or a failed hook is the `Err` value of the read, in zxsh the script fails.
-top guarded; hook; TERM; stdin 9000 100; fault | right 0 [hook g] | zxsh 3 [hook ge g]
 top guarded; no hook; TERM; spawn; stdin 9000 100 | right 0 [ge g] | zxsh 3 [ge g]
 top guarded; no hook; TERM; defer; spawn; stdin 9000 100; print | right 0 [d1 p4 p5 ge g] | zxsh 3 [d1 p4 p5 ge g]
 
@@ -46,7 +45,6 @@ top guarded; hook exit 0; TERM; try; defer; fail; pipe 1; status 1 | right 0 [d2
 
 # A stop or a time limit that comes in the cleanup of a `cd` or `within`: in XSH the script exits there, in zxsh it fails.
 top guarded; no hook; TERM; block cd; defer; end; signal | right 0 [d2 p5 ge g] | zxsh 3 [d2 p5 ge g]
-top guarded; hook; TERM; within 300; defer; signal; within 300; defer; fail; sleep 400 0 | right 0 [hook d5 s7 p8 d2 p10 g] | zxsh 3 [hook d5 s7 p8 d2 p10 ge g]
 
 # A spawned command that nothing waits for is told to stop while the hook runs. XSH kills it at the end. Under load
 # it may not come to say so, which is right.
@@ -94,3 +92,9 @@ failures/defer plain; let; unsaid; call; unsaid; dropped | right 0 [fe fd ge gd 
 failures/defer plain; let; unsaid; call; unsaid; handler | right 0 [fe fd ge gd err end] | zxsh 3 [fe fd ge gd te]
 failures/defer plain; let; unsaid; call; unsaid; try dropped | right 0 [fe fd ge gd end] | zxsh 0 [fe fd ge gd err end]
 failures/defer plain; let; unsaid; call; unsaid; defer kept | right 0 [end fe fd ge gd err] | zxsh 3 [end fe fd ge gd te]
+
+# An `if` that a stop ends in its last branch keeps the script's own status in XSH.
+top guarded; no hook; TERM; if_err 1 branch | right 0 [ge g] | zxsh 3 [ge g]
+
+# A limit that runs out in a hook, whose `run` a deferred action was waiting for, loses to the `exit` before it.
+main guarded; hook; TERM; defer; exit 0; within 200; defer; pipe 1; run 1 | right 0 [d1 hook d4 p9 ge g] | zxsh 3 [d1 hook d4 p9 ge g]

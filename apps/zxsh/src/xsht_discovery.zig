@@ -168,6 +168,22 @@ pub const Discovery = struct {
         return files.items;
     }
 
+    /// XSH refuses to run or list tests, however they are named, while a
+    /// configured root does not exist.
+    pub fn checkTestRoots(self: *Discovery) !void {
+        const doc = (try self.config(self.cwd)) orelse return;
+        const configured = iniText(doc.global("test_roots")) orelse return;
+        var roots = std.mem.splitScalar(u8, configured, '\n');
+        while (roots.next()) |raw| {
+            const root = std.mem.trim(u8, raw, " \t\r");
+            if (root.len == 0) continue;
+            _ = std.Io.Dir.cwd().statFile(self.io, root, .{}) catch {
+                try self.err.print("xsht: `test_roots` entry does not exist: {s}\n", .{root});
+                return error.DiscoveryFailed;
+            };
+        }
+    }
+
     pub fn testFiles(self: *Discovery) ![]const []const u8 {
         const doc = try self.config(self.cwd);
         const configured = if (doc) |found| iniText(found.global("test_roots")) else null;
@@ -439,7 +455,7 @@ pub const Discovery = struct {
             const graph = try zxsh.loader.load(scratch.allocator(), self.io, self.cwd, path, text, env.get("XSH_MODULE_PATH"));
             if (graph == .loaded) for (graph.loaded.order) |id| {
                 const file = graph.loaded.files[id];
-                if (id == 0 or file.embedded_template or files.contains(file.absolute)) continue;
+                if (id == 0 or file.embedded != null or files.contains(file.absolute)) continue;
                 try files.put(self.arena, try self.arena.dupe(u8, file.absolute), try self.arena.dupe(u8, file.import_path));
             };
             try files.put(self.arena, key, path);

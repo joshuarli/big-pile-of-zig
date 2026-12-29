@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "classification": "focused-fleet-policy-ports-not-full-runtime-qualification",
+  "base": "71ee9ff70a1e05e442bb31a965e2ff35c7178648",
+  "qualified_runtime": "4b885ddbf7ac9f9318550e5273f146de05db0b1e",
+  "reference_driver": {
+    "source": "073fb2d3f0761c1c533bd854fcfdbb2844c66e21",
+    "receipt": "70e3594d12a462f8f85630999498297d4dc72094",
+    "path": "docs/evidence/zxsh-reference-driver-port.json",
+    "kind": "hosted native isolated fixture",
+    "run": 52452630236,
+    "job": 162262190072,
+    "status": "success"
+  },
+  "lint_generator": {
+    "source": "8ce89cc24ecfb828fcda53cc90b99613559f3d11",
+    "kind": "local pinned native oracle comparison",
+    "runtime": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "cases": 431,
+    "parts": 1144,
+    "all_exact": true,
+    "fixture_unchanged": true,
+    "negatives": "Four intentional CRLF answer discrepancies: exact check/lint/fix/text output and status1, no mutation; --update status0 byte restores original, missing oracle status1/no mutation, usage2/help0; fmt/check/lint green"
+  },
+  "buildlib_gate": {
+    "source": "51b797abe560491979d110e13d5d8062b6a588c3",
+    "kind": "local matched gate control comparison and actual pinned Zig configuration",
+    "controls": "10/10 exact",
+    "receipt_files": 9,
+    "actual_bootstrap": "pinned Buildlib 27b1edea and authenticated b293 release products",
+    "zig_version": "0.17.1",
+    "absolute_relative_config": "5/5 each",
+    "dirty_checkout": "rejected before bootstrap/evidence",
+    "checks": "Pinned b293 check/lint/fmt, full build.zig parse and Zig fmt --check passed",
+    "scope": "Controlled comparator reports; not repeat of 579 real cases"
+  }
+}

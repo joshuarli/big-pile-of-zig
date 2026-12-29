@@ -1,0 +1,65 @@
+{
+  "command": "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
+  "counts": {
+    "cancelled": 0,
+    "failed": 1,
+    "not_executed": 0,
+    "passed": 18584,
+    "skipped": 354,
+    "timed_out": 0
+  },
+  "events_sha256": "c1cbc5e7d90c113105311a1a7fbd2bf662657d167dcbcdf4dd0dedf30ee84aee",
+  "platform": "linux-x86-64-musl",
+  "provenance": {
+    "build": {
+      "cargo_lock_sha256": "2c9aed860d734a947acf44a3b0ad9a27e84bc6a579d3e086e058cf92673ff278",
+      "command": "cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper",
+      "container_image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+      "container_platform": "linux/amd64",
+      "date": "2026-12-26",
+      "directory": "/srv/zxsh-reference/xsh",
+      "dockerfile": "Dockerfile.test",
+      "dockerfile_sha256": "3d56101fa395572fbdb4a2830a873d4200c7c504037a3bb9c865c01d759da234",
+      "environment": {
+        "CARGO_INCREMENTAL": "0"
+      },
+      "profile": "verification",
+      "script": "scripts/zxsh-reference.sh build",
+      "source": "clean detached git checkout at b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "target": "x86_64-unknown-linux-musl"
+    },
+    "environment": {
+      "container_user": "compat (uid 1000, gid 1000)",
+      "libc": "musl 1.2.6-r3",
+      "native_run": {
+        "command": "TMPDIR=/srv/zxsh-reference/scratch ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS",
+        "cwd": "repository root",
+        "home": "/home/compat",
+        "script": "scripts/zxsh-reference.sh run",
+        "security_options": [
+          "apparmor=unconfined"
+        ],
+        "tmpdir": "/srv/zxsh-reference/scratch",
+        "umask": "0022",
+        "user": "compat (uid 1000, gid 1000, groups 1000)"
+      },
+      "os": "Alpine Linux 3.24.2",
+      "umask": "0022"
+    },
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "toolchain": {
+      "cargo": "cargo 1.102.0-nightly (c07ac2c4d 2026-11-06)",
+      "host": "x86_64-unknown-linux-musl",
+      "linker": "rust-lld",
+      "llvm": "23.1.5",
+      "rustc": "rustc 1.102.0-nightly (5b7b37aef 2026-11-08)",
+      "rustc_commit": "5b7b37aefcb5b2fba3c2392bc9065b9e4602d494"
+    }
+  },
+  "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "selected": 18939,
+  "tests_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+  "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "xsh_test_helper_sha256": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+  "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+}

@@ -191,6 +191,7 @@ const Run = struct {
         const request = self.request;
         self.listing_open = true;
         self.listing.open(self.gpa, self.io, request.source, request.format, request.compression, &.{}, request.limits) catch |err| return self.fromListing(err, null);
+        self.listing.bodies = true;
         const filters = try self.state().alloc([]const []const u8, request.members.len);
         for (request.members, filters) |member, *filter| filter.* = try self.normalize(member);
         self.filters = filters;
@@ -582,19 +583,18 @@ const Run = struct {
         if (fd < 0) return self.failOs(.Io, posix.errno(fd), meta.name, null);
         defer _ = c.close(fd);
         const buffer = self.buffer.?;
-        while (true) {
-            const count = self.listing.readBody(buffer) catch |err| return self.fromListing(err, meta.name);
-            if (count == 0) break;
-            var written: usize = 0;
-            while (written < count) {
+        if (self.listing.openSparse() catch |err| return self.fromListing(err, meta.name)) |extents| {
+            for (extents) |extent| {
                 try self.checkpoint();
-                const step = c.write(fd, buffer[written..count].ptr, count - written);
-                const code = posix.errno(step);
-                if (code == .INTR) continue;
-                if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
-                written += @intCast(step);
+                if (c.lseek(fd, @intCast(extent.start), c.SEEK.SET) < 0) return self.failOs(.Io, posix.errno(-1), meta.name, null);
+                var left = extent.end - extent.start;
+                while (left != 0) left -= (try self.copyBody(fd, buffer[0..@intCast(@min(left, buffer.len))], meta)) orelse
+                    return self.fail(.Truncated, meta.name, "archive ended inside a sparse extent", .{});
             }
-        }
+            // The file is new, so what no extent covers reads as zeros.
+            const code = posix.errno(c.ftruncate(fd, @intCast(meta.size.?)));
+            if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
+        } else while (try self.copyBody(fd, buffer, meta)) |_| {}
         if (self.request.ownership == .Apply) if (meta.uid) |uid| if (meta.gid) |gid| {
             const code = posix.errno(c.fchown(fd, uid, gid));
             if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
@@ -602,6 +602,22 @@ const Run = struct {
         const code = posix.errno(c.fchmod(fd, @intCast(self.permissionBits(meta.mode orelse 0o644))));
         if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
         try self.files.put(self.state(), try joinPath(self.state(), components), {});
+    }
+
+    /// Copies what one read of the member's body gives; null at its end.
+    fn copyBody(self: *Run, fd: posix.fd_t, buffer: []u8, meta: archive_list.Meta) Error!?usize {
+        const count = self.listing.readBody(buffer) catch |err| return self.fromListing(err, meta.name);
+        if (count == 0) return null;
+        var written: usize = 0;
+        while (written < count) {
+            try self.checkpoint();
+            const step = c.write(fd, buffer[written..count].ptr, count - written);
+            const code = posix.errno(step);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
+            written += @intCast(step);
+        }
+        return count;
     }
 
     fn symlink(self: *Run, meta: archive_list.Meta, components: []const []const u8) Error!void {
@@ -638,7 +654,6 @@ const Run = struct {
         // On a file system that ignores letter case, a created link can answer
         // to another name too.
         try self.checkLinks();
-        if (self.target == .existing and self.request.collision == .Replace and try self.replacesLink()) try self.checkKeptLinks();
     }
 
     fn createLinks(self: *Run) Error!void {
@@ -661,11 +676,8 @@ const Run = struct {
     fn checkLinks(self: *Run) Error!void {
         for (self.links.keys(), self.links.values()) |link, meta| {
             try self.checkpoint();
-            switch (try self.follow(.published, link, meta.name)) {
-                .inside => {},
-                .unknown => return self.fail(.Unsafe, meta.name, "symbolic link target has \x60..\x60 after a name that is not a directory", .{}),
-                .outside => return self.fail(.Unsafe, meta.name, "symbolic link target escapes the extraction root through another link", .{}),
-            }
+            if (try self.leadsOutside(.published, link, meta.name))
+                return self.fail(.Unsafe, meta.name, "symbolic link target escapes the extraction root through another link", .{});
         }
     }
 
@@ -695,42 +707,55 @@ const Run = struct {
         return false;
     }
 
-    /// Refuses when a link that stays in the destination would lead further
-    /// out than it does now.
+    /// Refuses when a link that stays in the destination would lead outside
+    /// and does not now. Each archive can be right by itself: `t -> s/..`
+    /// stays inside while there is no `s`, and no longer does once another
+    /// archive brings `s -> .`.
     fn checkKeptLinks(self: *Run) Error!void {
         var pending: std.ArrayList([]const u8) = .empty;
         try pending.append(self.state(), "");
         while (pending.pop()) |directory_path| {
-            for (try self.children(self.holder, directory_path)) |child| {
+            const found = self.children(self.holder, directory_path) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                error.Failed => if (try self.closedByOthers(directory_path)) continue else return err,
+            };
+            for (found) |child| {
                 try self.checkpoint();
                 if (directory_path.len == 0 and std.mem.eql(u8, child.name, self.stage_name.?)) continue;
                 const path = try joinTwo(self.state(), directory_path, child.name);
                 switch (child.kind) {
                     .directory => try pending.append(self.state(), path),
-                    .link => {
-                        const after = try self.follow(.published, path, path);
-                        if (after != .inside and @intFromEnum(after) > @intFromEnum(try self.follow(.current, path, path)))
-                            return self.fail(.Unsafe, path, "symbolic link in the destination would escape it through a replaced link", .{});
-                    },
+                    .link => if (try self.leadsOutside(.published, path, path) and !try self.leadsOutside(.current, path, path))
+                        return self.fail(.Unsafe, path, "symbolic link in the destination would escape it through a link of the archive", .{}),
                     .other => {},
                 }
             }
         }
     }
 
-    /// Where a link leads, from safe to unsafe.
-    const Lead = enum {
-        inside,
-        /// Its target has `..` after a name that is not a directory. A later
-        /// extraction could put a link there.
-        unknown,
-        outside,
-    };
+    /// Whether a directory cannot be listed because another user closed it. No extraction of this user
+    /// put links there. One of its own can be there with a mode like 0311, which must not hide them.
+    fn closedByOthers(self: *Run, path: []const u8) Error!bool {
+        const at = try self.atPath(self.holder, path);
+        defer at.close();
+        const fd = openRetry(at.dir, at.leaf, .{ .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
+        if (fd >= 0) {
+            _ = c.close(fd);
+            return false;
+        }
+        if (posix.errno(fd) != .ACCES) return false;
+        return switch (try self.metadataPath(self.holder, path)) {
+            .stat => |stat| stat.uid != c.geteuid(),
+            .errno => false,
+        };
+    }
 
     /// The destination as it is, or as it will be after the extraction.
     const Tree = enum { current, published };
 
-    fn follow(self: *Run, tree: Tree, link: []const u8, entry: []const u8) Error!Lead {
+    /// Whether a link of tree leads out of it. After a name that is not there,
+    /// or not a directory, `..` counts against the text, as in XSH.
+    fn leadsOutside(self: *Run, tree: Tree, link: []const u8, entry: []const u8) Error!bool {
         // What one link needs is given back before the next one.
         var arena: std.heap.ArenaAllocator = .init(self.gpa);
         defer arena.deinit();
@@ -738,36 +763,39 @@ const Run = struct {
         var pending: std.ArrayList([]const u8) = .empty;
         try pushParts(scratch, &pending, link);
         var reached: std.ArrayList(u8) = .empty;
+        // The end of the name in reached that is no directory. Nothing below it is looked up.
+        var stopped: ?usize = null;
         var followed: usize = 0;
         while (pending.pop()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             const parent = reached.items.len;
             if (std.mem.eql(u8, part, "..")) {
-                if (parent == 0) return .outside;
+                if (parent == 0) return true;
                 reached.shrinkRetainingCapacity(std.mem.lastIndexOfScalar(u8, reached.items, '/') orelse 0);
+                if (stopped) |end| if (reached.items.len < end) {
+                    stopped = null;
+                };
                 continue;
             }
             try self.checkpoint();
             if (parent != 0) try reached.append(scratch, '/');
             try reached.appendSlice(scratch, part);
-            switch (try self.node(scratch, tree, reached.items, entry)) {
-                .directory => {},
-                // Nothing is below a name that is not a directory.
+            const target = if (stopped == null) switch (try self.node(scratch, tree, reached.items, entry)) {
+                .directory => continue,
                 .other => {
-                    while (pending.pop()) |rest| if (std.mem.eql(u8, rest, "..")) return .unknown;
-                    return .inside;
+                    stopped = reached.items.len;
+                    continue;
                 },
-                .link => |target| {
-                    // Only a link that was in the destination can be absolute.
-                    if (target.len != 0 and target[0] == '/') return .outside;
-                    followed += 1;
-                    if (followed > max_followed_links) return .inside;
-                    reached.shrinkRetainingCapacity(parent);
-                    try pushParts(scratch, &pending, target);
-                },
-            }
+                .link => |target| target,
+            } else self.waitingLink(tree, reached.items) orelse continue;
+            // Only a link that was in the destination can be absolute.
+            if (target.len != 0 and target[0] == '/') return true;
+            followed += 1;
+            if (followed > max_followed_links) return false;
+            reached.shrinkRetainingCapacity(parent);
+            try pushParts(scratch, &pending, target);
         }
-        return .inside;
+        return false;
     }
 
     /// Pushes a path's parts so that the first one is popped first.
@@ -776,12 +804,18 @@ const Run = struct {
         while (it.next()) |part| try pending.append(gpa, part);
     }
 
+    /// The target of a link of the archive that is not staged yet.
+    fn waitingLink(self: *Run, tree: Tree, path: []const u8) ?[]const u8 {
+        if (tree != .published or self.links_staged) return null;
+        return (self.links.get(path) orelse return null).link.?;
+    }
+
     const Node = union(enum) { directory, link: []const u8, other };
 
     /// What path is in tree. A staged member comes before what the
     /// destination has. A link's target is gpa's or a staged link's own.
     fn node(self: *Run, gpa: Allocator, tree: Tree, path: []const u8, entry: []const u8) Error!Node {
-        if (tree == .published and !self.links_staged) if (self.links.get(path)) |meta| return .{ .link = meta.link.? };
+        if (self.waitingLink(tree, path)) |target| return .{ .link = target };
         // The look-ups leave copies of the path in the state.
         const kept = self.names;
         self.names = .init(self.gpa);
@@ -943,6 +977,8 @@ const Run = struct {
             },
             .existing => {
                 try self.checkConflicts("", 0);
+                if (self.request.links != .Verbatim and
+                    (self.links.count() != 0 or (self.request.collision == .Replace and try self.replacesLink()))) try self.checkKeptLinks();
                 self.merge("", 0) catch |err| {
                     self.undo();
                     if (self.done.items.len != 0) try self.keepReplaced();
@@ -1667,9 +1703,6 @@ test "archive extract resolves a link target through the other links" {
         &.{ .{ "t", '2', "s/../outside", "" }, .{ "s", '2', ".", "" } },
         &.{ .{ "d/up", '2', "..", "" }, .{ "t", '2', "d/up/..", "" } },
         &.{ .{ "d/up", '2', "../d/../d/t/..", "" }, .{ "d/t", '2', "..", "" } },
-        // Another archive could put the link s there later.
-        &.{.{ "t", '2', "s/..", "" }},
-        &.{ .{ "t", '2', "s/..", "" }, .{ "s", '0', "", "1" } },
     };
     for (refused) |members| {
         try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "out", .Refuse, members)).?);
@@ -1684,6 +1717,9 @@ test "archive extract resolves a link target through the other links" {
         .{ "dangling", '2', "no/such/entry", "" },
         .{ "loop-a", '2', "loop-b", "" },
         .{ "loop-b", '2', "loop-a", "" },
+        // A name that is not there or no directory counts against the text.
+        .{ "missing", '2', "none/../d/data", "" },
+        .{ "through-file", '2', "d/data/../data", "" },
     }));
     try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, "ordinary/d/file", true).stat.size);
 }
@@ -1778,6 +1814,24 @@ test "archive extract resolves a link target through links already in the destin
     }));
     for ([_][*:0]const u8{ "kept/a", "kept/b", "kept/bin/c", "kept/d" }) |path| try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, path, true).stat.size);
 
+    // Another archive cannot turn a link outside by adding the name it goes through.
+    try testing.expectEqual(null, try testLinks(&tmp, "later", .Refuse, &.{ .{ "t", '2', "s/..", "" }, .{ "d/u", '2', "v/../../w", "" } }));
+    for ([_][2][]const u8{ .{ "s", "." }, .{ "d/v", "../." } }) |added| {
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "later", .Refuse, &.{.{ added[0], '2', added[1], "" }})).?);
+        try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, if (added[0].len == 1) "later/s" else "later/d/v").errno);
+    }
+    try testing.expectEqual(null, try testLinks(&tmp, "later", .Refuse, &.{.{ "s", '2', "d", "" }}));
+
+    // Nor by hiding that link in a directory that its owner cannot list. Root can.
+    try testing.expectEqual(null, try testLinks(&tmp, "hidden", .Refuse, &.{.{ "d/t", '2', "../s/..", "" }}));
+    try testing.expectEqual(@as(c_int, 0), c.fchmodat(tmp.dir.handle, "hidden/d", 0o311, 0));
+    defer _ = c.fchmodat(tmp.dir.handle, "hidden/d", 0o755, 0);
+    for ([_]archive_codec.Collision{ .Refuse, .Replace }) |collision| {
+        try testing.expect(try testLinks(&tmp, "hidden", collision, &.{.{ "s", '2', ".", "" }}) != null);
+        try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "hidden/s").errno);
+    }
+    try testing.expectEqual(null, try testLinks(&tmp, "hidden", .Refuse, &.{.{ "f", '0', "", "1" }}));
+
     // A staged directory takes the place of a link, so nothing goes through it.
     try tmp.dir.createDirPath(testing.io, "own");
     try tmp.dir.symLink(testing.io, "../outside", "own/s", .{});
@@ -1797,7 +1851,6 @@ test "archive extract stages under a name that no archive can hold a link throug
         const inside = try std.fmt.bufPrint(&storage[2], "{s}/below", .{name});
         const dest = try std.fmt.bufPrint(&storage[3], "{d}", .{number});
         try tmp.dir.createDirPath(testing.io, dest);
-        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, dest, .Refuse, &.{.{ "t", '2', climb, "" }})).?);
 
         // A member of that name is an ordinary directory, and it stays.
         try testing.expectEqual(null, try testLinks(&tmp, dest, .Refuse, &.{ .{ inside, '0', "", "1" }, .{ "t", '2', climb, "" } }));
@@ -1820,8 +1873,6 @@ test "archive extract checks the links that stay when it replaces a link" {
     const Case = struct { []const Member, Member, Links };
     for ([_]Case{
         .{ &through, .{ "x", '2', ".", "" }, .Contained },
-        .{ &through, .{ "x", '0', "", "1" }, .Contained },
-        .{ &through, .{ "x", '0', "", "1" }, .Refuse },
         .{ &twice, .{ "x", '5', "", "" }, .Contained },
         .{ &twice, .{ "x", '5', "", "" }, .Refuse },
         .{ &twice, .{ "x/below", '0', "", "1" }, .Refuse },
@@ -1840,6 +1891,11 @@ test "archive extract checks the links that stay when it replaces a link" {
         try testing.expectEqualStrings(before, after);
         try tmp.dir.deleteTree(testing.io, "kept");
     }
+
+    // Nothing goes through a file, and a link that takes its place later is checked again.
+    try testing.expectEqual(null, try testLinks(&tmp, "file", .Replace, &through));
+    try testing.expectEqual(null, try testLinks(&tmp, "file", .Replace, &.{.{ "x", '0', "", "1" }}));
+    try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "file", .Replace, &.{.{ "x", '2', ".", "" }})).?);
 
     // A link that led outside before is not this archive's doing.
     try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &.{ .{ "v1/data", '0', "", "1" }, .{ "current", '2', "v1", "" }, .{ "data", '2', "current/../current/data", "" } }));
@@ -2224,4 +2280,31 @@ test "archive extract reads host paths as Rust's Path does" {
     try std.testing.expect(componentOrder("a/b", "a/c"));
     try std.testing.expect(componentOrder("a", "a/b"));
     try std.testing.expect(!componentOrder("a-b", "a/b"));
+}
+
+test "an old GNU sparse member extracts its holes as zeros and stays inside the limits" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    const tar = try testTar(gpa, &.{ .{ "disk.img", 'S', "", &@as([512]u8, @splat('x')) }, .{ "after.txt", '0', "", "tail" } });
+    defer gpa.free(tar);
+    const header = tar[0..512];
+    header[257..265].* = "ustar  \x00".*;
+    _ = try std.fmt.bufPrint(header[386..410], "{o:0>11}\x00{o:0>11}\x00", .{ 1024, 512 });
+    _ = try std.fmt.bufPrint(header[483..495], "{o:0>11}\x00", .{4096});
+    @memset(header[148..156], ' ');
+    var sum: u32 = 0;
+    for (header) |byte| sum += byte;
+    _ = try std.fmt.bufPrint(header[148..156], "{o:0>7}\x00", .{sum});
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dest = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/out", .{tmp.sub_path});
+    defer gpa.free(dest);
+    const holes = 4096 - 512;
+    const refused = try testExtract(tar, dest, .{ .source = undefined, .format = .tar, .dest = undefined, .limits = .{ .total_output = tar.len + holes - 1 } });
+    try testing.expectEqual(archive_codec.ErrorKind.Limit, refused.?.kind);
+    try testing.expectEqual(null, try testExtract(tar, dest, .{ .source = undefined, .format = .tar, .dest = undefined, .limits = .{ .total_output = tar.len + holes, .entry_output = 4096 } }));
+    const image = try tmp.dir.readFileAlloc(testing.io, "out/disk.img", gpa, .unlimited);
+    defer gpa.free(image);
+    try testing.expectEqualSlices(u8, &(@as([1024]u8, @splat(0)) ++ @as([512]u8, @splat('x')) ++ @as([2560]u8, @splat(0))), image);
 }

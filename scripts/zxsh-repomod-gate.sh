@@ -56,7 +56,7 @@ status=0
 "${DOCKER:-docker}" exec --user "$uid:$gid" --workdir "$run/stuff" \
     --env HOME=/home/compat --env LC_ALL=C --env "SYNC_XSH_CACHE=$tools/cache" \
     --env "PATH=$tools:/opt/laputa/cpython/bin:/usr/local/bin:/usr/bin:/bin" \
-    "$ZXSH_PARITY_FIXTURE_CONTAINER" flock "$root/.work/zxsh-parity-fixture.lock" \
+    "$ZXSH_PARITY_FIXTURE_CONTAINER" sh -c 'umask 0022; exec "$@"' sh flock "$root/.work/zxsh-parity-fixture.lock" \
     "$runner" test -j 2 --events-jsonl "$run/events.jsonl" xsh/repomod/ \
     >"$run/stdout" 2>"$run/stderr" || status=$?
 printf '%s\n' "$status" >"$run/status"

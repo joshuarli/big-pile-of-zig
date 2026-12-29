@@ -68,6 +68,7 @@ pub const Expr = struct {
         @"try": *Expr,
         capture: *Block,
         codec_schema: struct { name: Name, format: *Expr, input: *Expr, schema: *Type },
+        json_schema: *Type,
         require: struct { value: *Expr, schema: ?*Type, method: Name },
         convert: struct { value: *Expr, target: *Type },
         collect: *Block,
@@ -2629,6 +2630,16 @@ const Parser = struct {
         const start = left.span.start;
         if (left.expr.kind == .field) {
             const field = left.expr.kind.field;
+            if (field.base.kind == .ident and std.mem.eql(u8, field.base.kind.ident, "json") and std.mem.eql(u8, field.name, "schema")) {
+                self.index += 1;
+                const group = self.enterGroup();
+                self.skipLineBreaks();
+                const schema = try self.parseType();
+                self.skipLineBreaks();
+                self.leaveGroup(group);
+                _ = try self.expect(.rparen);
+                return self.parsed(self.spanFrom(start), .{ .json_schema = schema });
+            }
             const codec = field.base.kind == .ident and std.mem.eql(u8, field.base.kind.ident, "codec");
             if (codec and (std.mem.eql(u8, field.name, "decode_as") or std.mem.eql(u8, field.name, "read_as"))) {
                 self.index += 1;

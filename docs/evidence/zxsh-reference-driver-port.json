@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "classification": "native-process-contract-only-not-reference-requalification",
+  "source": "073fb2d3f0761c1c533bd854fcfdbb2844c66e21",
+  "proof_source": "90099c57b8b99f995974483f29c5f7ce90b45fec",
+  "run": 52452630236,
+  "job": 162262190072,
+  "job_status": "success",
+  "policy_revision": "fc0581bcff6da98bc236730fcad6f1604d6a6f57",
+  "runtime": {
+    "revision": "09482c73153eccec520994b47082c0489a7b83e7",
+    "xsh_sha256": "320386c570eb976376751a988435d2b76b1c0a0f914ffd6f67385d6ef5af68bd",
+    "xsht_sha256": "3509f0ddceec048626d98ed52d4e29c4726e1f12d37c64cecbb893a738db0ed7"
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+    "dockerfile_sha256": "3d56101fa395572fbdb4a2830a873d4200c7c504037a3bb9c865c01d759da234",
+    "openssl": "3.5.10-r0"
+  },
+  "controls": {
+    "check": true,
+    "lint": true,
+    "fmt_check": true,
+    "structural_self_check": true,
+    "native_disposable_fixture": "baseline constant in-container setpriv+shell setup versus actual XSH native-inner",
+    "uid": 1000,
+    "gid": 1000,
+    "supplementary": [
+      1000
+    ],
+    "umask": "0022",
+    "environment": {
+      "HOME": "/home/compat",
+      "USER": "compat",
+      "LOGNAME": "compat",
+      "TMPDIR": "per-arm scratch directory"
+    },
+    "cwd": "per-arm repository root",
+    "raw_suite_status": 7,
+    "wrapper_status": 0,
+    "event_owner_uid": 1000,
+    "event_owner_gid": 1000,
+    "event_mode": "0644",
+    "events_sha256": "da5b610c9561d2bdf46eb26223b89ff7df190c57c7195131fe58f01f1c00b839",
+    "merged_log_sha256": "c0e1484da010ac0edfb115c7341aef3338f0bc170aa3dcec2cb1905762f6593f",
+    "merged_log": "first\nsecond\nuid=1000 gid=1000 groups=1000 umask=0022\nfourth\n"
+  },
+  "decoded_job_log_sha256": "ae2ff11af8e7a566970c2bc69a4d6ed0c6d6fb8960ca0110cbe1763141621d10",
+  "notes": "The modeled fixture runs the actual ported inner driver in the pinned source-derived Docker image, not all native XSH tests. Actual credential drop, inherited environment, per-child file creation mask, alternating stream order, event ownership and status are verified against original fixed shell boundary. The existing Python inventory/parity oracle and historical receipts remain untouched. The entire native source build, inventory, and ZXSH reference suite are not repeated by this focused proof; qualification of the existing exact 4b885ddb runtime remains separate."
+}

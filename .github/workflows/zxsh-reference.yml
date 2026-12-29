@@ -1,0 +1,143 @@
+name: ZXSH reference
+
+# The Rust XSH that ZXSH is being qualified against, built from source and run twice
+# (scripts/zxsh-reference.xsh). The two jobs build on their own, so equal hashes say that the build can be
+# repeated. A job keeps its binaries in the cache and leaves them, with its events, as an artifact.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/zxsh-reference.yml
+      - scripts/zxsh-reference.xsh
+      - scripts/zxsh-inventory.py
+      - apps/zxsh/compat/candidate.json
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  # A push that leaves the reference alone must not start its long run over.
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  ROOT: /srv/zxsh-reference
+  # The independently pinned static XSH is supplied by the fleet policy checkout.
+
+jobs:
+  run:
+    name: run-${{ matrix.run }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [first, second]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: bpoz
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
+
+      - name: Check out the candidate
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh prepare "$GITHUB_WORKSPACE/bpoz" "$ROOT"
+
+      - name: Restore the binaries
+        id: binaries
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: /srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh*
+          key: zxsh-reference-${{ matrix.run }}-${{ hashFiles('bpoz/apps/zxsh/compat/candidate.json', 'bpoz/scripts/zxsh-reference.xsh') }}
+
+      - name: Build
+        if: steps.binaries.outputs.cache-hit != 'true'
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh build-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$REVISION"
+
+      # Kept before the suite runs, so that a failure there does not cost another build.
+      - name: Keep the binaries
+        if: steps.binaries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: /srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh*
+          key: ${{ steps.binaries.outputs.cache-primary-key }}
+
+      - name: Native suite
+        env:
+          RUN_NAME: ${{ matrix.run }}
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh native-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$REVISION" "$RUN_NAME" "$RUNNER_TEMP/sha256"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-reference-${{ matrix.run }}
+          path: |
+            /srv/zxsh-reference/${{ matrix.run }}.*
+            /srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh*
+            ${{ runner.temp }}/sha256
+          if-no-files-found: error
+
+  agree:
+    needs: run
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: bpoz
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: zxsh-reference-*
+          path: runs
+      - name: Compare the runs
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh compare-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$GITHUB_WORKSPACE/runs"
+
+      # The committed inventory has to be the outcomes and the binaries of this pair.
+      - name: Check the inventory
+        if: always()
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh inventory-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT" "$GITHUB_WORKSPACE/runs"
+
+  # The native cases that a machine without IPv6, /proc/modules, `mountpoint --show` or VPCLMULQDQ leaves
+  # unmeasured, with ZXSH against the outcomes of the reference.
+  unmeasured:
+    needs: run
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: bpoz
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: laputa-systems/stuff
+          ref: fc0581bcff6da98bc236730fcad6f1604d6a6f57
+          path: policy
+          persist-credentials: false
+      - name: Make room for the reference
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh make-room "$GITHUB_WORKSPACE/bpoz" "$ROOT"
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: /srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh*
+          key: zxsh-reference-first-${{ hashFiles('bpoz/apps/zxsh/compat/candidate.json', 'bpoz/scripts/zxsh-reference.xsh') }}
+          fail-on-cache-miss: true
+      - name: Run the cases
+        run: policy/fleet/xsh bpoz/scripts/zxsh-reference.xsh unmeasured-ci "$GITHUB_WORKSPACE/bpoz" "$ROOT"

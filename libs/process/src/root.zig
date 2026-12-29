@@ -26,6 +26,7 @@ comptime {
     if (os != .linux and os != .macos) @compileError("libs/process supports Linux and macOS only");
 }
 
+pub const Credentials = post_fork.Credentials;
 pub const Pid = pid_t;
 pub const Signal = u8;
 
@@ -44,6 +45,9 @@ pub const ProcessGroup = union(enum) {
 
 pub const SpawnOptions = struct {
     argv: []const []const u8,
+    /// Linux only: the open file to execute, whatever its path names now. It
+    /// is above the standard descriptors.
+    executable_fd: ?fd_t = null,
     executable: ?[]const u8 = null,
     environ_map: ?*const std.process.Environ.Map = null,
     cwd: ?[]const u8 = null,
@@ -59,6 +63,11 @@ pub const SpawnOptions = struct {
     gid: ?c.gid_t = null,
     uid: ?c.uid_t = null,
     umask: ?c.mode_t = null,
+    /// Lowers both `RLIMIT_AS` bounds of the child, on Linux.
+    address_space: ?u64 = null,
+    credentials: ?Credentials = null,
+    /// Receives the errno of a launch that failed after the fork.
+    refusal: ?*posix.E = null,
     default_signals: []const Signal = &.{},
     ignored_signals: []const Signal = &.{},
     /// Starts the child with no signal blocked instead of with those that the
@@ -269,6 +278,7 @@ pub const Child = struct {
         const setup = post_fork.Setup{
             .argv = argv.ptr,
             .envp = envp,
+            .executable_fd = options.executable_fd,
             .candidates = candidates,
             .cwd = cwd,
             .report_fd = report_ends[1],
@@ -288,6 +298,8 @@ pub const Child = struct {
             .gid = options.gid,
             .uid = options.uid,
             .umask = options.umask,
+            .address_space = options.address_space,
+            .credentials = options.credentials,
             .default_signals = options.default_signals,
             .ignored_signals = options.ignored_signals,
             .sigpipe_ignored = options.sigpipe_ignored,
@@ -313,6 +325,7 @@ pub const Child = struct {
             if (status_record.stage == .cgroup) if (options.cpu_scope) |scope| {
                 scope.join_failure = .{ .pid = pid, .errno = @fromBackingInt(@intCast(status_record.errno)) };
             };
+            if (options.refusal) |refusal| refusal.* = @fromBackingInt(@intCast(status_record.errno));
             return spawnFailure(status_record);
         }
 

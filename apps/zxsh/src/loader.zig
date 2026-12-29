@@ -34,7 +34,7 @@ pub const File = struct {
     absolute: []const u8,
     text: []const u8,
     invalid_utf8_offset: ?u32 = null,
-    embedded_template: bool = false,
+    embedded: ?Embedded = null,
     /// One per top-level `use`, in source order.
     imports: []Target,
 };
@@ -233,23 +233,59 @@ pub const Error = error{ OutOfMemory, SourceTooLarge };
 
 /// Standard module names at the compatibility target, one per line.
 const standard_names = @embedFile("xsh_modules.txt");
-const template_text = @embedFile("stdlib/template.xsh");
 
-fn appendTemplate(arena: std.mem.Allocator, files: *std.ArrayList(File)) Error!?u32 {
-    for (files.items) |file| {
-        if (file.invalid_utf8_offset != null or std.mem.indexOf(u8, file.text, "template") == null) continue;
-        const index: u32 = @intCast(files.items.len);
-        try files.append(arena, .{
-            .display = "<stdlib/template.xsh>",
-            .import_path = "<stdlib/template.xsh>",
-            .absolute = "<stdlib/template.xsh>",
-            .text = template_text,
-            .imports = &.{},
-            .embedded_template = true,
-        });
-        return index;
+/// A standard module whose functions are, at least in part, XSH source.
+pub const Embedded = enum {
+    template,
+    sqlite,
+
+    fn text(module: Embedded) []const u8 {
+        return switch (module) {
+            .template => @embedFile("stdlib/template.xsh"),
+            .sqlite => @embedFile("stdlib/sqlite.xsh"),
+        };
     }
-    return null;
+
+    /// Whether a file can name a function that the source of this module defines.
+    fn usedBy(module: Embedded, source: []const u8) bool {
+        return switch (module) {
+            .template => std.mem.indexOf(u8, source, "template") != null,
+            .sqlite => for ([_][]const u8{ "sqlite.rows", "sqlite.migrate", "sqlite.check" }) |name| {
+                if (std.mem.indexOf(u8, source, name) != null) break true;
+            } else false,
+        };
+    }
+
+    /// The function `module.name`, when XSH source defines it.
+    pub fn defining(module: []const u8, name: []const u8) ?Embedded {
+        const functions = [_]struct { Embedded, []const u8 }{
+            .{ .template, "render" }, .{ .sqlite, "rows" }, .{ .sqlite, "migrate" }, .{ .sqlite, "check" },
+        };
+        for (functions) |function| {
+            if (std.mem.eql(u8, module, @tagName(function[0])) and std.mem.eql(u8, name, function[1])) return function[0];
+        }
+        return null;
+    }
+};
+
+/// Appends the embedded modules that `files` use and returns the index of the first.
+fn appendEmbedded(arena: std.mem.Allocator, files: *std.ArrayList(File)) Error!u32 {
+    const first: u32 = @intCast(files.items.len);
+    for (std.enums.values(Embedded)) |module| {
+        for (files.items[0..first]) |file| {
+            if (file.invalid_utf8_offset == null and module.usedBy(file.text)) break;
+        } else continue;
+        const path = try std.fmt.allocPrint(arena, "<stdlib/{t}.xsh>", .{module});
+        try files.append(arena, .{
+            .display = path,
+            .import_path = path,
+            .absolute = path,
+            .text = module.text(),
+            .imports = &.{},
+            .embedded = module,
+        });
+    }
+    return first;
 }
 
 pub fn isStandard(name: []const u8) bool {
@@ -273,9 +309,11 @@ pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error
         target.* = if (segments.len == 1 and isStandard(segments[0])) .standard else .{ .missing = &.{} };
     }
     files.items[0].imports = imports;
-    const template = try appendTemplate(arena, &files);
-    if (template) |index| _ = try closure.parse(arena, &files.items[index]);
-    const order: []const u32 = if (template) |index| try arena.dupe(u32, &.{ index, 0 }) else &.{0};
+    const embedded = try appendEmbedded(arena, &files);
+    for (files.items[embedded..]) |*file| _ = try closure.parse(arena, file);
+    const order = try arena.alloc(u32, files.items.len);
+    for (order[0 .. order.len - 1], embedded..) |*index, file| index.* = @intCast(file);
+    order[order.len - 1] = 0;
     return closure.finish(arena, files.items, order);
 }
 
@@ -410,7 +448,7 @@ pub fn fileClosure(arena: std.mem.Allocator, loaded: Loaded, file: u32) Error!Fi
     var files: std.ArrayList(File) = .empty;
     try files.append(arena, .{ .display = "", .import_path = "", .absolute = "", .text = "", .imports = &.{} });
     for (loaded.files, indices) |original, *index| {
-        if (original.embedded_template) index.* = 0;
+        if (original.embedded != null) index.* = 0;
         if (index.* == null) continue;
         index.* = @intCast(files.items.len);
         try files.append(arena, original);
@@ -469,12 +507,12 @@ pub fn load(
         files.items[next].imports = imports;
     }
 
-    const template = try appendTemplate(arena, &files);
-    if (template) |index| _ = try closure.parse(arena, &files.items[index]);
+    const embedded = try appendEmbedded(arena, &files);
+    for (files.items[embedded..]) |*file| _ = try closure.parse(arena, file);
     var order: std.ArrayList(u32) = .empty;
     const state = try arena.alloc(enum { new, visiting, done }, files.items.len);
     @memset(state, .new);
-    if (template) |index| try visit(arena, files.items, state, &order, index);
+    for (embedded..files.items.len) |index| try visit(arena, files.items, state, &order, @intCast(index));
     try visit(arena, files.items, state, &order, 0);
     var loaded = try closure.finish(arena, files.items, order.items);
     loaded.config_files = config_files.items;

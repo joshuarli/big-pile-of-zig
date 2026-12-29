@@ -30,6 +30,7 @@ pub fn report(arena: std.mem.Allocator, source: Source, statements: []const *con
             if (inner.kind == .@"if" and !guarded(inner) and failsInBranches(inner)) break true;
         } else false;
         const shown = try rewrite(arena, source, statements, index, loop, poll);
+        if (shown == null and !testsCount(loop.cond, loop.body.stmts, poll.counter)) continue;
         try findings.append(arena, .{
             .severity = .note,
             .code = "lint.prefer-wait-until",
@@ -46,6 +47,50 @@ pub fn report(arena: std.mem.Allocator, source: Source, statements: []const *con
             .help = if (shown) |found| try std.fmt.allocPrint(arena, "rewrite as `wait until` -> {s}", .{found.text}) else null,
         });
     }
+}
+
+/// Whether the loop's head or a conditional exit tests the count. One kept only
+/// for a log or statistics is no limit.
+fn testsCount(condition: *const ast.Expr, body: []const *const ast.Stmt, counter: []const u8) bool {
+    if (comparesCount(condition, counter)) return true;
+    for (body) |stmt| switch (stmt.kind) {
+        .@"if" => {
+            var branch = stmt.kind.@"if";
+            while (true) {
+                if (comparesCount(branch.cond, counter) and blockLeaves(branch.then)) return true;
+                branch = switch (branch.otherwise orelse break) {
+                    .@"if" => |nested| nested.kind.@"if",
+                    .block => break,
+                };
+            }
+        },
+        .guard => |guard| if (comparesCount(guard.cond, counter) and blockLeaves(guard.otherwise)) return true,
+        else => {},
+    };
+    return false;
+}
+
+/// A comparison with the count, which may be part of a compound condition.
+fn comparesCount(condition: *const ast.Expr, counter: []const u8) bool {
+    return switch (condition.kind) {
+        .paren => |inner| comparesCount(inner, counter),
+        .unary => |unary| unary.op == .not and comparesCount(unary.operand, counter),
+        .binary => |binary| switch (binary.op) {
+            .eq, .ne, .lt, .le, .gt, .ge => isName(binary.lhs, counter) != isName(binary.rhs, counter),
+            .@"and", .@"or" => comparesCount(binary.lhs, counter) or comparesCount(binary.rhs, counter),
+            else => false,
+        },
+        else => false,
+    };
+}
+
+fn blockLeaves(block: *const ast.Block) bool {
+    if (block.stmts.len == 0) return false;
+    const last = block.stmts[block.stmts.len - 1];
+    return switch (last.kind) {
+        .@"return", .@"break", .break_value, .exit => true,
+        else => statementFails(last),
+    };
 }
 
 /// The body's one `time.sleep(INTERVAL)` statement and its one `COUNTER += 1`

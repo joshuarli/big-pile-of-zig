@@ -8,7 +8,8 @@ with the model's. `docs/zxsh-endings.md` has the rules, and how the model was ch
     python3 -I scripts/zxsh-endings.py ZXSH --set failures  how a failure moves up without a signal, see `failures.py`
     python3 -I scripts/zxsh-endings.py ZXSH --random 7      5,000 random scripts, the same for the same seed
     python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 720,000 scripts
-    python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
+    python3 -I scripts/zxsh-endings.py XSH --xsh            the small set, against XSH at the compatibility target
+    python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against the XSH that it describes
     python3 -I scripts/zxsh-endings.py ZXSH --path 'top; hook; TERM; signal; defer; end; fail'     one script, shown
 
 Exit status 1 if anything differs. `known.txt` lists what zxsh is known to end in another way. It passes with exactly
@@ -85,16 +86,16 @@ def refusal(errors, xsh=False):
     return next((line for line in errors.splitlines() if line.startswith("err[" if xsh else "err[zxsh.unsupported]")), None)
 
 
-def expected(m, xsh):
-    """The status. XSH's own slip gives 0 after a stop, and zxsh gives 3 there: `docs/zxsh-endings.md`, section 9."""
-    return STOPPED if m.lost and not xsh else m.status
+def expected(m):
+    """The status. The model has a slip of an older XSH, a 0 after a stop: `docs/zxsh-endings.md`, section 9."""
+    return STOPPED if m.lost else m.status
 
 
 def difference(m, status, words, errors, xsh):
     """What is wrong with a run of the model's script, or None."""
     if status == 2 and not words and refusal(errors, xsh):  # what has run already isn't refused
         return REFUSED
-    right = expected(m, xsh)
+    right = expected(m)
     if ("job", 2) in m.path:  # what the job's commands write and what the script prints come in no fixed order
         apart = [[w for w in ws if (w[0] in "rqw") == command] for ws in (words, m.out) for command in (True, False)]
         same = apart[:2] == apart[2:]
@@ -215,8 +216,25 @@ def moved_up():
         yield Failure(key)
 
 
+def changes():
+    """`changed.txt`: by name, the scripts that XSH at the compatibility target ends in another way than the model."""
+    lines = (HERE / "changed.txt").read_text().splitlines()
+    return {script: right for script, right in (line.split(" | ") for line in lines if line and not line.startswith("#"))}
+
+
+def changed(m, by_name):
+    """The machine with the status and the words of `changed.txt`."""
+    if right := by_name.get(name(m)):
+        status, words = right.split(" ", 1)
+        m.status, m.lost = int(status), False
+        setattr(m, "out" if isinstance(m, Case) else "printed", words[1:-1].split())
+    return m
+
+
 def record(options):
-    """Writes `effects.txt` from what XSH does, if it does the same ten times."""
+    """Writes `effects.txt` from what XSH does, if it does the same ten times, and `changed.txt` in the same way.
+
+    A script that differs from the model but comes to different ends keeps the line that it has, or is named."""
     with tempfile.TemporaryDirectory(prefix="zxsh-endings-") as scratch, \
             concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         def ten(script):
@@ -227,6 +245,27 @@ def record(options):
             return f"{script[0]} | {' | '.join(map(str, *seen))}\n"
 
         (HERE / "effects.txt").write_text("".join(list(pool.map(ten, effects.scripts()))))
+        before, numbers = changes(), itertools.count()
+
+        def other(m):
+            """The line of a script that XSH ends in another way than the model."""
+            seen = set()
+            for _ in range(10):
+                directory = Path(scratch) / f"script {next(numbers)}"
+                status, words, errors = once(options, m, directory)
+                shutil.rmtree(directory)
+                if difference(m, status, words, errors, xsh=True) == REFUSED or \
+                        not seen and difference(m, status, words, errors, xsh=True) is None:
+                    return ""
+                seen.add(result(status, words))
+            if len(seen) == 1:
+                return f"{name(m)} | {seen.pop()}\n"
+            print(f"comes to different ends, {' or '.join(sorted(seen))}: {name(m)}", flush=True)
+            return f"{name(m)} | {before[name(m)]}\n" if name(m) in before else ""
+
+        comment = "".join(line for line in (HERE / "changed.txt").read_text().splitlines(True) if line.startswith("#"))
+        lines = pool.map(other, itertools.chain(cases(), moved_up(), sets.small()))
+        (HERE / "changed.txt").write_text(comment + "".join(lines))
 
 
 def named(script):
@@ -249,14 +288,15 @@ def known():
 
     With them the sources of those that are right at times."""
     listed, sometimes = {}, set()
+    by_name = changes()
     for line in (HERE / "known.txt").read_text().splitlines():
         if line and not line.startswith("#"):
             script, right, here = line.removesuffix(" or right").split(" | ")
-            m = named(script)
+            m = changed(named(script), by_name)
             left_out = set(m.out) - set(here.split("[")[-1].rstrip("]").split())
-            wrong = here.startswith("zxsh 0") and (expected(m, xsh=False) != 0 or left_out)
+            wrong = here.startswith("zxsh 0") and (expected(m) != 0 or left_out)
             wrong = wrong or isinstance(m, Effect) and "[" in here and m.more(here.split("[")[1].rstrip("]").split())
-            if right != f"right {result(expected(m, xsh=False), m.out)}" or wrong or "never" in here:
+            if right != f"right {result(expected(m), m.out)}" or wrong or "never" in here:
                 raise ValueError(f"known.txt can't list this: {line}")
             listed[m.source()] = REFUSED if here == "zxsh refuses" else here.removeprefix("zxsh ")
             if line.endswith(" or right"):
@@ -291,18 +331,18 @@ def main():
     parser.add_argument("--count", type=int, default=5000, help="how many of them")
     which.add_argument("--path")
     parser.add_argument("--jobs", type=int, default=4 * (os.cpu_count() or 1), help="scripts at once; most of them wait")
-    parser.add_argument("--record", action="store_true", help="with --xsh: write effects.txt")
+    parser.add_argument("--record", action="store_true", help="with --xsh: write effects.txt and changed.txt")
     parser.add_argument("--times", type=int, default=1, help="run each script so many times")
     options = parser.parse_args()
     if options.record:
         return record(options) if options.xsh else parser.error("--record needs --xsh")
 
     if options.path:
-        m = named(options.path)
+        m = changed(named(options.path), changes())
         with tempfile.TemporaryDirectory() as scratch:
             status, words, errors = once(options, m, Path(scratch) / "one")
         print(m.source("exit 0") if options.exit and not isinstance(m, Case) else m.source(),
-              f"right: {expected(m, options.xsh)} {' '.join(m.out)}", f"tool:  {status} {' '.join(words)}", errors, sep="\n")
+              f"right: {expected(m)} {' '.join(m.out)}", f"tool:  {status} {' '.join(words)}", errors, sep="\n")
         return difference(m, status, words, errors, options.xsh) not in (None, REFUSED)
 
     small = not (options.xsh or options.full or options.set) and options.random is None
@@ -318,7 +358,8 @@ def main():
         machines = sets.machines([options.set])
     else:
         machines = itertools.chain(cases(), left_behind(), moved_up(), sets.machines() if options.full else sets.small())
-    machines = (m for m in machines for _ in range(options.times))
+    by_name = changes()
+    machines = (changed(m, by_name) for m in machines for _ in range(options.times))
     for m, kind, status, words, errors, runs in check(options, machines, listed):
         counts.update(["scripts", kind, "signal" if m.recorded else "quiet"])
         if status == 0 and not isinstance(m, Case):
@@ -349,7 +390,7 @@ def main():
     for group in grouped(found):
         m, kind, status, words = group[0]
         print(f"\n{kind}, {len(group)} scripts, the shortest: {name(m)}\n"
-              f"    right is {expected(m, options.xsh)} [{' '.join(m.out)}], here {status} [{' '.join(words)}]")
+              f"    right is {expected(m)} [{' '.join(m.out)}], here {status} [{' '.join(words)}]")
     print("", *(f"refused {number}: {message}" for message, number in refusals.most_common()), sep="\n")
     print(f"{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
           f"{counts[HANGS]} hang, {len(found) - counts[HANGS]} differ, {counts[WRONG]} report success where XSH can't, {counts[GOES_ON]} go on where XSH stops, "

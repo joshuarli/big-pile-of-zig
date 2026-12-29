@@ -20,6 +20,7 @@ exec "${DOCKER:-docker}" exec --user "$(id -u):$(id -g)" --workdir "$(pwd -P)" \
         git -C "$XSH_REPO" rev-parse --git-dir >/dev/null
         python3.15 -I -c "import ssl; assert ssl.OPENSSL_VERSION.startswith(\"Rustls \"), ssl.OPENSSL_VERSION"
         openssl version >/dev/null
+        umask 0022  # as recorded with the reference; not every Docker sets it for exec
         mkdir -p .work
         exec flock .work/zxsh-parity-fixture.lock python3 -I ./scripts/zxsh-parity.py "$@"
     ' zxsh-parity "$@"

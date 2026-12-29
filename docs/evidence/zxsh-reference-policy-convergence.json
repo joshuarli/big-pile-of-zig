@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "classification": "pinned-source-convergence-pass-not-full-reference-rerun",
+  "run": 52453167500,
+  "job": 162263916597,
+  "conclusion": "success",
+  "driver": "fe05a3c3fa58e3e3de9f23783770fb27fbd6b736",
+  "candidate": "9c37a66d43629d5c5affd3e5c1e076d6011d4732",
+  "tree": "327af4bba8bd57be8df9b5ad8ce0ed62c25065da",
+  "base": "206614de655095048f04902648684975af17d694",
+  "policy": "fc0581bcff6da98bc236730fcad6f1604d6a6f57",
+  "native_arch": "arm64",
+  "script": "fleet/xsh xsh/repomod/convergence_check.xsh -- \"$POLICY_BASE\" --root \"$GITHUB_WORKSPACE/candidate\"",
+  "decoded_job_log_sha256": "c07dd0ec3e4d2c99f945d37401b3204498f41aee4d246db7a16df852124d0d7c",
+  "observed": "Compared joshuarli/big-pile-of-zig with the preceding source tree.",
+  "prior_failed_run": 52449899890,
+  "prior_failed_job": 162253166223,
+  "prior_scripting_findings": 10,
+  "current_regressions": 0,
+  "unchanged_subtrees": {
+    "apps": "356e0e1df719e823dccf1605140bd330b89321de",
+    "libs": "6618a9508c199cd695cb012b4db1461789668a19",
+    "tests": "e052cc9011417b952e042e432436b84ee63858a8"
+  },
+  "notes": "The candidate contains exactly the three independently tested XSH orchestration ports. No qualification runtime, source fixture, pin, generated inventory or ratchet changed from the original 71ee9ff7 owner-review proposal. The proof-only workflow and native contract fixture remain on isolated proof branches. The final successor adds this receipt only."
+}

@@ -15,6 +15,7 @@ pub const Variant = enum {
     Canceled,
     Limit,
     Engine,
+    Newer,
 
     fn facets(variant: Variant) []const []const u8 {
         return switch (variant) {
@@ -22,7 +23,7 @@ pub const Variant = enum {
             .Open, .Engine => &.{"HostIo"},
             .Canceled => &.{"Canceled"},
             .Limit => &.{"CaptureLimit"},
-            .Closed, .Busy, .Constraint => &.{},
+            .Closed, .Busy, .Constraint, .Newer => &.{},
         };
     }
 };

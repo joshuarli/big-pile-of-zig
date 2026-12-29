@@ -35,10 +35,16 @@ pub const fatal_propagation: u32 = 3;
 /// Operand order follows process.command_argv, including trailing same_group
 /// and env_clear. An omitted option is encoded as none.
 pub const process_command_operands = 17;
+/// The item after them in a plan from `process.with_credentials`: a list of
+/// the uid, the gid and the supplementary groups.
+pub const process_command_credentials = process_command_operands;
+/// The item after that in a plan from `FsRoot.command`: the open executable.
+pub const process_command_executable = process_command_credentials + 1;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
-pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
+/// `bit_*` and `clear_bits` work on non-negative sets; `word_*` on all 64 bits.
+pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits, word_and, word_or, word_xor, word_shl, word_shr, word_sar };
 
 pub const HookSignal = enum(u32) { hangup, interrupt, quit, terminate, user1, user2, alarm, cpu_limit, file_size_limit };
 
@@ -670,7 +676,7 @@ pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes
 /// comprehension also one whose pull failed, a pipeline stage any.
 pub const StreamReader = enum(u32) { loop, delegate, collect, comprehension, stage };
 
-pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached };
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached, group_id };
 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
@@ -783,6 +789,8 @@ pub const Function = struct {
     worker_return: ?Type = null,
     worker_recovery: ?Type = null,
     worker_fatal: WorkerFatal = .none,
+    /// Whether an item that fails gives its `Err`, and the others go on.
+    worker_settles: bool = false,
 
     /// The captures that must be initialized when the function is called.
     pub fn requiredCaptures(self: Function, captures: []const u32) []const u32 {
@@ -969,6 +977,9 @@ pub const TraceStage = struct {
     list: u32 = none,
     item: u32 = none,
     item_end: u32 = none,
+    /// The slot that counts the items the pipeline has read, for the stages that
+    /// name the item a runtime error came from.
+    index: u32 = none,
     producer: u32 = none,
     collect_after: bool = false,
 };
@@ -995,8 +1006,19 @@ pub const Program = struct {
     extra: []const u32,
     captures: []const u32,
     spans: []const Span,
-    map_bodies: []const Span = &.{},
     assertions: []const Assertion,
+
+    /// Whether the callback a parallel stage runs reports trace events of its own.
+    pub fn callbackHasEvents(self: Program, function: u32) bool {
+        const code = self.functions[function].code;
+        for (self.code[code.start..code.end()]) |inst| switch (inst.op) {
+            .call, .closed_call, .pure_call, .proc_call, .cli_call, .host_call, .run, .par_map, .result_propagate => return true,
+            else => {},
+        };
+        return for (self.trace_stages) |stage| {
+            if (stage.start >= code.start and stage.start < code.end()) break true;
+        } else false;
+    }
 };
 
 pub fn escapesWorker(inst: Inst) bool {

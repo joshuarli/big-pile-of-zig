@@ -1,0 +1,39 @@
+{
+  "schema": "zxsh.old-reference-hold.v1",
+  "source": "4b885ddbf7ac9f9318550e5273f146de05db0b1e",
+  "tree": "7ef5d82b193510f0b67e6bd8d05a8655805d077a",
+  "archive": 18110411735,
+  "archive_sha256": "42f46bcb505df7e692ff9861df5903b86a6a2f380330d87ede56fc5ea007edc2",
+  "candidate_zxsht_sha256": "228976ce88e49f69a5a386ecfd263146e548de1da7744b0aa9acc4a8610407ae",
+  "old_reference": "6aa5a740ab1fb218bad6ec161c96edbfda9d99c8",
+  "old_fixture_blob": "aab0507ac7c531463570a1cb0f3487884398a2e9",
+  "old_protected_blob": "311b2cde0a4e3335fe857589c47cc95063021231",
+  "command": "xsht test --jobs 1 --events-jsonl EVENTS --exact-id tests/xsh/api-tool.xsh::test_api_core_explains_redundant_parentheses",
+  "actual_test_exit": 1,
+  "api_command": "xsht api language:core.parentheses",
+  "actual_api_exit": 0,
+  "sha256": {
+    "api.stdout": "4d6df797ad95c3a65d6e85097fa342472caac58fa0583967e66d9bb2f2f19b1d",
+    "api.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "test.stdout": "1587b716f3c6b4ffc905c1310f2dbf6d0e926fb93bfc9f604c9329b1fec0b473",
+    "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "events.jsonl": "29d9348927bfff45a25e1b601f2a30bbaffc9891d5aa9a7634233e3a5f11e852"
+  },
+  "api_stdout": "query: language:core.parentheses\nstatus: exact\n\napi: language.core.parentheses\nkind: language\npurpose: Groups expressions where parentheses change how the program parses.\ncontract: Write `total += size + 1`. `total += (size + 1)` means the same, and `xsht fmt` and `lint.redundant-parens` remove its parentheses. `total += (size + 1) * 2` keeps them because they change precedence.\neffects: none\ntags: language, parentheses\n",
+  "test_stdout": "running 1 tests\ntests/xsh/api-tool.xsh::test_api_core_explains_redundant_parentheses ... FAILED\n\nfailures:\n\n---- tests/xsh/api-tool.xsh::test_api_core_explains_redundant_parentheses ----\nAssertionError.Failed: assertion failed: fragment in text: missing check.redundant-parens: query: language:core.parentheses\nstatus: exact\n\napi: language.core.parentheses\nkind: language\npurpose: Groups expressions where parentheses change how the program parses.\ncontract: Write `total += size + 1`. `total += (size + 1)` means the same, and `xsht fmt` and `lint.redundant-parens` remove its parentheses. `total += (size + 1) * 2` keeps them because they change precedence.\neffects: none\ntags: language, parentheses\n\nleft: \"check.redundant-parens\"\nright: \"query: language:core.parentheses\\nstatus: exact\\n\\napi: language.core.parentheses\\nkind: language\\npurpose: Groups expressions where parentheses change how the program parses.\\ncontract: Write `total += size + 1`. `total += (size + 1)` means the same, and `xsht \"…\ndiff:\n--- original\n+++ modified\n@@ -1 +1,9 @@\n-check.redundant-parens\n\\ No newline at end of file\n+query: language:core.parentheses\n+status: exact\n+\n+api: language.core.parentheses\n+kind: language\n+purpose: Groups expressions where parentheses change how the program parses.\n+contract: Write `total += size + 1`. `total += (size + 1)` means the same, and `xsht fmt` and `lint.redundant-parens` remove its parentheses. `total += (size + 1) * 2` keeps them because they change precedence.\n+effects: none\n+tags: language, parentheses\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+  "test_stderr": "",
+  "case_events": [
+    {
+      "schema": 1,
+      "run_id": "24-1798518208365962136",
+      "event": "case_finished",
+      "case_id": "tests/xsh/api-tool.xsh::test_api_core_explains_redundant_parentheses",
+      "outcome": "failed",
+      "duration_ns": 20191737,
+      "reason": {
+        "kind": "test_failure",
+        "detail": "AssertionError.Failed: assertion failed: fragment in text: missing check.redundant-parens: query: language:core.parentheses\nstatus: exact\n\napi: language.core.parentheses\nkind: language\npurpose: Groups expressions where parentheses change how the program parses.\ncontract: Write `total += size + 1`. `total += (size + 1)` means the same, and `xsht fmt` and `lint.redundant-parens` remove its parentheses. `total += (size + 1) * 2` keeps them because they change precedence.\neffects: none\ntags: language, parentheses\n\nleft: \"check.redundant-parens\"\nright: \"query: language:core.parentheses\\nstatus: exact\\n\\napi: language.core.parentheses\\nkind: language\\npurpose: Groups expressions where parentheses change how the program parses.\\ncontract: Write `total += size + 1`. `total += (size + 1)` means the same, and `xsht \"…\ndiff:\n--- original\n+++ modified\n@@ -1 +1,9 @@\n-check.redundant-parens\n\\ No newline at end of file\n+query: language:core.parentheses\n+status: exact\n+\n+api: language.core.parentheses\n+kind: language\n+purpose: Groups expressions where parentheses change how the program parses.\n+contract: Write `total += size + 1`. `total += (size + 1)` means the same, and `xsht fmt` and `lint.redundant-parens` remove its parentheses. `total += (size + 1) * 2` keeps them because they change precedence.\n+effects: none\n+tags: language, parentheses\n"
+      }
+    }
+  ]
+}
