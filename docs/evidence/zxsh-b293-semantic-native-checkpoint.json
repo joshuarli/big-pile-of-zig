@@ -182,10 +182,52 @@
     "tree": "0d9812afb5510ab8fa9f4811205cd79229f01121",
     "build_and_focused_proof": 52544725989,
     "driver": "3fe98b2fb980912584d55b80e6dfa4ee4342b924",
-    "qualification": "pending; one runtime build and original restricted native file plus direct controls; no broad qualification or ratchet edits"
+    "qualification": "focused-only passed; not a broad qualification or promotion",
+    "job": 162571342740,
+    "verified": {
+      "revision": "9f95d188263533a2fffb144d832daf7f956aa8a8",
+      "tree": "0d9812afb5510ab8fa9f4811205cd79229f01121",
+      "graph_id": 18156365241,
+      "focused_id": 18155730994,
+      "product_hashes": {
+        "zxsh": "7c8879a0b7711c135f55a64c7ae6aeb918f00f24bca580fd2612d19c1d457c85",
+        "zxsht": "e25f5876aaa443378bc91a78f3f2ba95701f592f30d1ac0b7b296014927dcf09",
+        "xsh-test-helper": "c3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83"
+      },
+      "product_sizes": {
+        "zxsh": 79982952,
+        "zxsht": 96321928,
+        "xsh-test-helper": 4720152
+      },
+      "full_native_file": 28,
+      "shared_direct_controls": 12,
+      "nonregular_nonblocking_control": "passed",
+      "exact_protected_id": "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names",
+      "native_receipt": "20261229T145614Z-native-127",
+      "raw_native_gate_status": 0,
+      "raw_direct_gate_status": 0,
+      "reference_revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "focused_scope_only": true
+    },
+    "archives": [
+      {
+        "id": 18156365241,
+        "name": "zxsh-applet-repair-products",
+        "size": 54417711,
+        "sha256": "0cbce48fd7357a0860c005fdb8498ce6f926af8a247198fe65b752bb83d68710"
+      },
+      {
+        "id": 18155730994,
+        "name": "zxsh-applet-repair-focused",
+        "size": 6161,
+        "sha256": "cae7e783bfd946ca862f76e832fd7f2f75c27cadbdcdb679fbfcc8f5da15d081"
+      }
+    ],
+    "superseded_prestart_run": 52544405252,
+    "superseded_prestart_source": "2e231358bbee632bfe3c7714b2c77bfdcc3c940c"
   },
   "same_seam_defensive_audit": {
-    "status": "source-audited; narrow guard pending exact successor decision",
+    "status": "source and tests staged, no final graph executed",
     "finding": "The length-delimited INI value can contain a zero byte. The active checked applet file loader needs to refuse a byte string that cannot safely be represented as one C path before the path conversion. No file-opening behavior was exercised by this audit.",
     "evidence": {
       "zig": "0.17.1",
@@ -196,6 +238,24 @@
       "scope": "Pure in-memory decoder; verified equality with inert text input containing a zero byte. No checkout files or configured applet paths were touched."
     },
     "guard": "Reject an embedded NUL in the applet path before `dupeSentinel` or `std.c.open`, without including raw invalid bytes in the diagnostic.",
-    "required_negative": "Contract loading returns a rejection for an invalid path and performs no open or repair of the invalid target; valid regular and bounded nonregular cases retain previous behavior. Additional qualification and final source decision pending."
+    "required_negative": "Contract loading returns a rejection for an invalid path and performs no open or repair of the invalid target; valid regular and bounded nonregular cases retain previous behavior. Additional qualification and final source decision pending.",
+    "final_source": {
+      "revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+      "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+      "files": 2,
+      "added": 19,
+      "removed": 0,
+      "formatter": "Zig 0.17.1; both files clean",
+      "guard_coverage": "raw configuration before normalization and native loader before C conversion",
+      "native_negative": "an applet path with an embedded NUL is rejected before opening",
+      "unmodified_rust_controls": 12
+    },
+    "final_driver": {
+      "state": "staged, not triggered",
+      "revision": "bc7e4be6421131714d24190891cefe8cc7bc0379",
+      "tree": "34d2c45d659cfec8e6a1bc9ee51ab1478ffdc897",
+      "trigger": "proof/zxsh-b293-final-graph",
+      "expected_scope": "one static product, unchanged 28 original native IDs, 12 reference and 14 candidate direct controls including malformed and nonregular paths; wider successor qualification separately gated"
+    }
   }
 }
