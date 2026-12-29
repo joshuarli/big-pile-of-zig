@@ -1,0 +1,133 @@
+name: BPOZ-331 native helper bootstrap proof
+on:
+  push:
+    branches: [wip/bpoz-331-sharded-primary]
+    paths: [.github/workflows/bpoz331-native-bootstrap-proof.yml]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  helpers:
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            runner: ubuntu-26.04
+            cache_sha: 2bf2d0f2cb34be28204181f00420ef42f85a8d19ffb87afe027e2d707d00d3d4
+            image_id: sha256:61dc9a578997fdf35d5ece06cc73a49e9757a842c9ac096a250cce2760ef30ba
+            bootstrap_sha: 4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f
+            bootstrap_size: 32807272
+            native_artifact: '18110411735'
+            native_zip_sha: 42f46bcb505df7e692ff9861df5903b86a6a2f380330d87ede56fc5ea007edc2
+            native_member: products/zxsh
+            native_sha: 8387415ef3d19ac6aa8e11e6ad44137cf399d84fd08b6ebecf917d00783aa43b
+          - arch: arm64
+            machine: aarch64
+            runner: ubuntu-26.04-arm
+            cache_sha: 59dff98720964c1a720af43dbb5c7fdaab1d370f61751d2b08b45bf7e376b8d0
+            image_id: sha256:c3b805353f3a40d00590ae63c377cbc5f8c496361152efd5f93e8429fd4b9255
+            bootstrap_sha: 28e7c77a40f9624ab31e4b15704c4dcc5939b017ff0166b2bc49d78f81fa449c
+            bootstrap_size: 26042184
+            native_artifact: '18030941624'
+            native_zip_sha: b6729e65b3ca49cfc87fcf37ca06786307bb0ae581152047dbf0eb556f7875d3
+            native_member: products/zig/zxsh
+            native_sha: b17ef56008af5756af7f1e24290006d78ecb818c6d210385fb873142054bf22c
+    runs-on: ${{ matrix.runner }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HOST_ARCH: ${{ matrix.machine }}
+      ARCH: ${{ matrix.arch }}
+      CACHE_SHA: ${{ matrix.cache_sha }}
+      IMAGE_ID: ${{ matrix.image_id }}
+      BOOTSTRAP_SHA: ${{ matrix.bootstrap_sha }}
+      BOOTSTRAP_SIZE: ${{ matrix.bootstrap_size }}
+      NATIVE_ARTIFACT: ${{ matrix.native_artifact }}
+      NATIVE_ZIP_SHA: ${{ matrix.native_zip_sha }}
+      NATIVE_MEMBER: ${{ matrix.native_member }}
+      NATIVE_SHA: ${{ matrix.native_sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/qualification/bpoz331-native-shadow/
+      - name: Bind independent published bootstrap and exact helper source
+        run: |
+          [ "$(uname -m)" = "$HOST_ARCH" ]
+          mkdir -p .work/bootstrap/{in,out}
+          cp tools/qualification/bpoz331-native-shadow/bootstrap.py .work/bootstrap/in/
+          cd .work/bootstrap
+          tag=release-b29303014216eda9e3ec3625f37d1b89d9003c34
+          asset=xsh-$tag-$HOST_ARCH-linux-musl
+          curl --proto '=https' -fsSL --retry 2 --max-time 90 "https://github.com/laputa-systems/xsh/releases/download/$tag/$asset" > in/bootstrap
+          [ "$(wc -c < in/bootstrap)" -eq "$BOOTSTRAP_SIZE" ]
+          printf '%s  in/bootstrap\n' "$BOOTSTRAP_SHA" | sha256sum -c -
+          chmod +x in/bootstrap
+          gh api "repos/joshuarli/big-pile-of-zig/actions/artifacts/$NATIVE_ARTIFACT/zip" > native.zip
+          printf '%s  native.zip\n' "$NATIVE_ZIP_SHA" | sha256sum -c -
+          python3 - "$NATIVE_MEMBER" "$NATIVE_SHA" <<'PY'
+          import hashlib,pathlib,sys,zipfile
+          member,expected=sys.argv[1:]
+          with zipfile.ZipFile("native.zip") as z:
+              assert z.testzip() is None
+              b=z.read(member)
+              assert hashlib.sha256(b).hexdigest()==expected
+              p=pathlib.Path("in/native")
+              p.write_bytes(b)
+              p.chmod(0o755)
+          PY
+          rm native.zip
+          for product in bootstrap native; do
+            readelf -h -l "in/$product" > "out/$product.elf"
+            readelf -d "in/$product" >> "out/$product.elf"
+            if grep -Eq 'INTERP|NEEDED' "out/$product.elf"; then exit 1; fi
+            if [ "$ARCH" = amd64 ]; then grep -F 'Advanced Micro Devices X86-64' "out/$product.elf"; else grep -F 'AArch64' "out/$product.elf"; fi
+            "in/$product" --version > "out/$product.version"
+          done
+          cat > out/sources.lock <<'LOCK'
+          1c22b902124f0af5de662ab07c608460c00600e8 qualification_image.xsh 4c2201c9c11c3232c8aa821d698ebfc6f34d9dd4
+          1c22b902124f0af5de662ab07c608460c00600e8 capabilities.xsh 1520dcdd5e329e6ebab66af9adf592b79623a45e
+          206614de655095048f04902648684975af17d694 capabilities.py d48473ef63e0225bc19d9aa269d0f47193036ad3
+          LOCK
+          while read -r ref file blob; do
+            curl --proto '=https' -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/joshuarli/big-pile-of-zig/$ref/tests/gates/linux/$file" > "in/$file"
+            [ "$(git hash-object "in/$file")" = "$blob" ]
+          done < out/sources.lock
+      - name: Restore only the already-qualified immutable image cache
+        id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
+          key: linux-qualification-image-${{ matrix.arch }}-45e0108b86cb868fb4246bb7d4254ca48715b3a4978bc972c2aec7b2c4a905cf
+      - name: Exercise real host cache helper before native image execution
+        env:
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          cd .work/bootstrap
+          [ "$CACHE_HIT" = true ] || { echo 'exact cache unavailable; no substitute' | tee out/cache-hold; exit 77; }
+          cache="$RUNNER_TEMP/qualification-image-$ARCH.tar"
+          printf '%s  %s\n' "$CACHE_SHA" "$cache" | sha256sum -c -
+          env -u GH_TOKEN python3 in/bootstrap.py live in "$cache" "$IMAGE_ID" "$ARCH" | tee out/cache-replay.json
+      - name: Observe exact musl capability and preserve legacy serialized fields
+        run: |
+          cd .work/bootstrap
+          tag="bpoz-linux-qualification:$ARCH"
+          [ "$(docker image inspect "$tag" --format '{{.Id}}')" = "$IMAGE_ID" ]
+          [ "$(docker image inspect "$tag" --format '{{.Architecture}}')" = "$ARCH" ]
+          docker image inspect "$tag" > out/image.json
+          docker run --rm --network none -w /tmp \
+            -v "$PWD/in:/proof:ro" \
+            --entrypoint /opt/laputa/cpython/bin/python3.15 \
+            "$tag" /proof/bootstrap.py capabilities /proof | tee out/capability-replay.json
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz331-native-bootstrap-${{ matrix.arch }}
+          path: .work/bootstrap/out/
+          retention-days: 14
