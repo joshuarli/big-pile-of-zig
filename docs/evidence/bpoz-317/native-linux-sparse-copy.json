@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "scope": "BPOZ-317 native Linux x86_64 regular-file sparse rootfs sibling; no platform-wide claim",
+  "foundation": {
+    "source": "88c37ad65c5261e6b0ca11ace62347496119a425",
+    "tree": "242997071139fae3340b1355adf6f1d22286a8fc",
+    "locked_historical_image_receipt": "42373ea5a6f081e189c5202e5e9f3d10029bf429",
+    "record_run": 52241224542,
+    "record_job": 161550927416,
+    "artifact": 18028581396,
+    "artifact_size": 14184,
+    "artifact_sha256": "93a8a57854ca36130d70ce6172a14171cdc76df380073d72f13fa4dd91a15721",
+    "product_sha256": "e2af25cc75532eae175278a00f3cb28ca0d48ee7361b3e5b13a912b3ec4e24ec",
+    "record_source": "43ae88ba686bba38241a977a529f476b1ac2cc10",
+    "expected_sha256": "20858a3d8345effa6fc5eb0895411a80e71ca87616ef9970d92b76fa4387a4c1",
+    "actual_source_proof": {
+      "record": 0,
+      "check": 0,
+      "static_elf": true,
+      "version_cli_unsupported": 2,
+      "registry": 1
+    },
+    "prior_failure": "expected 150, found 151; corrected two recorded-case aggregate assertions only"
+  },
+  "final": {
+    "source": "e1c00c0c162245b8f3a28b1155d66576f7c07e48",
+    "tree": "59670b61f69b1a71d8a8db37f27159f5b6c8e00d",
+    "driver": "3bacfb62b9b847a3d44db427144e6497a9ad7cab",
+    "run": 52242561997,
+    "job": 161555175922,
+    "artifact": 18028568319,
+    "artifact_size": 25702,
+    "artifact_sha256": "6457e01814b1281c48fb98a20b5664b39a3754ae5e085ba2a3d9f36c662b984b",
+    "crc_verified": true,
+    "rootfs_status": 0,
+    "registry_status": 0,
+    "container_status": 0,
+    "complete": "rootfs-registry-mac-preserved",
+    "mac_before_after_prior_equal": true,
+    "zig": "0.17.1",
+    "independent_replay": true
+  },
+  "actual": {
+    "replay.log": "0.17.1\ntest-unit\n+- test\n   +- run test stderr\nrootfs copy default: 6299648 kernel bytes of 6299648 streamed, 27254784 hole bytes\nrootfs copy buffered: 0 kernel bytes of 6299648 streamed, 27254784 hole bytes\nfailed command: ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/5ce7d812acb0be22fad67ffc55779a2f/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0x4ab9ffe5 --listen=-\n\ntest-unit\n+- test\n   +- run test stderr\nxsh-contract: case rootfs/fs-xattr-follow-symlink pass\nxsh-contract: case rootfs/fs-xattr-invalid-inputs pass\nxsh-contract: case rootfs/fs-xattr-round-trip pass\nxsh-contract: case rootfs/metadata-preserve-attributes pass\nxsh-contract: case rootfs/metadata-sparse-copy skipped-target\nxsh-contract: case rootfs/mkdir-parents-and-symlink-escape pass\nxsh-contract: case rootfs/rename-refuses-clobber pass\nxsh-contract: case rootfs/symlink-stays-beneath-root pass\nxsh-contract: case rootfs/transfer-collision-policy pass\nxsh-contract: case rootfs/transfer-copy-file-counters pass\nxsh-contract: case rootfs/transfer-copy-tree-nested-and-symlinks pass\nxsh-contract: case rootfs/transfer-destination-inside-source pass\nxsh-contract: case rootfs/transfer-publication-leaves-no-staging pass\nxsh-contract: case rootfs/transfer-replace-same-size-same-mtime pass\nxsh-contract: case rootfs/transfer-unsupported-fifo pass\nxsh-contract: case rootfs/write-atomic-regular-or-absent pass\nxsh-contract: case rootfs/write-atomic-replaces-symlink pass\nxsh-contract: case rootfs/metadata-sparse-copy-linux source gap 4096..4190208\nxsh-contract: case rootfs/metadata-sparse-copy-linux passed\nfailed command: cd libs/rootfs/../.. && ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/bff6a1554cc809ffad0447e8577c25b4/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0x4ab9ffe5 --listen=-\n\nxsh-contract: case rootfs/metadata-sparse-copy-linux source gap 4096..4190208\nxsh-contract: case rootfs/metadata-sparse-copy-linux passed\n",
+    "registry.log": "",
+    "prior/oracle-record.log": "recorded rootfs/metadata-sparse-copy-linux (status 0)\nxsh-oracle: record: 1 case(s) recorded at 88c37ad65c5261e6b0ca11ace62347496119a425\nxsh-oracle: fixture-validation cases=11; behavior-runner cases=146; registry=/proof/bpoz/tests/xsh-contract/registry.tsv\n",
+    "prior/oracle-check.log": "ok rootfs/metadata-sparse-copy-linux\nxsh-oracle: check: 1 case(s) verified at 88c37ad65c5261e6b0ca11ace62347496119a425\nxsh-oracle: fixture-validation cases=11; behavior-runner cases=146; registry=/proof/bpoz/tests/xsh-contract/registry.tsv\n",
+    "prior/registry.log": "test-xsh-contract\n+- run test 1 pass, 1 fail (2 total)\nerror: 'pilot_test.test.qualification registry names every case origin and records aggregate coverage' failed:\n       expected 150, found 151\nfailed command: cd . && ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/2e5d2422b975457ce79571ade7f50704/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0x5f74c2a1 --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 1/2 tests passed (1 failed)\ntest-xsh-contract transitive failure\n+- run test 1 pass, 1 fail (2 total)\n\n",
+    "prior/zig-after.log": "test-unit\n+- test\n   +- run test stderr\nxsh-contract: case rootfs/fs-xattr-follow-symlink pass\nxsh-contract: case rootfs/fs-xattr-invalid-inputs pass\nxsh-contract: case rootfs/fs-xattr-round-trip pass\nxsh-contract: case rootfs/metadata-preserve-attributes pass\nxsh-contract: case rootfs/metadata-sparse-copy skipped-target\nxsh-contract: case rootfs/mkdir-parents-and-symlink-escape pass\nxsh-contract: case rootfs/rename-refuses-clobber pass\nxsh-contract: case rootfs/symlink-stays-beneath-root pass\nxsh-contract: case rootfs/transfer-collision-policy pass\nxsh-contract: case rootfs/transfer-copy-file-counters pass\nxsh-contract: case rootfs/transfer-copy-tree-nested-and-symlinks pass\nxsh-contract: case rootfs/transfer-destination-inside-source pass\nxsh-contract: case rootfs/transfer-publication-leaves-no-staging pass\nxsh-contract: case rootfs/transfer-replace-same-size-same-mtime pass\nxsh-contract: case rootfs/transfer-unsupported-fifo pass\nxsh-contract: case rootfs/write-atomic-regular-or-absent pass\nxsh-contract: case rootfs/write-atomic-replaces-symlink pass\nxsh-contract: case rootfs/metadata-sparse-copy-linux source gap 4096..4190208\nxsh-contract: case rootfs/metadata-sparse-copy-linux passed\nfailed command: cd libs/rootfs/../.. && ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/3a06d46f08f3e60f5c73a969b100d417/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0xacb02cf6 --listen=-\n\ntest-unit\n+- test\n   +- run test stderr\nrootfs copy default: 6299648 kernel bytes of 6299648 streamed, 27254784 hole bytes\nrootfs copy buffered: 0 kernel bytes of 6299648 streamed, 27254784 hole bytes\nfailed command: ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/4b31eda225a54fe381a6fa308952852b/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0xacb02cf6 --listen=-\n\n",
+    "zig-after.log": "test-unit\n+- test\n   +- run test stderr\nrootfs copy default: 6299648 kernel bytes of 6299648 streamed, 27254784 hole bytes\nrootfs copy buffered: 0 kernel bytes of 6299648 streamed, 27254784 hole bytes\nfailed command: ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/5ce7d812acb0be22fad67ffc55779a2f/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0x4ab9ffe5 --listen=-\n\ntest-unit\n+- test\n   +- run test stderr\nxsh-contract: case rootfs/fs-xattr-follow-symlink pass\nxsh-contract: case rootfs/fs-xattr-invalid-inputs pass\nxsh-contract: case rootfs/fs-xattr-round-trip pass\nxsh-contract: case rootfs/metadata-preserve-attributes pass\nxsh-contract: case rootfs/metadata-sparse-copy skipped-target\nxsh-contract: case rootfs/mkdir-parents-and-symlink-escape pass\nxsh-contract: case rootfs/rename-refuses-clobber pass\nxsh-contract: case rootfs/symlink-stays-beneath-root pass\nxsh-contract: case rootfs/transfer-collision-policy pass\nxsh-contract: case rootfs/transfer-copy-file-counters pass\nxsh-contract: case rootfs/transfer-copy-tree-nested-and-symlinks pass\nxsh-contract: case rootfs/transfer-destination-inside-source pass\nxsh-contract: case rootfs/transfer-publication-leaves-no-staging pass\nxsh-contract: case rootfs/transfer-replace-same-size-same-mtime pass\nxsh-contract: case rootfs/transfer-unsupported-fifo pass\nxsh-contract: case rootfs/write-atomic-regular-or-absent pass\nxsh-contract: case rootfs/write-atomic-replaces-symlink pass\nxsh-contract: case rootfs/metadata-sparse-copy-linux source gap 4096..4190208\nxsh-contract: case rootfs/metadata-sparse-copy-linux passed\nfailed command: cd libs/rootfs/../.. && ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/bff6a1554cc809ffad0447e8577c25b4/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0x4ab9ffe5 --listen=-\n\n",
+    "mac-before.sha256": "d2576a682b2b1f1540e67dd292f1608ca7007e007e53be49d67a45822d1bc00e  ./case.zon\n62ae393292b89dd24b0fd8faa16f9702a6583f063456a776730af2b529741b43  ./expected.zon\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./inputs/.gitkeep\n37c3ed34d390930c12241eae4113208da286912c7a737fb1c7dc9b7bd96dca67  ./probe.xsh\n",
+    "source-blobs": "7052fa2454f232310f0d6808fc91e893c3253511  scripts/xsh-oracle.sh\n8ff7003b0084b38fd35ded506412983c9f58b283  tests/xsh-contract/rootfs/metadata-sparse-copy-linux/probe.xsh\n4296ca52c827c28f5c70fecea62dc3927071e0a5  tests/xsh-contract/rootfs/metadata-sparse-copy-linux/case.zon\n6c367540dbda4640953d7904b2d586dfe218231e  libs/rootfs/tests/xsh_contract.zig\n097af1697a9798d56ac6103680b68facf0fa2f3c  tests/xsh-contract/registry.tsv\n",
+    "sparse-preflight.json": "{\"size\": 4194304, \"device\": 64512, \"hole\": 4096, \"data\": 4190208, \"capable\": true}\n",
+    "host": "Linux ip-10-0-143-67 7.0.0-1021-aws #22-Ubuntu SMP PREEMPT Wed Dec  2 13:39:49 UTC 2026 x86_64 GNU/Linux\n",
+    "filesystem": "ext2/ext3 7fe8346f96117d13\next2/ext3 7fe8346f96117d13\n",
+    "image": "sha256:fed05abfa97c947798fd88621278a2ecd9c7334a840ac638a2c7719b461bb0c6 linux amd64 [oci.17166969.xyz/xsh/test@sha256:fed05abfa97c947798fd88621278a2ecd9c7334a840ac638a2c7719b461bb0c6]\n",
+    "prior/foundation-product.sha256": "e2af25cc75532eae175278a00f3cb28ca0d48ee7361b3e5b13a912b3ec4e24ec  .work/tmp/xsh-oracle/baseline/target/x86_64-unknown-linux-musl/debug/xsh\n",
+    "prior/foundation-inputs.sha256": "84d5d8cb7184611f689cccfa95937a7d7b75f2a6873b973f6d0d7e4083dd5754  Cargo.lock\n477b4f8039733e24029755d829cb04810065efdeb30da099dfd541cae15a343a  Dockerfile.test\nd5de00d33305b610cb4317ad45c1a5ecc26c1e82589c481b2f91f6cbc6e654b5  rust-toolchain.toml\n59a5a433c8dfd0473af51a4dea0fc259bca3e3e00d0a4fda168385b6ad74b7b9  dev/images.lock\n",
+    "prior/rustc": "rustc 1.102.0-nightly (5b7b37aef 2026-11-08)\nbinary: rustc\ncommit-hash: 5b7b37aefcb5b2fba3c2392bc9065b9e4602d494\ncommit-date: 2026-11-08\nhost: x86_64-unknown-linux-musl\nrelease: 1.102.0-nightly\nLLVM version: 23.1.5\n",
+    "prior/foundation-rustflags": "-C target-feature=+crt-static -C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol\n",
+    "prior/rust-sysroot": "/root/.rustup/toolchains/nightly-2026-11-09-x86_64-unknown-linux-musl\n"
+  }
+}

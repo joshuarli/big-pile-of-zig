@@ -151,14 +151,13 @@ esac
 fixture_log="$output/xsh-fixtures.log"
 printf '== verify: xsh fixture validation ==\n'
 fixture_status=0
-set --
-while IFS='	' read -r case_path _origin _module _target _capability _mode _profile; do
-    set -- "$@" "tests/xsh-contract/$case_path"
-done < "$qualification_registry"
-./scripts/xsh-oracle.sh check "$@" > "$fixture_log" 2>&1 || fixture_status=$?
+# Full committed inventory, not individually requested platform observations.
+# The missing-runner seed below is only a case-status control, not an oracle case.
+./scripts/xsh-oracle.sh check > "$fixture_log" 2>&1 || fixture_status=$?
 fixture_ok=$(awk '/^ok / { count++ } END { print count + 0 }' "$fixture_log")
-if [ "$fixture_status" -ne 0 ] || [ "$fixture_ok" -lt 154 ]; then
-    printf 'verify: xsh fixtures failed or validated %s of 154 cases, see %s\n' "$fixture_ok" "$fixture_log" >&2
+fixture_unmeasured=$(awk '/^needs_environment / { count++ } END { print count + 0 }' "$fixture_log")
+if [ "$fixture_status" -ne 0 ] || [ "$fixture_ok" -lt 154 ] || [ "$fixture_unmeasured" -ne 0 ]; then
+    printf 'verify: xsh fixtures failed, validated %s (minimum 154); %s needs environment, see %s\n' "$fixture_ok" "$fixture_unmeasured" "$fixture_log" >&2
     result=1
     fixture_outcome=failed
 else

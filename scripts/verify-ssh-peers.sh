@@ -119,6 +119,11 @@ build_image() {
     fi
 }
 
+xsh="${XSH:-xsh}"
+if ! command -v "$xsh" >/dev/null 2>&1; then
+    note "UNAVAILABLE XSH is not on PATH; set XSH to the Fleet runtime"
+    finish 1
+fi
 if ! command -v docker >/dev/null 2>&1; then
     note "UNAVAILABLE docker is not on PATH"
     finish 1
@@ -165,8 +170,7 @@ Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.
 CONFIG
 
 note "generating pinned Dropbear host key"
-if ! timeout 120 docker run --rm --entrypoint dropbearkey -v "$keys:/keys" \
-    "$dropbear_image" -t ed25519 -f /keys/dropbear_host_ed25519 \
+if ! "$xsh" "$peers_dir/keygen-dropbear.xsh" -- "$dropbear_image" "$keys" dropbear_host_ed25519 \
     > "$logs/dropbear-keygen.log" 2>&1; then
     cat "$logs/dropbear-keygen.log" >&2
     note "FAIL generating Dropbear host key"

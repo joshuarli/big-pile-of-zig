@@ -63,7 +63,7 @@ native-crypto sign-off.
   case whose capability is absent is `unavailable` and fails the readiness
   profile; a supplementary case is `skipped-capability`.
 - `profile` is `required` for behavior coverage and `supplementary` for
-  fixture-only recordings. There are 156 cases: 145 required behavior cases
+  fixture-only recordings. There are 157 cases: 146 required behavior cases
   and 11 supplementary fixture cases.
 
 `./zig build test-xsh-contract` asserts the registry covers every case, that
@@ -75,7 +75,7 @@ rather than implementation behavior.
 ## Readiness profiles and negative controls
 
 `VERIFY_EXECUTION=native ./zig build verify` builds each required module lane,
-runs fixture validation over all 156 cases, evaluates every registry row and
+runs the committed fixture registry with target skips recorded separately, evaluates every registry row and
 writes `results.json`, `qualification.json`, `lanes.jsonl` and per-lane logs in
 `zig-out/verify/run.*/`. The record is tied to the exact committed `HEAD`, the
 host, the compiler's native target and version, and the caller's execution
@@ -220,7 +220,8 @@ means fixture validation only.
 | `rootfs/fs-xattr-invalid-inputs` | `tests/xsh/stdlib/fs_xattr.xsh::test_xattrs_invalid_modes_names_and_missing_paths_fail` | `./zig build test-unit -Dmodule=rootfs` | `any` | `none` | behavior/required |
 | `rootfs/fs-xattr-round-trip` | `tests/xsh/stdlib/fs_xattr.xsh::test_xattrs_round_trip_binary_and_empty_values_with_strict_modes` | `./zig build test-unit -Dmodule=rootfs` | `any` | `none` | behavior/required |
 | `rootfs/metadata-preserve-attributes` | `tests/fs_transfer/metadata.rs::metadata_preserves_xattrs_acl_mode_and_timestamps` | `./zig build test-unit -Dmodule=rootfs` | `any` | `none` | behavior/required |
-| `rootfs/metadata-sparse-copy` | `tests/xsh/stdlib/fs_prims.xsh::test_copy_file_preserves_holes_unless_told_not_to` | `./zig build test-unit -Dmodule=rootfs` | `any` | `none` | behavior/required |
+| `rootfs/metadata-sparse-copy` | `tests/xsh/stdlib/fs_prims.xsh::test_copy_file_preserves_holes_unless_told_not_to` | `./zig build test-unit -Dmodule=rootfs` | `macos` | `none` | behavior/required |
+| `rootfs/metadata-sparse-copy-linux` | `tests/xsh/stdlib/fs_prims.xsh::test_copy_file_preserves_holes_unless_told_not_to` | `./zig build test-unit -Dmodule=rootfs` | `linux-x86_64` (musl) | Large source data gap by native `SEEK_DATA` / `SEEK_HOLE` | behavior/required; native x86-64 musl record and replay passed ([receipt](evidence/bpoz-317/native-linux-sparse-copy.md)) |
 | `rootfs/mkdir-parents-and-symlink-escape` | `tests/xsh/stdlib/fs_root_methods.xsh::test_fs_root_mkdir_with_parents_accepts_an_existing_directory_only` | `./zig build test-unit -Dmodule=rootfs` | `any` | `none` | behavior/required |
 | `rootfs/rename-refuses-clobber` | `tests/xsh/stdlib/fs_root_methods.xsh::test_fs_root_rename_refuses_to_clobber_unless_asked` | `./zig build test-unit -Dmodule=rootfs` | `any` | `none` | behavior/required |
 | `rootfs/symlink-stays-beneath-root` | `tests/xsh/stdlib/fs_root_methods.xsh::test_fs_root_methods_keep_mutation_defaults_and_symlink_confinement` | `./zig build test-unit -Dmodule=rootfs` | `any` | `none` | behavior/required |

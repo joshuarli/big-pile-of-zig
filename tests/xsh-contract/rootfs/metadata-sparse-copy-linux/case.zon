@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_prims.xsh::test_copy_file_preserves_holes_unless_told_not_to",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

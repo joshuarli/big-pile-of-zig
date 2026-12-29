@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "state": "qualified-experimental-archive-not-published",
+  "candidate": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+  "source_tree": "56921361d23e935d4cfc64c0764e745175f2ffc9",
+  "xsh_reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "platform": "linux-x86-64-musl",
+  "compiler": "0.17.1",
+  "profile": "ReleaseSafe",
+  "cpu": "x86-64-v3+aes+pclmul+adx",
+  "native_test_overrides": false,
+  "archive": {
+    "name": "zxsh-experimental-f95f0d4047e7d72aabe1813d836346b7701e498c-x86_64-linux-musl.tar.gz",
+    "bytes": 58023545,
+    "sha256": "635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92",
+    "manifest_sha256": "a201404387820c6aa2aecf4290aaa058b376180d6248285ca138151dd222da39",
+    "products": {
+      "xsh-test-helper": {
+        "bytes": 4720488,
+        "elf": "native x86-64 static musl",
+        "sha256": "3fa70bffe14604e3e2fd6c9b0cff0207cff934cfc4f79f46fd9c2bb5e853bed4"
+      },
+      "zxsh": {
+        "bytes": 79105760,
+        "elf": "native x86-64 static musl",
+        "sha256": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+        "version": "xsh 0.0.1 (f95f0d4047e7d72aabe1813d836346b7701e498c)"
+      },
+      "zxsht": {
+        "bytes": 94397608,
+        "elf": "native x86-64 static musl",
+        "sha256": "a7a3afb4ac3fbb4812f8762843c9ebecf68103783c732293fc741aa47aa7b856"
+      }
+    },
+    "run": 52535431224,
+    "job": 162539384974,
+    "artifact": 18150893484,
+    "zip_bytes": 57833898,
+    "zip_sha256": "443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901",
+    "verified_zip_members": 5
+  },
+  "consumer": {
+    "run": 52535431224,
+    "job": 162544700087,
+    "artifact": 18151528141,
+    "zip_bytes": 124867,
+    "zip_sha256": "3e40c5be0bbf7a3fa1e54ce48fe2b4cc1ca1105fc41e55c1d8292649f4e992af",
+    "verified_zip_members": 35,
+    "original_wrapper_conclusion": "failure",
+    "buildlib": {
+      "revision": "27b1edeac487e88a971552f7f458ea6c3d38c63a",
+      "status": 0,
+      "cases": 579,
+      "commands": 10,
+      "comparison_reports_all_previous_gaps_gone": true,
+      "log_sha256": "4aaee6aba79285118ae333f313756bc6d326643e74e334f5278448731bf05932"
+    },
+    "endings": {
+      "status": 0,
+      "scripts": 7177,
+      "with_signal": 1595,
+      "differences": 0,
+      "hangs": 0,
+      "refused": 32,
+      "known": 30,
+      "log_sha256": "8671a22f9bf9a9246fbba14a8079b793e463d95ca5edb3764e41e4260024d1ea"
+    },
+    "repomod": {
+      "revision": "3bc0b34cddd332c4b0ceaaaa334e0fff2b743068",
+      "runner_status": 0,
+      "wrapper_status": 1,
+      "wrapper_failure": "jaq: not found in the unchanged postprocessor",
+      "raw_events_bytes": 679002,
+      "raw_events_sha256": "148b39ceb5f13e30eb4d18f655235d8ed47a756a3bcd449682ce97f081c08616",
+      "cases_passed": 1396,
+      "cases_failed": 0,
+      "cases_skipped": 0
+    }
+  },
+  "replay": {
+    "run": 52538885225,
+    "job": 162551204922,
+    "artifact": 18151287877,
+    "zip_bytes": 92253,
+    "zip_sha256": "67ed462519d816393008db3023be4253a496dbee9c4c89068d12aa3b206991ab",
+    "verified_zip_members": 16,
+    "receipt_sha256": "cb250b5b69eb599a1501572ba56e9b892f223685b16e5616f3dc646c0caf9e4c",
+    "jaq_archive_sha256": "47ab25725dd0dc99643bd3151b88fed7105a1ff45da247619f6debde17bd6765",
+    "jaq_binary_sha256": "4fe965aa54006125f4befb8baa7632d28e63362a80bbee432236f2ab5085e0be",
+    "postprocessor": "scripts/zxsh-repomod.sh",
+    "postprocessor_blob": "b4c904af1bf9ab9fe8a099be12fb74b9506fd157",
+    "filter_blob": "3c512f525873426620399e580141555d32221725",
+    "status": 0,
+    "wrong_runner_status_refused": true,
+    "truncated_events_refused": true,
+    "consumer_rerun": false,
+    "product_rebuilt": false
+  },
+  "scope": {
+    "native_verification": "Separate run 52439758027 verified 17,774 protected outcomes on a verification build. The published archive is not that build and this proof does not establish new full native parity.",
+    "known_native_gaps": 1164,
+    "production_default": "Rust XSH unchanged",
+    "buildlib_trial": "Not moved; frozen qualification pin is not latest Buildlib",
+    "release_published": false
+  }
+}

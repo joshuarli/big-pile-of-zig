@@ -207,7 +207,7 @@ jobs:
       - name: Check recorded revision and compiler
         env:
           EXPECTED_REVISION: ${{ github.sha }}
-        run: python3 tests/gates/linux/check_record.py qualification-out/linux-qualification
+        run: scripts/qualification-xsh.sh tests/gates/linux/check_record.xsh qualification-out/linux-qualification
 
       - name: Upload structured evidence
         if: always()
@@ -295,14 +295,14 @@ jobs:
         env:
           EXPECTED_REVISION: ${{ github.sha }}
           QUALIFICATION_ARCH: amd64
-        run: python3 tests/gates/linux/check_sharded_record.py qualification-shards-amd64
+        run: scripts/qualification-xsh.sh tests/gates/linux/check_sharded_record.xsh qualification-shards-amd64
 
       - name: Validate arm64 sharded coverage
         if: ${{ needs.changes.outputs.code == 'true' }}
         env:
           EXPECTED_REVISION: ${{ github.sha }}
           QUALIFICATION_ARCH: arm64
-        run: python3 tests/gates/linux/check_sharded_record.py qualification-shards-arm64
+        run: scripts/qualification-xsh.sh tests/gates/linux/check_sharded_record.xsh qualification-shards-arm64
 
       - name: Upload combined evidence
         if: ${{ needs.changes.outputs.code == 'true' }}

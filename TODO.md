@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 339
+Next: 341
 
 `baskingspot/bs` stays out of scope.
 
@@ -9,6 +9,16 @@ Next: 339
 - **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
 - **Problem:** In the Linux frontier at f08f543d, 27 files still carry an `ERR` label: a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file. `ERR parse.module-load` (7 files: the lscpu, lspci, lsusb, rfkill, sensors, copied-product-smoke and public-result-errors tests) follows a refusal in a loaded module. The others include `check.type-mismatch` (5), `check.unresolved-name` and `check.local-inference` (4 each), `check.arity` (3) and `parse.expected-token` (2). `tests/xsh/stdlib/net_sockets.xsh` (31 tests) and `tests/xsh/verifier-corpus-witnesses.xsh` (26 tests) are the largest files refused as a whole. In the other direction, zxsht at a181c6c5 accepts a `loop` without `break` that Rust rejects with `check.loop-no-break`.
 - **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Prove paired cases against Rust first. Close when no file in `apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740…/frontier.tsv` carries these labels and the tests they hid match Rust or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-339 · P1 · Implement zxsht module-graph for Buildlib's nested package trial
+
+- **Area:** ZXSH experimental Buildlib trial · post-b293 consumer contract
+- **Where:** apps/zxsh/src/main_xsht.zig, apps/zxsh/src/loader.zig, docs/buildlib-current-f95-trial.md, Buildlib docs/module-graph.md, scripts/package_xsh.xsh
+- **Problem:** Exact current Buildlib 03db65ff against its pinned Rust XSH 1e120b4f and the f95 experimental package matched 577/588 native cases and 10/10 commands: 16 old difference IDs GONE but 11 NEW (seven nested package and four nested consumer bootstrap cases). Artifact 18151398676 in run 52539828907 proves direct Rust module-graph returns schema 1 and a seven-module tool_install.xsh closure, while zxsht exits 2 with unknown command. All seven direct failing package tests report that missing command; the four failed bootstrap cases share the nested packaging prerequisite. This blocks the current experimental trial, not the canonical b293 ratchet.
+- **Recommendation:** Implement the native zxsht module-graph command through the existing loader with an explicit hermetic root (no ambient module path or project config), importer-near and root lookup, self-shadow exception, standard and embedded imports, deterministic sorted closure and edges, actual running runtime_revision, and accurate exit-2 diagnostics for invalid arguments, missing and unreadable imports, cycles, shadowed libraries, entry conflicts and outside-root paths. Preserve existing loader defaults; do not add a second resolver to Buildlib or waive consumer assertions.
+- **Acceptance:** Use the separate post-pin oracle 1e120b4f tests/xsh/module-graph.xsh (9 cases, blob 5f5d45c39507ed0e223c0321f1ef7fd92d6f378e); prove the current actual tool_install.xsh graph including seven modules, matching schema and candidate revision identity, all 11 NEW nested package/bootstrap tests, and the unchanged Buildlib comparison at 588/588 native cases and 10/10 commands with no NEW, reconciling the observed GONE list only from actual results. Recheck and bind any newer consumer source; retain b293 canonical protection and production Rust. Experimental trial lock moves only after exact artifact publication and current consumer qualification.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -76,15 +86,6 @@ Next: 339
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-317 · P2 · Qualify sparse-copy observation by filesystem
-
-- **Area:** zxsh parity
-- **Where:** tests/xsh-contract/rootfs/metadata-sparse-copy
-- **Problem:** The committed foundation observation was recorded on a filesystem that reports no holes. Linux filesystems report them, so the exact-pin Rust replay still lists this case as different. The library replay now prints `skipped-target` off the recording host, and the sparse-copy tests in `tests/xsh/stdlib/fs_prims.xsh` pass on Linux. What is missing is a recorded observation for hole-reporting filesystems.
-- **Recommendation:** Record that observation next to the foundation one, without counting an environment that was not exercised as a pass.
-- **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
-- **Effort:** S
-
 ### BPOZ-320 · P2 · Qualify Linux cgroup CPU limit enforcement on a delegated cgroup
 
 - **Area:** zxsh parity
@@ -131,24 +132,15 @@ Next: 339
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-337 · P2 · Repair the pinned Dropbear peer fixture's authentication failure
+### BPOZ-340 · P2 · Resolve pinned Dropbear immediate-cancellation fork/exec race
 
-- **Area:** Native SSH peer qualification
-- **Where:** scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; peer entrypoint
-- **Problem:** Actual focused native musl package/parser/local OpenSSH and isolated M4 gates passed. Supplemental peer test failed three Dropbear handshake/exec/cancel scenarios with AccessDenied, both pristine main a07d7a84 and the curated lint candidate; identical all nine result rows (6 pass, 3 fail, 0 skip) on the exact same image ID c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588 in run 52239342096. Root credential field was locked in both disposable images, but daemon logs did not establish causation; no rekey result.
-- **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
+- **Area:** Native SSH peer qualification · post-BPOZ-337
+- **Where:** libs/ssh/test; scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; Dropbear src/dbutil.c, src/svr-main.c and src/svr-chansession.c
+- **Problem:** BPOZ-337 repaired the native pinned key-only authentication fixture and all four rekey cases; the integrated run 52537021661 retains the original nine peer rows (8 passed, 1 immediate-cancellation skip, 0 failed). Pinned Dropbear 2026.91-r0 can ignore the single TERM immediately after exec acknowledgement, while the distinct post-RxData readiness witness passes. The inherited server TERM-handler fork/exec race is a strong source-level hypothesis, not traced delivery proof; see docs/evidence/dropbear-immediate-cancel-followup.md and docs/evidence/bpoz-337-dropbear-second-proof.md.
+- **Recommendation:** Establish an actual deterministic disposable native peer witness of pre-exec TERM delivery, then qualify a reviewed donor correction without changing host accounts, enabling password authentication, or silently replacing the pinned package. Keep the original immediate-on-exec-ack case and independent post-RxData witness distinct; do not submit upstream changes without authorization.
+- **Acceptance:** The original immediate-on-exec-ack case passes on the approved native pinned/corrected peer without readiness wait, extra TERM, longer deadlines, altered bounded-close semantics or skip-as-pass; the separate post-RxData witness passes and all nine preserved peer cases and four original rekey cases pass with key-only admission and wrong-key refusal. Retain exact source, package, image, execution and raw signal-delivery identities, timeout/status evidence and the prior skip; do not claim process-group cleanup without separate proof.
 - **Fix with:** reference-parity
 - **Effort:** M
-
-### BPOZ-338 · P2 · Review the qualified ZXSH reference promotion
-
-- **Area:** XSH campaign · reference promotion
-- **Where:** docs/zxsh-reference-refresh.md, docs/roadmap.md, https://github.com/joshuarli/big-pile-of-zig/pull/198
-- **Problem:** The owner conditionally authorized the reference refresh under its documented gates. The step 5 promotion PR requires the qualifying results, the retired IDs and open gaps; the candidate remains unqualified. Until the promotion is approved, the existing reference, inventory and ratchet remain canonical.
-- **Recommendation:** Prepare the exact promotion evidence and submit it for `decision:BPOZ-338/reference`; preparatory work remains governed by the existing qualification gates.
-- **Blocked by:** owner: decision:BPOZ-338/reference
-- **Fix with:** none
-- **Effort:** S
 
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
