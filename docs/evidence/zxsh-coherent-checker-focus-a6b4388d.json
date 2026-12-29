@@ -1,0 +1,318 @@
+{
+  "schema": 1,
+  "scope": "focused graph product; no promotion",
+  "source": "a6b4388daae7dfbbd68d01954a335761041780db",
+  "tree": "3a21224e7c8a27647ef7d3e92b3ac0a94bc7dd51",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "baseline": {
+    "source": "a3d60b53ec097565583989b49cdc82098d3876d6",
+    "tree": "b1c0f857657b544e1191b337cc82f2a46adc8c78",
+    "hashes": {
+      "zxsh": "39c2c4a16ee355b22fe6fede44b9f4cab95e9f0bf2a1eab7aeb80d18fec641c3",
+      "zxsht": "3de74e0c8c930ff5dcf5d3eb025a61be116e8c05e645ab72b55944092c896e31",
+      "xsh-test-helper": "c3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83"
+    }
+  },
+  "candidate_hashes": {
+    "zxsh": "f0e5dbb18950ee9a6aa1a0c263f46592adf3100c8db418451cc506487d61cf59",
+    "zxsht": "b6fbbdb0ef91071a08a6a097faf3ec363a785f24fa937f8cfb09ef641f615930",
+    "xsh-test-helper": "c3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83"
+  },
+  "reference_hashes": {
+    "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1"
+  },
+  "accepted_focus": true,
+  "wrong_uint_restoration_receipt_blob": "35f6b562da8b87f40584a4a54ee5ef5979298ea2",
+  "counts": {
+    "held-restored": 1,
+    "held-unchanged": 9,
+    "match": 94
+  },
+  "run": 52578739975,
+  "job": 162689758881,
+  "driver": "56a801447fffb8fa107cb363c15b589c539e10f0",
+  "focus_artifact": 18167904927,
+  "focus_zip_bytes": 44734,
+  "focus_zip_sha256": "13d6fe445ff8e0f75bc22fca44aed8db466c28df8e68c9bc72f122b909238ab7",
+  "focus_zip_members": {
+    "applet-focus-status.tsv": {
+      "bytes": 29,
+      "sha256": "af747ffaaeed36857d7443e8e6995b40fc435f77e8bbe8b8338ecbf421e98e25"
+    },
+    "applet-original-native.log": {
+      "bytes": 1187,
+      "sha256": "5b7acd8694548de875dae4e6bb7eb44926fd8671ac87073dd2d86a73eda1d7da"
+    },
+    "applet-original-native.json": {
+      "bytes": 6735,
+      "sha256": "fa066b64059f5c8190b56e7578f917c6248736608a3cd453f9cd92daf306eec3"
+    },
+    "baseline-product.json": {
+      "bytes": 412,
+      "sha256": "8fdd1d65e0bd72b523a497dd1c98481ee731906e14cce1eb3d345a32a37036e5"
+    },
+    "baseline-products.sha256": {
+      "bytes": 225,
+      "sha256": "c043be43a29ede5aea90af8a16f23cef34ccab45592c0ef9d567e15730123409"
+    },
+    "checked-applet-controls.json": {
+      "bytes": 14813,
+      "sha256": "cb2904f69033b164447435d5b863d4f0a581570ad293cb888ceb57776a738780"
+    },
+    "checked-applet-controls.log": {
+      "bytes": 14813,
+      "sha256": "cb2904f69033b164447435d5b863d4f0a581570ad293cb888ceb57776a738780"
+    },
+    "checker-focus-status.tsv": {
+      "bytes": 16,
+      "sha256": "54d410d6c1dcdb8920ed0e12f81cc51bdcc06bc294b43bd004ad65f13b82d213"
+    },
+    "checker-focus.json": {
+      "bytes": 405040,
+      "sha256": "0969bd9cbff2c3a6c26fde31e767039be4046b7706ef2eda8a42c83e514f2d6a"
+    },
+    "checker-focused.log": {
+      "bytes": 3766,
+      "sha256": "6e61ad919c6e4040e46a1b1c08d483a3ab3404c2199bbab51280e09140b1c492"
+    },
+    "direct-checks.json": {
+      "bytes": 382452,
+      "sha256": "69d46bfea97611a3959c14eaccf1a9e292297100daef0dab066aecc85c847411"
+    },
+    "native-checks.json": {
+      "bytes": 13774,
+      "sha256": "339246e6aea5aedc05e0f18faffe4f1020e799062c80cae72a0fc3b7fd8d94cc"
+    }
+  },
+  "direct_family_counts": {
+    "loop": {
+      "match": 33,
+      "held-unchanged": 3
+    },
+    "result": {
+      "match": 27,
+      "held-unchanged": 6,
+      "held-restored": 1
+    },
+    "flow": {
+      "match": 34
+    }
+  },
+  "direct_existing_false_acceptance": [
+    "loop/known-empty-binding",
+    "loop/zero-range-return"
+  ],
+  "direct_new_false_acceptance": 0,
+  "direct_held": [
+    {
+      "family": "loop",
+      "id": "known-empty-binding",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "family": "loop",
+      "id": "outside-loop-nonempty-for-return",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 0,
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "family": "loop",
+      "id": "zero-range-return",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "family": "result",
+      "id": "wrong-any-int",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "family": "result",
+      "id": "wrong-any",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "family": "result",
+      "id": "wrong-block",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "family": "result",
+      "id": "wrong-list-any",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "family": "result",
+      "id": "wrong-record-field",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "family": "result",
+      "id": "wrong-uint",
+      "verdict": "held-restored",
+      "status": {
+        "rust": 0,
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "family": "result",
+      "id": "wrong-unit",
+      "verdict": "held-unchanged",
+      "status": {
+        "rust": 2,
+        "before": 2,
+        "after": 2
+      }
+    }
+  ],
+  "native_exact": [
+    {
+      "id": "tests/xsh/checker-control-flow.xsh::test_loop_no_break_uses_only_reachable_breaks",
+      "source_blob": "c7ec665ec98c27f5af2ff0e4ed325b1c119875a7",
+      "reference": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "timed_out": 0,
+        "cancelled": 0,
+        "not_executed": 0
+      },
+      "candidate": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "timed_out": 0,
+        "cancelled": 0,
+        "not_executed": 0
+      }
+    },
+    {
+      "id": "tests/xsh/result-contexts.xsh::test_optional_result_constructor_preserves_other_payload_contracts",
+      "source_blob": "91f72decf04eabaa64f14a6aaca6f103f0fcb8ba",
+      "reference": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "timed_out": 0,
+        "cancelled": 0,
+        "not_executed": 0
+      },
+      "candidate": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "timed_out": 0,
+        "cancelled": 0,
+        "not_executed": 0
+      }
+    }
+  ],
+  "applet_native_counts": {
+    "files": 1,
+    "tests": 28,
+    "passed": 28,
+    "skipped": 0,
+    "unsupported": 0,
+    "differ": 0,
+    "rejected": 0,
+    "missing": 0,
+    "extra": 0,
+    "spurious": 0,
+    "needs_environment": 0,
+    "upstream_race": 0,
+    "not_ratcheted": 0,
+    "slow_in_reference": 0,
+    "ratchet": "held"
+  },
+  "applet_control_counts": {
+    "rust": 12,
+    "zig": 14
+  },
+  "baseline_product": {
+    "revision": "a3d60b53ec097565583989b49cdc82098d3876d6",
+    "tree": "b1c0f857657b544e1191b337cc82f2a46adc8c78",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": true,
+    "runner": "GitHub Actions 1000074876",
+    "run": "52567540251",
+    "attempt": "1",
+    "mode": "first"
+  },
+  "baseline_products_sha256": "39c2c4a16ee355b22fe6fede44b9f4cab95e9f0bf2a1eab7aeb80d18fec641c3  zxsh\n3de74e0c8c930ff5dcf5d3eb025a61be116e8c05e645ab72b55944092c896e31  zxsht\nc3bf603ef0cb2ccab25cf070ed1c362ad23646129a280ac19fb9dad0bf052b83  xsh-test-helper\n",
+  "product_artifact": 18170566581,
+  "product_zip_bytes": 54442312,
+  "product_zip_sha256": "915d18e926a8c644e1e6272d917ff4f236a58402ee55462145c99661e1b6e9c0",
+  "product_metadata": {
+    "revision": "a6b4388daae7dfbbd68d01954a335761041780db",
+    "tree": "3a21224e7c8a27647ef7d3e92b3ac0a94bc7dd51",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": true,
+    "runner": "GitHub Actions 1000075179",
+    "run": "52578739975",
+    "attempt": "1",
+    "mode": "first"
+  },
+  "product_member_bytes": {
+    "zxsh": 80015728,
+    "zxsht": 96355568,
+    "xsh-test-helper": 4720152
+  },
+  "product_metadata_sha256": "07116a5bce1b18573d968374c89d451217beab5bb21befba33a8c659e3b28956",
+  "product_hash_file_sha256": "d70ad5f127fcd56010a6278c6363a23488968f5b4668147a51a3e14be5cededa",
+  "reference_receipt_sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c",
+  "reference_archive_id": 17962940897,
+  "reference_archive_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+  "fixture_image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+  "baseline_artifact": 18166616299,
+  "baseline_archive_sha256": "8c3b83065b6045f2206c6d29f90b6d7ed1de8484b5e412c09c3003c7cf563b45",
+  "raw_archive": "docs/evidence/zxsh-coherent-checker-focus-a6b4388d.zip",
+  "independently_verified": "Both artifact ZIP sizes, SHA256 and CRC; all three actual product binary bytes SHA256, ELF64 little-endian without PT_INTERP; exact 104 frozen source SHA256, live Rust vs frozen normalized bytes, actual prior/candidate status/stdout/diagnostic bytes; exact wrong-UInt restoration previous failure ledger; both native event streams and no skips/cancellations, 28 scoped protected lint and 26 applet controls independently recomputed. No broader native matrix, promotion or unrelated claim. Existing false accepts remain explicitly held."
+}
