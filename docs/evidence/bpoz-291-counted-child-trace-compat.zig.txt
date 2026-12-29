@@ -1,0 +1,31 @@
+const std = @import("std");
+const Source = @import("source.zig").Source;
+const Before = @import("baseline_trace.zig").Trace;
+const After = @import("xsht_trace.zig").Trace;
+
+fn raw(comptime T: type, arena: std.mem.Allocator, source: Source) ![]const u8 {
+    var trace: T = .{
+        .io = std.testing.io,
+        .cwd = "/fixture",
+        .output = .init(arena),
+        .limit = 100,
+        .format = .jsonl,
+        .raw = true,
+    };
+    const parent: T.Start = .{
+        .id = 41,
+        .depth = 2,
+        .timestamp = .now(std.testing.io, .awake),
+        .time_us = 100,
+    };
+    try trace.workerJob(source, .{ .start = 0, .end = 6 }, parent, 7, 200, 300);
+    return trace.output.toOwnedSlice();
+}
+
+test "unopted actual trace output stays byte identical" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const source = try Source.init(arena, "fixture.xsh", "assert true\n");
+    try std.testing.expectEqualStrings(try raw(Before, arena, source), try raw(After, arena, source));
+}

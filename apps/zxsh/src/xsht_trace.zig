@@ -1,5 +1,7 @@
 const std = @import("std");
 const source_mod = @import("source.zig");
+const coverage_wire = @import("coverage_child_wire.zig");
+const coverage_events = @import("coverage_child_events.zig");
 
 pub const Format = enum { text, jsonl, flamegraph };
 
@@ -16,6 +18,9 @@ pub const Trace = struct {
     script_us: ?i96 = null,
     script: Start = undefined,
     samples: std.ArrayList(Sample) = .empty,
+    /// Optional only after a complete source/decision/lifecycle plan is
+    /// admitted; the existing child coverage route has not installed it.
+    coverage: ?*coverage_events.Events = null,
 
     pub const Error = std.Io.Writer.Error || std.mem.Allocator.Error;
 
@@ -127,6 +132,24 @@ pub const Trace = struct {
         };
     }
 
+    fn captureCoverage(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, definition: ?source_mod.Span) void {
+        const recorder = self.coverage orelse return;
+        const event_kind = std.meta.stringToEnum(coverage_wire.Kind, kind) orelse {
+            recorder.incomplete = true;
+            return;
+        };
+        recorder.runtime(event_kind, name, api, source, span, definition);
+    }
+
+    /// Only actual verified dispatch/decision sites may supply these
+    /// observations. Share the same lock and source as runtime events.
+    pub fn coverageObservation(self: *Trace, kind: coverage_wire.Kind, source: source_mod.Source, span: source_mod.Span, outcome: ?[]const u8, count: u64) void {
+        const recorder = self.coverage orelse return;
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        recorder.coverage(kind, source, span, outcome, count);
+    }
+
     /// Replay only jobs actually claimed by a joined worker, retaining both
     /// timestamps and assigning event IDs in the owner's trace.
     pub fn workerJob(self: *Trace, source: source_mod.Source, span: source_mod.Span, parent: Start, index: usize, from: i96, to: i96) Error!void {
@@ -134,23 +157,36 @@ pub const Trace = struct {
         defer self.mutex.unlock(self.io);
         for ([_]i96{ from, to }, 0..) |time, i| {
             self.count += 1;
+            if (self.coverage) |recorder| {
+                // A joined job supplies authentic multiplicity, but a
+                // retrospective replay is not live legacy event ordering.
+                if (recorder.mode == .legacy) {
+                    recorder.incomplete = true;
+                } else {
+                    self.captureCoverage(if (i == 0) "parallel.job.start" else "parallel.job.end", "par-map", null, source, span, null);
+                }
+            }
             if (self.count > self.limit or !self.raw or self.format == .flamegraph) continue;
             const start: Start = .{ .id = self.count, .depth = parent.depth + 1, .timestamp = .now(self.io, .awake), .time_us = time };
-            try self.event(if (i == 0) "parallel.job.start" else "parallel.job.end", "par-map", null,
-                try self.location(source, span), parent.id, start.depth, start, null,
-                .{ .item = .{ .name = "par-map", .index = index, .job = true } });
+            try self.event(if (i == 0) "parallel.job.start" else "parallel.job.end", "par-map", null, try self.location(source, span), parent.id, start.depth, start, null, .{ .item = .{ .name = "par-map", .index = index, .job = true } });
         }
     }
 
     pub fn begin(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, payload: Payload) Error!Start {
-        return self.beginAt(kind, name, api, source, span, parent, @intFromBool(parent != null), payload);
+        return self.beginAt(kind, name, api, source, span, null, parent, @intFromBool(parent != null), payload);
     }
 
     pub fn child(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: Start, payload: Payload) Error!Start {
-        return self.beginAt(kind, name, api, source, span, parent.id, parent.depth + 1, payload);
+        return self.beginAt(kind, name, api, source, span, null, parent.id, parent.depth + 1, payload);
     }
 
-    fn beginAt(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, depth: usize, payload: Payload) Error!Start {
+    /// A function-entry location is distinct from its actual call site.
+    /// A caller must obtain the definition from the verified prepared plan.
+    pub fn childWithDefinition(self: *Trace, kind: []const u8, name: []const u8, source: source_mod.Source, span: source_mod.Span, definition: source_mod.Span, parent: Start) Error!Start {
+        return self.beginAt(kind, name, null, source, span, definition, parent.id, parent.depth + 1, .none);
+    }
+
+    fn beginAt(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, definition: ?source_mod.Span, parent: ?usize, depth: usize, payload: Payload) Error!Start {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         const start: Start = .{
@@ -161,6 +197,7 @@ pub const Trace = struct {
             .time_us = @divTrunc(std.Io.Timestamp.now(self.io, .real).nanoseconds, std.time.ns_per_us),
         };
         self.count += 1;
+        self.captureCoverage(kind, name, api, source, span, definition);
         if (self.count <= self.limit and self.raw and self.format != .flamegraph) {
             try self.event(kind, name, api, try self.location(source, span), parent, depth, start, null, payload);
         }
@@ -173,6 +210,7 @@ pub const Trace = struct {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         self.count += 1;
+        self.captureCoverage(kind, name, api, source, span, null);
         if (self.count > self.limit) return;
         self.timed += 1;
         const at = try self.location(source, span);
@@ -762,3 +800,64 @@ pub const Trace = struct {
         try out.writeByte('\n');
     }
 };
+
+test "actual trace event hooks carry original source spans and definition identity" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const source = try source_mod.Source.init(arena, "child.xsh", "proc main() {}\n");
+    const def: source_mod.Span = .{ .start = 0, .end = 14 };
+    const call_site: source_mod.Span = .{ .start = 0, .end = 0 };
+    var recorder = try coverage_events.Events.init(arena, source, .counted_v1);
+    var trace: Trace = .{
+        .io = std.testing.io,
+        .cwd = "/coverage-not-the-source-id",
+        .output = .init(arena),
+        .limit = 0,
+        .format = .jsonl,
+        .raw = false,
+        .coverage = &recorder,
+    };
+    trace.script = try trace.begin("script.enter", "script", null, source, def, null, .none);
+    const call = try trace.childWithDefinition("proc.enter", "main", source, call_site, def, trace.script);
+    for (0..4) |_| {
+        const operation = try trace.child("module.call", "bytes.unpack_be", "module.bytes.unpack_be", source, def, call, .none);
+        try trace.finish("module.result", "bytes.unpack_be", "module.bytes.unpack_be", source, def, operation, .none, null);
+    }
+    try trace.workerJob(source, def, call, 0, 1, 2);
+    trace.coverageObservation(.@"coverage.branch", source, def, "try:exit", 0);
+    try trace.finish("proc.exit", "main", null, source, call_site, call, .none, null);
+    try trace.finish("script.exit", "script", null, source, def, trace.script, .none, null);
+
+    const rendered = try recorder.render(true);
+    try std.testing.expect(std.mem.indexOf(u8, rendered, "coverage-not-the-source-id") == null);
+    var rows = std.mem.splitScalar(u8, rendered[0 .. rendered.len - 1], '\n');
+    var calls: usize = 0;
+    var proc_entries: usize = 0;
+    var jobs: usize = 0;
+    while (rows.next()) |line| {
+        const event = try std.json.parseFromSliceLeaky(coverage_wire.Row, arena, line, .{});
+        switch (event.kind) {
+            .@"module.call" => {
+                try std.testing.expectEqual(@as(u64, 4), event.count.?);
+                try std.testing.expectEqualStrings("module.bytes.unpack_be", event.api_id.?);
+                try std.testing.expectEqualStrings("child.xsh", event.source_span.?.file);
+                calls += 1;
+            },
+            .@"proc.enter" => {
+                try std.testing.expectEqualStrings("main", event.name.?);
+                try std.testing.expectEqual(@as(u32, 14), event.definition_span.?.end_offset);
+                try std.testing.expectEqual(@as(u32, 0), event.source_span.?.end_offset);
+                proc_entries += 1;
+            },
+            .@"parallel.job.start", .@"parallel.job.end" => jobs += 1,
+            else => {},
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 1), calls);
+    try std.testing.expectEqual(@as(usize, 1), proc_entries);
+    try std.testing.expectEqual(@as(usize, 2), jobs);
+    recorder = try coverage_events.Events.init(arena, source, .legacy);
+    try trace.workerJob(source, def, call, 1, 1, 2);
+    try std.testing.expectError(error.IncompleteCoverage, recorder.render(true));
+}

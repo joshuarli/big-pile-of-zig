@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "scope": "isolated existing Trace+wire counted aggregation foundation; no activation in runScript, no product build or closed fixture",
+  "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "base_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+  "reference": {
+    "revision": "b29303014",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "upstream_fixture": "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+    "fixture_blob": "3a6ddcb2bb7301846d753f47aa7503849cf73fcc",
+    "fixture_source_sha256": "f7a90285f6963a0cb9a59f2b990e05e167a35a196714ce04be077649ae895405",
+    "source_blobs": {
+      "src/execution.rs": "5a98f50a0b2f4a40c68fedc0d6c9efff280ae57a",
+      "src/runner.rs": "2ce33f9b69e001288e0c53640d6798c8e2adda51",
+      "src/runtime/eval.rs": "656ac607961aec6b08ca12ac05eee2fc03505fe3",
+      "src/trace.rs": "1dbf4ff2c601c59fba4d92259b54f440e54d5b0a"
+    },
+    "actual_invocations": {
+      "legacy": "env -i XSH_COVERAGE_TRACE_DIR=<legacy> xsh child.xsh",
+      "stale_reader": "env -i XSH_COVERAGE_TRACE_DIR=<stale> XSH_COVERAGE_COUNTED_V1_DIR=<different> xsh child.xsh",
+      "counted_v1": "env -i XSH_COVERAGE_TRACE_DIR=<counted> XSH_COVERAGE_COUNTED_V1_DIR=<counted> xsh child.xsh"
+    },
+    "actual_raw_rows": {
+      "legacy": 42,
+      "stale_reader": 42,
+      "counted_v1": 28
+    },
+    "actual_raw_sha256": {
+      "legacy": "df3e3d8c001941b8eae14a74b9e915d56935126189feef7beb6c0862b7583823",
+      "stale_reader": "df3e3d8c001941b8eae14a74b9e915d56935126189feef7beb6c0862b7583823",
+      "counted_v1": "54a8cf356364de4cb6ae176c28fc1905cf611c509b481069685ef4f9ff693ab7"
+    },
+    "raw_module_call": {
+      "legacy": "7 actual rows, count absent; 4 loop calls at offsets61–88, 3 par-map calls at171–198",
+      "stale_reader": "same actual raw bytes, 7 uncounted call rows",
+      "counted_v1": "two rows with counts4/3 at the exact distinct source spans"
+    },
+    "actual_branch_rows": [
+      "loop:false 1; loop:true 4 (42–47)",
+      "try:continue 4; try:exit 0 (61–89)",
+      "match:arm:0 1 (144–209)",
+      "try:continue 3; try:exit 0 (171–199)"
+    ],
+    "definition_and_lifecycle": "Proc main definition span0–259, actual call site0–0; only declaration entry names retained in counted runtime events. Legacy event order includes actual script/proc/stream/job/call/result observations before sorted statement/branch aggregates."
+  },
+  "previous_candidate": {
+    "revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "products": {
+      "zxsh": "d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
+      "zxsht": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44"
+    },
+    "observed_refusal": "err[zxsh.unsupported]: child coverage requires verified branch-free source sites",
+    "older_artifact_observed_failure": "files.len() == 1 left0 right1; no trace. Both remain known gaps; no normalization."
+  },
+  "source": {
+    "blobs_at_base": {
+      "coverage_child_wire.zig": "bfa9685fa4978baa8555a1155e3d4fd19d14519a",
+      "coverage_child_run.zig": "4fd47dcdd39ded0d57763e36d0d837244a4366b2",
+      "coverage_sites.zig": "2dd78465b925271470b0e7d7f850b2eaf566b88a",
+      "lower.zig": "cfddda53aa6a8bc69f90b593c64299023d1b13da",
+      "eval.zig": "daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8",
+      "xsht_trace.zig": "15edce8c56420b7959a788737008f5ab4d9af440",
+      "host.zig": "3cb73df342f0c5ea8aa32a0430a1290e211e859d",
+      "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168"
+    },
+    "sha256": {
+      "coverage_child_events.zig": "56a2b63e7fe646c6b1b47050249a8a697db68f879847787e1677f3c5528c9406",
+      "coverage_child_wire.zig": "6cb31a7df3eb8f807c68b6f3aee2a6f5f5599a2fb54b197990db77119e5fb771",
+      "xsht_trace.zig": "5be1f04424e5cf9d7bf2c2d4bf8e5265d062fc81e3bae4a3ace98ae6b05ab4e9",
+      "trace_compat_harness": "eff6c872c7a7fd9a60321e2df0759164017727b273c92bf78e9e5774459faf37"
+    },
+    "invariants": [
+      "Extend existing child wire Row/Kind using pinned TraceKind ordinal order. The old internal decoder rejects all API/outcome/branch and counted lifecycle extensions; no weakened receipt admission.",
+      "Mode.select compares exact raw trace and counted-reader directory bytes, not canonicalized paths. Legacy stores actual encountered RuntimeTrace events with names and no count; counted groups kind, api, declaration-only name, actual source span and definition span. Source-level observed statement/branch groups are sorted, actual branch zero can be retained only when a decision observer explicitly records it. New source header optional actual SHA-256; full raw Rust fixture replay omits extra digest to compare exact bytes.",
+      "Existing Trace calls optional collector under existing mutex at actual begin, finish and worker event methods. Foreign source identity, incomplete definition, malformed event, overflow/row/identity/byte budget failure marks collection incomplete. No partial published bytes, no synthetic source or branch events. Retrospective joined-worker replay admitted only for counted mode (actual multiplicity), not misrepresented as live legacy ordering.",
+      "Existing Trace.raw formatting/path handling unmodified when unopted. Dedicated bytes_unpack_be IR opcode opt-in hook uses same actual Trace API call/result; no event in ordinary unopted Trace. Source lowerer emits dedicated .bytes_unpack_be directly; host.Call has .bytes_unpack_le only, and actual unpackInt has no trace hook, so no duplicate API observation. The eval source hook is unbuilt here; other runtime API sites still incomplete.",
+      "No runScript or native parent decoder activation, no production scope/pin/ratchet changes."
+    ]
+  },
+  "standalone": {
+    "zig": "0.17.1 x86_64-linux-musl executable SHA256 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "command": "copy exact base xsht_trace.zig as baseline_trace.zig, exact source.zig, final wire/events/Trace and fixture directory to temporary root; copy trace compatibility harness as trace_compat.zig; zig test -O Debug -target x86_64-linux-musl -lc trace_compat.zig",
+    "timeout_sec": 90,
+    "status": 0,
+    "logs": "1/7 trace_compat.test.unopted actual trace output stays byte identical...OK\n2/7 source.test.scalar offsets agree with decoding from either end...OK\n3/7 xsht_trace.test.actual trace event hooks carry original source spans and definition identity...OK\n4/7 coverage_child_events.test.replay actual b293 legacy and counted child wire exactly...OK\n5/7 coverage_child_events.test.foreign source, missing definition and synthetic zero statement refuse complete wire...OK\n6/7 coverage_child_wire.test.decode and reproduce the actual pinned Rust child wire bytes...OK\n7/7 coverage_child_wire.test.truncated, duplicate, unknown and out-of-range child rows refuse...OK\nAll 7 tests passed.\n",
+    "proof_scope": "actual standalone Trace hook methods and encoder, exact deterministic unopted raw workerJob byte parity against exact baseline, byte-exact replay of actual Rust source/legacy/stale/counted raw events, rejection of foreign source identity, missing definition, zero statement and overflow; unit controls simulate recorded event observations, not actual native XSH execution",
+    "prior_compile_admission": "first wire-only standalone5/5; later Trace unit compile refused optional slice `orelse empty` inference in identity budget, corrected direct if-capture and final7/7. No product build/retry.",
+    "not_run": [
+      "actual eval bytes.unpack_be handler",
+      "native counted child fixture end-to-end",
+      "native old direct-child source contract",
+      "full graph or protected ratchet"
+    ]
+  },
+  "remaining_plan": [
+    "Generalize source-site admission before installing the optional collector: current coverage_child_run.sourceFacts/registerStatement refuses while/try/pipeline/parallel, coverage_sites.Kind lacks loop/try/match observations. Keep static AST denominator independent of executed events and exact loaded source digest/fingerprint.",
+    "Lowerer .while currently sets top before controlCondition and backedge returns there: a loop statement appears once, condition actual true/false per iteration. Do not count loop statement via the backedge PC. Emit an actual dedicated entry checkpoint in coverage preparation or record actual transition edge, separately measured condition at .branch. Record explicit evaluated decision outcomes, including observed zeros, not unentered static arms.",
+    "For authored `?` observe actual .result_unwrap/.result_propagate success/failure (matching written-question span, not synthetic main result propagation). Use actual checked Result state and exact source spanPair, not inferred status. The fixture's match:arm:0 belongs to actual pipeline pattern/selection, not three guessed worker callbacks; prove exact lowering decision. Preserve actual stream stage and par-map worker lifecycle via existing Trace hooks, live legacy sequence and counted actual joined jobs.",
+    "Bind proc/pure definition spans from actual prepared procedure source-site PC to actual function code range/id, not function-name guesses or call span. Pass existing Trace.childWithDefinition, actual entry/exit lifecycle, preserve main synthetic call site0–0. Existing Trace without definition remains deliberately incomplete if collector attached.",
+    "Select external mode in zxsh.runScript from exact raw two envs before consuming internal control environment. Preserve b293 user-visible env and private bound child coverage security; independently verify both. Install optional Trace only once all supported API/decision/lifecycle sites are measured, then render exact child source identities; no trace output on incomplete record beyond existing conservative refusal or explicit publish failure.",
+    "Extend older strict internal decoder and Coverage.observeChild only after producer identity/completion and actual branch/API bytes are qualified on exact unchanged native child fixture and negative malformed/source/overflow/scope/legacy stale tests. Current full child-wire case stays held; root report exclusions and owned scratch scope are separate."
+  ],
+  "disposition": "HOLD_WIRE_AND_TRACE_LEAF_ONLY"
+}

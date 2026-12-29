@@ -27929,7 +27929,16 @@ const Machine = struct {
                     const bytes = s[inst.b].bytes.bytes;
                     const width = s[inst.c].int;
                     const offset = if (inst.d == ir.none) 0 else s[inst.d].int;
-                    self.store(&s[inst.a], try self.unpackInt(bytes, offset, width, .big, inst.span));
+                    const traced = if (self.host.trace) |trace| trace.coverage != null and inst.span != ir.none else false;
+                    if (traced) try self.traceApi("module.bytes.unpack_be", inst.span);
+                    const value = self.unpackInt(bytes, offset, width, .big, inst.span);
+                    if (value) |slot| {
+                        self.store(&s[inst.a], slot);
+                    } else |failure| {
+                        if (traced) try self.traceReturned();
+                        return failure;
+                    }
+                    if (traced) try self.traceReturned();
                 },
                 .bytes_utf8 => {
                     const bytes = s[inst.b].bytes.bytes;
