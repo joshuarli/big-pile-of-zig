@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "state": "release-hold-reproduced-cause-unresolved",
+  "source": "acf287828320630b8c121a94069d80538362580b",
+  "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+  "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "driver": "702bc1818ebe210109b84cb0f506b097bfd2b1d7",
+  "proof": {
+    "workflow_run": 52564388685,
+    "job": 162639676002,
+    "artifact": 18164526444,
+    "zip_bytes": 12312,
+    "zip_sha256": "b0c312b8ca4f7146460480a230abda7e4159847f77b99d99ac489c24a2f4477e",
+    "members": 16,
+    "crc_clean": true,
+    "event_sha256": "5027b2072db791e2b7fb1641a903b7ba9783d0be127d82a83870fa6837042dad",
+    "summary_sha256": "3789d2cc085a94769a5aeb8e0a02739f94808423606159dba167c3f065314664",
+    "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+    "uid": 1001,
+    "cap_eff": 0,
+    "seccomp": 2,
+    "workers": 16,
+    "cpu_count": 4,
+    "driver_status": 0,
+    "release_gate_status": "held, not retested"
+  },
+  "products": {
+    "acf": {
+      "sha256": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+      "source": "acf287828320630b8c121a94069d80538362580b",
+      "artifact": 18159448214
+    },
+    "f95": {
+      "sha256": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+      "source": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "artifact": 18150893484
+    },
+    "rust": {
+      "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "artifact": 17962940897
+    }
+  },
+  "original_sha256": "ac0e8f4b009e1cbab8c1738479cace69a7ba1b924bb59ecbb8ffefc398f35b37",
+  "instrumented_sha256": "c3935fbb7a80048591004b8e1768553f57015d8cd5685f38fc55520be34b3cef",
+  "original": {
+    "acf": {
+      "model_match": 22,
+      "samples": 24,
+      "wrong_success": 2,
+      "correct_elapsed_ms": {
+        "min": 204.506,
+        "median": 207.963,
+        "max": 213.275
+      },
+      "wrong_rows": [
+        {
+          "ordinal": 18,
+          "status": 0,
+          "stdout": "s2\nge\ng\n",
+          "stderr": "",
+          "elapsed_ms": 357.337361
+        },
+        {
+          "ordinal": 19,
+          "status": 0,
+          "stdout": "s2\nge\ng\n",
+          "stderr": "",
+          "elapsed_ms": 360.946309
+        }
+      ]
+    },
+    "f95": {
+      "model_match": 24,
+      "samples": 24,
+      "wrong_success": 0,
+      "correct_elapsed_ms": {
+        "min": 204.798,
+        "median": 208.602,
+        "max": 225.763
+      }
+    },
+    "rust": {
+      "model_match": 24,
+      "samples": 24,
+      "wrong_success": 0,
+      "correct_elapsed_ms": {
+        "min": 238.539,
+        "median": 249.838,
+        "max": 286.205
+      }
+    }
+  },
+  "instrumented": {
+    "acf": {
+      "samples": 12,
+      "model_match": 12,
+      "predeadline_accepted": 6,
+      "incomplete_marker": 6,
+      "correct_elapsed_ms": {
+        "min": 204.789,
+        "median": 208.214,
+        "max": 215.234
+      }
+    },
+    "f95": {
+      "samples": 12,
+      "model_match": 12,
+      "predeadline_accepted": 8,
+      "incomplete_marker": 4,
+      "correct_elapsed_ms": {
+        "min": 204.556,
+        "median": 208.118,
+        "max": 227.827
+      }
+    },
+    "rust": {
+      "samples": 12,
+      "model_match": 12,
+      "predeadline_accepted": 5,
+      "incomplete_marker": 7,
+      "correct_elapsed_ms": {
+        "min": 239.535,
+        "median": 257.705,
+        "max": 297.884
+      }
+    }
+  },
+  "scope": "All 108 row identities, outcome counts, exact clocks and classifications independently recomputed from raw artifact. No timeout. All successful sample wall times below 300ms; both false acf successes exceed 350ms. This is product-specific observed failure in this bounded sample, not evidence of a deterministic new source regression. Instrumented runs did not reproduce; no timing proof for the two failing rows. Incomplete post-kill markers are preserved, not dropped. Kernel acceptance is not handler receipt.",
+  "source_audit": {
+    "rust_eval_blob": "656ac607961aec6b08ca12ac05eee2fc03505fe3",
+    "rust_process_blob": "311126895a0b39bc4ecc0a333a99f8d4c1dbc87b",
+    "finding": "Rust service_pending_signal and foreground child cancellation both give due within priority over observing a pending signal. Do not alter ZXSH precedence without causal differential evidence. Same exact process waitChecking root and ZXSH signal/deadline routes in f95 vs acf. Applet/module graph changes leave acf evaluator same as 600. Ordinary compiler path is coverage-null; changed optional result constructor, typed module, RelPath, command question-word paths not used by this fixture."
+  },
+  "next": "Keep release held. Seek deterministic timing observation of the original failure without changing its behavior substantially; distinguish child delayed beyond deadline from wake/handler/checkpoint race. Do not dispatch another full ending suite or publish on a successful diagnostic."
+}
