@@ -2483,6 +2483,34 @@ fn prepared(arena: std.mem.Allocator, text: []const u8) !ir.Program {
     };
 }
 
+
+test "fresh scalar byte receiver uses retained snapshot without second copy" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { source: []const u8, definition: ir.Op, count: usize }{
+        .{ .source = "let data = io.stdin_bytes()?\nassert data.len() == 3\nassert (data.byte_at(0) ?? -1) == 97\n", .definition = .load_global, .count = 2 },
+        .{ .source = "let text = io.stdin_text()?\nassert text.byte_len() == 3\nassert (text.byte_at(0) ?? -1) == 97\n", .definition = .load_global, .count = 2 },
+        .{ .source = "pure read(data: Bytes) -> Int { data.byte_at(0) ?? -1 }\nlet input = io.stdin_bytes()?\nprint (read(input))\n", .definition = .copy, .count = 1 },
+    };
+    for (cases) |fixture| {
+        const program = try prepared(arena, fixture.source);
+        var observed: usize = 0;
+        for (program.functions) |function| {
+            const code = program.code[function.code.start..function.code.end()];
+            for (code, 0..) |instruction, index| {
+                if (instruction.op != .str_byte_at and instruction.op != .str_byte_len) continue;
+                observed += 1;
+                const definition = for (code[0..index]) |previous| {
+                    if (previous.a == instruction.b and (previous.op == .load_global or previous.op == .copy or previous.op == .unwrap)) break previous.op;
+                } else return error.TestUnexpectedResult;
+                try testing.expectEqual(fixture.definition, definition);
+            }
+        }
+        try testing.expectEqual(fixture.count, observed);
+    }
+}
+
 test "target typed error payload variants bind positional and named fields" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
