@@ -1374,17 +1374,17 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     return checkWithLeaves(arena, source, modules, order, expr_count, diags, purpose, null);
 }
 
-pub fn checkWithLeaves(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
+pub fn checkWithLeaves(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, checked_leaf_records: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
     const reported = diags.items.items.len;
     var lists: script_lists.Lists = .{};
-    const facts = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, null, leaves);
+    const facts = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, null, checked_leaf_records);
     if (lists.literals.items.len == 0) return facts;
     diags.items.shrinkRetainingCapacity(reported);
     lists.pass = .probe;
-    const probed = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, facts.table, leaves);
+    const probed = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, facts.table, checked_leaf_records);
     diags.items.shrinkRetainingCapacity(reported);
     lists.pass = .report;
-    return checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, probed.table, leaves);
+    return checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, probed.table, checked_leaf_records);
 }
 
 /// Only pointer-free literal facts in imported, nonembedded, import-free
@@ -1495,8 +1495,8 @@ pub fn publishCheckedLeaves(cache: *leaf_cache.Cache, modules: []const Module, f
     }
 }
 
-fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
-    if (leaves) |cache| cache.resetPass();
+fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table, checked_leaf_records: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
+    if (checked_leaf_records) |cache| cache.resetPass();
     const reported = diags.items.items.len;
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
@@ -1505,7 +1505,7 @@ fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         .diags = diags,
         .dead_code = if (purpose == .module) null else .empty,
         .module_arguments = if (purpose == .module) purpose.module else null,
-        .checked_leaves = if (purpose == .module) leaves else null,
+        .checked_leaves = if (purpose == .module) checked_leaf_records else null,
         .check_entry_docs = purpose == .check,
         .script_lists = lists,
         .warn_unreachable_arms = purpose == .check or purpose == .lint,
