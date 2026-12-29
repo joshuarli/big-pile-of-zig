@@ -79,3 +79,15 @@ reuses the retained isolated binary, no compiler or synthetic cases. The
 [untriggered ARM64 template](https://github.com/joshuarli/big-pile-of-zig/commit/0dd485f892533228ad3596446b40838e58a070f6)
 must bind a verified ARM64 isolation artifact before activation. Do not
 duplicate the AMD64 replay. Overall caller activation is still held.
+
+AMD64 [artifact-only job 162567815735](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52543709001/job/162567815735)
+passed all 23 actual envelopes on the **same retained isolation binaries**:
+19 single records, two historical shadow aggregates and two current
+structured-primary aggregates. All three arms returned zero with identical
+stdout and empty stderr for each row. Independently verified ZIP SHA-256,
+148 member CRCs and all 138 raw stdout/stderr members in
+[artifact 18153632395](exact-rebuilt-caller-amd64.zip). No compiler or synthetic
+fixture matrix ran. This closes the AMD64 actual caller/identity join; the
+original synthetic fixtures remain proved on their separately bound earlier
+build. ARM64 remains blocked on native isolation runner admission. No
+production callers or policy changed.

@@ -331,8 +331,50 @@
   "rebuilt_actual_callers": {
     "amd64": {
       "run": 52543709001,
+      "job": 162567815735,
       "commit": "2d6688b57259b0a7a52c9e9846ea5b4bbadfeb75",
-      "state": "pending"
+      "state": "PASS_SAME_ISOLATION_BINARY",
+      "id": 18153632395,
+      "size": 51789,
+      "sha256": "2450c4cb03b30ea9985b427bfe8643ece6ee07029f8f7047c5d25c1a4d422e8f",
+      "zip_members": 148,
+      "cases": {
+        "record": 19,
+        "shadow": 2,
+        "primary": 2
+      },
+      "exact": 23,
+      "raw_stream_members": 138,
+      "stdout_sha256": {
+        "record-amd64-qualification-linux-amd64-isolation-m0-a2b426bd479c844732cbd0cea6003295b67cc973": "289ab11ebf02d94aea5b36b39a77c3d81d0a47200063e112e76fcc7f6883516e",
+        "record-amd64-qualification-linux-amd64-m1-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-amd64-qualification-linux-amd64-m2-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-amd64-qualification-linux-amd64-m3-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-amd64-qualification-linux-amd64-m4-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-amd64-qualification-linux-amd64-offline-checkout-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-amd64-qualification-linux-amd64-offline-relocated-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-amd64-qualification-linux-amd64-tests-compress-network-a2b426bd479c844732cbd0cea6003295b67cc973": "289ab11ebf02d94aea5b36b39a77c3d81d0a47200063e112e76fcc7f6883516e",
+        "record-amd64-qualification-linux-amd64-tests-system-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "shadow-amd64-qualification-shards-amd64": "94a844fb5d92c7f20ce934786394b4e819d5caa6fe49379440c07c0f77d0709b",
+        "primary-amd64-qualification-shards-amd64": "94a844fb5d92c7f20ce934786394b4e819d5caa6fe49379440c07c0f77d0709b",
+        "record-arm64-qualification-linux-arm64-isolation-m0-a2b426bd479c844732cbd0cea6003295b67cc973": "289ab11ebf02d94aea5b36b39a77c3d81d0a47200063e112e76fcc7f6883516e",
+        "record-arm64-qualification-linux-arm64-m1-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-m2-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-m3-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-m4-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-offline-checkout-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-offline-relocated-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-tests-compress-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-tests-network-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "record-arm64-qualification-linux-arm64-tests-system-a2b426bd479c844732cbd0cea6003295b67cc973": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+        "shadow-arm64-qualification-shards-arm64": "60dd4a8b382a30f88d899e5b6bf1a9d21fa30ec9d3c69c387f09d6d989a0966b",
+        "primary-arm64-qualification-shards-arm64": "60dd4a8b382a30f88d899e5b6bf1a9d21fa30ec9d3c69c387f09d6d989a0966b"
+      },
+      "binary_pins": [
+        "4c98d578490d755316c8922bc7d582004b96dd26af490d204b3b36361b0b016f  rust",
+        "1e599544cff15f36a547610faaa0b39bf97e0df15f0baefb72aa519b809ccabb  zig"
+      ],
+      "run_status": "PASS"
     },
     "arm64": {
       "state": "wait_for_exact_isolation_product",
