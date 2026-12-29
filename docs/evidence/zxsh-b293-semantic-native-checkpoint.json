@@ -777,7 +777,7 @@
     }
   },
   "final_raw_qualification": {
-    "state": "Both protected inventories verified; second complete exact raw report verified; first remaining gates pending. No promotion.",
+    "state": "Both complete independent real native/frontier outcome maps are verified and identical. Strict raw agreement is red on eight changed known gaps, existing native failures and frontier baseline differences. The owner-exact diagnostic exception replay passed separately. HOLD: checker false acceptance and strict gate disposition unresolved; no promotion or ratchet write.",
     "driver_revision": "e837efd67495b41efd9a959725db3af5b990e16c",
     "driver_tree": "622aede41cb78ace137396a5e7a080c00179697c",
     "trigger": "proof/zxsh-b293-final-qualify",
@@ -1680,6 +1680,239 @@
         "buildlib_commands": 10,
         "repomod": 1396
       }
+    },
+    "first_full": {
+      "archive": 18163974600,
+      "zip_sha256": "bf166652a36d429f3e2e9ab61cb279541f7e9983fa01f40139c342a4f1925e7c",
+      "tar_sha256": "04784a8cf61e12f50199ada1e94c7055c5a59fac2c89df8bf401429b92421eb5",
+      "members": 4090,
+      "gates": {
+        "artifact-admission": 0,
+        "native": 1,
+        "frontier": 1,
+        "controls": 0,
+        "paired": 0,
+        "sweep": 1,
+        "archive": 0,
+        "zxsh-archive": 0,
+        "endings": 0
+      },
+      "records": {
+        "controls": {
+          "id": "20261229T163929Z-self-test-529995",
+          "counts": {
+            "controls": 597,
+            "failed": 0
+          },
+          "sha256": "1e163d85f7f30ea8f934350bd27016726c4048c23a51bc616ee089b220d22952"
+        },
+        "frontier": {
+          "id": "20261229T161743Z-frontier-265333",
+          "counts": {
+            "files": 1338,
+            "gaps": 550,
+            "failed_tests": 902
+          },
+          "sha256": "1bb6bfee1e3f63556122d0909a4afb897416a1f85bdc58931087a35b52b67c0f"
+        },
+        "native": {
+          "id": "20261229T155554Z-native-67",
+          "counts": {
+            "files": 1338,
+            "tests": 18939,
+            "passed": 17577,
+            "skipped": 354,
+            "unsupported": 934,
+            "differ": 69,
+            "rejected": 0,
+            "missing": 0,
+            "extra": 0,
+            "spurious": 4,
+            "needs_environment": 1,
+            "upstream_race": 0,
+            "not_ratcheted": 0,
+            "slow_in_reference": 0,
+            "ratchet": "new"
+          },
+          "sha256": "0f19490180c4b6c296aec07c0339dd70e5c29f6519eb5e3d2ace2aff34554d82"
+        },
+        "paired": {
+          "id": "20261229T164027Z-selection-534618",
+          "counts": {
+            "match": 6529,
+            "differ": 0,
+            "invalid": 0,
+            "needs_environment": 1
+          },
+          "sha256": "344d3653868ddedb432f1a0c8935d12b266063b23a98e81abf4110d16dc75f03"
+        },
+        "sweep": {
+          "id": "20261229T164452Z-sweep-584678",
+          "counts": {
+            "files": 2208,
+            "executed": 617,
+            "rejected": 305,
+            "native_test_files_as_scripts": 1175,
+            "native_test_ids_executed": 0,
+            "unsupported": 103,
+            "differ": 1,
+            "invalid": 0,
+            "unmeasured": 7,
+            "core_checked": 381,
+            "core_unsupported": 7
+          },
+          "sha256": "20a055d76111a7efa8f4454efac2110b6e452c36cacfb36635e4149a9d0f5019"
+        }
+      },
+      "native_map_sha256": "6ead4bc4c446badb2d9f579f6468442d57cd5161602fad594d208f0e05fc6c06",
+      "protected": 17774,
+      "protected_lost": 0,
+      "frontier_stable_failure_kind_sha256": "6f5c813ecff20bc481d31dffb32561ad76b20a0b70d1d3cc2a856a0c13ce5e68",
+      "paired_environment": [
+        "local/bpoz300-kernel-calls-unsupported"
+      ],
+      "raw_sweep_disposition": {
+        "raw_report_replay": {
+          "policy": "b293-relpath-one-redundant-oracle-diagnostic",
+          "owner_decision": "Allow this one duplicate exception",
+          "owner_decision_received_local": "2026-12-29T08:41:50-08:00",
+          "source": "xsh/docs/snippets/spec/rejected/31-rel-path-unvalidated.xsh",
+          "source_sha256": "f2b1485f63bc6ce88ee37f11e9ab02444d9459f17287a1789f0af95d827c6e24",
+          "target": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+          "reference_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+          "candidate_sha256": {
+            "zxsh": "d58e6103ee8f1a2ef32718a84041219953385e8722bd35bed16f07f2231618ac",
+            "zxsht": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+            "xsh-test-helper": "cc96702b83c1b779fc4b813ede57d0e4e11010b086b68aa79e12ce7ae9813a86"
+          },
+          "raw_sweep_status": 1,
+          "raw_differ": 1,
+          "raw_invalid": 0,
+          "raw_reference_stderr_sha256": "b407d17fcdc479045766549f9bb0b035215884c9d76e88e11bacdb889e9a41d5",
+          "raw_candidate_stderr_sha256": "9cf85163f0035d302de222df95d71349a5ad30d73de17fed5720482c2fa9585b",
+          "raw_reference_diagnostics": 9,
+          "raw_candidate_diagnostics": 8,
+          "redundant_reference_block_sha256": "29d73480412e43bd15cf39cc45d008e6ece55de3b0152a763699300178227b8e",
+          "redundant_reference_ordinals": [
+            7,
+            8
+          ],
+          "disposition": "approved_exact_oracle_duplicate",
+          "candidate_revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+          "candidate_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+          "producer_artifact": 18159263094,
+          "producer_zip_sha256": "c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
+          "raw_sweep_receipt": "20261229T164452Z-sweep-584678",
+          "raw_sweep_receipt_sha256": "20a055d76111a7efa8f4454efac2110b6e452c36cacfb36635e4149a9d0f5019"
+        },
+        "controls": {
+          "positive": 1,
+          "negative": 21,
+          "negative_names": [
+            "wrong-mode",
+            "wrong-target",
+            "wrong-source-case",
+            "wrong-source-bytes",
+            "wrong-oracle",
+            "wrong-candidate",
+            "unexpected-effects",
+            "unexpected-problems",
+            "accepted",
+            "signal",
+            "unexpected-stdout",
+            "reference-added",
+            "candidate-added",
+            "candidate-different",
+            "reference-lacks-duplicate",
+            "wrong-span",
+            "wrong-raw-status",
+            "additional-diff",
+            "invalid-case",
+            "wrong-graph-artifact",
+            "extra-raw-difference"
+          ]
+        }
+      },
+      "frontier": {
+        "check_clean": 1317,
+        "baseline_check_clean": 1307,
+        "gaps": 550,
+        "baseline_gaps": 583,
+        "files_fewer": 19,
+        "files_more": 0,
+        "no_crash_or_clean_regression": true
+      },
+      "reference_original_archive": {
+        "artifact": 17962940897,
+        "archive_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+        "retained_events_sha256": "181a11fb902679fe6dd32ae4dd3b84e3704551f18672a84d93bd7f45bef84e75",
+        "canonical_receipt_events_sha256": "c1cbc5e7d90c113105311a1a7fbd2bf662657d167dcbcdf4dd0dedf30ee84aee",
+        "note": "Source artifact's actual first.jsonl bytes are identical to retained raw independent reference events, complete 18939 distinct finished events with outcomes exactly equal to canonical inventory (18584 passed, 354 skipped, 1 failed). The preserved published receipt describes its distinct original event stream; not claimed byte-identical."
+      },
+      "paired_selection": {
+        "source_blob": "bd01b826031ac4c203d56f2998d6f43d21f04ef5",
+        "sha256": "9df0d93da4cde55bbe4acf49d6c60c3a1960038fda85f0d4bcb0a3b775f0d8d6",
+        "all_ids_exact": 6530
+      },
+      "curl_fixture": "Original named retry/curl matched.",
+      "archive_contracts": 9,
+      "endings": {
+        "scripts": 7177,
+        "signal": 1595,
+        "hang": 0,
+        "differ": 0,
+        "false_success": 0,
+        "wrong_continuation": 0,
+        "refused": 32,
+        "known": 30
+      },
+      "disposition_scope": "Offline approved predicate on exact authenticated final600 already-produced raw archive and independently pinned source fixture. No mutation to archive, comparator, live PR or production status. No further CI run."
+    },
+    "strict_agreement": {
+      "job": 162665964576,
+      "conclusion": "failure",
+      "first_failure": "require(not added): 8 existing known IDs changed status, zero new gap IDs. Prior and current partition counts 1164 and 1008.",
+      "raw_remaining_holds": [
+        "native raw rc1 each, actual 69 differ +4 spurious, prospective +157 protection not written",
+        "frontier raw rc1 on both due baseline differs, no worsening; exact tool writer still held",
+        "sweep raw rc1 (only duplicate), separately owner-approved exact artifact-only replay succeeded"
+      ],
+      "archive": 18164434852,
+      "archive_sha256": "1dbdedde458132c56cfe37705a0f244bc34ef2d1f6f0607ac83bb779cd623856",
+      "sha256": "e959a0905c1ddeeeda531d5bbf1989d0a1b084e9822955ed0b4a3d1a86ad6e66",
+      "counts": {
+        "unsupported": 934,
+        "differ": 69,
+        "needs_environment": 1,
+        "spurious": 4
+      },
+      "same_gap_map": true,
+      "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+      "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+      "added": 8,
+      "removed": 164,
+      "raw_gates": {
+        "first": {
+          "artifact-admission": 0,
+          "native": 1,
+          "frontier": 1,
+          "controls": 0,
+          "paired": 0,
+          "sweep": 1,
+          "archive": 0,
+          "zxsh-archive": 0,
+          "endings": 0
+        },
+        "second": {
+          "artifact-admission": 0,
+          "native": 1,
+          "frontier": 1,
+          "workflow-lint": 0,
+          "buildlib": 0,
+          "repomod": 0
+        }
+      },
+      "not_claimed": "Original strict gate did not proceed past changed gaps; remaining raw checks verified independently, no new candidate promotion."
     }
   },
   "archived_two_fixture_proposal": {
