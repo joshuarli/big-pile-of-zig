@@ -82,8 +82,12 @@ pub fn enabled() bool {
 pub fn start(io: std.Io) void {
     const flags = std.c.fcntl(fd, std.c.F.GETFD);
     if (flags < 0) return;
-    var metadata: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &metadata) != 0 or !std.c.S.ISREG(metadata.mode) or metadata.uid != std.c.getuid() or metadata.size != admission.len) return;
+    var metadata: std.os.linux.Statx = undefined;
+    const mask: std.os.linux.STATX = .{ .TYPE = true, .MODE = true, .UID = true, .SIZE = true };
+    // Linux statx with AT_EMPTY_PATH is the pinned fleet toolchain's FD stat.
+    if (std.posix.errno(std.c.statx(fd, "", 0x1000, mask, &metadata)) != .SUCCESS) return;
+    if (!metadata.mask.TYPE or !metadata.mask.MODE or !metadata.mask.UID or !metadata.mask.SIZE) return;
+    if (!std.c.S.ISREG(metadata.mode) or metadata.uid != std.c.getuid() or metadata.size != admission.len) return;
     var marker: [admission.len]u8 = undefined;
     if (std.c.pread(fd, &marker, marker.len, 0) != admission.len or !std.mem.eql(u8, &marker, admission)) return;
     if (std.c.lseek(fd, admission.len, std.c.SEEK.SET) != admission.len) return;
