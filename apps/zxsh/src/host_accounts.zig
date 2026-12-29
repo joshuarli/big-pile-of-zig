@@ -18,7 +18,7 @@ pub const Database = enum {
 };
 
 pub fn validField(value: []const u8) bool {
-    return std.mem.indexOfAny(u8, value, ":\n\r\x00") == null;
+    return std.mem.findAny(u8, value, ":\n\r\x00") == null;
 }
 
 pub fn validName(name: []const u8) bool {
@@ -68,7 +68,7 @@ pub fn scan(database: Database, text: []const u8, name: []const u8) Scan {
 pub fn hasShadowEntry(text: []const u8, name: []const u8) bool {
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        const field = line[0 .. std.mem.indexOfScalar(u8, line, ':') orelse line.len];
+        const field = line[0 .. std.mem.findScalar(u8, line, ':') orelse line.len];
         if (std.mem.eql(u8, field, name)) return true;
     }
     return false;

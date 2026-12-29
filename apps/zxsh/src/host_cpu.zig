@@ -12,7 +12,7 @@ pub fn features(buffer: *[6][]const u8) [][]const u8 {
             const state = if (base.ecx & (1 << 27) != 0) xcr0() else 0;
             const avx = base.ecx & (1 << 28) != 0 and state & 0x6 == 0x6;
             const extended = if (max >= 7) cpuid(7) else Registers{};
-            const avx512_mask = 1 << 16 | 1 << 30;
+            const avx512_mask = (1 << 16) | (1 << 30);
             const avx512 = avx and state & 0xe0 == 0xe0 and extended.ebx & avx512_mask == avx512_mask;
             if (avx512) result.appendAssumeCapacity("avx512");
             if (avx and extended.ebx & (1 << 5) != 0) result.appendAssumeCapacity("avx2");

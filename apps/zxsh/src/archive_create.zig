@@ -107,7 +107,7 @@ pub fn create(arena: Allocator, request: Request) Allocator.Error!Outcome {
 
     var temp_name: [:0]const u8 = undefined;
     const temp = for (0..16) |_| {
-        temp_name = try std.fmt.allocPrintSentinel(arena, ".xsh-archive-out-{d}-{d}", .{ c.getpid(), temp_counter.fetchAdd(1, .monotonic) }, 0);
+        temp_name = try arena.printSentinel(".xsh-archive-out-{d}-{d}", .{ c.getpid(), temp_counter.fetchAdd(1, .monotonic) }, 0);
         const flags: c.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .NOFOLLOW = true, .CLOEXEC = true };
         const fd = c.openat(parent, temp_name, flags, @as(c_uint, 0o666));
         if (fd >= 0) break fd;
@@ -163,7 +163,7 @@ fn failed(kind: Kind, message: []const u8) Outcome {
 fn discard(arena: Allocator, parent: posix.fd_t, temp_name: [*:0]const u8, failure: Failure) Allocator.Error!Outcome {
     const code = posix.errno(c.unlinkat(parent, temp_name, 0));
     if (code == .SUCCESS or code == .NOENT) return .{ .failed = failure };
-    const message = try std.fmt.allocPrint(arena, "{s}; cleanup failed: {s}", .{ failure.message, try osMessage(arena, code) });
+    const message = try arena.print("{s}; cleanup failed: {s}", .{ failure.message, try osMessage(arena, code) });
     return .{ .failed = .{ .kind = failure.kind, .message = message } };
 }
 
@@ -181,7 +181,7 @@ extern "c" fn strerror(c_int) [*:0]const u8;
 
 fn osMessage(arena: Allocator, code: posix.E) Allocator.Error![]const u8 {
     const number = @intFromEnum(code);
-    return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
+    return arena.print("{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
 
 const Normalized = union(enum) { parts: []const []const u8, refused: []const u8 };
@@ -195,7 +195,7 @@ fn normalize(arena: Allocator, name: []const u8) Allocator.Error!Normalized {
     while (pieces.next()) |part| {
         if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
         if (std.mem.eql(u8, part, "..")) return .{ .refused = "member name contains `..`" };
-        if (std.mem.indexOfScalar(u8, part, 0) != null) return .{ .refused = "member name contains a NUL byte" };
+        if (std.mem.findScalar(u8, part, 0) != null) return .{ .refused = "member name contains a NUL byte" };
         try parts.append(arena, part);
     }
     return .{ .parts = parts.items };
@@ -210,7 +210,7 @@ fn splitDestination(path: []const u8) ?Destination {
     while (true) {
         while (end > 0 and path[end - 1] == '/') end -= 1;
         if (end == 0) return null;
-        const start = if (std.mem.lastIndexOfScalar(u8, path[0..end], '/')) |slash| slash + 1 else 0;
+        const start = if (std.mem.findScalarLast(u8, path[0..end], '/')) |slash| slash + 1 else 0;
         const component = path[start..end];
         if (std.mem.eql(u8, component, ".")) {
             if (start == 0) return null;
@@ -480,7 +480,7 @@ const Walk = struct {
         if (stat.kind == .symlink) stat.mode = (stat.mode & ~@as(u32, 0o7777)) | 0o777;
         if (stat.device == w.identity[0] and stat.inode == w.identity[1]) return;
         w.entries += 1;
-        if (w.entries > max_entries) return w.report(.limit, try std.fmt.allocPrint(w.arena, "archive has more than {d} entries", .{max_entries}));
+        if (w.entries > max_entries) return w.report(.limit, try w.arena.print("archive has more than {d} entries", .{max_entries}));
         try visit(w, parts, name, stat);
         if (stat.kind != .directory) return;
         for (try w.children(parts)) |child| {
@@ -536,7 +536,7 @@ const Walk = struct {
             const count: usize = @intCast(rc);
             remaining -= count;
             w.output += count;
-            if (w.output > max_output) return w.report(.limit, try std.fmt.allocPrint(w.arena, "decoded output exceeds {d} bytes", .{max_output}));
+            if (w.output > max_output) return w.report(.limit, try w.arena.print("decoded output exceeds {d} bytes", .{max_output}));
             out.writeAll(buffer[0..count]) catch return w.writeFailure();
         }
     }

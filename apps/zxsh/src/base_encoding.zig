@@ -53,7 +53,7 @@ pub fn message(buffer: []u8, encoding: Encoding, failure: Failure) []const u8 {
         .padding => "invalid padding length",
         .trailing => "non-zero trailing bits",
     };
-    return std.fmt.bufPrint(buffer, "invalid {s}: {s} at {d}", .{ @tagName(encoding), kind, failure.position }) catch unreachable;
+    return std.mem.print(buffer, "invalid {s}: {s} at {d}", .{ @tagName(encoding), kind, failure.position }) catch unreachable;
 }
 
 fn values(comptime alphabet: []const u8, comptime fold_lowercase: bool) [256]u8 {
@@ -74,7 +74,7 @@ fn decodeEncoded(allocator: std.mem.Allocator, input: []const u8, comptime bit: 
         if (!asciiWhitespace(byte)) filtered.appendAssumeCapacity(byte);
     }
     const data = filtered.items;
-    const padded = std.mem.indexOfScalar(u8, data, '=') != null;
+    const padded = std.mem.findScalar(u8, data, '=') != null;
     const length = if (padded) paddedLength(bit, data.len) else unpaddedLength(bit, data.len);
     const capacity = switch (length) {
         .ok => |size| size,

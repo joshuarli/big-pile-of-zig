@@ -244,7 +244,7 @@ const Temp = struct {
 };
 
 fn createTemp(gpa: std.mem.Allocator, destination: []const u8) error{OutOfMemory}!union(enum) { temp: Temp, errno: std.posix.E } {
-    const parent = std.fs.path.dirname(destination) orelse ".";
+    const parent = std.Io.Dir.path.dirname(destination) orelse ".";
     const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     var attempt: usize = 0;
     while (true) : (attempt += 1) {
@@ -256,7 +256,7 @@ fn createTemp(gpa: std.mem.Allocator, destination: []const u8) error{OutOfMemory
             c.* = alphabet[bits % alphabet.len];
             bits /= alphabet.len;
         }
-        const path = try std.fmt.allocPrintSentinel(gpa, "{s}/.tmp{s}", .{ parent, &name }, 0);
+        const path = try gpa.printSentinel("{s}/.tmp{s}", .{ parent, &name }, 0);
         const fd = std.c.open(path, .{ .ACCMODE = .RDWR, .CREAT = true, .EXCL = true, .CLOEXEC = true }, @as(std.c.mode_t, 0o666));
         const code = std.posix.errno(fd);
         if (code == .SUCCESS) return .{ .temp = .{ .fd = fd, .path = path } };
@@ -291,7 +291,7 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
         const low, const high = codec.levels();
         if (request.level < low or request.level > high) {
             if (explicit_deflate) return invalid("DEFLATE level must be between 0 and 9");
-            return .{ .failure = .{ .message = try std.fmt.allocPrint(gpa, "Options: {s} level must be between {d} and {d}", .{ @tagName(codec), low, high }) } };
+            return .{ .failure = .{ .message = try gpa.print("Options: {s} level must be between {d} and {d}", .{ @tagName(codec), low, high }) } };
         }
     }
 
@@ -354,7 +354,7 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
             .failure => |failure| return .{ .failure = failure },
         }
     } else {
-        const name: []const u8 = if (request.source) |path| std.fs.path.basename(path) else "";
+        const name: []const u8 = if (request.source) |path| std.Io.Dir.path.basename(path) else "";
         const mtime: u32 = if (source_stat) |st| @intCast(std.math.clamp(st.mtime.sec, 0, std.math.maxInt(u32))) else 0;
         switch (try encodeInput(gpa, &input, &sink, codec, request.level, if (request.metadata and codec == .gzip) .{ .name = name, .mtime = mtime } else null, request.source != null)) {
             .ok => {},
@@ -658,7 +658,7 @@ pub fn gzipName(gpa: std.mem.Allocator, path: [:0]const u8) error{OutOfMemory}!N
     }
     if (flags & 0x08 == 0) return .{ .name = null };
     const stored = in.takeDelimiterExclusive(0) catch return .invalid_header;
-    const name = std.fs.path.basename(stored);
+    const name = std.Io.Dir.path.basename(stored);
     if (name.len == 0 or std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return .{ .name = null };
     return .{ .name = try gpa.dupe(u8, name) };
 }
@@ -702,19 +702,19 @@ test "every codec round-trips a file, and a gzip header keeps the source name" {
     const plain = "round trip, round trip, round trip, round trip, round trip\n";
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "plain", .data = plain });
     const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const source = try std.fmt.allocPrintSentinel(arena, "{s}/plain", .{dir}, 0);
+    const source = try arena.printSentinel("{s}/plain", .{dir}, 0);
     var discard: Io.Writer.Discarding = .init(&.{});
     const stdout: Stdout = .{ .writer = &discard.writer, .absent = false };
     for (Codec.all) |codec| {
-        const packed_path = try std.fmt.allocPrintSentinel(arena, "{s}/packed.{t}", .{ dir, codec }, 0);
-        const decoded_path = try std.fmt.allocPrintSentinel(arena, "{s}/decoded.{t}", .{ dir, codec }, 0);
+        const packed_path = try arena.printSentinel("{s}/packed.{t}", .{ dir, codec }, 0);
+        const decoded_path = try arena.printSentinel("{s}/decoded.{t}", .{ dir, codec }, 0);
         try testing.expectEqual(Outcome.ok, try transform(testing.allocator, .{ .source = source, .destination = packed_path, .format = @tagName(codec) }, stdout, false));
         try testing.expectEqual(Outcome.ok, try transform(testing.allocator, .{ .source = packed_path, .destination = decoded_path, .format = "auto", .decode = true }, stdout, false));
-        const decoded = try tmp.dir.readFileAlloc(testing.io, std.fs.path.basename(decoded_path), arena, .unlimited);
+        const decoded = try tmp.dir.readFileAlloc(testing.io, std.Io.Dir.path.basename(decoded_path), arena, .unlimited);
         try testing.expectEqualStrings(plain, decoded);
         const again = try transform(testing.allocator, .{ .source = source, .destination = packed_path, .format = @tagName(codec) }, stdout, false);
         try testing.expectEqual(std.posix.E.EXIST, again.failure.errno);
     }
-    const name = try gzipName(arena, try std.fmt.allocPrintSentinel(arena, "{s}/packed.gzip", .{dir}, 0));
+    const name = try gzipName(arena, try arena.printSentinel("{s}/packed.gzip", .{dir}, 0));
     try testing.expectEqualStrings("plain", name.name.?);
 }
