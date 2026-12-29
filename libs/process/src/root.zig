@@ -226,10 +226,10 @@ fn validPrivateSocket(options: SpawnOptions, fd: fd_t) bool {
     size = @sizeOf(c_int);
     if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.DOMAIN, &domain, &size) != 0 or size != @sizeOf(c_int) or
         domain != @as(c_int, @intCast(c.AF.UNIX))) return false;
-    const Credentials = extern struct { pid: pid_t, uid: c.uid_t, gid: c.gid_t };
-    var cred: Credentials = undefined;
-    size = @sizeOf(Credentials);
-    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.PEERCRED, &cred, &size) != 0 or size != @sizeOf(Credentials)) return false;
+    const PeerCredentials = extern struct { pid: pid_t, uid: c.uid_t, gid: c.gid_t };
+    var cred: PeerCredentials = undefined;
+    size = @sizeOf(PeerCredentials);
+    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.PEERCRED, &cred, &size) != 0 or size != @sizeOf(PeerCredentials)) return false;
     // The private inherited socket is created by this spawning process,
     // not an arbitrary received socket.
     return cred.pid == c.getpid() and cred.uid == c.geteuid();

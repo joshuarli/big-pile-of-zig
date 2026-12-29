@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "task": "BPOZ-291/302",
+  "disposition": "SOURCE_ONLY_LEXICAL_CORRECTIONS_STAGED_NOT_COMPILED",
+  "source": "8223f8ea0039d0358ebc42b105c07e7696eded64",
+  "tree": "980a844e015d90aace80306fd1ea6fa5e0d78c2c",
+  "driver": "f5202171ba960191ff9c13b21a291b6bcf0605a1",
+  "run": 52597410160,
+  "job": 162754225905,
+  "artifact": {
+    "id": 18176629869,
+    "bytes": 21153,
+    "sha256": "218b7705aa26a87afaaf94b907cf0d66bb4c9580f07ef5e99301da6f6b20deaf",
+    "all_member_crc_verified": true,
+    "members": {
+      "app-derived-build.zig": {
+        "len": 8910,
+        "sha": "e68c4bacff5d2fad9342dabb02cedff95308068de6eba1a76234fe62912291e2"
+      },
+      "app-emit.diff": {
+        "len": 617,
+        "sha": "c0fffbc260cc19f8f5398d0503b1f33a39fafe8f0d92086addd43fcdb47968ef"
+      },
+      "app-original-build.zig": {
+        "len": 8733,
+        "sha": "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa"
+      },
+      "app.build.log": {
+        "len": 32574,
+        "sha": "c740315159d2407285f7dbec4a0752ac2ecfae1541f037292fa1cb54b636a054"
+      },
+      "app.build.status": {
+        "len": 2,
+        "sha": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "driver.revision": {
+        "len": 41,
+        "sha": "3ba9f38e55f6306a80ba06d7ee47d7ed35edfda5d117b62dfb16b46551efdb4b"
+      },
+      "host.txt": {
+        "len": 375,
+        "sha": "684a0ff76ed37de897874309dfdd5fb91b99e719c80f6a99394bce70bec554c6"
+      },
+      "process-derived-build.zig": {
+        "len": 4277,
+        "sha": "ba531520ba918e853b95b9deaf92636faca17e91ab431eae85a10c4840acc430"
+      },
+      "process-emit.diff": {
+        "len": 1230,
+        "sha": "6ae42c5e6c67e128715399e4d9b2c2a8ed21a21f14b0ece7aab090a7dd96859c"
+      },
+      "process-original-build.zig": {
+        "len": 3927,
+        "sha": "51617fbbd14151c4338449177f4ebb74a66d7721fc73ece5141e9befcb209b7b"
+      },
+      "process.build.log": {
+        "len": 6356,
+        "sha": "deea577070cce1b7071f05d3d9380d65565393606da5de4a63090a51085af45c"
+      },
+      "process.build.status": {
+        "len": 2,
+        "sha": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "source-before.sha256": {
+        "len": 1999,
+        "sha": "dd8aadcf95d9f04c11133448db8e2d8f7437a4df89afd6534916216d6d42c0a0"
+      },
+      "source-blobs.txt": {
+        "len": 1379,
+        "sha": "d1f5f66f432105153abba6310ddd3f5ffe2c6a36b562c3df6fde577d0f6db978"
+      },
+      "source-derived.sha256": {
+        "len": 1999,
+        "sha": "f7cae23607760f8a2db82d40335457568248923bf30a6365f356a88f74d203ee"
+      },
+      "source.revision": {
+        "len": 41,
+        "sha": "39a2b3de7fb897f346836e6a9b92a2b4865f1e37ab17938bb9a310233e833172"
+      },
+      "source.tree": {
+        "len": 41,
+        "sha": "48bb11cc0ce51a6d190e602a553bd419ffb423102ca4cfbe1cdf496d71709228"
+      },
+      "validation.json": {
+        "len": 509,
+        "sha": "f10aa487ac9f28b7c6691cc2e547797b0b077fa85f3836091c68a9d2cb3ef7ae"
+      },
+      "validate.py": {
+        "len": 5157,
+        "sha": "44a0d330fac041d474beb93cf156ca5a5bc10f3e9ed58e111e825fcf5be3642f"
+      },
+      "zig.sha256": {
+        "len": 225,
+        "sha": "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+      },
+      "zig.version": {
+        "len": 7,
+        "sha": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+      }
+    }
+  },
+  "actual": {
+    "app_build_status": 1,
+    "process_build_status": 1,
+    "app_diagnostics": [
+      "src/main_xsht.zig:2870:11: error: invalid left-hand side to assignment",
+      "/home/runner/work/big-pile-of-zig/big-pile-of-zig/source/libs/process/src/root.zig:229:11: error: local constant shadows declaration of 'Credentials'",
+      "/home/runner/work/big-pile-of-zig/big-pile-of-zig/source/libs/process/src/root.zig:29:5: note: declared here",
+      "error: 2 compilation errors",
+      "Build Summary: 13/16 steps succeeded (1 failed)"
+    ],
+    "process_diagnostics": [
+      "src/root.zig:229:11: error: local constant shadows declaration of 'Credentials'",
+      "src/root.zig:29:5: note: declared here",
+      "error: 1 compilation errors",
+      "src/root.zig:229:11: error: local constant shadows declaration of 'Credentials'",
+      "src/root.zig:29:5: note: declared here",
+      "error: 1 compilation errors",
+      "Build Summary: 0/5 steps succeeded (2 failed)"
+    ],
+    "app_run": "not executed",
+    "process_run": "not executed",
+    "validation": {
+      "disposition": "HOLD_UNIT_PROOF_FAILED",
+      "errors": [
+        "missing/nonzero actual app build status",
+        "missing/nonzero actual process build status",
+        "missing actual execution: app",
+        "missing actual execution: process-admission",
+        "missing actual execution: process-post-fork",
+        "expected 11 independently executed named tests, got 0"
+      ],
+      "expected_named": 11,
+      "named_passes": 0,
+      "results": {},
+      "scope": "source-only unit controls, not integrated runner/product qualification"
+    }
+  },
+  "corrections": [
+    {
+      "path": "apps/zxsh/src/main_xsht.zig",
+      "old_line": 2870,
+      "raw_before": "defer if (executable_fd) |fd| _ = std.c.close(fd);",
+      "raw_after": "defer if (executable_fd) |fd| {\n    _ = std.c.close(fd);\n};",
+      "reason": "Proper Zig block body for the ignored result assignment, same defer and close exactly once on present fd. No control-flow, lifetime or descriptor policy change."
+    },
+    {
+      "path": "libs/process/src/root.zig",
+      "old_line": 229,
+      "raw_before": "const Credentials = extern struct { pid: pid_t, uid: c.uid_t, gid: c.gid_t };",
+      "raw_after": "const PeerCredentials = extern struct { pid: pid_t, uid: c.uid_t, gid: c.gid_t };",
+      "reason": "Local lexical rename only (type, variable and size checks), avoids shadowing public process.Credentials at29. Same extern layout, getsockopt, UID/PID predicates and ABI."
+    }
+  ],
+  "verification": {
+    "pinned_version": "0.17.1",
+    "exe_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "fmt_syntax": [
+      {
+        "file": "main",
+        "sha256": "c3da14896751323daafcc5d4c77eb832d5e6a554840f4d36e3e6f2baf0e4e46c",
+        "syntax_parse": 0,
+        "changed_statement_preserved": true
+      },
+      {
+        "file": "process",
+        "sha256": "903b72c8c174eb12e3725e4074e27ef4a7195e6cbc2ad61518a6f5810f1de705",
+        "syntax_parse": 0,
+        "changed_statement_preserved": true
+      }
+    ],
+    "local_compile": "not attempted (ENOSPC, root permits syntax-only)",
+    "prior_cli_refusal": "f5202171ba960191ff9c13b21a291b6bcf0605a1/docs/evidence/bpoz-291-scratch-union-unit-cli-refusal.json"
+  },
+  "next": "Only reviewed exact same source-only 9+2 native proof, no shipping graph or test_paths; retain red evidence and require actual named execution, do not claim integrated runner or coverage qualification."
+}

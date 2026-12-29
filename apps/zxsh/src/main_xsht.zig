@@ -2867,7 +2867,9 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         try runner_scratch.send(run.io, pair[0], context);
         break :blk fd;
     } else null;
-    defer if (executable_fd) |fd| _ = std.c.close(fd);
+    defer if (executable_fd) |fd| {
+        _ = std.c.close(fd);
+    };
     const limit = if (run.test_limit) |duration| try std.fmt.allocPrint(run.arena, "{d}", .{duration.nanoseconds}) else "none";
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(run.arena, &.{
