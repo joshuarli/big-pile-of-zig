@@ -1,0 +1,114 @@
+name: Native worker retirement impact
+
+on:
+  push:
+    branches: [dot/zxsh-worker-impact-proof]
+    paths: [.github/workflows/zxsh-worker-impact-proof.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  matched:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 14
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/qualification/worker-impact-proof/
+
+      - name: Authenticate products and immutable workload sources
+        run: |
+          [ "$(uname -sm)" = 'Linux x86_64' ]
+          mkdir -p .work/worker-impact/{in/arm,in/fixture,out}
+          out="$PWD/.work/worker-impact/out"
+          cp tools/qualification/worker-impact-proof/measure.py .work/worker-impact/in/
+          cd .work/worker-impact
+          for arm in base fix; do
+            case "$arm" in
+              base) id=18027959571; digest=17ecf9b601db66ce650fc5c03c6a0227ca3723ae9636e4279becabc65e6f1741; revision=8dbf435a7395f410bd80535aa3b8144b60ff22da; tree=6cbf2fb53e5944a5047bc7dd11f5e8c81dfe6887 ;;
+              fix) id=18109857255; digest=9bd294bd4d8094a140fb67dacd94e12149257e2236a3b5286db7b7c6b73153f1; revision=e44735a113c5218fbffae8022410b0568c02ac55; tree=9fd98a52c4017ad2a05aabdf3a65785677573f83 ;;
+            esac
+            gh api "repos/joshuarli/big-pile-of-zig/actions/artifacts/$id/zip" > "$arm.zip"
+            printf '%s  %s.zip\n' "$digest" "$arm" | sha256sum -c - | tee "$out/$arm.zip.check"
+            mkdir -p "in/arm/$arm"
+            python3 - "$arm" "$revision" "$tree" <<'PY'
+          import hashlib,json,pathlib,sys,zipfile
+          arm,revision,tree=sys.argv[1:]
+          z=zipfile.ZipFile(arm+".zip")
+          assert z.testzip() is None
+          p=json.loads(z.read("product.json"))
+          assert p["revision"]==revision and p["tree"]==tree
+          assert p["target"]=="x86_64-linux-musl" and p["optimize"]=="ReleaseSafe" and p["native_tests"] is True
+          assert p["reference"]=="b29303014216eda9e3ec3625f37d1b89d9003c34"
+          assert "static Linux x86-64; zxsh and zxsht musl verified" in z.read("product-abi.log").decode()
+          expected = dict((name,h) for h,name in (s.split() for s in z.read("products.sha256").decode().splitlines()))
+          for name in ("zxsh","zxsht","xsh-test-helper"):
+              data=z.read("products/"+name)
+              assert hashlib.sha256(data).hexdigest()==expected[name]
+              path=pathlib.Path("in/arm")/arm/name
+              path.write_bytes(data)
+              path.chmod(0o755)
+          for name in ("product.json","products.sha256","product-abi.log","fixture"):
+              (pathlib.Path("out")/(arm+"."+name)).write_bytes(z.read(name))
+          PY
+            readelf -h -l "in/arm/$arm/zxsh" > "$out/$arm.elf"
+            readelf -d "in/arm/$arm/zxsh" >> "$out/$arm.elf"
+            grep -F 'Advanced Micro Devices X86-64' "$out/$arm.elf"
+            if grep -Eq 'INTERP|NEEDED' "$out/$arm.elf"; then exit 1; fi
+          done
+          rm base.zip fix.zip
+          cat > "$out/workloads.lock" <<'LOCK'
+          xsh bench/par-map-item-cost.xsh b76f6f54280787f2e2d7417949ead5deec0f51beaa3fefaa0ff20d40bbe57c41
+          xsh bench/stream-stage-cost.xsh 41ab640cc0cbb45192f5be055d8c7d317cd0023bdcd82baf419c14b501ce1e90
+          xsh bench/stdlib-port/checksum_batch.xsh de071fd45e7816a5d9b5ae8b0f7fd515835ad18dbc76aaf667da713f0d38379c
+          xsh bench/consolidation/xsh/spawn.xsh 8c3d3995026d67f6fe479f5a9a391c36eba8e0eb7b39c5d98dff392bc8c38898
+          bpoz apps/zxsh/parity/cases/par-map-worker-run-capture.xsh ec9fb14dbeaa06d4361fe0a890468c9dc50c47758cf1c453de9b7a3028aa79b7
+          bpoz apps/zxsh/parity/cases/par-map-worker-fs.xsh 7c1667c54a050ebce28d0b414879fb6dc4b09c2f5c656aa0de63310e7a0e7f87
+          bpoz apps/zxsh/parity/cases/par-map-worker-sqlite-scope.xsh 6718cb27552d3a0d7e4be5e6346e6443ea1455cbab288c46008292efc484dd4f
+          LOCK
+          while read -r repo path digest; do
+            case "$repo" in
+              xsh) owner=laputa-systems/xsh; pin=b29303014216eda9e3ec3625f37d1b89d9003c34 ;;
+              bpoz) owner=joshuarli/big-pile-of-zig; pin=8dbf435a7395f410bd80535aa3b8144b60ff22da ;;
+            esac
+            file="in/fixture/${path##*/}"
+            curl --proto '=https' -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/$owner/$pin/$path" > "$file"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum -c -
+          done < "$out/workloads.lock"
+          lscpu > "$out/host-lscpu.txt"
+          uname -a > "$out/host-kernel.txt"
+
+      - name: Run the same fixed samples under the pinned native image
+        run: |
+          cd .work/worker-impact
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" > out/image.json
+          [ "$(docker image inspect "$IMAGE" --format '{{.Architecture}}')" = amd64 ]
+          cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:4])))')
+          printf '%s\n' "$cpus" > out/affinity.txt
+          chmod 777 out
+          docker run --rm --network none --cpuset-cpus "$cpus" \
+            --user 1000:1000 \
+            -v "$PWD/in:/proof:ro" -v "$PWD/out:/out:rw" \
+            -e LC_ALL=C --entrypoint python3 "$IMAGE" /proof/measure.py
+          [ "$(wc -l < out/samples.jsonl)" -eq 216 ]
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: worker-impact-proof
+          path: .work/worker-impact/out
+          retention-days: 14
+          include-hidden-files: true
