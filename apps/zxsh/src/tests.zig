@@ -33989,3 +33989,86 @@ test "closed and dynamic list pattern aliases and typed predicates preserve matc
         }
     }
 }
+
+test "structural final arms and record rest obey complete match and capture contracts" {
+    const cases = [_]struct { source: []const u8, diagnostic: ?[]const u8, status: u8, stdout: []const u8 }{
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, ..] => value } }\nassert f([])==0\nassert f([9,7,8])==7\nassert f([6])==6\nassert f([9])==9\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..tail] | [value, ..tail] => value+tail.len() } }\nassert f([])==0\nassert f([9,7,8])==8\nassert f([6])==6\nassert f([9])==9\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [value,..tail] => value+tail.len() } }\nassert f([])==0\nassert f([7,9])==8\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, 9, ..] => value } }\n", .diagnostic = "check.non-exhaustive-match", .status = 2, .stdout = "" },
+        .{ .source = "pure f(xs: List[Int], flag: Bool) -> Int { match xs { [] => 0, [value,..] if flag => value } }\n", .diagnostic = "check.non-exhaustive-match", .status = 2, .stdout = "" },
+        .{ .source = "pure f(xs: Any) -> Int { match xs { [..] => 1 } }\n", .diagnostic = "check.match-value-exhaustive", .status = 2, .stdout = "" },
+        .{ .source = "pure f(xs: Any) -> Int { match xs { [value is Int,..] => value, else => 0 } }\nlet a: Any = [8]\nlet b: Any = 9\nassert f(a)==8\nassert f(b)==0\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let xs: Any = 9\nmatch xs { [value is Int,..] => print $value }\n", .diagnostic = null, .status = 3, .stdout = "" },
+        .{ .source = "let xs = [1,2]\nlet a = match xs { [same, same] | [same, _] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let xs = [1,2]\nlet a = match xs { [name, _] | [name, name] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let a = match [1] { [name] as name => name, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: same} as same] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n, ..}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nassert rows is [{}]\nassert rows is [{..}]\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{unknown: n}] => n, else => 0 }\n", .diagnostic = "check.pattern-field", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,left: m}] => n+m, else => 0 }\n", .diagnostic = "check.pattern-field", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{..,left: n}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..,..}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..rest}] => n, else => 0 }\n", .diagnostic = "parse.expected-token", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{..,}] => 1, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let name = 99\nlet a = match [1] { [item] as name => { assert name == [1]; item }, else => 0 }\nassert a == 1\nassert name == 99\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let xs: List[Any] = [1]\nlet selected = match xs { [item is Int] | [item is Str] => 1, else => 0 }\n", .diagnostic = "check.pattern-alternative-binding", .status = 2, .stdout = "" },
+        .{ .source = "let scalar: Any = 9\nlet record: Any = {left: 1}\nlet absent: Any = null\nlet bytes: Any = b\"x\"\nassert ! (scalar is [..])\nassert ! (record is [..])\nassert ! (absent is [..])\nassert ! (bytes is [..])\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let source: Any = [4]\nlet selected = if let [item is Int] = source { item } else { 0 }\nassert selected == 4\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let xs: List[Any] = [1,2]\nlet selected = match xs { [same is Int,same is Int] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let xs = [1,2]\nlet selected = match xs { [same,..same] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        if (case.diagnostic) |diagnostic| {
+            try expectDiagnostic(state.allocator(), case.source, diagnostic);
+        } else {
+            const ran = try runCounted(state.allocator(), case.source, &.{});
+            try testing.expectEqual(case.status, ran.status);
+            try testing.expectEqualStrings(case.stdout, ran.stdout);
+            if (case.status == 0) {
+                try testing.expectEqualStrings("", ran.stderr);
+            } else {
+                try testing.expect(std.mem.indexOf(u8, ran.stderr, "match did not match any arm") != null);
+            }
+        }
+    }
+}
+
+test "verifier rejects forged dynamic list and typed element projections" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "let source: Any = [4]\nlet selected = if let [item is Int] = source { item } else { 0 }\nassert selected == 4\n";
+    const p = try prepared(arena, source);
+    var changed = try Mutable.init(arena, p);
+    const requirement = changed.find(0, .any_require);
+    const integer = changed.code[changed.find(0, .const_int)].a;
+    const erased = changed.code[requirement].b;
+    changed.code[requirement].b = integer;
+    try expectRejected(arena, changed.program(), "bad Any requirement");
+    changed = try Mutable.init(arena, p);
+    changed.code[changed.find(0, .list_index)].b = erased;
+    try expectRejected(arena, changed.program(), "bad list_get");
+    changed = try Mutable.init(arena, p);
+    changed.code[changed.find(0, .is_type)].b = integer;
+    try expectRejected(arena, changed.program(), "bad is_type");
+}
+
+test "structural no-match terminal protects a value result's initialization" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "let xs = [9, 7]\nlet result = match xs { [] => 0, [9, value, ..] | [value, ..] => value }\nprint $result\n");
+    var changed = try Mutable.init(arena, p);
+    const range = changed.functions[0].code;
+    var final: ?usize = null;
+    for (changed.code[range.start..range.end()], range.start..) |inst, index| if (inst.op == .match_no_arm) { final = index; };
+    const terminal = final orelse return error.TestUnexpectedResult;
+    try testing.expect(terminal + 1 < range.end());
+    changed.code[terminal] = .{ .op = .jump, .a = @intCast(terminal + 1 - range.start) };
+    try expectRejected(arena, changed.program(), "a slot is read before it is written");
+}

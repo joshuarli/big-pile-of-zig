@@ -69,7 +69,8 @@ fn matchListPattern(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bi
                 for (literals, b.literals) |literal, other| if (!try matchNode(arena, source, bindings, literal, other)) return false;
             },
             .list => |nested| if (!try matchListPattern(arena, source, bindings, nested, b.list)) return false,
-            else => {},
+            .discard => {},
+            else => return false,
         }
     }
     return true;
@@ -529,4 +530,10 @@ test "list pattern aliases are not silently matched as plain syntax" {
     try std.testing.expect(!supportedListPattern(aliased));
     try std.testing.expect(!try matchListPattern(std.testing.allocator, "[_] as x", null, plain, aliased));
     try std.testing.expect(!try matchListPattern(std.testing.allocator, "[_] as x", null, aliased, plain));
+}
+
+test "unsupported structured list elements cannot be equal by tag alone" {
+    const record: ast.ListPattern = .{ .conditional = null, .elements = &.{.{ .record = .{ .span = .{ .start = 1, .end = 3 }, .fields = &.{} } }}, .rest = false, .tail = null, .span = .{ .start = 0, .end = 4 } };
+    try std.testing.expect(!supportedListPattern(record));
+    try std.testing.expect(!try matchListPattern(std.testing.allocator, "[{}]", null, record, record));
 }

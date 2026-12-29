@@ -8688,7 +8688,7 @@ const Lowerer = struct {
             .alternation => |alternation| {
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 0 });
                 var successes: std.ArrayList(u32) = .empty;
-                if (selected) |slot| try self.copyInto(slot, try self.constInt(0));
+                if (selected) |slot| try self.copyInto(slot, try self.constInt(-1));
                 for (alternation.patterns, 0..) |alternative, index| {
                     const alt_condition = try self.temp(.bool);
                     try self.structuralPatternCondition(value, alternative, alt_condition, null);
@@ -8891,23 +8891,21 @@ const Lowerer = struct {
 
     /// Bind only the first completely matched alternative. All paths publish
     /// the same typed slots, in the order that this alternative captured them.
-    fn bindListAlternatives(self: *Lowerer, subject: u32, alternatives: []const ast.StructuralPattern, plans: []const []const check.Ref, selected: u32) Error!void {
+    fn bindListAlternatives(self: *Lowerer, subject: u32, alternatives: []const ast.StructuralPattern, plans: []const []const check.Ref, selected: u32, span: Span) Error!void {
         var done: std.ArrayList(u32) = .empty;
         for (alternatives, plans, 0..) |alternative, plan, index| {
-            const next: ?u32 = if (index + 1 < alternatives.len) blk: {
-                const matches = try self.temp(.bool);
-                try self.emit(.{ .op = .eq, .a = matches, .b = selected, .c = try self.constInt(@intCast(index)) });
-                const at = self.here();
-                try self.emit(.{ .op = .branch, .a = matches, .b = at + 1 });
-                break :blk at;
-            } else null;
+            const matches = try self.temp(.bool);
+            try self.emit(.{ .op = .eq, .a = matches, .b = selected, .c = try self.constInt(@intCast(index)) });
+            const at = self.here();
+            try self.emit(.{ .op = .branch, .a = matches, .b = at + 1 });
             try self.bindListPattern(subject, alternative.list, plan);
-            if (next) |at| {
-                try done.append(self.arena, self.here());
-                try self.emit(.{ .op = .jump });
-                self.body.items[at].c = self.here();
-            }
+            try done.append(self.arena, self.here());
+            try self.emit(.{ .op = .jump });
+            self.body.items[at].c = self.here();
         }
+        // Normal lowering always has a successful tested ordinal here. Do
+        // not publish the final alternative if that invariant is violated.
+        try self.emit(.{ .op = .match_no_arm, .span = try self.span(span) });
         for (done.items) |at| self.patchTarget(at, self.here());
     }
 
@@ -9254,10 +9252,11 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 break :test_type skip;
-            } else if (arm.structural_pattern != null and (selected_alternative != null or dst == ir.none or index + 1 < match.arms.len)) structural: {
+            } else if (arm.structural_pattern != null) structural: {
+                // Even an exhaustive length partition must guard extraction
+                // by a complete match, particularly the final alternative.
                 const matches = try self.temp(.bool);
                 try self.structuralPatternCondition(subject, arm.structural_pattern.?, matches, selected_alternative);
-                if (dst != ir.none and index + 1 == match.arms.len) break :structural null;
                 const at = self.here();
                 try self.emit(.{ .op = .branch, .a = matches, .b = at + 2, .c = at + 1 });
                 const skip = self.here();
@@ -9379,7 +9378,7 @@ const Lowerer = struct {
             } else null;
             if (list_plans) |plans| {
                 if (selected_alternative) |selected|
-                    try self.bindListAlternatives(subject, arm.structural_pattern.?.alternation.patterns, plans, selected);
+                    try self.bindListAlternatives(subject, arm.structural_pattern.?.alternation.patterns, plans, selected, expression.span);
             } else if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
                 const pattern = switch (arm.structural_pattern.?) {
                     .list => |items| items,
@@ -9523,6 +9522,10 @@ const Lowerer = struct {
                 }
             } else erased_result == null and sides[0] and sides[1];
             if (!catches_all) try self.emit(.{ .op = .match_no_arm, .span = try self.span(expression.span) });
+        } else if (match.arms.len != 0 and match.arms[match.arms.len - 1].structural_pattern != null) {
+            // Successful branches jump over this terminal. A false final
+            // pattern cannot read an uninitialized result or bind its fields.
+            try self.emit(.{ .op = .match_no_arm, .span = try self.span(expression.span) });
         }
         for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());
         return dst;

@@ -7976,9 +7976,10 @@ const Parser = struct {
             if (self.tok.tag == .dotdot) {
                 self.advance();
                 self.skipNewlines();
-                if (self.tok.tag == .comma) self.advance();
+                if (self.tok.tag != .comma) break;
+                self.advance();
                 self.skipNewlines();
-                break;
+                continue;
             }
             const name_span = (try self.expect(.ident, "field name")).span;
             const name = self.text(name_span);
@@ -8008,7 +8009,7 @@ const Parser = struct {
             self.advance();
             self.skipNewlines();
         }
-        const close = (try self.expect(.rbrace, "`}`")).span;
+        const close = (try self.expect(.rbrace, "`}` after record pattern")).span;
         var pattern: ast.ListPattern.RecordPattern = .{ .span = open.join(close), .fields = try fields.toOwnedSlice(self.arena) };
         pattern.alias = try self.parseListNodeAlias(&pattern.span, context);
         return pattern;
