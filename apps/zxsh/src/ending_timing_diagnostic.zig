@@ -71,7 +71,7 @@ const Slot = struct {
 // The reservation word atomically closes admission and captures its exact
 // denominator; a handler cannot reserve a late row after sealing.
 var reservation: U32 = .init(closed_bit);
-var slots: [capacity]Slot = [_]Slot{.{}} ** capacity;
+var slots: [capacity]Slot = @splat(.{});
 
 pub fn enabled() bool {
     return reservation.load(.acquire) & closed_bit == 0;
