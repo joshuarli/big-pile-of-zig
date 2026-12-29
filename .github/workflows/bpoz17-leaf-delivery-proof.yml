@@ -1,7 +1,7 @@
 name: BPOZ17 isolated 26-leaf delivery proof
 on:
   push:
-    branches: [proof/bpoz17-leaf-delivery-proof-run]
+    branches: [proof/bpoz17-leaf-delivery-proof-run-v2]
 permissions:
   contents: read
 concurrency:
@@ -77,8 +77,11 @@ jobs:
           test "${statuses[*]}" = '0 0'
           linter="$PROOF/linter/bin/ziglint"
           test -f "$linter" && test ! -L "$linter"
-          "$linter" --version > "$PROOF/evidence/linter-version"
-          test "$(cat "$PROOF/evidence/linter-version")" = 'ziglint 0.9.0'
+          set +e
+          "$linter" --version > "$PROOF/evidence/linter-version" 2>&1
+          version_status=$?
+          set -e
+          printf '%s\n' "$version_status" > "$PROOF/evidence/linter-version.status"
           readelf -h "$linter" > "$PROOF/evidence/linter-elf-header"
           readelf -l "$linter" > "$PROOF/evidence/linter-elf-program-headers"
           readelf -d "$linter" > "$PROOF/evidence/linter-elf-dynamic"
@@ -91,6 +94,8 @@ jobs:
           printf 'actual=%s\nhistorical=%s\nidentity=%s\n' "$actual" "$HISTORICAL_LINTER_SHA" "$result" > "$PROOF/evidence/linter-identity"
           gzip -n -c "$linter" > "$PROOF/evidence/ziglint.elf.gz"
           sha256sum "$PROOF/evidence/ziglint.elf.gz" > "$PROOF/evidence/linter-compressed.sha256"
+          test "$version_status" = 0
+          test "$(cat "$PROOF/evidence/linter-version")" = 'ziglint 0.9.0'
       - name: paired full-rule exact app-source lint
         timeout-minutes: 5
         working-directory: source
