@@ -8762,9 +8762,9 @@ const Lowerer = struct {
     }
 
     fn checkedDynamicList(self: *Lowerer, value: u32, at: Span) Error!u32 {
-        const list = try self.temp(self.shapeListType(.any));
-        try self.emit(.{ .op = .any_require, .a = list, .b = value, .c = @intFromEnum(ir.SchemaCheck.require), .span = try self.spanPair(at, at) });
-        return list;
+        const list_slot = try self.temp(self.shapeListType(.any));
+        try self.emit(.{ .op = .any_require, .a = list_slot, .b = value, .c = @intFromEnum(ir.SchemaCheck.require), .span = try self.spanPair(at, at) });
+        return list_slot;
     }
 
     fn listPatternCondition(self: *Lowerer, value: u32, pattern: ast.ListPattern, condition: u32) Error!void {
@@ -8891,7 +8891,7 @@ const Lowerer = struct {
 
     /// Bind only the first completely matched alternative. All paths publish
     /// the same typed slots, in the order that this alternative captured them.
-    fn bindListAlternatives(self: *Lowerer, subject: u32, alternatives: []const ast.StructuralPattern, plans: []const []const check.Ref, selected: u32, span: Span) Error!void {
+    fn bindListAlternatives(self: *Lowerer, subject: u32, alternatives: []const ast.StructuralPattern, plans: []const []const check.Ref, selected: u32, match_span: Span) Error!void {
         var done: std.ArrayList(u32) = .empty;
         for (alternatives, plans, 0..) |alternative, plan, index| {
             const matches = try self.temp(.bool);
@@ -8905,7 +8905,7 @@ const Lowerer = struct {
         }
         // Normal lowering always has a successful tested ordinal here. Do
         // not publish the final alternative if that invariant is violated.
-        try self.emit(.{ .op = .match_no_arm, .span = try self.span(span) });
+        try self.emit(.{ .op = .match_no_arm, .span = try self.span(match_span) });
         for (done.items) |at| self.patchTarget(at, self.here());
     }
 
