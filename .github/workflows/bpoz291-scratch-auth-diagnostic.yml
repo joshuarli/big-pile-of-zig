@@ -1,0 +1,154 @@
+name: BPOZ authenticated scratch standalone diagnostic
+
+on:
+  push:
+    branches: [proof/bpoz291-scratch-auth-diagnostic]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bpoz291-scratch-auth-diagnostic
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REVISION: 4d980e77eb37efcbb09c9cbf4eb6a361e08509ed
+  TREE: f6d3fbd296eeb231fa02a6317ef5e57372086c78
+  PREPARED_PATCH_COMMIT: 1cf84d50d7f91f8ebb3b8e211f79dd25836ecfab
+  ORIGINAL_SOURCE_SHA256: 25b355594a9cf60a55c1b797c8d46078a45d6a63b59778a876d9a29ae5a35adf
+  PATCH_SHA256: ba68cddfbae27f571d35ea60703a76345738ad5c7c4d0e73888ecaed286768c8
+  DIAGNOSTIC_SOURCE_SHA256: 0375c4a36546ad7e828f52915c6b41dd54831c7549b223fe6792fab5982b596f
+  ZIG_ARCHIVE_SHA256: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_EXE_SHA256: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+
+jobs:
+  standalone-owned-process-diagnostic:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          path: driver
+      - name: Admit exact red source and diagnostic-only patch
+        id: admit
+        timeout-minutes: 3
+        run: |
+          e="$GITHUB_WORKSPACE/evidence"
+          work="$RUNNER_TEMP/bpoz291-scratch-auth-diagnostic"
+          mkdir "$e" "$work"
+          mkdir "$work/tmp" "$work/home"
+          test "$GITHUB_REF" = refs/heads/proof/bpoz291-scratch-auth-diagnostic
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(id -u)" != 0
+          test "$(awk '/^CapEff:/{print $2}' /proc/self/status)" = 0000000000000000
+          {
+            uname -a
+            id
+            grep -E '^(CapEff|CapPrm|NoNewPrivs|Seccomp):' /proc/self/status
+            df -h "$RUNNER_TEMP"
+          } > "$e/host.txt"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')" -ge 1048576
+          test "$(git -C source rev-parse HEAD)" = "$REVISION"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C driver rev-parse HEAD^)" = "$PREPARED_PATCH_COMMIT"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          test "$(git -C source hash-object apps/zxsh/src/runner_scratch.zig)" = 93f7dc5563ed839fef3cad1edf966751c8315536
+          test "$(git -C source hash-object libs/rootfs/src/root.zig)" = 427291837168904e7a7d79380762cd2470a084c7
+          test "$(git -C source hash-object libs/rootfs/src/Rooted.zig)" = fa858004f45558280d0e8127c0fb3d4a1c88bacb
+          test "$(git -C source hash-object libs/rootfs/src/confine.zig)" = f678bb6cdb750429de003a410ca00c861bfa006c
+          test "$(git -C source hash-object libs/rootfs/src/sysstat.zig)" = c749aed1f3104f9aa19e5954597698c9a5c531dd
+          test "$(git -C source hash-object zig)" = bc758a6e98254a97f0bf2bfa6177c7a3ac09a9ab
+          test "$(git -C source hash-object toolchain/SHA256SUMS)" = 62b8b88311d7c82d1ae56aa4c5dd474def263622
+          test "$(git -C source hash-object docs/evidence/bpoz-291-scratch-transport-red.json)" = 3ffc881ab1c0791b5e43600b4291547af1f0b54a
+          test "$(git -C driver hash-object docs/evidence/bpoz-291-scratch-transport-diagnose.diff.txt)" = 836e2065bf642369138f555318559625d5eedd71
+          test "$(git -C driver hash-object docs/evidence/bpoz-291-scratch-transport-diagnostic-identity.json)" = c4c16ed86c7e9e5a67fbf5d18e2d5c377c519758
+          printf '%s  %s\n' "$ORIGINAL_SOURCE_SHA256" source/apps/zxsh/src/runner_scratch.zig | sha256sum -c -
+          printf '%s  %s\n' "$PATCH_SHA256" driver/docs/evidence/bpoz-291-scratch-transport-diagnose.diff.txt | sha256sum -c -
+          cp source/docs/evidence/bpoz-291-scratch-transport-red.json "$e/prior-red.json"
+          cp driver/docs/evidence/bpoz-291-scratch-transport-diagnostic-identity.json "$e/diagnostic-identity.json"
+          cp driver/docs/evidence/bpoz-291-scratch-transport-diagnose.diff.txt "$e/diagnostic.diff"
+          cp source/apps/zxsh/src/runner_scratch.zig "$work/runner_scratch.zig"
+          (cd "$work"; patch --batch --forward --fuzz=0 -p1 < "$e/diagnostic.diff")
+          printf '%s  %s\n' "$DIAGNOSTIC_SOURCE_SHA256" "$work/runner_scratch.zig" | sha256sum -c -
+          cp "$work/runner_scratch.zig" "$e/diagnostic.zig"
+          printf '%s\n' "$REVISION" > "$e/source.revision"
+          printf '%s\n' "$TREE" > "$e/source.tree"
+          printf '%s\n' "$GITHUB_SHA" > "$e/driver.revision"
+      - name: Compile one native standalone filtered diagnostic
+        id: build
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          e="$GITHUB_WORKSPACE/evidence"
+          work="$RUNNER_TEMP/bpoz291-scratch-auth-diagnostic"
+          source="$GITHUB_WORKSPACE/source"
+          unset ZIG_CANDIDATE_PREFIX ZIG_CANDIDATE_PAYLOAD_SHA256 ZIG_EXE ZIG_LIB_DIR
+          printf '%s  %s\n' "$ZIG_ARCHIVE_SHA256" "$source/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz" | sha256sum -c -
+          timeout 180s "$source/zig" version > "$e/zig.version"
+          test "$(cat "$e/zig.version")" = 0.17.1
+          zig="$source/.work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA256/bin/zig"
+          printf '%s  %s\n' "$ZIG_EXE_SHA256" "$zig" | sha256sum -c -
+          sha256sum "$zig" > "$e/zig.sha256"
+          cd "$work"
+          set +e
+          timeout 450s "$source/zig" test -O Debug -target x86_64-linux-musl -lc \
+            --cache-dir "$work/cache" --global-cache-dir "$work/global-cache" \
+            --test-filter 'pre-fork peer credentials' --test-no-exec "-femit-bin=$work/runner-scratch-diagnostic" \
+            --dep rootfs "-Mroot=$work/runner_scratch.zig" "-Mrootfs=$source/libs/rootfs/src/root.zig" \
+            > "$e/compile.log" 2>&1
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$e/compile.status"
+          cat "$e/compile.log"
+          test "$status" = 0
+          test -x "$work/runner-scratch-diagnostic"
+          LC_ALL=C readelf -h -l -d "$work/runner-scratch-diagnostic" > "$e/binary.elf"
+          grep -q 'Advanced Micro Devices X86-64' "$e/binary.elf"
+          if grep -qE 'INTERP|\(NEEDED\)' "$e/binary.elf"; then exit 1; fi
+          sha256sum "$work/runner-scratch-diagnostic" > "$e/binary.sha256"
+          git -C "$source" diff --exit-code
+      - name: Execute one owned-process diagnostic cohort
+        id: run
+        timeout-minutes: 2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          e="$GITHUB_WORKSPACE/evidence"
+          work="$RUNNER_TEMP/bpoz291-scratch-auth-diagnostic"
+          cd "$work"
+          set +e
+          timeout 45s env -i HOME="$work/home" TMPDIR="$work/tmp" PATH=/usr/bin:/bin \
+            "$work/runner-scratch-diagnostic" --seed=0x5578439a > "$e/run.log" 2>&1
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$e/run.status"
+          cat "$e/run.log"
+          printf '{"source":"%s","diagnostic_source_sha256":"%s","status":%s,"disposition":"HOLD_DIAGNOSTIC_ONLY"}\n' \
+            "$REVISION" "$DIAGNOSTIC_SOURCE_SHA256" "$status" > "$e/result.json"
+          test "$status" = 0
+          grep -q 'runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers' "$e/run.log"
+          grep -q 'WAIT nested first=' "$e/run.log"
+          grep -q 'All 1 tests passed' "$e/run.log"
+      - name: Retain raw diagnostic and original red evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bpoz291-scratch-auth-diagnostic-report
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
