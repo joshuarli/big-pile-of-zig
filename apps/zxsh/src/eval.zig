@@ -1983,6 +1983,114 @@ test "error annotations release on allocation failure and transfer" {
     try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
 }
 
+test "scalar dispatch corridor commits only complete scalar instructions" {
+    const testing = std.testing;
+    var program: ir.Program = undefined;
+    program.ints = &.{0};
+    var globals = [_]Slot{.{ .int = 7 }};
+    var initialized = [_]bool{true};
+    var machine: Machine = .{
+        .arena = testing.allocator, .heap = testing.allocator, .host = undefined, .p = program,
+        .globals = &globals, .initialized = &initialized,
+    };
+    var frame: Frame = .{ .func = 0, .base = 0, .pc = 1, .ret_slot = ir.none, .call_span = ir.none, .cleanup_base = 0 };
+    const types = [_]ir.Type{ .bytes, .int, .int, .int, .bool };
+    var slots = [_]Slot{ .{ .bytes = .{ .bytes = "abc", .obj = null } }, .{ .int = 1 }, .none, .none, .none };
+    try testing.expect(machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .bytes_get, .a = 2, .b = 0, .c = 1 }));
+    try testing.expectEqual(@as(i64, 'b'), slots[2].int);
+    try testing.expect(machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .check_global_write, .a = 0 }));
+    try testing.expect(machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .load_global, .a = 3, .b = 0 }));
+    try testing.expect(machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .add, .a = 3, .b = 3, .c = 2 }));
+    try testing.expect(machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .store_global, .a = 0, .b = 3 }));
+    try testing.expectEqual(@as(i64, 105), globals[0].int);
+    try testing.expect(machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .lt, .a = 4, .b = 1, .c = 2 }));
+    try testing.expect(machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .branch, .a = 4, .b = 9, .c = 10 }));
+    try testing.expectEqual(@as(u32, 9), frame.pc);
+
+    // Refusal must leave the PC, input, and destination available to report
+    // the original operation and its ordinary diagnostic/cleanup semantics.
+    slots[1] = .{ .int = -1 };
+    try testing.expect(!machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .bytes_get, .a = 2, .b = 0, .c = 1 }));
+    try testing.expectEqual(@as(i64, 'b'), slots[2].int);
+    slots[1] = .{ .int = std.math.maxInt(i64) };
+    try testing.expect(!machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .inc, .a = 1, .b = 1 }));
+    try testing.expectEqual(std.math.maxInt(i64), slots[1].int);
+    initialized[0] = false;
+    try testing.expect(!machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .load_global, .a = 3, .b = 0 }));
+    try testing.expectEqual(@as(i64, 105), slots[3].int);
+    slots[3] = .{ .str = .{ .bytes = "owned-path held", .obj = null } };
+    try testing.expect(!machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .copy, .a = 3, .b = 2 }));
+    try testing.expectEqualStrings("owned-path held", slots[3].str.bytes);
+    try testing.expect(!machine.scalarCorridorStep(&frame, &types, &slots, .{ .op = .scope_leave }));
+    try testing.expectEqual(@as(u32, 9), frame.pc);
+}
+
+test "scalar dispatch corridor yields at observer and cancellation boundaries" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    const code = [_]ir.Inst{
+        .{ .op = .inc, .a = 0, .b = 0, .checkpoint = true },
+        .{ .op = .inc, .a = 0, .b = 0 },
+        .{ .op = .scope_leave },
+    };
+    const functions = [_]ir.Function{.{ .name = "entry", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 1 }, .code = .{ .start = 0, .len = code.len } }};
+    var program: ir.Program = undefined;
+    program.functions = &functions;
+    program.slot_types = &.{.int};
+    program.code = &code;
+    var machine: Machine = .{
+        .arena = memory, .heap = memory, .p = program,
+        .host = .{
+            .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+            .source = try Source.init(memory, "corridor.xsh", ""), .args = &.{}, .executable = "zxsh",
+        },
+    };
+    try machine.frames.append(memory, .{ .func = 0, .base = 0, .pc = 0, .ret_slot = ir.none, .call_span = ir.none, .cleanup_base = 0 });
+    try machine.stack.append(memory, .{ .int = 40 });
+    try testing.expect(machine.scalarCorridorAllowed());
+    machine.runScalarCorridor();
+    try testing.expectEqual(@as(u32, 2), machine.frames.items[0].pc);
+    try testing.expectEqual(@as(i64, 42), machine.stack.items[0].int);
+    machine.frames.items[0].pc = 0;
+
+    var bits = [_]u8{0};
+    machine.host.test_coverage = .{ .code = &code, .bits = &bits };
+    try testing.expect(!machine.scalarCorridorAllowed());
+    machine.runScalarCorridor();
+    try testing.expectEqual(@as(u32, 0), machine.frames.items[0].pc);
+    machine.host.test_coverage = null;
+    var trace: RuntimeTrace = .{ .io = testing.io, .cwd = ".", .output = .init(memory), .limit = 1, .format = .jsonl, .raw = true };
+    machine.host.trace = &trace;
+    try testing.expect(!machine.scalarCorridorAllowed());
+    machine.host.trace = null;
+    var clock = TestClock.init(testing.io, .fromMilliseconds(100));
+    machine.host.scripts = .{ .xsh_bin = "zxsh", .temp_root = ".", .deadline = .none, .clock = &clock };
+    try testing.expect(!machine.scalarCorridorAllowed());
+    machine.host.scripts = null;
+    machine.inherited_deadline = Machine.timeoutDeadline(testing.io, 0);
+    try testing.expect(!machine.scalarCorridorAllowed());
+    machine.inherited_deadline = null;
+    machine.parallel_depth = 1;
+    try testing.expect(!machine.scalarCorridorAllowed());
+    machine.parallel_depth = 0;
+    machine.hook_ended = .inside;
+    try testing.expect(!machine.scalarCorridorAllowed());
+    machine.hook_ended = null;
+    machine.owned_hosts = 1;
+    try testing.expect(!machine.scalarCorridorAllowed());
+    machine.owned_hosts = 0;
+
+    defer shutdown.clear();
+    shutdown.record(@intFromEnum(std.posix.SIG.TERM));
+    machine.runScalarCorridor();
+    try testing.expectEqual(@as(u32, 0), machine.frames.items[0].pc);
+    try testing.expectEqual(@as(i64, 42), machine.stack.items[0].int);
+}
+
 test "command and status retain their runtime identities" {
     const testing = std.testing;
     var program: ir.Program = undefined;
@@ -27535,8 +27643,139 @@ const Machine = struct {
         }
     };
 
+    /// The corridor executes only scalar operations which cannot change the
+    /// machine's control or ownership state. Observers, worker stop, deadlines,
+    /// and interrupted actions continue through the ordinary dispatcher.
+    fn scalarCorridorAllowed(self: *const Machine) bool {
+        if (self.wait_stopped or self.hook_ended != null or self.hook_frame != null or
+            self.unwinds.items.len != 0 or self.script != null or self.inline_caller != null or
+            self.parallel_worker != null or self.parallel_depth != 0 or self.module_parent != null or
+            self.deadlines.items.len != 0 or self.inherited_deadline != null or
+            self.host.trace != null or self.host.test_coverage != null or self.owned_hosts != 0) return false;
+        if (self.host.scripts) |scripts| if (scripts.clock != null) return false;
+        return true;
+    }
+
+    /// Only tags whose retain and release are no-ops. A dynamically typed
+    /// destination already holding an owned value must take the ordinary path.
+    fn corridorScalar(value: Slot) bool {
+        return switch (value) {
+            .none, .unit, .int, .boolean => true,
+            else => false,
+        };
+    }
+
+    /// Try one non-allocating scalar instruction. The original PC and every
+    /// slot remain unchanged on refusal, including arithmetic/index errors.
+    /// The ordinary dispatcher then owns all failures, source attribution,
+    /// and cleanup. Admission guarantees no worker, deadline, or observers.
+    inline fn scalarCorridorStep(self: *Machine, frame: *Frame, slot_types: []const ir.Type, s: []Slot, inst: ir.Inst) bool {
+        switch (inst.op) {
+            .const_int => {
+                if (slot_types[inst.a] != .int or !corridorScalar(s[inst.a])) return false;
+                s[inst.a] = .{ .int = self.p.ints[inst.b] };
+            },
+            .const_bool => {
+                if (!corridorScalar(s[inst.a])) return false;
+                s[inst.a] = .{ .boolean = inst.b == 1 };
+            },
+            .copy => {
+                if (inst.c != 0 or !corridorScalar(s[inst.b]) or !corridorScalar(s[inst.a])) return false;
+                s[inst.a] = s[inst.b];
+            },
+            .load_global => {
+                if (!self.initialized[inst.b] or !corridorScalar(self.globals[inst.b]) or !corridorScalar(s[inst.a])) return false;
+                s[inst.a] = self.globals[inst.b];
+            },
+            .store_global => {
+                if (!corridorScalar(s[inst.b]) or !corridorScalar(self.globals[inst.a])) return false;
+                self.globals[inst.a] = s[inst.b];
+                self.initialized[inst.a] = true;
+            },
+            .check_global_write => {}, // parallel_depth is zero by admission.
+            .add => {
+                if (s[inst.b] != .int or s[inst.c] != .int or !corridorScalar(s[inst.a])) return false;
+                const result = std.math.add(i64, s[inst.b].int, s[inst.c].int) catch return false;
+                s[inst.a] = .{ .int = result };
+            },
+            .inc => {
+                if (s[inst.b] != .int or !corridorScalar(s[inst.a])) return false;
+                const result = std.math.add(i64, s[inst.b].int, 1) catch return false;
+                s[inst.a] = .{ .int = result };
+            },
+            .eq, .ne, .lt, .le, .gt, .ge => {
+                if (slot_types[inst.b] != .int or slot_types[inst.c] != .int or s[inst.b] != .int or s[inst.c] != .int or !corridorScalar(s[inst.a])) return false;
+                const lhs = s[inst.b].int;
+                const rhs = s[inst.c].int;
+                s[inst.a] = .{ .boolean = switch (inst.op) {
+                    .eq => lhs == rhs,
+                    .ne => lhs != rhs,
+                    .lt => lhs < rhs,
+                    .le => lhs <= rhs,
+                    .gt => lhs > rhs,
+                    .ge => lhs >= rhs,
+                    else => unreachable,
+                } };
+            },
+            .bytes_get => {
+                if (s[inst.b] != .bytes or s[inst.c] != .int or !corridorScalar(s[inst.a])) return false;
+                const bytes = s[inst.b].bytes.bytes;
+                const index = s[inst.c].int;
+                if (index < 0 or index >= bytes.len) return false;
+                s[inst.a] = .{ .int = bytes[@intCast(index)] };
+            },
+            .str_byte_at => {
+                if ((s[inst.b] != .bytes and s[inst.b] != .str) or s[inst.c] != .int or !corridorScalar(s[inst.a])) return false;
+                const bytes = textBytes(s[inst.b]);
+                const index = s[inst.c].int;
+                s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
+            },
+            .str_byte_len => {
+                if ((s[inst.b] != .bytes and s[inst.b] != .str) or !corridorScalar(s[inst.a])) return false;
+                s[inst.a] = .{ .int = std.math.cast(i64, textBytes(s[inst.b]).len) orelse return false };
+            },
+            .is_null => {
+                if (!corridorScalar(s[inst.a])) return false;
+                s[inst.a] = .{ .boolean = s[inst.b] == .none };
+            },
+            .unwrap => {
+                if (slot_types[inst.a] != .int or s[inst.b] != .int or !corridorScalar(s[inst.a])) return false;
+                s[inst.a] = s[inst.b];
+            },
+            .jump => {
+                frame.pc = inst.a;
+                return true;
+            },
+            .branch => {
+                if (s[inst.a] != .boolean) return false;
+                frame.pc = if (s[inst.a].boolean) inst.b else inst.c;
+                return true;
+            },
+            else => return false,
+        }
+        frame.pc += 1;
+        return true;
+    }
+
+    fn runScalarCorridor(self: *Machine) void {
+        if (!self.scalarCorridorAllowed()) return;
+        const frame = &self.frames.items[self.frames.items.len - 1];
+        const f = self.p.functions[frame.func];
+        const s = self.slotsOf(frame.*);
+        const slot_types = self.p.slot_types[f.slots.start..f.slots.end()];
+        const code = self.p.code[f.code.start..f.code.end()];
+        // Poll at every original instruction boundary, including branches and
+        // backedges. If a signal arrives, the original dispatcher sees exactly
+        // the next PC and unchanged checkpoint/slot state. No polling cadence
+        // is reduced, and no hook or unwind is executed in the corridor.
+        while (!shutdown.requested()) {
+            if (!self.scalarCorridorStep(frame, slot_types, s, code[frame.pc])) return;
+        }
+    }
+
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
+            self.runScalarCorridor();
             if (self.wait_stopped) {
                 if (try self.leaveStoppedWait()) |event| return event;
                 if (try self.leaveInterruptedAction()) return .next;
