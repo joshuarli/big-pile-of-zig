@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "state": "release-hold-diagnostic-build-refused",
+  "source": "acf287828320630b8c121a94069d80538362580b",
+  "diagnostic_source": "0681cad1b4b239ee8e086d2f9605ccd38fd71b3b",
+  "diagnostic_tree": "bf3d4542ab435d7d8521245744ed05be98b5a9ef",
+  "driver": "9e789095f825fda78dac6393592433fafc6102cc",
+  "proof": {
+    "workflow_run": 52569685618,
+    "job": 162658237838,
+    "artifact": 18163819810,
+    "zip_bytes": 5341,
+    "zip_sha256": "66265d6092e693074707ff457492e0ff3c15c8b0b277b62128e7c3d1747051da",
+    "members": 7,
+    "crc_clean": true,
+    "build_log_sha256": "3fcb0645b018b4c91d657277a32afd58c78c0789f631f270e2da1c921f668374",
+    "original_artifact_admission": "success",
+    "build": "failure",
+    "native_cases_executed": 0,
+    "diagnostic_artifact_created": false
+  },
+  "failure": {
+    "path": "apps/zxsh/src/ending_timing_diagnostic.zig",
+    "line": 74,
+    "column": 42,
+    "snippet": "var slots: [capacity]Slot = [_]Slot{.{}} ** capacity;",
+    "message": "binary operator '*' has whitespace on one side, but not the other",
+    "compiler": "0.17.1",
+    "affected": [
+      "zxsh",
+      "zxsht"
+    ],
+    "build_steps_succeeded": 14,
+    "build_steps_total": 18,
+    "helper": "built"
+  },
+  "proposed_correction": "Replace old array repetition syntax with existing pinned Zig fleet convention `var slots: [capacity]Slot = @splat(.{});`. No semantic, handler, clock, gate, descriptor, or sample changes. Rebind source/tree/blob/driver identities. No further activation without review.",
+  "release": "HOLD: original repeated wrong-success evidence unchanged."
+}
