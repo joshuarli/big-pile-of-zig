@@ -1,0 +1,432 @@
+{
+  "schema": 1,
+  "work": "BPOZ-339",
+  "scope": "exact combined shipping archive and actual current Buildlib comparison; no full native parity, canonical merge, release, or production pin",
+  "source": "acf287828320630b8c121a94069d80538362580b",
+  "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+  "parents": [
+    "6004364f498fcf6badcc3744778751944e47bbf5",
+    "3acb61ed7d3a54f0904c8ec551205dfa7f37364a"
+  ],
+  "prior_evidence": {
+    "semantic_focus": {
+      "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+      "run": 52547211112,
+      "products": 18159263094,
+      "focused": 18159381729,
+      "protected": 28,
+      "controls_rust": 12,
+      "controls_zig": 14
+    },
+    "module_graph_3ac_receipt": "d5782d1b19ad8498955d7226ce3f103e61b930d6"
+  },
+  "archive": {
+    "archive": "zxsh-experimental-acf287828320630b8c121a94069d80538362580b-x86_64-linux-musl.tar.gz",
+    "attempt": "1",
+    "bytes": 59031563,
+    "run": "52556397797",
+    "schema": 1,
+    "sha256": "5b29d0725020fd013009ca4a66c63b7216c47ad3c4aef0db42670ca84b38bad8",
+    "source": "acf287828320630b8c121a94069d80538362580b",
+    "state": "staged-only",
+    "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+    "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34"
+  },
+  "manifest": {
+    "cpu": "x86-64-v3+aes+pclmul+adx",
+    "native_tests": false,
+    "optimize": "ReleaseSafe",
+    "sha256": {
+      "xsh-test-helper": "132c01041d406f91d4830133ef7dcc4eba6c8efd39ccd89f2e593b0bc8116185",
+      "zxsh": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+      "zxsht": "6a95bcc02f9baecdfb8a94eca208011662f19a94babe89316bf13881fc225786"
+    },
+    "target": "x86_64-linux-musl",
+    "version": "experimental-acf287828320630b8c121a94069d80538362580b",
+    "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "zig": "0.17.1"
+  },
+  "elf_members": [
+    {
+      "bytes": 80000840,
+      "dt_needed": false,
+      "elf_machine": "x86-64",
+      "name": "zxsh",
+      "pt_interp": false,
+      "sha256": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442"
+    },
+    {
+      "bytes": 96537592,
+      "dt_needed": false,
+      "elf_machine": "x86-64",
+      "name": "zxsht",
+      "pt_interp": false,
+      "sha256": "6a95bcc02f9baecdfb8a94eca208011662f19a94babe89316bf13881fc225786"
+    },
+    {
+      "bytes": 4720488,
+      "dt_needed": false,
+      "elf_machine": "x86-64",
+      "name": "xsh-test-helper",
+      "pt_interp": false,
+      "sha256": "132c01041d406f91d4830133ef7dcc4eba6c8efd39ccd89f2e593b0bc8116185"
+    }
+  ],
+  "producer": {
+    "driver": "5d443fff2f544a7ab5c5959faa4791011fe7dff3",
+    "run": 52556397797,
+    "job": 162611871613,
+    "artifact": 18159448214,
+    "zip_bytes": 58842529,
+    "zip_sha256": "4b8e14327b61296702c50b5691d9974e5401e12881ad8cd0a50c0abfc0539957",
+    "status": "success",
+    "build_steps": 18,
+    "crc_verified_members": 5
+  },
+  "proof": {
+    "run": 52556397797,
+    "job": 162619989259,
+    "artifact": 18160837752,
+    "zip_bytes": 22889,
+    "zip_sha256": "c6e514c341538f0164d1f1854c60c52c9380dcbda6edb2b580c828d42d13b912",
+    "crc_verified_members": 46,
+    "status": "failure",
+    "accepted": [
+      "archive admission",
+      "25 direct graph controls",
+      "26 applet direct controls and 28 original protected IDs on both products",
+      "12 unchanged current nested Buildlib cases on both products"
+    ],
+    "remaining": [
+      "Make target status 2 because its comparator returned 1 for stale 16 GONE entries despite no actual mismatch",
+      "Unchanged upstream module-graph fixture rejected in candidate by pre-existing inferred list-record equality limitation"
+    ]
+  },
+  "graph": {
+    "matched": 25,
+    "total": 25,
+    "reference": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+    "frozen_oracle_receipt": "93ada9b73f8b5cbdffcd1d9aa7bafd212df253fc",
+    "independent_actual_archive_rows": [
+      {
+        "name": "self-shadow",
+        "match": true
+      },
+      {
+        "name": "order",
+        "match": true
+      },
+      {
+        "name": "hermetic",
+        "match": true
+      },
+      {
+        "name": "missing",
+        "match": true
+      },
+      {
+        "name": "cycle",
+        "match": true
+      },
+      {
+        "name": "library-conflict",
+        "match": true
+      },
+      {
+        "name": "entry-main",
+        "match": true
+      },
+      {
+        "name": "imported-main",
+        "match": true
+      },
+      {
+        "name": "outside",
+        "match": true
+      },
+      {
+        "name": "arguments-01",
+        "match": true
+      },
+      {
+        "name": "arguments-02",
+        "match": true
+      },
+      {
+        "name": "arguments-03",
+        "match": true
+      },
+      {
+        "name": "arguments-04",
+        "match": true
+      },
+      {
+        "name": "arguments-05",
+        "match": true
+      },
+      {
+        "name": "arguments-06",
+        "match": true
+      },
+      {
+        "name": "arguments-07",
+        "match": true
+      },
+      {
+        "name": "arguments-08",
+        "match": true
+      },
+      {
+        "name": "arguments-09",
+        "match": true
+      },
+      {
+        "name": "arguments-10",
+        "match": true
+      },
+      {
+        "name": "alias-order",
+        "match": true
+      },
+      {
+        "name": "inside-link",
+        "match": true
+      },
+      {
+        "name": "outside-entry-no-imports",
+        "match": true
+      },
+      {
+        "name": "outside-dependency",
+        "match": true
+      },
+      {
+        "name": "tool_install.xsh",
+        "match": true,
+        "normalized_sha": "c2d8ce3cceb98867bc30d8806cc3592d52c4ece4187497e1916354d1662ed50a"
+      },
+      {
+        "name": "tools_install.xsh",
+        "match": true,
+        "normalized_sha": "8ffc657a13e6feba0657690d36c4a1476b6c7a46ce5ade10388aafb4ededd138"
+      }
+    ],
+    "strict_escape_policy": "Three roots deliberately fail closed before reading external source; 20 other direct rows match exact oracle diagnostics/status/normalized JSON; both current Buildlib graphs match with actual revision stamps."
+  },
+  "applet": {
+    "direct_rust": 12,
+    "direct_zig": 14,
+    "all_direct_accepted": true,
+    "protected_case_count": 28,
+    "protected_identical_ids": {
+      "tests/xsh/lint-commands.xsh::test_a_fallback_with_two_readings_gets_no_edit": "passed",
+      "tests/xsh/lint-commands.xsh::test_a_name_the_module_lacks_does_not_withhold_its_import": "passed",
+      "tests/xsh/lint-commands.xsh::test_an_import_that_reveals_errors_keeps_the_other_repairs": "passed",
+      "tests/xsh/lint-commands.xsh::test_an_indented_export_is_offered": "passed",
+      "tests/xsh/lint-commands.xsh::test_command_path_display_fixes_pass_native_bytes": "passed",
+      "tests/xsh/lint-commands.xsh::test_errors_an_import_reveals_are_reported": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_drops_the_dollar_of_a_name_in_expression_context": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_groups_a_bool_fallback_beside_and_or_or": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_groups_the_fallback_a_comparison_reads": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_imports_every_module_a_file_lacks": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_imports_the_module_a_name_belongs_to": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_joins_a_detached_elif_as_else_if": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_keeps_spelling_repairs_beside_other_errors": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_leaves_a_detached_else_whose_comment_it_would_drop": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_no_file_under_an_invalid_config": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_rejected_spellings_without_formatting": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_try_before_an_expression": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_spells_symbolic_boolean_operators_as_words": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_writes_a_foreign_match_guard_as_if": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_for_a_name_only_written_in_text": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_over_a_name_the_file_declares": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_load": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_supply_the_name": "passed",
+      "tests/xsh/lint-commands.xsh::test_path_display_is_dropped_from_command_words": "passed",
+      "tests/xsh/lint-commands.xsh::test_redundant_command_interpolations_for_run_args_are_fixed": "passed",
+      "tests/xsh/lint-commands.xsh::test_single_value_command_fstrings_are_fixed": "passed",
+      "tests/xsh/lint-commands.xsh::test_the_runtime_and_the_checker_name_the_same_missing_import": "passed"
+    },
+    "protected_rust": {
+      "tests/xsh/lint-commands.xsh::test_a_fallback_with_two_readings_gets_no_edit": "passed",
+      "tests/xsh/lint-commands.xsh::test_a_name_the_module_lacks_does_not_withhold_its_import": "passed",
+      "tests/xsh/lint-commands.xsh::test_an_import_that_reveals_errors_keeps_the_other_repairs": "passed",
+      "tests/xsh/lint-commands.xsh::test_an_indented_export_is_offered": "passed",
+      "tests/xsh/lint-commands.xsh::test_command_path_display_fixes_pass_native_bytes": "passed",
+      "tests/xsh/lint-commands.xsh::test_errors_an_import_reveals_are_reported": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_drops_the_dollar_of_a_name_in_expression_context": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_groups_a_bool_fallback_beside_and_or_or": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_groups_the_fallback_a_comparison_reads": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_imports_every_module_a_file_lacks": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_imports_the_module_a_name_belongs_to": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_joins_a_detached_elif_as_else_if": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_keeps_spelling_repairs_beside_other_errors": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_leaves_a_detached_else_whose_comment_it_would_drop": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_no_file_under_an_invalid_config": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_rejected_spellings_without_formatting": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_repairs_try_before_an_expression": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_spells_symbolic_boolean_operators_as_words": "passed",
+      "tests/xsh/lint-commands.xsh::test_fix_writes_a_foreign_match_guard_as_if": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_for_a_name_only_written_in_text": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_over_a_name_the_file_declares": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_load": "passed",
+      "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_supply_the_name": "passed",
+      "tests/xsh/lint-commands.xsh::test_path_display_is_dropped_from_command_words": "passed",
+      "tests/xsh/lint-commands.xsh::test_redundant_command_interpolations_for_run_args_are_fixed": "passed",
+      "tests/xsh/lint-commands.xsh::test_single_value_command_fstrings_are_fixed": "passed",
+      "tests/xsh/lint-commands.xsh::test_the_runtime_and_the_checker_name_the_same_missing_import": "passed"
+    },
+    "scope": "actual shipping product focused proof, separate from final600 verification-mode protection"
+  },
+  "nested": {
+    "case_count": 12,
+    "rust": {
+      "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache": "passed",
+      "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock": "passed",
+      "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache": "passed",
+      "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows": "passed",
+      "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure": "passed",
+      "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds": "passed",
+      "./package_test.xsh::test_nested_package_rejects_invalid_module_files": "passed",
+      "./package_test.xsh::test_nested_package_reports_what_xsh_refuses": "passed",
+      "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime": "passed",
+      "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root": "passed",
+      "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports": "passed",
+      "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths": "passed"
+    },
+    "zig": {
+      "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache": "passed",
+      "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock": "passed",
+      "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache": "passed",
+      "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows": "passed",
+      "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure": "passed",
+      "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds": "passed",
+      "./package_test.xsh::test_nested_package_rejects_invalid_module_files": "passed",
+      "./package_test.xsh::test_nested_package_reports_what_xsh_refuses": "passed",
+      "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime": "passed",
+      "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root": "passed",
+      "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports": "passed",
+      "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths": "passed"
+    },
+    "all_prior_eleven_new_resolved": true
+  },
+  "make": {
+    "buildlib": "03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc",
+    "tree": "5bdaa0fc49507c825e2fd1e22f2683c1d5987595",
+    "acquisition_overlay": "a7d8aa372e624fa89356459db6c7eb6366315246",
+    "changed_only": [
+      "bootstrap/zxsh-products",
+      "bootstrap/zxsh.lock"
+    ],
+    "consumer_source_unchanged": true,
+    "rust": {
+      "build": "release",
+      "linkage": "static",
+      "patch": "none",
+      "sha256": {
+        "xsh": "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65",
+        "xsht": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231"
+      },
+      "source": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+      "target": "x86_64-unknown-linux-musl"
+    },
+    "acquired": {
+      "archive_sha256": "5b29d0725020fd013009ca4a66c63b7216c47ad3c4aef0db42670ca84b38bad8",
+      "build": "zxsh-experimental",
+      "sha256": {
+        "xsh-test-helper": "132c01041d406f91d4830133ef7dcc4eba6c8efd39ccd89f2e593b0bc8116185",
+        "zxsh": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+        "zxsht": "6a95bcc02f9baecdfb8a94eca208011662f19a94babe89316bf13881fc225786"
+      },
+      "source": "acf287828320630b8c121a94069d80538362580b",
+      "target": "x86_64-unknown-linux-musl"
+    },
+    "matched_native": 588,
+    "total_native": 588,
+    "matched_commands": 10,
+    "total_commands": 10,
+    "known_inventory_blob": "5248f0a327f38678670ffefb661c0055147468e1",
+    "make_status": 2,
+    "inner_comparator_status": 1,
+    "disposition": "all 16 existing known rows are now GONE, zero NEW or listed. The original comparator and Make both preserve their intentional nonzero status; no status override.",
+    "gone": [
+      "command stage-xsh-release",
+      "test src/buildlib/xsh/c_build_test.xsh",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_a_link_that_escapes_once_another_is_removed_is_removed_too",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_a_refused_archive_leaves_no_chained_link_out_of_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_an_archive_cannot_lead_an_existing_link_out_of_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_chained_symlinks_cannot_leave_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_deeper_than_the_open_file_limit",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_from_a_destination_that_is_a_symlink",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removing_an_escaping_link_touches_nothing_outside",
+      "test src/buildlib/xsh/tool_install_test.xsh::test_install_follows_link_chains_when_checking_containment",
+      "test tests/xsh/bootstrap_test.xsh",
+      "test tests/xsh/package_test.xsh",
+      "test tests/xsh/tasks_test.xsh::test_an_interrupt_stops_the_running_step_starts_no_other_and_is_reported",
+      "test tests/xsh/zxsh_test.xsh::test_compare_accepts_equal_runtimes_and_reports_a_stale_entry",
+      "test tests/xsh/zxsh_test.xsh::test_compare_names_each_new_difference_and_passes_listed_ones",
+      "test tests/xsh/zxsh_test.xsh::test_compare_refuses_an_unexplained_entry"
+    ],
+    "new": [],
+    "listed": [],
+    "stdout": "Buildlib 03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc: 588 of 588 native test cases and 10 of 10 commands match.\nGONE: command stage-xsh-release now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/c_build_test.xsh now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/safe_extract_test.xsh::test_a_link_that_escapes_once_another_is_removed_is_removed_too now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/safe_extract_test.xsh::test_a_refused_archive_leaves_no_chained_link_out_of_the_destination now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/safe_extract_test.xsh::test_an_archive_cannot_lead_an_existing_link_out_of_the_destination now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/safe_extract_test.xsh::test_chained_symlinks_cannot_leave_the_destination now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_deeper_than_the_open_file_limit now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_from_a_destination_that_is_a_symlink now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/safe_extract_test.xsh::test_removing_an_escaping_link_touches_nothing_outside now matches; remove it from scripts/zxsh-differences.txt\nGONE: test src/buildlib/xsh/tool_install_test.xsh::test_install_follows_link_chains_when_checking_containment now matches; remove it from scripts/zxsh-differences.txt\nGONE: test tests/xsh/bootstrap_test.xsh now matches; remove it from scripts/zxsh-differences.txt\nGONE: test tests/xsh/package_test.xsh now matches; remove it from scripts/zxsh-differences.txt\nGONE: test tests/xsh/tasks_test.xsh::test_an_interrupt_stops_the_running_step_starts_no_other_and_is_reported now matches; remove it from scripts/zxsh-differences.txt\nGONE: test tests/xsh/zxsh_test.xsh::test_compare_accepts_equal_runtimes_and_reports_a_stale_entry now matches; remove it from scripts/zxsh-differences.txt\nGONE: test tests/xsh/zxsh_test.xsh::test_compare_names_each_new_difference_and_passes_listed_ones now matches; remove it from scripts/zxsh-differences.txt\nGONE: test tests/xsh/zxsh_test.xsh::test_compare_refuses_an_unexplained_entry now matches; remove it from scripts/zxsh-differences.txt\n",
+    "stderr": "make: *** [Makefile:71: compare-zxsh] Error 1\n"
+  },
+  "final_isolated_buildlib_trial": {
+    "source": "767791f182f4f87a232ba14f1e21bd1eaf42dba4",
+    "tree": "c66050365cb521eb30f47f0ce245d7c421a238da",
+    "base": "03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc",
+    "acquisition_parent": "a7d8aa372e624fa89356459db6c7eb6366315246",
+    "state": "staged-only-unpublished-lock-no-live-pr",
+    "lock_blob": "5497aa6d20d3d102dcfbf044290b07dab6461099",
+    "differences_blob": "b46380e13492322e155308d4294d3b2913b946cf",
+    "removed_exact_gone_ids": [
+      "command stage-xsh-release",
+      "test src/buildlib/xsh/c_build_test.xsh",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_a_link_that_escapes_once_another_is_removed_is_removed_too",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_a_refused_archive_leaves_no_chained_link_out_of_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_an_archive_cannot_lead_an_existing_link_out_of_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_chained_symlinks_cannot_leave_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_deeper_than_the_open_file_limit",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_from_a_destination_that_is_a_symlink",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removing_an_escaping_link_touches_nothing_outside",
+      "test src/buildlib/xsh/tool_install_test.xsh::test_install_follows_link_chains_when_checking_containment",
+      "test tests/xsh/bootstrap_test.xsh",
+      "test tests/xsh/package_test.xsh",
+      "test tests/xsh/tasks_test.xsh::test_an_interrupt_stops_the_running_step_starts_no_other_and_is_reported",
+      "test tests/xsh/zxsh_test.xsh::test_compare_accepts_equal_runtimes_and_reports_a_stale_entry",
+      "test tests/xsh/zxsh_test.xsh::test_compare_names_each_new_difference_and_passes_listed_ones",
+      "test tests/xsh/zxsh_test.xsh::test_compare_refuses_an_unexplained_entry"
+    ],
+    "replay": "After exact acf asset publication, cold HTTPS acquire and make compare-zxsh at this committed trial source without BUILDLIB_ZXSH_ASSET. Retain changed acquisition-test denominators and exact outcomes; verify warm cached products and all three member hashes. Do not move live lock on preseed-only results."
+  },
+  "unchanged_upstream": {
+    "rust": {
+      "tests/xsh/module-graph.xsh::a_file_that_shadows_a_library_is_refused": "passed",
+      "tests/xsh/module-graph.xsh::a_link_out_of_the_root_is_refused": "passed",
+      "tests/xsh/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module": "passed",
+      "tests/xsh/module-graph.xsh::an_import_cycle_is_refused_with_its_members": "passed",
+      "tests/xsh/module-graph.xsh::arguments_name_one_root_and_plain_entries": "passed",
+      "tests/xsh/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports": "passed",
+      "tests/xsh/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer": "passed",
+      "tests/xsh/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules": "passed",
+      "tests/xsh/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search": "passed"
+    },
+    "zig": [
+      {
+        "event": "file_rejected",
+        "file": "tests/xsh/module-graph.xsh",
+        "reason": "unsupported"
+      }
+    ],
+    "zig_stderr": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <UPSTREAM>/tests/xsh/module-graph.xsh:151:10\n    assert graph(root, [\"tool.xsh\"])?.modules == [{path: \"tool.xsh\", imports: []}]\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+  },
+  "remaining": [
+    "BPOZ #226 canonical reconciliation and protected required CI before BPOZ339 integration; combined source acf includes exact final600 and 3ac graph delta only.",
+    "Exact acf release-backed Repomod and script-ending/product gates remain to be exercised using the existing artifact, not a new build.",
+    "Keep BPOZ339 open for the unchanged upstream fixture checker limitation and final publication/current trial replay. No candidate nine-case executable-suite pass claimed.",
+    "Do not claim newer main binaries are acf; release tag must name exact independently qualified archive source."
+  ]
+}
