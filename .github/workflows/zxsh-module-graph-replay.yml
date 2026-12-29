@@ -1,0 +1,176 @@
+name: ZXSH module-graph artifact replay
+
+# Isolated packaging and consumer check. It cannot publish or change a pin.
+on:
+  push:
+    branches: [proof/zxsh-module-graph-replay-3acb61ed]
+    paths: [.github/workflows/zxsh-module-graph-replay.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zxsh-module-graph-replay-3acb61ed
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REVISION: 3acb61ed7d3a54f0904c8ec551205dfa7f37364a
+  TREE: b166b44f87cf10cc056be88eaa504e54f64aa795
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  BUILDLIB_REVISION: 03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc
+  RUST_REVISION: 1e120b4f4ded33c6279bcdfa881cb00241e5298c
+  ORACLE_REVISION: 93ada9b73f8b5cbdffcd1d9aa7bafd212df253fc
+
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: bpoz
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: laputa-systems/buildlib
+          persist-credentials: false
+          ref: ${{ env.BUILDLIB_REVISION }}
+          path: buildlib
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ env.ORACLE_REVISION }}
+          path: oracle
+          sparse-checkout: docs/evidence/bpoz-339-current-module-graph-oracle.json
+          sparse-checkout-cone-mode: false
+      - name: Download the exact original archive and failed proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/package" "$RUNNER_TEMP/original"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18155560942/zip" > "$RUNNER_TEMP/package.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18153683607/zip" > "$RUNNER_TEMP/original.zip"
+          test "$(wc -c < "$RUNNER_TEMP/package.zip")" = 58811840
+          test "$(wc -c < "$RUNNER_TEMP/original.zip")" = 7283
+          printf '%s  %s\n' 34cd0bdbafaebc2f0e6696ba28f4982e4acac15a247b635c72a3bbe243203d2c "$RUNNER_TEMP/package.zip" 60cd817d4e095db9f15a529405a7bcc0ebc309b1b3cd7afea5d7fcd24424b4c2 "$RUNNER_TEMP/original.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/package.zip"
+          unzip -tq "$RUNNER_TEMP/original.zip"
+          for member in archive.json manifest.json "zxsh-experimental-$REVISION-x86_64-linux-musl.tar.gz"; do
+            unzip -p "$RUNNER_TEMP/package.zip" "$member" > "$RUNNER_TEMP/package/$member"
+          done
+          for member in archive.json manifest.json graph.status module-graph.json zig/upstream.events.jsonl zig/upstream.stderr rust/upstream.stderr rust/nested.stderr zig/nested.stderr; do
+            mkdir -p "$RUNNER_TEMP/original/$(dirname "$member")"
+            unzip -p "$RUNNER_TEMP/original.zip" "$member" > "$RUNNER_TEMP/original/$member"
+          done
+          cmp "$RUNNER_TEMP/package/archive.json" "$RUNNER_TEMP/original/archive.json"
+          cmp "$RUNNER_TEMP/package/manifest.json" "$RUNNER_TEMP/original/manifest.json"
+          test "$(cat "$RUNNER_TEMP/original/graph.status")" = 1
+          jq -e --arg revision "$REVISION" --arg tree "$TREE" --arg pin "$XSH_PIN" '.source==$revision and .tree==$tree and .xsh==$pin and .bytes==59001563 and .sha256=="50fd9c230f2ea50bf55e6df769b1272647e1037b80251fa0512cee5ea2888728" and .run=="52543115298"' "$RUNNER_TEMP/package/archive.json"
+      - name: Admit archive and exact published Rust oracle
+        id: admit
+        working-directory: bpoz
+        env:
+          TRUSTED_ARCHIVE_SHA: 50fd9c230f2ea50bf55e6df769b1272647e1037b80251fa0512cee5ea2888728
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test "$(git -C ../buildlib rev-parse HEAD)" = "$BUILDLIB_REVISION"
+          test "$(git -C ../buildlib rev-parse HEAD^{tree})" = "5bdaa0fc49507c825e2fd1e22f2683c1d5987595"
+          test "$(git -C ../oracle rev-parse HEAD)" = "$ORACLE_REVISION"
+          test "$(git -C ../oracle hash-object docs/evidence/bpoz-339-current-module-graph-oracle.json)" = "$(git -C ../oracle rev-parse "$ORACLE_REVISION:docs/evidence/bpoz-339-current-module-graph-oracle.json")"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          mkdir "$RUNNER_TEMP/evidence"
+          cp -r "$RUNNER_TEMP/original" "$RUNNER_TEMP/evidence/original-failure"
+          report="$RUNNER_TEMP/evidence"
+          archive="$RUNNER_TEMP/package/zxsh-experimental-$REVISION-x86_64-linux-musl.tar.gz"
+          [[ "$TRUSTED_ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$TRUSTED_ARCHIVE_SHA" "$archive" | sha256sum -c -
+          python3 -I scripts/zxsh-experimental.py unpack "$archive" "$RUNNER_TEMP/candidate" --sha256 "$TRUSTED_ARCHIVE_SHA" --revision "$REVISION" --xsh "$XSH_PIN"
+          python3 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"scripts"); from zxsh_native import require_musl; [require_musl(Path(sys.argv[1])/name) for name in ("zxsh","zxsht","xsh-test-helper")]' "$RUNNER_TEMP/candidate"
+          test "$("$RUNNER_TEMP/candidate/zxsh" --version)" = "xsh 0.0.1 ($REVISION)"
+          (cd "$RUNNER_TEMP/candidate"; sha256sum zxsh zxsht xsh-test-helper) > "$report/archive-tools.sha256"
+          cp "$RUNNER_TEMP/package/archive.json" "$RUNNER_TEMP/package/manifest.json" "$report/"
+          (cd ../buildlib; sh bootstrap/xsh-products "$report/rust-products.json") > "$report/rust-products.env"
+          jq -e --arg source "$RUST_REVISION" '.source == $source and .build == "release" and .target == "x86_64-unknown-linux-musl" and .linkage == "static" and .patch == "none" and .sha256.xsh == "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65" and .sha256.xsht == "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231"' "$report/rust-products.json"
+          . "$report/rust-products.env"
+          printf '%s  %s\n' d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65 "$XSH" 35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231 "$XSHT" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/rust-pair" "$RUNNER_TEMP/zig-pair"
+          cp "$XSH" "$RUNNER_TEMP/rust-pair/xsh"
+          cp "$XSHT" "$RUNNER_TEMP/rust-pair/xsht"
+          cp "$RUNNER_TEMP/candidate/zxsh" "$RUNNER_TEMP/zig-pair/xsh"
+          cp "$RUNNER_TEMP/candidate/zxsh" "$RUNNER_TEMP/zig-pair/zxsh"
+          cp "$RUNNER_TEMP/candidate/zxsht" "$RUNNER_TEMP/zig-pair/xsht"
+          cp "$RUNNER_TEMP/candidate/xsh-test-helper" "$RUNNER_TEMP/zig-pair/xsh-test-helper"
+          uname -a > "$report/host"
+      - name: Replay only the corrected second actual consumer graph
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/evidence"
+          jq -e 'length == 25 and ([.[]|select(.oracle_match and .match)]|length) == 24 and ([.[]|select(.match == false and .oracle_match == false)]|length) == 1 and any(.name=="buildlib-package" and .rust == .candidate and .rust.exit == 2 and .rust.stderr == "xsht module-graph: cannot read entry `package_xsh.xsh`: No such file or directory (os error 2)\n")' "$report/original-failure/module-graph.json"
+          root="$PWD/buildlib/src/buildlib/xsh"
+          test "$(git -C buildlib hash-object src/buildlib/xsh/tools_install.xsh)" = 2c186528c4e5af8fe9d733553d019276c8a1698f
+          for arm in rust zig; do
+            pair="$RUNNER_TEMP/$arm-pair"
+            mkdir -p "$report/$arm"
+            "$pair/xsht" module-graph --root "$root" --entry tools_install.xsh --format json > "$report/$arm/tools_install.graph.json" 2>"$report/$arm/tools_install.stderr"
+            test ! -s "$report/$arm/tools_install.stderr"
+          done
+          jq -e --arg source "$RUST_REVISION" '.schema_version==1 and .runtime_revision==$source and .entries==["tools_install.xsh"] and (.modules|length)==8' "$report/rust/tools_install.graph.json"
+          jq -e --arg source "$REVISION" '.schema_version==1 and .runtime_revision==$source and .entries==["tools_install.xsh"] and (.modules|length)==8' "$report/zig/tools_install.graph.json"
+          jq -S 'del(.runtime_revision)' "$report/rust/tools_install.graph.json" > "$report/rust/tools_install.normalized.json"
+          jq -S 'del(.runtime_revision)' "$report/zig/tools_install.graph.json" > "$report/zig/tools_install.normalized.json"
+          cmp "$report/rust/tools_install.normalized.json" "$report/zig/tools_install.normalized.json"
+          jq -n --arg previous "18153683607" --arg source "$REVISION" '{schema:1,source:$source,previous_failed_proof:$previous,previous_direct_controls:24,original_wrong_path_preserved:true,valid_tools_install_graph:true,corrected_direct_total:25}' > "$report/graph-replay.json"
+      - name: Qualify exactly the 12 unchanged current Buildlib nested cases
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/evidence"
+          mkdir -p buildlib/.work/tmp
+          jq '.native_runs.buildlib_nested.events[]|select(.event=="run_started")|.selected' oracle/docs/evidence/bpoz-339-current-module-graph-oracle.json > "$report/nested.ids.json"
+          jq -e 'length == 12 and (unique|length)==12' "$report/nested.ids.json"
+          for arm in rust zig; do
+            pair="$RUNNER_TEMP/$arm-pair"
+            mkdir -p "$RUNNER_TEMP/$arm-home" "$report/$arm"
+            status=0
+            (cd buildlib/tests/xsh; PATH="$pair:$PATH" HOME="$RUNNER_TEMP/$arm-home" TMPDIR="$GITHUB_WORKSPACE/buildlib/.work/tmp" env -u XSH -u XSHT "$pair/xsht" test --jobs 1 --events-jsonl "$report/$arm/nested.events.jsonl" --exact-ids-file "$report/nested.ids.json") >"$report/$arm/nested.stdout" 2>"$report/$arm/nested.stderr" || status=$?
+            printf '%s\n' "$status" > "$report/$arm/nested.status"
+            cat "$report/$arm/nested.stdout" "$report/$arm/nested.stderr"
+          done
+          (cd "$RUNNER_TEMP/candidate"; sha256sum -c "$report/archive-tools.sha256")
+          test -z "$(git -C buildlib status --porcelain --untracked-files=all)"
+          for arm in rust zig; do
+            test "$(cat "$report/$arm/nested.status")" = 0
+            jq -es --slurpfile expected "$report/nested.ids.json" '[.[]|select(.event=="case_finished")] as $finished | ($finished|length)==12 and ($finished|all(.outcome=="passed")) and ([$finished[].case_id]|sort)==($expected[0]|sort)' "$report/$arm/nested.events.jsonl"
+          done
+      - name: Retain actual unchanged upstream fixture result
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/evidence"
+          upstream="$RUNNER_TEMP/upstream"
+          mkdir -p "$upstream/tests/xsh"
+          cp bpoz/tests/gates/zxsh-module-graph/module-graph.xsh "$upstream/tests/xsh/module-graph.xsh"
+          test "$(git -C bpoz hash-object "$upstream/tests/xsh/module-graph.xsh")" = 5f5d45c39507ed0e223c0321f1ef7fd92d6f378e
+          for arm in rust zig; do
+            pair="$RUNNER_TEMP/$arm-pair"
+            mkdir -p "$RUNNER_TEMP/$arm-home" "$RUNNER_TEMP/$arm-tmp" "$report/$arm"
+            status=0
+            (cd "$upstream"; PATH="$pair:$PATH" HOME="$RUNNER_TEMP/$arm-home" TMPDIR="$RUNNER_TEMP/$arm-tmp" "$pair/xsht" test --jobs 1 --events-jsonl "$report/$arm/upstream.events.jsonl" module-graph) >"$report/$arm/upstream.stdout" 2>"$report/$arm/upstream.stderr" || status=$?
+            printf '%s\n' "$status" > "$report/$arm/upstream.status"
+            cat "$report/$arm/upstream.stdout" "$report/$arm/upstream.stderr"
+          done
+          test "$(cat "$report/rust/upstream.status")" = 0
+          jq -es '[.[]|select(.event=="case_finished")]|length == 9 and all(.outcome == "passed")' "$report/rust/upstream.events.jsonl"
+          # Exact candidate fixture remains a separate gate; early strict escape assertion alone may differ.
+          jq -es '[.[]|select(.event=="case_finished")]|length == 9 and all(.outcome == "passed" or (.outcome == "failed" and (.case_id|endswith("::a_link_out_of_the_root_is_refused"))))' "$report/zig/upstream.events.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zxsh-module-graph-replay-3acb61ed
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: warn
