@@ -116,7 +116,7 @@ pub const Analysis = struct {
 };
 
 pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    return prepareCached(arena, io, env, path, text, purpose, analysis, null, null);
+    return prepareCached(arena, io, env, path, text, purpose, analysis, null, null, null);
 }
 
 pub const CoveragePreparation = struct {
@@ -126,16 +126,16 @@ pub const CoveragePreparation = struct {
 
 /// Observations belong only to this uncached test preparation.
 pub fn prepareTestCoverage(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, coverage: *CoveragePreparation) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    return prepareCached(arena, io, env, path, text, .tests, null, null, coverage);
+    return prepareCached(arena, io, env, path, text, .tests, null, null, coverage, null);
 }
 
 /// `prepareScript` to run with `args`. From the prepared cache it may load only what the command
 /// they select can run.
-fn prepareInvocation(options: Options, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
-    return prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, options.args, null);
+fn prepareInvocation(options: Options, text: []const u8, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    return prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, options.args, null, leaves);
 }
 
-fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8, coverage: ?*CoveragePreparation) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8, coverage: ?*CoveragePreparation, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     const cache_key = if (purpose == .run and analysis == null and coverage == null)
         prepared_cache.buildKey(arena, io, env, path, text)
     else
@@ -174,7 +174,7 @@ fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.E
                 prep_profile.current.rss_after_load_kib = prep_profile.currentRssKib();
             }
             if (coverage) |sites| sites.loaded = loaded;
-            const result = try prepareImportingWithCoverage(arena, io, env, cwd, loaded, purpose, analysis, if (coverage) |sites| &sites.recorder else null);
+            const result = try prepareImportingWithCoverage(arena, io, env, cwd, loaded, purpose, analysis, if (coverage) |sites| &sites.recorder else null, leaves);
             if (cache_key) |key| {
                 if (result == .program) {
                     if (prepared_cache.describe(arena, key, loaded, result.program.source, result.program.ir, result.program.notes)) |entry| {
@@ -290,7 +290,9 @@ test "checked leaf facts preserve fresh closure indices and invalidate on source
             const ordinary = try prepareModule(arena, loaded, domain);
             const reused = try prepareModuleWithCheckedLeaves(arena, loaded, domain, leaves);
             try std.testing.expectEqual(std.meta.activeTag(ordinary), std.meta.activeTag(reused));
-            if (ordinary == .program) try std.testing.expectEqualDeep(ordinary.program.ir, reused.program.ir);
+            if (ordinary == .program) {
+                try std.testing.expectEqualDeep(ordinary.program.ir, reused.program.ir);
+            } else try std.testing.expectEqualDeep(ordinary.rejected.diagnostics, reused.rejected.diagnostics);
             return reused == .program;
         }
     };
@@ -310,6 +312,21 @@ test "checked leaf facts preserve fresh closure indices and invalidate on source
     }
     try t.expectEqual(@as(usize, 1), checked);
     try t.expectEqual(@as(usize, 4), hits);
+
+    // An unrelated earlier imported error forces fresh checking of the
+    // already valid leaf. An error after a genuine leaf restoration cannot
+    // publish a trace hit. Both complete diagnostic structures stay exact.
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "badprefix.xsh", .data = "##! Invalid unrelated value.\n## Bad.\nexport let bad: Int = \"wrong\"\n" });
+    const prior_failure = "##! A plugin.\nuse badprefix\nuse shared\n## The exported value.\nexport let value: Int = shared.value\n";
+    try t.expect(!(try compare.run(tmp.dir, cwd, "prior-failure.xsh", prior_failure, .text, &cache)));
+    try t.expect(!cache.wasUsed(key));
+    const later_failure = "##! A plugin.\nuse shared\n## The exported value.\nexport let value: Int = \"wrong\"\n";
+    try t.expect(!(try compare.run(tmp.dir, cwd, "later-failure.xsh", later_failure, .text, &cache)));
+    const after_failures = try tmp.dir.readFileAlloc(t.io, "trace.tsv", t.allocator, .limited(64 * 1024));
+    defer t.allocator.free(after_failures);
+    try t.expectEqualStrings(trace, after_failures);
+    try t.expect(try compare.run(tmp.dir, cwd, "after-failure.xsh", plugin, .text, &cache));
+    try t.expect(cache.wasUsed(key));
 
     const bytes_key = leaf_cache.Key.init(shared_path, shared, true, 1).?;
     try t.expect(try compare.run(tmp.dir, cwd, "bytes.xsh", plugin, .bytes, &cache));
@@ -334,10 +351,46 @@ test "checked leaf facts preserve fresh closure indices and invalidate on source
     const invalid_key = leaf_cache.Key.init(shared_path, invalid, false, 1).?;
     try t.expect(!(try compare.run(tmp.dir, cwd, "invalid.xsh", plugin, .text, &cache)));
     try t.expect(cache.peek(invalid_key) == null);
+    const duplicate = "##! Shared value.\n## The shared value.\nexport const value = 42\n## Duplicate.\nexport const value = 43\n";
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "shared.xsh", .data = duplicate });
+    try t.expect(!(try compare.run(tmp.dir, cwd, "duplicate.xsh", plugin, .text, &cache)));
+    try t.expect(cache.peek(leaf_cache.Key.init(shared_path, duplicate, false, 2).?) == null);
+    const reserved = "##! Shared value.\n## The shared value.\nexport const value = 42\n## Reserved binding.\nexport const args = 1\n";
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "shared.xsh", .data = reserved });
+    try t.expect(!(try compare.run(tmp.dir, cwd, "reserved.xsh", plugin, .text, &cache)));
+    try t.expect(cache.peek(leaf_cache.Key.init(shared_path, reserved, false, 2).?) == null);
     const composite = "##! Shared value.\n## The shared value.\nexport const value = 20 + 22\n";
     try tmp.dir.writeFile(t.io, .{ .sub_path = "shared.xsh", .data = composite });
     _ = try compare.run(tmp.dir, cwd, "composite.xsh", plugin, .text, &cache);
     try t.expect(cache.peek(leaf_cache.Key.init(shared_path, composite, false, 1).?) == null);
+    // Exercise every admitted primitive through actual ordinary vs cached
+    // full IR, including private const, near-limit UInt and max Duration.
+    const mixed = "##! Mixed literal facts.\nconst hidden = 7\n## Integer.\nexport const integer = 9223372036854775807\n## Large unsigned size.\nexport const size = 8589934591GiB\n## Float.\nexport const number = 1.25\n## Bool.\nexport const flag = true\n## Duration.\nexport const wait_value = 18446744073709551615ms\n";
+    const mixed_plugin = "##! Plugin.\nuse mixed\n## Number.\nexport let integer: Int = mixed.integer\n## Size.\nexport let size: UInt = mixed.size\n## Float.\nexport let number: Float = mixed.number\n## Bool.\nexport let flag: Bool = mixed.flag\n## Wait.\nexport let wait_value: Duration = mixed.wait_value\n";
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "mixed.xsh", .data = mixed });
+    const mixed_path = try std.fs.path.join(t.allocator, &.{ cwd, "mixed.xsh" });
+    defer t.allocator.free(mixed_path);
+    const mixed_key = leaf_cache.Key.init(mixed_path, mixed, false, 6).?;
+    try t.expect(try compare.run(tmp.dir, cwd, "mixed-a.xsh", mixed_plugin, .text, &cache));
+    try t.expect(!cache.wasUsed(mixed_key));
+    const mixed_rows = cache.peek(mixed_key).?;
+    try t.expectEqual(@as(i64, 7), mixed_rows[0].int);
+    try t.expectEqual(std.math.maxInt(i64), mixed_rows[1].int);
+    try t.expectEqual(@as(u64, 9223372035781033984), mixed_rows[2].uint);
+    try t.expectEqual(@as(u64, @bitCast(@as(f64, 1.25))), mixed_rows[3].float_bits);
+    try t.expect(mixed_rows[4].boolean);
+    try t.expectEqual(std.math.maxInt(u64), mixed_rows[5].duration);
+    try t.expect(try compare.run(tmp.dir, cwd, "mixed-b.xsh", mixed_plugin, .text, &cache));
+    try t.expect(cache.wasUsed(mixed_key));
+    // Negative zero is a unary expression (not an admitted literal row).
+    // It must take precisely the uncached route, including any refusal.
+    const signed_zero = "##! Other.\n## Zero.\nexport const value = -0.0\n";
+    const zero_path = try std.fs.path.join(t.allocator, &.{ cwd, "zero.xsh" });
+    defer t.allocator.free(zero_path);
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "zero.xsh", .data = signed_zero });
+    const zero_plugin = "##! Plugin.\nuse zero\n## Zero.\nexport let value: Float = zero.value\n";
+    _ = try compare.run(tmp.dir, cwd, "zero-plugin.xsh", zero_plugin, .text, &cache);
+    try t.expect(cache.peek(leaf_cache.Key.init(zero_path, signed_zero, false, 1).?) == null);
     const imports = "##! Shared value.\nuse prefix\n## The shared value.\nexport let value: Int = prefix.value\n";
     try tmp.dir.writeFile(t.io, .{ .sub_path = "shared.xsh", .data = imports });
     try t.expect(try compare.run(tmp.dir, cwd, "imports.xsh", plugin, .text, &cache));
@@ -420,6 +473,89 @@ test "checked imports trace matches the original W9 assertions with native obser
     }
 }
 
+
+test "W9 trace preflight follows the parser boundary and preserves existing paths" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(cwd);
+    const valid = "print \"hello\"\n";
+    const check_error = "let n: Int = \"wrong\"\n";
+    const parse_error = "let =\n";
+    const cases = [_]struct {
+        source: []const u8,
+        path: enum { absent, fresh, existing, symlink, missing_parent },
+        off: bool = false,
+        rc: u8,
+        diagnostic: []const u8 = "",
+    }{
+        .{ .source = valid, .path = .absent, .rc = 0 },
+        .{ .source = valid, .path = .fresh, .rc = 0 },
+        .{ .source = valid, .path = .fresh, .off = true, .rc = 0 },
+        .{ .source = check_error, .path = .fresh, .rc = 2, .diagnostic = "check.type-mismatch" },
+        .{ .source = parse_error, .path = .fresh, .rc = 2, .diagnostic = "parse.expected-ident" },
+        .{ .source = parse_error, .path = .existing, .off = true, .rc = 2, .diagnostic = "parse.expected-ident" },
+        .{ .source = valid, .path = .existing, .rc = 101, .diagnostic = "create new XSH_W9_CACHE_TRACE" },
+        .{ .source = check_error, .path = .existing, .off = true, .rc = 101, .diagnostic = "create new XSH_W9_CACHE_TRACE" },
+        .{ .source = valid, .path = .symlink, .off = true, .rc = 101, .diagnostic = "create new XSH_W9_CACHE_TRACE" },
+        .{ .source = valid, .path = .missing_parent, .off = true, .rc = 101, .diagnostic = "create new XSH_W9_CACHE_TRACE" },
+    };
+    for (cases, 0..) |case, i| {
+        var arena: std.heap.ArenaAllocator = .init(t.allocator);
+        defer arena.deinit();
+        const gpa = arena.allocator();
+        const name = try std.fmt.allocPrint(gpa, "case-{d}.xsh", .{i});
+        const path = try std.fs.path.join(gpa, &.{ cwd, name });
+        try tmp.dir.writeFile(t.io, .{ .sub_path = name, .data = case.source });
+        const trace_name = if (case.path == .missing_parent)
+            try std.fmt.allocPrint(gpa, "absent-parent-{d}/trace.tsv", .{i})
+        else
+            try std.fmt.allocPrint(gpa, "trace-{d}.tsv", .{i});
+        const trace = try std.fs.path.join(gpa, &.{ cwd, trace_name });
+        if (case.path == .existing) try tmp.dir.writeFile(t.io, .{ .sub_path = trace_name, .data = "keep" });
+        if (case.path == .symlink) {
+            try tmp.dir.writeFile(t.io, .{ .sub_path = "sym-target", .data = "keep" });
+            try tmp.dir.symLink(t.io, "sym-target", trace_name, .{});
+        }
+        var env = std.process.Environ.Map.init(gpa);
+        defer env.deinit();
+        if (case.path != .absent) try env.put("XSH_W9_CACHE_TRACE", trace);
+        if (case.off) try env.put("XSH_PREPARED_CACHE", "off");
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        var err: std.Io.Writer.Allocating = .init(gpa);
+        defer err.deinit();
+        const rc = try runScript(.{
+            .gpa = t.allocator,
+            .arena = gpa,
+            .io = t.io,
+            .out = &out.writer,
+            .err = &err.writer,
+            .path = path,
+            .args = &.{},
+            .env = &env,
+        });
+        try t.expectEqual(case.rc, rc);
+        try t.expectEqualStrings(if (rc == 0) "hello\n" else "", out.written());
+        if (case.diagnostic.len != 0) try t.expect(std.mem.indexOf(u8, err.written(), case.diagnostic) != null);
+        switch (case.path) {
+            .existing, .symlink => try t.expectEqualStrings("keep", try tmp.dir.readFileAlloc(t.io, trace_name, gpa, .limited(32))),
+            .fresh => if (std.mem.eql(u8, case.source, parse_error)) {
+                try t.expectError(error.FileNotFound, tmp.dir.readFileAlloc(t.io, trace_name, gpa, .limited(4096)));
+            } else {
+                const rows = try tmp.dir.readFileAlloc(t.io, trace_name, gpa, .limited(4096));
+                // Scope is the actual shared leaf cache, not a fake root
+                // prepared/checked record. No imports, header only.
+                try t.expectEqual(@as(usize, 1), std.mem.count(u8, rows, "\n"));
+                try t.expect(std.mem.indexOf(u8, rows, "\tcache\t") != null);
+            },
+            .absent, .missing_parent => try t.expectError(error.FileNotFound, tmp.dir.readFileAlloc(t.io, trace_name, gpa, .limited(4096))),
+        }
+    }
+}
+
 /// Prepares a script and the modules `loader.load` found for it, as one
 /// program.
 pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
@@ -452,11 +588,11 @@ test "checking an import closure reuses the AST from import discovery" {
 
 /// `prepareLoadedAnalyzed`, whose diagnostics offer the imports that a file lacks.
 pub fn prepareImporting(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cwd: []const u8, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    return prepareImportingWithCoverage(arena, io, env, cwd, loaded, purpose, analysis, null);
+    return prepareImportingWithCoverage(arena, io, env, cwd, loaded, purpose, analysis, null, null);
 }
 
-fn prepareImportingWithCoverage(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cwd: []const u8, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis, coverage: ?*coverage_sites.Recorder) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    var prepared = try prepareLoadedWithCoverage(arena, loaded, purpose, analysis, coverage, null);
+fn prepareImportingWithCoverage(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cwd: []const u8, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis, coverage: ?*coverage_sites.Recorder, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    var prepared = try prepareLoadedWithCoverage(arena, loaded, purpose, analysis, coverage, leaves);
     if (prepared == .rejected) prepared.rejected.diagnostics = try missing_import.offer(arena, io, cwd, env.get("XSH_MODULE_PATH"), loaded, prepared.rejected.diagnostics);
     return prepared;
 }
@@ -515,6 +651,15 @@ fn prepareLoadedWithCoverage(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         }
         return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
+    // A cold entry that reaches the checker claims its requested trace
+    // before any checking or runtime action. Parse/project failures and
+    // actual prepared-image hits never pass this boundary.
+    if (leaves) |cache| if (purpose == .run) {
+        cache.openTrace() catch |failure| {
+            cache.trace_failure = @errorName(failure);
+            return error.VerificationFailed;
+        };
+    };
     if (purpose == .tests) {
         for (modules[0].program.stmts) |stmt| {
             if (stmt.kind == .func and legacyTestProc(stmt.kind.func)) {
@@ -815,31 +960,39 @@ fn testTopLevelAllowed(stmt: *const ast.Stmt) bool {
 /// `# xsh: selected-cli` entry is first prepared as a projection of its
 /// signature CLI; the whole script is prepared when the projection does not
 /// apply, does not check, or does not answer the arguments.
-fn prepareEntry(options: Options, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+fn prepareEntry(options: Options, text: []const u8, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     const arena = options.arena;
     const selected_cli = cli_projection.selectedCli(text);
     const help_requested = options.args.len != 0 and cli.isHelpWord(options.args[options.args.len - 1]);
-    if (!selected_cli and !help_requested) return prepareInvocation(options, text);
+    if (!selected_cli and !help_requested) return prepareInvocation(options, text, leaves);
     const interface_text = try cli_projection.project(arena, options.path, text, if (selected_cli) .interface else .declared_help) orelse
-        return prepareInvocation(options, text);
+        return prepareInvocation(options, text, leaves);
     const interface = try prepareScript(arena, options.io, options.env, options.path, interface_text, .run);
-    const program = if (interface == .prepared and interface.prepared == .program) interface.prepared.program.ir else return prepareInvocation(options, text);
-    if (program.cli == null) return prepareInvocation(options, text);
+    const program = if (interface == .prepared and interface.prepared == .program) interface.prepared.program.ir else return prepareInvocation(options, text, leaves);
+    if (program.cli == null) return prepareInvocation(options, text, leaves);
     if (cli.requestsDeclaredHelp(program.cli_entries, options.args)) return interface;
     if (selected_cli) {
         var discard: std.Io.Writer.Discarding = .init(&.{});
         const routing = cli.route(arena, program.cli.?, program.cli_entries, program.cli_description, options.path, options.args, &discard.writer, &discard.writer) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.WriteFailed => return prepareInvocation(options, text),
+            error.WriteFailed => return prepareInvocation(options, text, leaves),
         };
         if (routing == .selected) {
             const path = program.cli_entries[routing.selected.index].path;
             if (try cli_projection.project(arena, options.path, text, .{ .command = path })) |command_text| {
-                return prepareInvocation(options, command_text);
+                return prepareInvocation(options, command_text, leaves);
             }
         }
     }
-    return prepareInvocation(options, text);
+    return prepareInvocation(options, text, leaves);
+}
+
+fn persistentCacheRequested(env: *const std.process.Environ.Map) bool {
+    if (env.get("XSH_PREPARED_CACHE_RECEIPT") != null) return true;
+    const mode = env.get("XSH_PREPARED_CACHE") orelse return false;
+    // Check intent, not resolveCacheDir's allocation-dependent success.
+    return std.Io.Dir.path.isAbsolute(mode) or std.mem.eql(u8, mode, "on") or
+        std.mem.eql(u8, mode, "1") or std.mem.eql(u8, mode, "true");
 }
 
 pub fn runScript(initial: Options) !u8 {
@@ -870,12 +1023,26 @@ pub fn runScript(initial: Options) !u8 {
         try w.flush();
         return 2;
     };
+    // Ordinary cold entry and explicit disabled persistence only. Neither
+    // selected CLI preparation, coverage, profiling, fakes nor an admitted
+    // persistent/receipt route is changed by this independent cache.
+    const ordinary_leaves = @import("builtin").os.tag == .linux and !prep_profile.current.active and
+        options.linux_fake == null and options.unix_fake == null and coverage_dir == null and
+        !persistentCacheRequested(options.env) and
+        !cli_projection.selectedCli(text) and !(options.args.len != 0 and cli.isHelpWord(options.args[options.args.len - 1]));
+    var leaves = if (ordinary_leaves) leaf_cache.Cache.init(options.gpa, options.io, options.env.get("XSH_W9_CACHE_TRACE")) else null;
+    defer if (leaves) |*cache| cache.deinit();
     const preparation = if (coverage_dir != null)
-        prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, null, &coverage_preparation)
+        prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, null, &coverage_preparation, null)
     else
-        prepareEntry(options, text);
+        prepareEntry(options, text, if (leaves) |*cache| cache else null);
     const prepared = preparation catch |err| switch (err) {
         error.VerificationFailed => {
+            if (leaves) |cache| if (cache.trace_failure) |reason| {
+                try w.print("err: create new XSH_W9_CACHE_TRACE file {s}: {s}\n", .{ options.env.get("XSH_W9_CACHE_TRACE").?, reason });
+                try w.flush();
+                return 101;
+            };
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");
             try w.flush();
             return 70;
@@ -964,6 +1131,7 @@ pub fn runScript(initial: Options) !u8 {
                 .source = p.source,
                 .compile_module = prepareModule,
                 .compile_checked_module = prepareModuleWithCheckedLeaves,
+                .checked_leaves = if (leaves) |*cache| cache else null,
                 // Preserve preparation-profile scope and injected fixture
                 // behavior. A normal script opts in through its original env.
                 .cache_module_images = !prep_profile.current.active and options.linux_fake == null and options.unix_fake == null,

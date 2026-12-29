@@ -313,6 +313,8 @@ pub const Host = struct {
     preparation_observation: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
     compile_checked_module: ?CheckedModuleCompiler = null,
+    /// Borrows only the ordinary runScript root's checked leaf cache.
+    checked_leaves: ?*leaf_cache.Cache = null,
     /// Only the ordinary script host admits persistence of verified module
     /// programs. Injected compilers and native test preparation do not.
     cache_module_images: bool = false,
@@ -3889,7 +3891,6 @@ const Machine = struct {
     /// Borrows the root counter. Join workers and destroy children before the root machine expires.
     shared_temp_paths: ?*std.atomic.Value(u64) = null,
     children: std.ArrayList(*ChildModule) = .empty,
-    checked_leaves: ?leaf_cache.Cache = null,
     module_parent: ?*Machine = null,
     /// Set for the copy that the jobs of a stage read while the script goes on.
     copied_from: ?*const Machine = null,
@@ -4127,7 +4128,6 @@ const Machine = struct {
         if (self.returned) |value| self.release(value);
         for (self.children.items) |child| self.release(.{ .module_handle = child });
         self.children.deinit(self.heap);
-        if (self.checked_leaves) |*leaves| leaves.deinit();
         if (self.spare_success) |box| self.heap.destroy(box);
         var legacy_keys = self.legacy_matches.keyIterator();
         while (legacy_keys.next()) |key| self.heap.free(key.*);
@@ -21994,11 +21994,11 @@ const Machine = struct {
         // A verified disk image hit performs no checker work and is not a
         // checked-leaf hit. Parallel, native-test and nested machines do not
         // share this ordinary root's mutable cache or its trace sink.
-        const checked_compiler = if (self.canUseCheckedLeaves(host_path, absolute) and self.host.env.get("XSH_PREPARED_CACHE") == null and self.host.env.get("XSH_PREPARED_CACHE_RECEIPT") == null) self.host.compile_checked_module else null;
-        const compilation = if (checked_compiler) |compile| blk: {
-            if (self.checked_leaves == null) self.checked_leaves = leaf_cache.Cache.init(self.heap, self.host.io, self.host.env.get("XSH_W9_CACHE_TRACE"));
-            break :blk compile(arena, loaded, self.scriptArguments(), &self.checked_leaves.?);
-        } else if (cache_allowed)
+        const leaves = if (self.canUseCheckedLeaves(host_path, absolute)) self.host.checked_leaves else null;
+        const checked_compiler = if (leaves != null) self.host.compile_checked_module else null;
+        const compilation = if (checked_compiler) |compile|
+            compile(arena, loaded, self.scriptArguments(), leaves.?)
+        else if (cache_allowed)
             prepared_cache.prepareModuleCached(arena, self.host.io, self.host.env, self.cwd, self.activeEnv().get("XSH_MODULE_PATH"), loaded, self.scriptArguments(), fingerprint, compiler)
         else
             compiler(arena, loaded, self.scriptArguments());

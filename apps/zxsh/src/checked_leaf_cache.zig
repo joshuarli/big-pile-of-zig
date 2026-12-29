@@ -66,6 +66,7 @@ pub const Cache = struct {
     next_source: u64 = 1,
     trace_path: ?[]const u8 = null,
     trace: ?std.Io.File = null,
+    trace_failure: ?[]const u8 = null,
     sequence: u64 = 0,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, trace_path: ?[]const u8) Cache {
@@ -90,6 +91,14 @@ pub const Cache = struct {
         if (self.epoch == 0) {
             for (self.entries.items) |*entry| entry.used_epoch = 0;
             self.epoch = 1;
+        }
+    }
+
+    /// The checker may make several contextual inference passes. Only the
+    /// final authoritative pass can establish that a prior record was used.
+    pub fn resetPass(self: *Cache) void {
+        for (self.entries.items) |*entry| {
+            if (entry.used_epoch == self.epoch) entry.used_epoch = 0;
         }
     }
 
@@ -168,19 +177,24 @@ pub const Cache = struct {
         self.entries.appendAssumeCapacity(entry);
     }
 
-    fn event(self: *Cache, kind: Event, entry: Entry) Error!void {
+    /// An explicit opt-in trace is claimed before script execution, not on
+    /// a later module load after the entry may already have effects. An
+    /// existing regular file/symlink is never opened for modification.
+    pub fn openTrace(self: *Cache) !void {
         const path = self.trace_path orelse return;
-        if (self.trace == null) {
-            // Exclusive creation, including an existing symlink: never
-            // truncate or append to a path we did not create.
-            if (std.mem.indexOfScalar(u8, path, 0) != null) return error.TraceFailed;
-            const file = std.Io.Dir.cwd().createFile(self.io, path, .{ .exclusive = true }) catch return error.TraceFailed;
-            self.trace = file;
-            var header: [128]u8 = undefined;
-            const row = std.fmt.bufPrint(&header, "W9CACHE\t2\t{d}\t0\t1\tshared\tcache\t-\t-\t-\t-\t-\t-\n", .{std.c.getpid()}) catch unreachable;
-            file.writeStreamingAll(self.io, row) catch return error.TraceFailed;
-            self.sequence = 1;
-        }
+        if (self.trace != null) return;
+        if (std.mem.indexOfScalar(u8, path, 0) != null) return error.InvalidTracePath;
+        const file = try std.Io.Dir.cwd().createFile(self.io, path, .{ .exclusive = true });
+        self.trace = file;
+        var header: [128]u8 = undefined;
+        const row = std.fmt.bufPrint(&header, "W9CACHE\t2\t{d}\t0\t1\tshared\tcache\t-\t-\t-\t-\t-\t-\n", .{std.c.getpid()}) catch unreachable;
+        try file.writeStreamingAll(self.io, row);
+        self.sequence = 1;
+    }
+
+    fn event(self: *Cache, kind: Event, entry: Entry) Error!void {
+        if (self.trace_path == null) return;
+        self.openTrace() catch return error.TraceFailed;
         var output: std.Io.Writer.Allocating = .init(self.gpa);
         defer output.deinit();
         const w = &output.writer;
@@ -216,6 +230,10 @@ test "checked leaf cache misses, actual hits, identity and trace" {
     try t.expect(cache.peek(other_path) == null);
     try t.expect(cache.peek(other_args) == null);
     try t.expectEqual(@as(i64, 42), cache.peek(first).?[0].int);
+    try t.expectError(error.InconsistentFact, cache.publish(first, &.{.{ .int = 42 }}));
+    cache.used(first);
+    cache.resetPass();
+    try t.expect(!cache.wasUsed(first));
     try t.expectError(error.InconsistentFact, cache.publish(first, &.{.{ .int = 42 }}));
     cache.used(first);
     try t.expectError(error.InconsistentFact, cache.publish(first, &.{.{ .int = 43 }}));
@@ -261,4 +279,18 @@ test "checked leaf cache bounded and rejects preexisting trace" {
     const unchanged = try tmp.dir.readFileAlloc(t.io, "trace.tsv", t.allocator, .limited(32));
     defer t.allocator.free(unchanged);
     try t.expectEqualStrings("keep", unchanged);
+}
+
+
+test "checked leaf publication cleans up allocations on every failure" {
+    const test_cache = struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            var cache = Cache.init(gpa, std.testing.io, null);
+            defer cache.deinit();
+            cache.begin();
+            const key = Key.init("/modules/shared.xsh", "const n = 42", false, 1).?;
+            try cache.publish(key, &.{.{ .int = 42 }});
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, test_cache, .{});
 }

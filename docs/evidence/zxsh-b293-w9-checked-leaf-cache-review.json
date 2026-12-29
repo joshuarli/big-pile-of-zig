@@ -1,0 +1,282 @@
+{
+  "schema": 1,
+  "supersedes": "89695d46a173b281c8d5ffe13d9de20c69ae38df",
+  "disposition": "source_staged_held_until_compiler_and_exact_native_W9_qualification",
+  "source_parent": "d507673f3c3f4ca64fccfc50a9539283544c62c4",
+  "actual_rust_oracle": {
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "cold_existing_symlink_missing_parent": [
+      {
+        "case": "fresh-existing",
+        "rc": 101,
+        "stdout": "",
+        "stderr": "\nthread 'main' (6) panicked at src/sema/check/cache_trace.rs:127:17:\ncreate new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/fresh-existing/trace.tsv: File exists (os error 17)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+        "retained_bytes": "keep this trace",
+        "symlink": false
+      },
+      {
+        "case": "fresh-symlink",
+        "rc": 101,
+        "stdout": "",
+        "stderr": "\nthread 'main' (7) panicked at src/sema/check/cache_trace.rs:127:17:\ncreate new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/fresh-symlink/trace.tsv: File exists (os error 17)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+        "retained_bytes": "keep symlink target",
+        "symlink": true
+      },
+      {
+        "case": "fresh-missing-parent",
+        "rc": 101,
+        "stdout": "",
+        "stderr": "\nthread 'main' (8) panicked at src/sema/check/cache_trace.rs:127:17:\ncreate new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/fresh-missing-parent/does-not-exist/trace.tsv: No such file or directory (os error 2)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+        "retained_bytes": null,
+        "symlink": false
+      }
+    ],
+    "repeat_same_prepared_source": [
+      {
+        "case": "existing",
+        "rc": 0,
+        "stdout": "42\n42\n42\n42\n42\n",
+        "stderr": "",
+        "retained_bytes": "keep this trace",
+        "symlink": false
+      },
+      {
+        "case": "symlink",
+        "rc": 0,
+        "stdout": "42\n42\n42\n42\n42\n",
+        "stderr": "",
+        "retained_bytes": "keep symlink target",
+        "symlink": true
+      },
+      {
+        "case": "missing-parent",
+        "rc": 0,
+        "stdout": "42\n42\n42\n42\n42\n",
+        "stderr": "",
+        "retained_bytes": null,
+        "symlink": false
+      }
+    ],
+    "timing_matrix": [
+      {
+        "source": "valid",
+        "cache": "default",
+        "trace_mode": "fresh",
+        "rc": 0,
+        "stdout": "hello\n",
+        "stderr_kind": [],
+        "trace_exists": true,
+        "trace_rows": 4,
+        "unchanged_existing": false
+      },
+      {
+        "source": "valid",
+        "cache": "default",
+        "trace_mode": "existing",
+        "rc": 101,
+        "stdout": "",
+        "stderr_kind": [
+          "",
+          "thread 'main' (9) panicked at src/sema/check/cache_trace.rs:127:17:",
+          "create new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-valid-default-existing/trace.tsv: File exists (os error 17)"
+        ],
+        "trace_exists": true,
+        "trace_rows": 1,
+        "unchanged_existing": true
+      },
+      {
+        "source": "valid",
+        "cache": "off",
+        "trace_mode": "fresh",
+        "rc": 0,
+        "stdout": "hello\n",
+        "stderr_kind": [],
+        "trace_exists": true,
+        "trace_rows": 4,
+        "unchanged_existing": false
+      },
+      {
+        "source": "valid",
+        "cache": "off",
+        "trace_mode": "existing",
+        "rc": 101,
+        "stdout": "",
+        "stderr_kind": [
+          "",
+          "thread 'main' (13) panicked at src/sema/check/cache_trace.rs:127:17:",
+          "create new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-valid-off-existing/trace.tsv: File exists (os error 17)"
+        ],
+        "trace_exists": true,
+        "trace_rows": 1,
+        "unchanged_existing": true
+      },
+      {
+        "source": "check-error",
+        "cache": "default",
+        "trace_mode": "fresh",
+        "rc": 2,
+        "stdout": "",
+        "stderr_kind": [
+          "err[check.type-mismatch]: type mismatch",
+          "  /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-check-error-default-fresh/main.xsh:1:14",
+          "  let n: Int = \"wrong\""
+        ],
+        "trace_exists": true,
+        "trace_rows": 4,
+        "unchanged_existing": false
+      },
+      {
+        "source": "check-error",
+        "cache": "default",
+        "trace_mode": "existing",
+        "rc": 101,
+        "stdout": "",
+        "stderr_kind": [
+          "",
+          "thread 'main' (15) panicked at src/sema/check/cache_trace.rs:127:17:",
+          "create new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-check-error-default-existing/trace.tsv: File exists (os error 17)"
+        ],
+        "trace_exists": true,
+        "trace_rows": 1,
+        "unchanged_existing": true
+      },
+      {
+        "source": "check-error",
+        "cache": "off",
+        "trace_mode": "fresh",
+        "rc": 2,
+        "stdout": "",
+        "stderr_kind": [
+          "err[check.type-mismatch]: type mismatch",
+          "  /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-check-error-off-fresh/main.xsh:1:14",
+          "  let n: Int = \"wrong\""
+        ],
+        "trace_exists": true,
+        "trace_rows": 4,
+        "unchanged_existing": false
+      },
+      {
+        "source": "check-error",
+        "cache": "off",
+        "trace_mode": "existing",
+        "rc": 101,
+        "stdout": "",
+        "stderr_kind": [
+          "",
+          "thread 'main' (17) panicked at src/sema/check/cache_trace.rs:127:17:",
+          "create new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-check-error-off-existing/trace.tsv: File exists (os error 17)"
+        ],
+        "trace_exists": true,
+        "trace_rows": 1,
+        "unchanged_existing": true
+      },
+      {
+        "source": "parse-error",
+        "cache": "default",
+        "trace_mode": "fresh",
+        "rc": 2,
+        "stdout": "",
+        "stderr_kind": [
+          "err[parse.expected-ident]: expected binding name",
+          "  /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-parse-error-default-fresh/main.xsh:1:5",
+          "  let ="
+        ],
+        "trace_exists": false,
+        "trace_rows": 0,
+        "unchanged_existing": false
+      },
+      {
+        "source": "parse-error",
+        "cache": "default",
+        "trace_mode": "existing",
+        "rc": 2,
+        "stdout": "",
+        "stderr_kind": [
+          "err[parse.expected-ident]: expected binding name",
+          "  /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-parse-error-default-existing/main.xsh:1:5",
+          "  let ="
+        ],
+        "trace_exists": true,
+        "trace_rows": 1,
+        "unchanged_existing": true
+      },
+      {
+        "source": "parse-error",
+        "cache": "off",
+        "trace_mode": "fresh",
+        "rc": 2,
+        "stdout": "",
+        "stderr_kind": [
+          "err[parse.expected-ident]: expected binding name",
+          "  /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-parse-error-off-fresh/main.xsh:1:5",
+          "  let ="
+        ],
+        "trace_exists": false,
+        "trace_rows": 0,
+        "unchanged_existing": false
+      },
+      {
+        "source": "parse-error",
+        "cache": "off",
+        "trace_mode": "existing",
+        "rc": 2,
+        "stdout": "",
+        "stderr_kind": [
+          "err[parse.expected-ident]: expected binding name",
+          "  /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-parse-error-off-existing/main.xsh:1:5",
+          "  let ="
+        ],
+        "trace_exists": true,
+        "trace_rows": 1,
+        "unchanged_existing": true
+      },
+      {
+        "source": "valid",
+        "cache": "on-warm",
+        "trace_mode": "existing",
+        "first_rc": 0,
+        "rc": 101,
+        "stdout": "",
+        "stderr_kind": [
+          "",
+          "thread 'main' (25) panicked at src/sema/check/cache_trace.rs:127:17:",
+          "create new XSH_W9_CACHE_TRACE file /workspace/scratch/6e35abd95a32/zxsh-w9-b6uuva87/timing-explicit-persistent/trace.tsv: File exists (os error 17)"
+        ],
+        "trace_exists": true,
+        "trace_rows": 1,
+        "unchanged_existing": true
+      }
+    ],
+    "scope": "Same-source repeat success with requested existing/symlink/missing-parent trace files is factual; exact cache hit not independently admitted. Separate explicit on repeated no-import fixture actually returned 101 on existing trace and is not claimed a cache hit. Cold fresh default/off valid and checker-rejected both create trace; parse rejection returns rc2/no trace creation. Existing-path cold before checker returns101/no stdout, file unchanged. W9 staged implementation scopes shared leaf records, root-only header, not complete Rust root record instrumentation.",
+    "mixed_primitive_oracle": {
+      "rc": 0,
+      "stdout": "9223372036854775807 9223372035781033984 1.25 true 18446744073709551615ms\n",
+      "stderr": ""
+    }
+  },
+  "audit": {
+    "binding": "Only imported nonembedded absolute canonical file, no imports, named unannotated primitive literals, no duplicate names or reserved args. No AST or type-table indices retained. Actual normal checker hoists constants, evaluates preparations, checks docs/initializer, exports and noteBindingContext; source cache admits only full verified row projection, restoring fresh stmt/expr/constant indices, primitive type tags, constant exports, scopes, same noteBindingContext/finished_stmt/top-level operand metadata. Exact operand occurrence checked. Table malformed/depth or existing diagnostics forces normal checking; no reuse of compound/global initialized facts.",
+    "warning_diagnostics": "All doc diagnostics in ordinary checker make check preparation reject (diag.has counts any diagnostic); no rejected module publishes. Cache disabled lint/check routes. Exact ordinary/reused full diagnostic structures staged for prior unrelated imported failure, failure after actual leaf restoration, reserved/duplicate invalid leaves and source changes; no hit row on rejected full closure.",
+    "inference": "Cache begins once per actual dynamic module compile, clears used_epoch marks before each internal checkOnce pass; only final authoritative pass may produce a genuine hit at post-verify publish. A successful fresh fallback discards prior row and publishes actually checked facts, never a hit. Failed checking or lowering/verifier never reaches publication.",
+    "identity": "Absolute canonical source path + exact SHA256/size + User/import role (entry/embedded/virtual identities refused) + source-local statement count + script-args Str/Bytes. Only primitive literal types with known stable enum ids; no table-relative data. All rows actual full check results, source AST literal equality checked both capture and restore.",
+    "bounded_oom": "32 entries x32 rows, path<=4096, source<=64KiB, owns path and scalar rows only; current epoch hits protected from eviction until publication; no new cache hit from fresh publication. Cold optional OOM can discard record when trace not requested; OOM or trace error cannot silently produce misleading trace. Existing file/symlink exclusive create, no truncation, missing parent explicit fail; trace opened cold postparse/precheck before effects, rc101, no fake root checked event, no trace on parse reject. Lifetime root runScript-owned with Host borrowed only by ordinary root direct module compile, no worker/nested/static/coverage/fake/profile/selected-CLI. Persistent-cache intent explicit on/1/true/absolute or receipt leaves d507 route unchanged, even if cache dir resolution would fail/OOM; explicit off/default may use leaf cache."
+  },
+  "actual_standalone": {
+    "compiler": "Zig 0.17.1 x86_64-linux-musl distribution",
+    "command": "zig test apps/zxsh/src/checked_leaf_cache.zig -lc",
+    "result": "3/3 passed",
+    "stdout": "1/3 checked_leaf_cache.test.checked leaf cache misses, actual hits, identity and trace...OK\n2/3 checked_leaf_cache.test.checked leaf cache bounded and rejects preexisting trace...OK\n3/3 checked_leaf_cache.test.checked leaf publication cleans up allocations on every failure...OK\nAll 3 tests passed.\n",
+    "scope": "isolated Cache only, not product nor checker graph"
+  },
+  "staged_not_executed": {
+    "source": "apps/zxsh/src/zxsh.zig",
+    "filters": [
+      "checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+      "checked imports trace matches the original W9 assertions with native observation",
+      "W9 trace preflight follows the parser boundary and preserves existing paths"
+    ],
+    "details": "Full ordinary vs reused IR equality for differently shaped five closures, shifting constant ids, args domain, role, changed source, failed docs/duplicate/reserved and unrelated prior/later diagnostics, composite/import/negative-zero fallback, all five scalar types incl near-limit UInt, max Int/Duration, float bit representation/private+public. Actual unchanged W9 runtime asserts 42x5 and one checked/four check_hit under both ordinary and anonymous native preparation observation; cold root trace timing controls valid/parse/check failures/existing/symlink/missing parent/explicit off and no trace. Additional admission guard in eval.zig preserves existing persistent semantics, checks worker/nested/observation separation. Not compiled/executed yet."
+  },
+  "next": "Root review; one bounded test-only native graph compile with exact named filters, allow anonymous tests, require each named actual pass and zero failed/skipped; no product/shipping prerequisites. Combine with later qualification if already scheduled, no blind hosted rerun. Preserve original native W9 case; do not promote until actual exact product native test passes and all #226 gates hold."
+}

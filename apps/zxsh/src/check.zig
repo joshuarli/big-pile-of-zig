@@ -1392,11 +1392,16 @@ pub fn checkWithLeaves(arena: std.mem.Allocator, source: Source, modules: []cons
 /// syntax, including annotations, references, types and callables, follows
 /// the ordinary checker without a record or trace claim.
 fn leafKey(module: Module, arguments: ir.ScriptArguments) ?leaf_cache.Key {
-    if (module.entry or module.file.embedded != null or module.file.invalid_utf8_offset != null or module.file.imports.len != 0) return null;
-    for (module.program.stmts) |stmt| {
+    if (module.entry or module.file.embedded != null or module.file.invalid_utf8_offset != null or module.file.imports.len != 0 or !std.Io.Dir.path.isAbsolute(module.file.absolute)) return null;
+    for (module.program.stmts, 0..) |stmt, i| {
         if (stmt.kind != .let) return null;
         const l = stmt.kind.let;
         if (!l.constant or l.mutable or l.pipeline_input or l.name == null or l.fields != null or l.ty != null or stmt.spelling != .plain) return null;
+        const name = l.name.?;
+        if (std.mem.eql(u8, name, "args")) return null;
+        for (module.program.stmts[0..i]) |earlier| {
+            if (std.mem.eql(u8, earlier.kind.let.name.?, name)) return null;
+        }
         const e = l.value;
         if (e.propagation_span != null or e.guarded_method_span != null or e.stage_spread_parameter != null or e.grouped_stage_input or e.shorthand_span != null or e.wait_until != null) return null;
         if (leafLiteral(e) == null) return null;
@@ -1451,7 +1456,7 @@ fn checkedLeafRow(facts: *const Facts, stmt: *const ast.Stmt) ?leaf_cache.Scalar
         facts.refs[expr] != .local or facts.refs[expr].local != std.math.maxInt(u32) or
         facts.calls[expr] != no_call or facts.builtins[expr] != .none or
         facts.error_variants[expr] != no_call or
-        std.mem.indexOfScalar(u32, facts.top_level_expressions, expr) == null) return null;
+        std.mem.count(u32, facts.top_level_expressions, &.{expr}) != 1) return null;
     if (l.exported) {
         const exported = facts.constant_exports.get(stmt) orelse return null;
         if (exported.index != index or exported.ty != ty) return null;
@@ -1477,14 +1482,20 @@ pub fn publishCheckedLeaves(cache: *leaf_cache.Cache, modules: []const Module, f
         // If the checker fell back to a fresh check rather than consume a
         // prior record, do not pretend that it hit. Re-publish checked facts.
         if (!reused) cache.discard(key);
-        cache.publish(key, rows[0..key.statements]) catch |err| return switch (err) {
-            error.OutOfMemory => error.OutOfMemory,
-            else => error.VerificationFailed,
+        cache.publish(key, rows[0..key.statements]) catch |err| switch (err) {
+            error.OutOfMemory => {
+                // An optional cold record may be dropped after allocation
+                // failure, provided no explicit trace may be incomplete.
+                if (!reused and cache.trace_path == null) continue :next_module;
+                return error.OutOfMemory;
+            },
+            else => return error.VerificationFailed,
         };
     }
 }
 
 fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table, leaves: ?*leaf_cache.Cache) error{ OutOfMemory, VerificationFailed }!Facts {
+    if (leaves) |cache| cache.resetPass();
     const reported = diags.items.items.len;
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
@@ -2775,7 +2786,9 @@ const Checker = struct {
         const cache = self.checked_leaves orelse return false;
         const arguments = self.module_arguments orelse return false;
         const key = leafKey(module, arguments) orelse return false;
-        if (self.diags.has() or self.facts.table.depth_exceeded or self.facts.table.view().malformedFrom(self.validated_types) != null) return false;
+        if (self.diags.has() or self.facts.table.depth_exceeded) return false;
+        const view = self.facts.table.view();
+        if (self.validated_types < view.descs.len and view.malformedFrom(self.validated_types) != null) return false;
         const rows = cache.peek(key) orelse return false;
         const stmts = module.program.stmts;
         if (rows.len != stmts.len) return false;
@@ -2805,7 +2818,7 @@ const Checker = struct {
             try self.noteBindingContext(stmt, self.argumentNesting(stmt.kind.let.value));
             self.finished_stmt = stmt;
         }
-        self.validated_types = self.facts.table.view().descs.len;
+        self.validated_types = @max(self.validated_types, self.facts.table.view().descs.len);
         self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
         cache.used(key);
         return true;
