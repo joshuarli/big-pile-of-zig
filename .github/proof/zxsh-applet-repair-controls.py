@@ -44,6 +44,9 @@ rows = [
      ran, ["--fix"], 2, "xsht: xsht-config.ini [command-signature.tool] 'complete' must be true or false", ordinary),
     ("missing-applet", applet_config, "caller.xsh", "print hello\n", None, rule, 2,
      "xsht: [command-signature.tool] applet: <fixture>/tool.xsh: No such file or directory (os error 2)", None),
+    ("invalid-applet-path", applet_config.replace("tool.xsh", "invalid\x00path"), "caller.xsh",
+     "print hello\n", None, rule, 2,
+     "xsht: [command-signature.tool] applet: applet path contains an embedded NUL byte", None),
     ("nonregular-applet", applet_config, "caller.xsh", "print hello\n", "FIFO", rule, 2,
      "xsht: [command-signature.tool] applet: zxsh.unsupported: <fixture>/tool.xsh: applet signature requires a regular source file", None),
 ]
@@ -73,7 +76,7 @@ results = []
 with tempfile.TemporaryDirectory(prefix="applet-controls-", dir=evidence) as tmp:
     for row in rows:
         for product_label, binary in products:
-            if product_label == "rust" and (row[0] == "nonregular-applet" or target == "oracle-only" and not binary.exists()):
+            if product_label == "rust" and (row[0] in {"nonregular-applet", "invalid-applet-path"} or target == "oracle-only" and not binary.exists()):
                 continue
             if target == "oracle-only" and product_label != "rust":
                 continue

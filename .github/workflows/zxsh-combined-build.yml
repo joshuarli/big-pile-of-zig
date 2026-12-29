@@ -1,20 +1,20 @@
-name: ZXSH b293 checked applet repair proof
+name: ZXSH b293 final semantic graph and applet proof
 # Build the exact combined source once. No compatibility or promotion is implied.
 on:
   push:
-    branches: [proof/zxsh-b293-applet-repair]
+    branches: [proof/zxsh-b293-final-graph]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-applet-repair
-  cancel-in-progress: true
+  group: zxsh-b293-final-graph
+  cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 9f95d188263533a2fffb144d832daf7f956aa8a8
-  CANDIDATE_TREE: 0d9812afb5510ab8fa9f4811205cd79229f01121
+  CANDIDATE_REVISION: 6004364f498fcf6badcc3744778751944e47bbf5
+  CANDIDATE_TREE: bcc5016a0c6bcd3673d0d98bfb4f53ae90160354
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -67,7 +67,7 @@ jobs:
       - name: Retain actual immutable graph-built product and source receipt
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: zxsh-applet-repair-products
+          name: zxsh-final-semantic-products
           path: |
             /srv/bpoz-q/evidence/products
             /srv/bpoz-q/evidence/products.sha256
@@ -117,6 +117,11 @@ jobs:
             || cp "$receipt" "$evidence/applet-original-native.json"
           (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
           test "$controls:$original" = 0:0
+          jq -e '
+            ([.rows[] | select(.product == "rust")] | length) == 12
+            and ([.rows[] | select(.product == "zig")] | length) == 14
+            and ([.rows[] | select(.step == "invalid-applet-path" and .accepted == true)] | length) == 1
+          ' "$evidence/checked-applet-controls.json" >/dev/null
           jq -e --arg rev "$CANDIDATE_REVISION" --arg tree "$CANDIDATE_TREE" '
              .bpoz.revision == $rev and .bpoz.tree == $tree and .bpoz.dirty == false
              and .counts.tests == 28 and .counts.passed == 28 and .counts.ratchet == "held"
@@ -125,7 +130,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: zxsh-applet-repair-focused
+          name: zxsh-final-semantic-focused
           path: |
             /srv/bpoz-q/evidence/checked-applet-controls.*
             /srv/bpoz-q/evidence/applet-original-native.*
@@ -134,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
-          name: zxsh-applet-repair-refusal
+          name: zxsh-final-semantic-refusal
           path: /srv/bpoz-q/evidence/
           include-hidden-files: true
           if-no-files-found: warn
