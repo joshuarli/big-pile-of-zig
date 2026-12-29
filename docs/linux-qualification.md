@@ -163,9 +163,15 @@ rootfs images. See [the receipt](evidence/bpoz-331/image-identity.json) and
 [scope and gate](evidence/bpoz-331/image-caller-activation.md). The native
 XSH bootstrap scratch-stage URL and checksum are checked against the same
 Buildlib consumer runtime lock used by the host-side validators. Image
-load/save use the qualified host XSH helper; a direct generic
-`gate-linux.sh` invocation without admitted container context remains a
-separate legacy host oracle, not an error fallback.
+load/save use the qualified host XSH helper. Direct generic
+`gate-linux.sh` invocation uses its separate documented native dynamic
+glibc/musl host qualification envelope and the same guarded XSH isolation
+probe, rather than the interpreter-specific Python legacy capability
+oracle. The immutable OCI route and qualification's privilege envelope are
+unchanged; glibc direct-host portability is not fleet shipping policy.
+The Python files and frozen validator/image suites remain independent
+oracles pending BPOZ-341's separate acceptance-control migration. See
+[direct-host evidence](evidence/bpoz-341/direct-host-libc-local.md).
 
 `tests/gates/linux/check_record.xsh` requires each shard record's revision to
 equal `${{ github.sha }}`, its compiler to be 0.17.1, and at least one profile

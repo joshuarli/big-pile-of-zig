@@ -2,9 +2,12 @@
 # Bootstrap the locked native Linux XSH release through Buildlib.
 set -eu
 die() { printf 'qualification-xsh: %s\n' "$*" >&2; exit 1; }
-[ "$#" -ge 1 ] || die 'usage: qualification-xsh SCRIPT [ARG ...]'
+[ "$#" -ge 1 ] || die 'usage: qualification-xsh SCRIPT [ARG ...] | --runtime-path'
 script=$1
 shift
+if [ "$script" = --runtime-path ]; then
+    [ "$#" -eq 0 ] || die '--runtime-path accepts no arguments'
+fi
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 [ "$(uname -s)" = Linux ] || die 'native Linux qualification runtime required'
 umask 077
@@ -32,5 +35,9 @@ parse_lock "$root/tests/gates/linux/qualification.xsh-runtime.lock"
 [ -n "$runtime_url" ] || die "no XSH product pinned for $target"
 select_cache
 acquire_runtime "$cache"
+if [ "$script" = --runtime-path ]; then
+    printf '%s\n' "$runtime_product"
+    exit 0
+fi
 unset XSH_MODULE_PATH
 exec "$runtime_product" "$script" -- "$@"
