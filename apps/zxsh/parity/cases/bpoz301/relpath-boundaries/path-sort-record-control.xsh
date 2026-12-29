@@ -1,0 +1,4 @@
+type Row={path:Path, stamp:Int}
+let rows:List[Row]=[{path:p"b",stamp:1},{path:p"a",stamp:2}]
+let ordered=rows |> sort |> collect()
+print ${ordered[0].stamp} ${ordered[1].stamp}

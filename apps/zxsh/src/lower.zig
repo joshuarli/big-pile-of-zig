@@ -4951,6 +4951,12 @@ const Lowerer = struct {
         const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
         const dst = try self.temp(field_type);
         try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index, .span = try self.span(at) });
+        // A validated narrowing changes the checked slot contract, not
+        // the Path representation stored in the enclosing record.
+        // Re-materialize the proof through the existing checked schema
+        // operation instead of emitting an invalid optional/union unwrap.
+        if (wanted == .rel_path and self.facts.table.view().present(field_type) == .path)
+            return self.requireSchema(dst, wanted, .require, at, at, false);
         if (field_type != wanted) {
             const narrowed = try self.temp(wanted);
             const view = self.facts.table.view();
@@ -5585,6 +5591,12 @@ const Lowerer = struct {
                 // A narrowed read of an optional or union binding.
                 const held = self.slots.items[slot];
                 if (view.desc(want) == .bounded and (held == .int or held == .uint))
+                    return self.requireSchema(slot, want, .require, e.span, e.span, false);
+                // A successful Path type-test narrows the checked value,
+                // but its binding still occupies the original Path slot.
+                // Produce an authenticated RelPath slot before consumers
+                // (especially parent/normalize) rely on that guarantee.
+                if (want == .rel_path and view.present(held) == .path)
                     return self.requireSchema(slot, want, .require, e.span, e.span, false);
                 if (held == .any and held != want) {
                     const dst = try self.temp(want);

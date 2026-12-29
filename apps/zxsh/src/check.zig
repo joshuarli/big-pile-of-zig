@@ -22819,8 +22819,16 @@ const Checker = struct {
             } else false;
             return if (durable) call else null;
         }
-        if (receiver == .rel_path and std.mem.eql(u8, name, "ext_or")) return .path_ext_or;
-        if (receiver == .rel_path and std.mem.eql(u8, name, "components")) return .path_components;
+        if (receiver == .rel_path) {
+            // RelPath is already a validated Path value; these methods use
+            // exactly the Path receiver ABI. with_ext deliberately returns
+            // the ordinary Path, so modification does not preserve proof.
+            const call = host.find(.path_method, "Path", name) orelse return null;
+            return switch (call) {
+                .path_ext, .path_ext_or, .path_components, .path_with_ext => call,
+                else => null,
+            };
+        }
         return null;
     }
 
