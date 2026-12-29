@@ -1,0 +1,235 @@
+{
+  "schema": "bpoz.bpoz331.exact-helper-shadow.v1",
+  "main": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+  "integration": "74630f6bf0828e6c6a826fc005df9a7bb65a1071",
+  "workflow": {
+    "run": 52535537048,
+    "commit": "4a57c688bf8ed49a68a651fabcb4f5ffc5260000",
+    "tree": "8a0f99c402ee9c59f519e948c1a66b12e919cea4",
+    "amd64_job": 162539739565,
+    "arm64_job": 162539739189
+  },
+  "status": "PASS_VALIDATORS_CACHE_CAPABILITIES_HOLD_ISOLATION",
+  "amd64": {
+    "id": 18150913076,
+    "size": 142727,
+    "sha256": "8d59b0097606883843ca623c1d78c3ea812a50d890c38a1352f9a0a1e0f578a6",
+    "files": 53,
+    "elf": 0,
+    "summary": {
+      "runtime_arch": "x86_64",
+      "binary_pins": {
+        "reference": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "candidate": "2000b7fe41772bc13db5e47357947a68697cc5bc98fa6fe01d0e1b522d3cc7e9"
+      },
+      "synthetic": {
+        "record": {
+          "status": 0,
+          "expected": 93
+        },
+        "shadow": {
+          "status": 0,
+          "expected": 49,
+          "actual": 49,
+          "exact": 49
+        },
+        "primary": {
+          "status": 0,
+          "expected": 57,
+          "actual": 57,
+          "exact": 57
+        }
+      },
+      "actual_cli_total": 23,
+      "actual_cli_exact": 23
+    },
+    "invocations": 666,
+    "cache_positive": 3,
+    "capability_positive": 4,
+    "legacy_libc_version": "1",
+    "installed_musl": "musl-1.2.6-r2",
+    "isolation": "blocked before container: original clean checkout guard",
+    "source_host": [
+      "4a57c688bf8ed49a68a651fabcb4f5ffc5260000",
+      "8a0f99c402ee9c59f519e948c1a66b12e919cea4",
+      "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux"
+    ],
+    "members": {
+      "actual-caller.json": "ddb7ab02af24e8cc57e572bbf01067e43dd04e450ea6f380ecf4de31872b9225",
+      "bootstrap-record.txt": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+      "bootstrap-sharded-amd64.txt": "94a844fb5d92c7f20ce934786394b4e819d5caa6fe49379440c07c0f77d0709b",
+      "bootstrap-sharded-arm64.txt": "60dd4a8b382a30f88d899e5b6bf1a9d21fa30ec9d3c69c387f09d6d989a0966b",
+      "bootstrap-validator.txt": "4e78a17446fff93f71907e10f87a01d089934aaa065e2205822d1f391b37fff7",
+      "bootstrap.txt": "6fa0ff870b8e5092a7d7fac652d940bf8acb2449d5f69837bce5d3263953bb0f",
+      "build.txt": "4cb2923b4ff412bf36a8a20ee20231cd45650eddb15a1ee632ed4e89fe0b68e7",
+      "cache-replay.jsonl": "21574fa8956155a086c881c8fa7fa419b9f014bc032a99a07b289ea90692282b",
+      "candidate.version": "89a29349ceafc100d01d7274378e66878811b9224f580c8ddc5c568d0dd323c6",
+      "capability-replay.jsonl": "72e964434bf4a9cbe785850ca7b9babcba811a2c0eb6e7c7f65fc32699a2c2db",
+      "image.json": "2ac87095e5fc9f5028e6adaa8f4ad67ae65f74df569fe009206a9c21379ac428",
+      "invocations.jsonl": "5bf2cf31942653c4fe83745964bd9fc4494974768a3ad5ae14b1421b84e12742",
+      "isolation.txt": "af8108181863fc9866bdb3a67e2a59e1acc6948e9a94bfb68cb876fd522f6555",
+      "old-record.txt": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+      "old-sharded-amd64.txt": "94a844fb5d92c7f20ce934786394b4e819d5caa6fe49379440c07c0f77d0709b",
+      "old-sharded-arm64.txt": "60dd4a8b382a30f88d899e5b6bf1a9d21fa30ec9d3c69c387f09d6d989a0966b",
+      "prebuild-load.txt": "b00e881c1ed72891e74fe1d0a9bed3c2aaa57c59f2f4782387bccc5f0f87cc02",
+      "primary/tests/gates/linux/__pycache__/check_record.cpython-315.pyc": "1719767ad8ab0fa0009ee67aa39878f2837401851b53af3ca87ff05e986f1835",
+      "primary/tests/gates/linux/__pycache__/test_check_sharded_record.cpython-315.pyc": "2e5a0ef49dc840f81be12d0f98d2185015c2875d0c52f5f67f2e5cce20f4075c",
+      "primary/tests/gates/linux/__pycache__/test_check_sharded_record_port.cpython-315.pyc": "88686ceb565830a9ca2efa533942160f97ab5b92fe1568686a0ecc47cb98ba4a",
+      "primary/tests/gates/linux/check_record.py": "571ed194851f18367885013c21fdac51ee61e7fa6660a335bbf5b22376953a80",
+      "primary/tests/gates/linux/check_record_payload.xsh": "c38e012cec70fefafc8503909bd5a435230363bc48572f0249096d20be851b86",
+      "primary/tests/gates/linux/check_sharded_record.py": "e8be347705741a38c4b1833a43d7f761310f291c128a5b8577eb873b5d9218c2",
+      "primary/tests/gates/linux/check_sharded_record.xsh": "54b4935bd43a9fe7b6b645224bc8c47fe3a725c0db322110ad32310fa4514e9b",
+      "primary/tests/gates/linux/test_check_sharded_record.py": "58cac300f1b1374337c8193046cb7892d97ca397e7c0362f4f13821290a8edac",
+      "primary/tests/gates/linux/test_check_sharded_record_port.py": "297383d3b2999ceb21aeb2e00f30b41080014931640ae55ff5578f9ec5ef4fa0",
+      "primary/tests/xsh-contract/registry.tsv": "0e7e662d9dfb63dceb3df4a5a2efc7d457ea44de09c324619fbd61802f6b5204",
+      "primary-controls.json": "39e7bb5a057140fa2be3dbe149e9abd00ce32df4a1c898ce8fd61f0f70a67201",
+      "products.sha256": "7f73b5f40ba542233df628a5146f746cb1af3a361fef09ce5aad352941fe4325",
+      "record/tests/gates/linux/__pycache__/test_check_record_port.cpython-315.pyc": "08f27b3c6acb59229570a897f1b41d14607051fe3babc1914ddc97eddf960afd",
+      "record/tests/gates/linux/check_record.py": "571ed194851f18367885013c21fdac51ee61e7fa6660a335bbf5b22376953a80",
+      "record/tests/gates/linux/check_record.xsh": "7b9fdbbeff865813530d96d6f69c3d704980ee9a8ba00672a838c6c0c9f9a9e1",
+      "record/tests/gates/linux/check_record_payload.xsh": "c38e012cec70fefafc8503909bd5a435230363bc48572f0249096d20be851b86",
+      "record/tests/gates/linux/test_check_record_port.py": "9d0e94872f3b616cf0d5b64d7ba0371a9996ad3f7c0657b3450fecf5e27b0af1",
+      "record/tests/xsh-contract/registry.tsv": "0e7e662d9dfb63dceb3df4a5a2efc7d457ea44de09c324619fbd61802f6b5204",
+      "reference.elf": "515154239427124758d03ad19ca11fe894ee2d60cbf5ab71c3d459dec35c9882",
+      "rust.elf": "16e552d6867eb78e3df154614fb285e899d822672f55f94a69f8a1a53b0a3003",
+      "shadow/tests/gates/linux/__pycache__/check_record.cpython-315.pyc": "9e5a994aeb09a19538f7478d2402a42ae7b46d0d207c8e707bcc7a9b2da6237a",
+      "shadow/tests/gates/linux/__pycache__/check_sharded_record.cpython-315.pyc": "69b323405c948a834a0aa3971f540624fd874c1efb2d5e8cf1ee4c7309fd0ea6",
+      "shadow/tests/gates/linux/__pycache__/test_check_sharded_record.cpython-315.pyc": "88ca11b52bb06e079e182857bda417db432743911da0ec53f98c32af82a96322",
+      "shadow/tests/gates/linux/__pycache__/test_check_sharded_record_port.cpython-315.pyc": "f9a7e682b406b2fddd8c0014acc56b925028a14af172f4e0112c39a57f990ebb",
+      "shadow/tests/gates/linux/check_record.py": "571ed194851f18367885013c21fdac51ee61e7fa6660a335bbf5b22376953a80",
+      "shadow/tests/gates/linux/check_record_payload.xsh": "c38e012cec70fefafc8503909bd5a435230363bc48572f0249096d20be851b86",
+      "shadow/tests/gates/linux/check_sharded_record.py": "607681cfef2de3b3ef49b1135baa8eaeafee60de0211e26d6357987b7dc69ae8",
+      "shadow/tests/gates/linux/check_sharded_record.xsh": "f177b605d14591ce51f3ab5b1dea82075ce4e40876db9e2696164f4a0d0078cf",
+      "shadow/tests/gates/linux/test_check_sharded_record.py": "7f07081a6fe380babc76c2a15527ba4938804ea920d393ac35692892e1de336d",
+      "shadow/tests/gates/linux/test_check_sharded_record_port.py": "50b9bf32f71108a0d91e6c881ee4f7a8ee7250df5c5c5ae0481fbbabfb237d17",
+      "shadow/tests/xsh-contract/registry.tsv": "0e7e662d9dfb63dceb3df4a5a2efc7d457ea44de09c324619fbd61802f6b5204",
+      "shadow-controls.json": "73078dc55e4a3706540ef3155631af5bd5a954a515a7652af7172bb4420740c7",
+      "sources.lock": "d066fe2bde4bdec1d2a5b34ec3da9fcf028dbfd6793a80bcaa2f602f543b7611",
+      "source-host.txt": "e4b4afa9e8f3962f3a9a43ff5b405823edf80881f60a8e5126d4d5b41f209d10",
+      "summary.json": "a31df572621c4d07835c1ea489688a4a6b25c39313e1cd95bb53c90c97e9cfea",
+      "zig.elf": "3847985b964ba5622e1db20331dd1194f78e4574e5bf9202a633fb34e457bc1b"
+    }
+  },
+  "arm64": {
+    "id": 18149679902,
+    "size": 142329,
+    "sha256": "fbe2d428d85b7b63adb546fdf7aad25d4fbd3795f00ab2ed125ab02918223a23",
+    "files": 53,
+    "elf": 0,
+    "summary": {
+      "runtime_arch": "aarch64",
+      "binary_pins": {
+        "reference": "66a01645e88d09c3cc54d2029fcda6f080dd785fd69802652646f91bed75aa3c",
+        "candidate": "9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc"
+      },
+      "synthetic": {
+        "record": {
+          "status": 0,
+          "expected": 93
+        },
+        "shadow": {
+          "status": 0,
+          "expected": 49,
+          "actual": 49,
+          "exact": 49
+        },
+        "primary": {
+          "status": 0,
+          "expected": 57,
+          "actual": 57,
+          "exact": 57
+        }
+      },
+      "actual_cli_total": 23,
+      "actual_cli_exact": 23
+    },
+    "invocations": 666,
+    "cache_positive": 3,
+    "capability_positive": 4,
+    "legacy_libc_version": "1",
+    "installed_musl": "musl-1.2.6-r2",
+    "isolation": "blocked before container: original clean checkout guard",
+    "source_host": [
+      "4a57c688bf8ed49a68a651fabcb4f5ffc5260000",
+      "8a0f99c402ee9c59f519e948c1a66b12e919cea4",
+      "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "Linux runnervm8av96 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:41:02 UTC 2026 aarch64 GNU/Linux"
+    ],
+    "members": {
+      "actual-caller.json": "ddb7ab02af24e8cc57e572bbf01067e43dd04e450ea6f380ecf4de31872b9225",
+      "bootstrap-record.txt": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+      "bootstrap-sharded-amd64.txt": "94a844fb5d92c7f20ce934786394b4e819d5caa6fe49379440c07c0f77d0709b",
+      "bootstrap-sharded-arm64.txt": "60dd4a8b382a30f88d899e5b6bf1a9d21fa30ec9d3c69c387f09d6d989a0966b",
+      "bootstrap-validator.txt": "4e78a17446fff93f71907e10f87a01d089934aaa065e2205822d1f391b37fff7",
+      "bootstrap.txt": "7701e3ca27c2b6413bf4ad1039868c5f2c096681e436035ce0167a85a37b675d",
+      "build.txt": "deb9cfd57baf719921a95f45f2d6ecdec402b98f63d4f7f47904a5e4c54544d6",
+      "cache-replay.jsonl": "692a48aed97011e7747476a2a0354f64860a201fbcb4e4334e1992808529b1cd",
+      "candidate.version": "89a29349ceafc100d01d7274378e66878811b9224f580c8ddc5c568d0dd323c6",
+      "capability-replay.jsonl": "ea07b1cf77f58118e6cb0870e6562aec7ec465a65428628841d6a560c6115528",
+      "image.json": "22a8eccd8b231a523c599a9d7b5b534daca5bab1336e42389f44edbb61690734",
+      "invocations.jsonl": "dd0c93965405a087ca8d0b361ac594b88cbce64607a61569ce1c150047569c47",
+      "isolation.txt": "af8108181863fc9866bdb3a67e2a59e1acc6948e9a94bfb68cb876fd522f6555",
+      "old-record.txt": "80eeadeac894d332cb1a3d0e556e0e021104f7e4a202fd3b968d2049ab6b4f6a",
+      "old-sharded-amd64.txt": "94a844fb5d92c7f20ce934786394b4e819d5caa6fe49379440c07c0f77d0709b",
+      "old-sharded-arm64.txt": "60dd4a8b382a30f88d899e5b6bf1a9d21fa30ec9d3c69c387f09d6d989a0966b",
+      "prebuild-load.txt": "93c1fc47be617eb33e1d5a9dc76a730d3ff0112228d8879f5af67841c8e86903",
+      "primary/tests/gates/linux/__pycache__/check_record.cpython-315.pyc": "9471880edb7ba1e214fac423742110ea2f87761e295971ec0df2f2ce55ba7e52",
+      "primary/tests/gates/linux/__pycache__/test_check_sharded_record.cpython-315.pyc": "f2aac8653ba76849962dad2d10ed385ee2cde509eef4e215135bd9c69b4d42c7",
+      "primary/tests/gates/linux/__pycache__/test_check_sharded_record_port.cpython-315.pyc": "3995c2769253f361b8a30f3142ec2508a3eed50cd21b05af0904c088cfa86f54",
+      "primary/tests/gates/linux/check_record.py": "571ed194851f18367885013c21fdac51ee61e7fa6660a335bbf5b22376953a80",
+      "primary/tests/gates/linux/check_record_payload.xsh": "c38e012cec70fefafc8503909bd5a435230363bc48572f0249096d20be851b86",
+      "primary/tests/gates/linux/check_sharded_record.py": "e8be347705741a38c4b1833a43d7f761310f291c128a5b8577eb873b5d9218c2",
+      "primary/tests/gates/linux/check_sharded_record.xsh": "54b4935bd43a9fe7b6b645224bc8c47fe3a725c0db322110ad32310fa4514e9b",
+      "primary/tests/gates/linux/test_check_sharded_record.py": "58cac300f1b1374337c8193046cb7892d97ca397e7c0362f4f13821290a8edac",
+      "primary/tests/gates/linux/test_check_sharded_record_port.py": "297383d3b2999ceb21aeb2e00f30b41080014931640ae55ff5578f9ec5ef4fa0",
+      "primary/tests/xsh-contract/registry.tsv": "0e7e662d9dfb63dceb3df4a5a2efc7d457ea44de09c324619fbd61802f6b5204",
+      "primary-controls.json": "316a43d8636da75c5e850ca809cb8d019f2269db521a3c37ce43c7505e0db28b",
+      "products.sha256": "8aa7e27d7a79d024f952da4a0b2410b1cb941f9147da6eee1bdb3abc79595187",
+      "record/tests/gates/linux/__pycache__/test_check_record_port.cpython-315.pyc": "b370a44d10b5d12e079c3b73371ef63d0f89199dba56135555d28919004b1cee",
+      "record/tests/gates/linux/check_record.py": "571ed194851f18367885013c21fdac51ee61e7fa6660a335bbf5b22376953a80",
+      "record/tests/gates/linux/check_record.xsh": "7b9fdbbeff865813530d96d6f69c3d704980ee9a8ba00672a838c6c0c9f9a9e1",
+      "record/tests/gates/linux/check_record_payload.xsh": "c38e012cec70fefafc8503909bd5a435230363bc48572f0249096d20be851b86",
+      "record/tests/gates/linux/test_check_record_port.py": "9d0e94872f3b616cf0d5b64d7ba0371a9996ad3f7c0657b3450fecf5e27b0af1",
+      "record/tests/xsh-contract/registry.tsv": "0e7e662d9dfb63dceb3df4a5a2efc7d457ea44de09c324619fbd61802f6b5204",
+      "reference.elf": "e154735c564836f52d852bcd4cae3050f2e6215632bae97b3731b34595796d60",
+      "rust.elf": "fe31136c185432d082e548e5bb803830677758871d23dcbb665261d8c80bffb3",
+      "shadow/tests/gates/linux/__pycache__/check_record.cpython-315.pyc": "bf6d6b4981a57e201e06cb87b771d376ec174baa2ed341aedbfd65359649a1e6",
+      "shadow/tests/gates/linux/__pycache__/check_sharded_record.cpython-315.pyc": "f9798a34ce88ae1eceae6493cb9ddb21090d8fe8af76be6cc1fbb599c9b0a8d8",
+      "shadow/tests/gates/linux/__pycache__/test_check_sharded_record.cpython-315.pyc": "cd2fda0103b0226ee51994e12b309d7ac14c5d76df1d5f76d49c0d7c8e9363cd",
+      "shadow/tests/gates/linux/__pycache__/test_check_sharded_record_port.cpython-315.pyc": "89a0833e3be0c5696d3634813130a35c58092850869f88f542611f5197babc9e",
+      "shadow/tests/gates/linux/check_record.py": "571ed194851f18367885013c21fdac51ee61e7fa6660a335bbf5b22376953a80",
+      "shadow/tests/gates/linux/check_record_payload.xsh": "c38e012cec70fefafc8503909bd5a435230363bc48572f0249096d20be851b86",
+      "shadow/tests/gates/linux/check_sharded_record.py": "607681cfef2de3b3ef49b1135baa8eaeafee60de0211e26d6357987b7dc69ae8",
+      "shadow/tests/gates/linux/check_sharded_record.xsh": "f177b605d14591ce51f3ab5b1dea82075ce4e40876db9e2696164f4a0d0078cf",
+      "shadow/tests/gates/linux/test_check_sharded_record.py": "7f07081a6fe380babc76c2a15527ba4938804ea920d393ac35692892e1de336d",
+      "shadow/tests/gates/linux/test_check_sharded_record_port.py": "50b9bf32f71108a0d91e6c881ee4f7a8ee7250df5c5c5ae0481fbbabfb237d17",
+      "shadow/tests/xsh-contract/registry.tsv": "0e7e662d9dfb63dceb3df4a5a2efc7d457ea44de09c324619fbd61802f6b5204",
+      "shadow-controls.json": "d8aeb11adc2c1e75db2c7ba2abc6a55b8543e23a06cc368b92f132621be10f27",
+      "source-host.txt": "9840bb24d68fb2083619bdc83fdf59356eb46891b43cde9b56d60aef6f7bad05",
+      "sources.lock": "d066fe2bde4bdec1d2a5b34ec3da9fcf028dbfd6793a80bcaa2f602f543b7611",
+      "summary.json": "12f80d45509dabd97592f2e1fe108a56a8524359a988a78acffb770649c11fc1",
+      "zig.elf": "90c60108b50b8fa292f528eeda22d26f34876acc209c90e7bdd75d39874c7e17"
+    }
+  },
+  "clean_preflight": {
+    "run": 52537940456,
+    "job": 162547949107,
+    "commit": "ec461c044bb0bfefbd9a5cc5cf8260ed50bd6bfe",
+    "id": 18149959636,
+    "size": 963,
+    "sha256": "5b6e493a64a05bfe79e070638280667d30f543aa10c1bae13ba5b0f05fa1260d",
+    "files": {
+      "clean-admission.txt": "clean-check-reached-docker\n",
+      "legacy-caller.txt": "check-sharded-record: 9 shards passed with every required profile and test lane exactly once\n",
+      "dirty-refusal.txt": "verify-linux-container: /home/runner/work/big-pile-of-zig/big-pile-of-zig/dirty is not clean; verify records HEAD, so the checkout must be fully committed with no untracked files\n",
+      "dirty-files.txt": "?? tests/gates/linux/__pycache__/check_record.cpython-314.pyc\n",
+      "status.txt": "dirty_rc=1\nclean_rc=74\n"
+    }
+  },
+  "isolation_only_reproof": {
+    "run": 52538290673,
+    "commit": "31ef1db6c00d75338e5cd58b33ae2a3c7e1cc7fc",
+    "state": "pending"
+  }
+}

@@ -1,0 +1,44 @@
+# BPOZ-331 exact post-reference helper shadow
+
+[Run 52535537048](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52535537048)
+built on native Linux AMD64 and ARM64 from `4a57c688bf8ed49a68a651fabcb4f5ffc5260000`; its
+application, library, compiler and registry inputs match promoted main
+`f95f0d4047e7d72aabe1813d836346b7701e498c`. The six candidate XSH helper blobs, existing Python
+donors and existing caller envelope were bound exactly. No production caller,
+source pin, image cache or protection set changed.
+
+On each host the native and Rust validators passed all 93 single-record,
+49 legacy shadow, 57 structured-primary and 23 actual caller controls.
+Each archive contains all 666 traced invocations. The independently verified
+published b293 bootstrap matched the original caller for 19 individual
+records and both architecture aggregates. Buildlib cold acquisition and warm
+reuse passed; both XSH products saved and reloaded the actual image with its
+original config and rootfs identities, and passed all four installed capability
+observations. The legacy capability value remains `musl` / `1`; installed
+package `musl-1.2.6-r2` is separate provenance.
+
+| Architecture | Native product SHA-256 | Verified raw archive |
+| --- | --- | --- |
+| AMD64 | `2000b7fe41772bc13db5e47357947a68697cc5bc98fa6fe01d0e1b522d3cc7e9` | [18150913076](exact-shadow-amd64.zip) |
+| ARM64 | `9a1c6ab7cca7757a3c1d89b62bd298fe46cfb79671f591d77f58a71134cfbecc` | [18149679902](exact-shadow-arm64.zip) |
+
+Both workflow jobs failed *before Docker* at the original clean-check guard.
+Neither archive contains the built executable; the raw proof is complete for
+the steps that ran, not for isolation. SHA-256, all member CRCs, product
+identities and outcome counts were independently inspected in both archives.
+[Exact structured receipt](exact-shadow-receipts.json) records the members.
+
+[Run 52537940456](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52537940456)
+independently repeated the unchanged legacy host caller at the same proof
+commit/tree. It created only
+`tests/gates/linux/__pycache__/check_record.cpython-314.pyc`. The
+original guard refused the dirty checkout (exit 1 before Docker). A separate
+clean checkout of the same tree reached a deliberate proof stub (exit 74);
+this was a preflight check, not a container or isolation pass.
+[Unmodified diagnostic receipt](exact-shadow-clean-preflight.zip).
+
+[Run 52538290673](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52538290673)
+rebuilds only the missing native binaries on the same inputs, uploads the
+executable bytes and prior/rebuilt SHA comparison before running only the
+optional original isolation shadow from a separate clean exact checkout. It
+does not repeat the validator matrix. Caller activation is held.
