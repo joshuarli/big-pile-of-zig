@@ -11,3 +11,41 @@
 - Local staging validation: bash syntax, Python section/controller AST, YAML one-job/exact inert trigger/permissions all actual pass. No source compilation or hosted run at this revision during staging. Driver SHA-256 `b4dfddefadb3ca89625b26d6f9bd566fd7df8561053cc6d4851895c793e32fe5`, controller `896b1370f726bdb871cbfed58ef807a885f160828f483f26de2a2ede1a88dd02`, section verifier `d9408f8d6dec07b57f12181f49b232acc2cab024375c9e7d73829381243c39d9`; workflow `bf7ee075b0465482bf754c92110f4e33ae30a1142f5996c4295333f8ba0fe534`.
 
 Coordinator activation ref (not created): `dot/bpoz305-counter-post218-activate`. A failed gate is retained, never transformed into performance or production success. No changes to active proof branches, source pin, catalog or main.
+
+## Source attribution before the counter run
+
+Scope: the 64/4,096-item cases in this driver, directly descended from the
+256 KiB exploratory witnesses. The 5.99× byte-at and 5.40× byte-iteration
+figures remain historical CPU observations, not findings of this proof.
+
+| Path | Exact implementation | What to test with counter deltas |
+| --- | --- | --- |
+| Indexed byte read | `eval.zig:28099–28103` writes an unboxed Int/none directly; `lower.zig:9536–9595` lowers the present fallback path through null test, branch and unwrap. | Byte-at and fallback opcode counts should scale with bytes even in the absence of list churn. Check where the repeated receiver is fetched and whether any owned-text events scale before ruling out retain/release. |
+| Direct byte loop | `lower.zig:4094–4155` captures receiver/length once, then emits comparison, branch, bytes_get, scoped body, increment and jump. The raw byte becomes an Int through generic store (`eval.zig:28083–28088`), not a heap box. | Byte reads and loop administration should scale independently of any owned-text activity; a nonref store/release pair describes slot handling, not allocation. |
+| Both forms | Checked arithmetic writes a primitive (`eval.zig:28545–28569`); compound writes use generic copying or global assignment (`lower.zig:3863–3882,3344–3349`; `eval.zig:28484–28502`). Ordinary dispatch enters the stop/worker/trace/coverage/deadline preamble (`eval.zig:27571–27613`); the counters distinguish queries from enabled paths. | Compare with range-sum and separate ordinary opcode overhead, scope/assignment, reference-bearing events and stop-path entry; do not infer time per event. |
+
+Pinned Rust b293 has a source-retaining scalar cursor for direct byte iteration
+(`src/runtime/eval/lowered_run.rs:4334–4405`, invoked in
+`indexed_run/explicit_run.rs:5948–5971,10960–10968`). It does not construct
+a list or clone the underlying Arc every byte, and it still services signals
+and coverage on the loop route. It also has a typed byte-at-plus-fallback
+operand (`indexed_run/values.rs:767–772,824–829` and
+`lowered_ops.rs:846–857`). These are concrete contrast paths, not assumed
+Rust runtime event counts for these exact scripts.
+
+Calculate each steady-state rate as (count at 4,096 − count at 64) / 4,032.
+Report dispatch and its opcode contributors, stop/worker queries and actual
+pending/worker/deadline activity, plus separate nonref, borrowed-text,
+owned-text and other-tag classes. Do not add store_old and release as
+independent events: a store includes release of the overwritten value.
+For lists, report fresh/reuse and capacity/COW separately; the allocator
+counters are not a heap-wide profile. These counts are entry-thread only.
+No hardware timing, product speedup or performance ordering can be inferred
+from this proof. Optimize only after the dynamic evidence; do not suppress
+interruption, cleanup, trace or coverage to improve the microbenchmark.
+
+The runnable controller is frozen at `f9855d67e784db10e90482582f8e38326b66c922`;
+this source audit changes no controller or fixture. The two reference
+checkpoints are now terminal, but protected-outcome disagreement still
+blocks promotion. Any later detached count run remains independent of that
+gate and requires an available runner.
