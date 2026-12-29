@@ -1,0 +1,381 @@
+{
+  "bootstrap_source_attribution": {
+    "common_call": "nested_consumer calls package_xsh.xsh --root ... --entry mcp.xsh and asserts packaged.status.ok before downstream checks (lines 590-608). Four failed NEW nested_consumer cases share this gate. This is source attribution; no separate per-case raw bootstrap failure reason was emitted by the unchanged comparator.",
+    "path": "tests/xsh/bootstrap_test.xsh"
+  },
+  "buildlib": {
+    "existing_trial": "https://github.com/joshuarli/big-pile-of-zig d319a678ca0fd423f745a537fe3870c5d174c2a0",
+    "input_blobs": [
+      "76aa2f3d6b612bc979917df7fe92e2db7275090d  bootstrap/zxsh.lock",
+      "9300bd259c3ad7615a2470b82e0aa9911b048b3c  bootstrap/xsh-runtime.lock",
+      "fbbf4926e55d56c317d8c280bcc2360a6d284634  bootstrap/xsht-runtime.lock",
+      "5248f0a327f38678670ffefb661c0055147468e1  scripts/zxsh-differences.txt",
+      "a80fab2a0862bef047e984ed4cda51566136bb84  scripts/compare_zxsh.xsh"
+    ],
+    "revision": "03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc",
+    "rust_products": {
+      "build": "release",
+      "linkage": "static",
+      "patch": "none",
+      "sha256": {
+        "xsh": "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65",
+        "xsht": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231"
+      },
+      "source": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+      "target": "x86_64-unknown-linux-musl"
+    },
+    "tree": "5bdaa0fc49507c825e2fd1e22f2683c1d5987595"
+  },
+  "candidate": {
+    "archive": {
+      "archive": "zxsh-experimental-f95f0d4047e7d72aabe1813d836346b7701e498c-x86_64-linux-musl.tar.gz",
+      "attempt": "1",
+      "bytes": 58023545,
+      "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+      "run": "52535431224",
+      "schema": 1,
+      "sha256": "635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92",
+      "source": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "state": "staged-only",
+      "tree": "56921361d23e935d4cfc64c0764e745175f2ffc9",
+      "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34"
+    },
+    "artifact_id": 18150893484,
+    "artifact_zip_sha256": "443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901",
+    "manifest": {
+      "cpu": "x86-64-v3+aes+pclmul+adx",
+      "native_tests": false,
+      "optimize": "ReleaseSafe",
+      "sha256": {
+        "xsh-test-helper": "3fa70bffe14604e3e2fd6c9b0cff0207cff934cfc4f79f46fd9c2bb5e853bed4",
+        "zxsh": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+        "zxsht": "a7a3afb4ac3fbb4812f8762843c9ebecf68103783c732293fc741aa47aa7b856"
+      },
+      "target": "x86_64-linux-musl",
+      "version": "experimental-f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "zig": "0.17.1"
+    },
+    "revision": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+    "tree": "56921361d23e935d4cfc64c0764e745175f2ffc9"
+  },
+  "comparison": {
+    "cases_match": 577,
+    "cases_total": 588,
+    "commands_match": 10,
+    "commands_total": 10,
+    "exit": 1,
+    "gone": [
+      "command stage-xsh-release",
+      "test src/buildlib/xsh/c_build_test.xsh",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_a_link_that_escapes_once_another_is_removed_is_removed_too",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_a_refused_archive_leaves_no_chained_link_out_of_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_an_archive_cannot_lead_an_existing_link_out_of_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_chained_symlinks_cannot_leave_the_destination",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_deeper_than_the_open_file_limit",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removes_an_escaping_link_from_a_destination_that_is_a_symlink",
+      "test src/buildlib/xsh/safe_extract_test.xsh::test_removing_an_escaping_link_touches_nothing_outside",
+      "test src/buildlib/xsh/tool_install_test.xsh::test_install_follows_link_chains_when_checking_containment",
+      "test tests/xsh/bootstrap_test.xsh",
+      "test tests/xsh/package_test.xsh",
+      "test tests/xsh/tasks_test.xsh::test_an_interrupt_stops_the_running_step_starts_no_other_and_is_reported",
+      "test tests/xsh/zxsh_test.xsh::test_compare_accepts_equal_runtimes_and_reports_a_stale_entry",
+      "test tests/xsh/zxsh_test.xsh::test_compare_names_each_new_difference_and_passes_listed_ones",
+      "test tests/xsh/zxsh_test.xsh::test_compare_refuses_an_unexplained_entry"
+    ],
+    "listed": [],
+    "new": [
+      "test tests/xsh/bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache: XSH passed, ZXSH failed",
+      "test tests/xsh/bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock: XSH passed, ZXSH failed",
+      "test tests/xsh/bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache: XSH passed, ZXSH failed",
+      "test tests/xsh/bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows: XSH passed, ZXSH failed",
+      "test tests/xsh/package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure: XSH passed, ZXSH failed",
+      "test tests/xsh/package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds: XSH passed, ZXSH failed",
+      "test tests/xsh/package_test.xsh::test_nested_package_rejects_invalid_module_files: XSH passed, ZXSH failed",
+      "test tests/xsh/package_test.xsh::test_nested_package_reports_what_xsh_refuses: XSH passed, ZXSH failed",
+      "test tests/xsh/package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root: XSH passed, ZXSH failed",
+      "test tests/xsh/package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports: XSH passed, ZXSH failed",
+      "test tests/xsh/package_test.xsh::test_nested_package_validates_arguments_roots_and_paths: XSH passed, ZXSH failed"
+    ],
+    "notes": "File-level GONE entries for bootstrap_test.xsh and package_test.xsh disappear because some cases match; they do not prove the newly listed individual nested cases passed.",
+    "old_listed_count": 16,
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stdout_sha256": "3a0ec4e92bee50b438c45ea0e00c7c9e3e03a39ca5205df71705c6d59c72d8eb"
+  },
+  "disposition": "hold-current-buildlib-trial",
+  "limits": [
+    "Current Buildlib differed from the older 27b1edea comparison (579 cases); exact current denominator is 588.",
+    "Staged artifact uses native_tests=false. This proof concerns the experimental shipping candidate, not full native parity.",
+    "No consumer source/lock edit or new ZXSH build. All 16 old listed IDs were absent, but this does not authorize waiving 11 NEW discrepancies."
+  ],
+  "module_graph": {
+    "arguments": [
+      "module-graph",
+      "--root",
+      "src/buildlib/xsh",
+      "--entry",
+      "tool_install.xsh",
+      "--format",
+      "json"
+    ],
+    "candidate": {
+      "exit": 2,
+      "stderr": "xsht: unknown command 'module-graph'\n",
+      "stdout": ""
+    },
+    "reference": {
+      "exit": 0,
+      "graph": {
+        "entries": [
+          "tool_install.xsh"
+        ],
+        "modules": [
+          {
+            "imports": [
+              {
+                "name": "image_bytes",
+                "path": "image_bytes.xsh",
+                "resolution": "file"
+              }
+            ],
+            "path": "elf_file.xsh"
+          },
+          {
+            "imports": [],
+            "path": "http_status.xsh"
+          },
+          {
+            "imports": [],
+            "path": "image_bytes.xsh"
+          },
+          {
+            "imports": [
+              {
+                "name": "targets",
+                "path": "targets.xsh",
+                "resolution": "file"
+              }
+            ],
+            "path": "lock_text.xsh"
+          },
+          {
+            "imports": [],
+            "path": "targets.xsh"
+          },
+          {
+            "imports": [
+              {
+                "name": "lock_text",
+                "path": "lock_text.xsh",
+                "resolution": "file"
+              },
+              {
+                "name": "targets",
+                "path": "targets.xsh",
+                "resolution": "file"
+              }
+            ],
+            "path": "tool_cache.xsh"
+          },
+          {
+            "imports": [
+              {
+                "name": "tool_cache",
+                "path": "tool_cache.xsh",
+                "resolution": "file"
+              },
+              {
+                "name": "http_status",
+                "path": "http_status.xsh",
+                "resolution": "file"
+              },
+              {
+                "name": "elf_file",
+                "path": "elf_file.xsh",
+                "resolution": "file"
+              },
+              {
+                "name": "targets",
+                "path": "targets.xsh",
+                "resolution": "file"
+              }
+            ],
+            "path": "tool_install.xsh"
+          }
+        ],
+        "runtime_revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+        "schema_version": 1
+      },
+      "stderr": ""
+    },
+    "upstream_control": {
+      "git_blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e",
+      "path": "tests/xsh/module-graph.xsh",
+      "revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+      "tests": 9
+    }
+  },
+  "next_gate": "Implement the actual zxsht module-graph schema 1, honest candidate runtime_revision, same loader semantics with explicit hermetic root, real acceptance and refused paths. Qualify nine exact Rust controls (post-b293 separate oracle), direct current graph and all 11 NEW cases, and rerun exact current Buildlib comparison to 588/588 + 10/10, remove only observed GONE IDs. Reconcile if Buildlib moves. Do not change production Rust, default or trial until separate artifact publication and current trial gate pass.",
+  "package_native": {
+    "rust": {
+      "cases": [
+        {
+          "id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_release_stage_is_deterministic_and_validates_arguments",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_release_stage_uses_the_exact_commit",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_standalone_xsh_archive_is_deterministic_and_matches_its_lock",
+          "outcome": "passed",
+          "reason": null
+        }
+      ],
+      "events_sha256": "92c195739d51119f1a02a599ffc2ca9d124e8a8e46bf28fa42563900c1460d5c",
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "69bd602473adc31e1b36f9bfb925460519f0cf41f82d73632063ae677043e676"
+    },
+    "zig": {
+      "cases": [
+        {
+          "id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: one.status.ok: usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\npackage_xsh.xsh: error: XSH cannot resolve the modules:\nxsht: unknown command 'module-graph'\n",
+            "kind": "test_failure"
+          }
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: ran.status.ok: usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\npackage_xsh.xsh: error: XSH cannot resolve the modules:\nxsht: unknown command 'module-graph'\n",
+            "kind": "test_failure"
+          }
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: item.message in ran.stderr: usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\npackage_xsh.xsh: error: XSH cannot resolve the modules:\nxsht: unknown command 'module-graph'\n\nleft: \"invalid module path: mcp/hy-phen.xsh\"\nright: \"usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\\npackage_xsh.xsh: error: XSH cannot resolve the modules:\\nxsht: unknown command 'module-graph'\\n\"\ndiff:\n--- original\n+++ modified\n@@ -1 +1,3 @@\n-invalid module path: mcp/hy-phen.xsh\n\\ No newline at end of file\n+usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\n+package_xsh.xsh: error: XSH cannot resolve the modules:\n+xsht: unknown command 'module-graph'\n",
+            "kind": "test_failure"
+          }
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: \"XSH cannot resolve the modules:\" in ran.stderr and item.message in ran.stderr: usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\npackage_xsh.xsh: error: XSH cannot resolve the modules:\nxsht: unknown command 'module-graph'\n\nmembership comparison failed: \"module search tried `/home/runner/work/_temp/buildlib-current-f95.5RhmpGca/zig-tmp/xsh-test-18978-1798554086166683025-3-test_nested_package_reports_what_xsh_re\u2026 in \"usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\\npackage_xsh.xsh: error: XSH cannot resolve the modules:\\nxsht: unknown command \u2026",
+            "kind": "test_failure"
+          }
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_requires_the_xsht_of_its_runtime",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: ran.status.ok: usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\npackage_xsh.xsh: error: XSH cannot resolve the modules:\nxsht: unknown command 'module-graph'\n",
+            "kind": "test_failure"
+          }
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: ran.status.ok: usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\npackage_xsh.xsh: error: XSH cannot resolve the modules:\nxsht: unknown command 'module-graph'\n",
+            "kind": "test_failure"
+          }
+        },
+        {
+          "id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: f\"[Errno 17] File exists: '{existing.display()}'\" in refused.stderr: usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\npackage_xsh.xsh: error: XSH cannot resolve the modules:\nxsht: unknown command 'module-graph'\n\nleft: \"[Errno 17] File exists: '/home/runner/work/_temp/buildlib-current-f95.5RhmpGca/zig-tmp/xsh-test-18978-1798554086166683025-7-test_nested_package_validates_arguments_roots_and_paths/nested-refusal-output-2/existing.zip'\"\nright: \"usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\\npackage_xsh.xsh: error: XSH cannot resolve the modules:\\nxsht: unknown command 'module-graph'\\n\"\ndiff:\n--- original\n+++ modified\n@@ -1 +1,3 @@\n-[Errno 17] File exists: '/home/runner/work/_temp/buildlib-current-f95.5RhmpGca/zig-tmp/xsh-test-18978-1798554086166683025-7-test_nested_package_validates_arguments_roots_and_paths/nested-refusal-output-2/existing.zip'\n\\ No newline at end of file\n+usage: package_xsh.xsh [-h] [--url URL] [--root DIR --entry MODULE ...] output\n+package_xsh.xsh: error: XSH cannot resolve the modules:\n+xsht: unknown command 'module-graph'\n",
+            "kind": "test_failure"
+          }
+        },
+        {
+          "id": "./package_test.xsh::test_release_stage_is_deterministic_and_validates_arguments",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_release_stage_uses_the_exact_commit",
+          "outcome": "passed",
+          "reason": null
+        },
+        {
+          "id": "./package_test.xsh::test_standalone_xsh_archive_is_deterministic_and_matches_its_lock",
+          "outcome": "passed",
+          "reason": null
+        }
+      ],
+      "events_sha256": "b0fba2934472a893ca82e5ea00a3f0be5315aedc97ffd76841b447610e6e9a96",
+      "status": 1,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "598932c26d746fcf61e1298e8c77396044ddb82f33fc1e144f47c3f9d95688c4"
+    }
+  },
+  "proof": {
+    "all_member_crc": "ok",
+    "artifact_id": 18151398676,
+    "artifact_members": 42,
+    "artifact_zip_bytes": 18071,
+    "artifact_zip_sha256": "ee844fe01fa152ec83ecb5e74f7b2cb8469fde402c88580fe5f3fdcbacf13e15",
+    "driver": "4cf7e3ea15bbcbcb1ee9a09f02d69e6298dd7f84",
+    "host": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux",
+    "job": 162554470706,
+    "user": "uid=1001(runner) gid=1001(runner) groups=1001(runner),4(adm),100(users),112(docker),999(systemd-journal)",
+    "workflow_run": 52539828907
+  },
+  "schema": 1
+}
