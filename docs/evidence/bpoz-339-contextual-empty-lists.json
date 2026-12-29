@@ -1,0 +1,433 @@
+{
+  "schema": 1,
+  "state": "source-only; candidate not built or executed",
+  "baseline": {
+    "source": "acf287828320630b8c121a94069d80538362580b",
+    "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+    "checker_blob": "580f592a825524a534a1ba186b2fe641f71113c6",
+    "archive_artifact": 18159448214,
+    "upstream_checker_proof_artifact": 18160837752,
+    "upstream_source": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+    "upstream_blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e",
+    "upstream_line": 151,
+    "checker_refusal": "zxsh.unsupported: `==` on an inferred type is not supported by zxsh yet"
+  },
+  "candidate": {
+    "checker_blob": "e420dec9a0d74bc29ab8034fe9acbc726aa01e3f",
+    "status": "syntax parsed by Zig 0.17.1 formatter; not compiled",
+    "scope": "RHS literal fresh empty List fields of exact matching structural records, given a closed LHS list; no material coercion, no equality or assignability broadening",
+    "held": [
+      "left-empty-field",
+      "both-empty"
+    ]
+  },
+  "oracle_products": {
+    "b293": {
+      "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+    },
+    "current": {
+      "revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+      "xsh_sha256": "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65",
+      "xsht_sha256": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231"
+    }
+  },
+  "method": "Direct script runtime env -i PATH=/usr/bin:/bin LC_ALL=C HOME=isolated fixture directory, actual outputs with fixture path normalized only. Reduced test xsht check and exact-id tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields --jobs 1 --events-jsonl with actual events retained.",
+  "counts": {
+    "direct": 21,
+    "successful": 9,
+    "check_refusals": 12,
+    "reduced_native_tests_each": 1
+  },
+  "rows": [
+    {
+      "id": "both-empty",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint ([{path:\"tool\", imports: []}] == [{path:\"tool\", imports: []}])\n",
+      "source_sha256": "574a0995b7d9998fc882296938fae347469f3bd2aee69c261519e94c2495b202",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "exact-shape-test",
+      "source": "type Import = {name: Str, resolution: Str, path: Str?, library: Str?}\ntype Node = {path: Str, imports: List[Import]}\ntype Graph = {schema_version: Int, runtime_revision: Str?, entries: List[Str], modules: List[Node]}\n\nproc graph() [error] -> Result[Graph] {\n  {schema_version: 1, runtime_revision: null, entries: [\"tool.xsh\"], modules: [{path: \"tool.xsh\", imports: []}]}\n}\n\ntest comparison_context_uses_only_fresh_empty_fields {\n  assert graph()?.modules == [{path: \"tool.xsh\", imports: []}]\n  assert graph()?.modules != [{path: \"other.xsh\", imports: []}]\n  assert graph()?.modules == [{imports: [], path: \"tool.xsh\"}]\n}\n",
+      "source_sha256": "06b82bf17e1b4691a762355c4938ec573acd1a173d0694d7738a276df902b855",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.08s (thread time by stage: discover 0.00s, load 0.03s, check 0.02s, lower 0.02s)\n",
+          "native": {
+            "status": 0,
+            "stdout": "running 1 tests\ntests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields ... ok 10ms\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+            "stderr": "",
+            "events_sha256": "8810c9732e3bd0e3d0237e9b340ae82d1d80dd49eddc1a0be1ee2f1dda4ac937",
+            "events": "{\"event\":\"run_started\",\"run_id\":\"7-1798560871289920002\",\"schema\":1,\"selected\":[\"tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields\"],\"workers\":1}\n{\"case_id\":\"tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields\",\"event\":\"case_started\",\"run_id\":\"7-1798560871289920002\",\"schema\":1,\"start_offset_ns\":1511782,\"worker\":0}\n{\"case_id\":\"tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields\",\"duration_ns\":10907362,\"event\":\"case_finished\",\"outcome\":\"passed\",\"reason\":null,\"run_id\":\"7-1798560871289920002\",\"schema\":1}\n{\"completed\":1,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"duration_ns\":12720502,\"event\":\"run_finished\",\"reason\":null,\"run_id\":\"7-1798560871289920002\",\"schema\":1,\"selected\":1,\"status\":0}\n"
+          }
+        },
+        "current": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.08s (thread time by stage: discover 0.00s, load 0.03s, check 0.04s, lower 0.01s)\n",
+          "native": {
+            "status": 0,
+            "stdout": "running 1 tests\ntests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields ... ok 5ms\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+            "stderr": "",
+            "events_sha256": "437b1f1897a2aaa232d49ceb164a226d0c2997ea142d5129c1350272c24f9560",
+            "events": "{\"event\":\"run_started\",\"run_id\":\"22-1798560871362701833\",\"schema\":1,\"selected\":[\"tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields\"],\"workers\":1}\n{\"case_id\":\"tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields\",\"event\":\"case_started\",\"run_id\":\"22-1798560871362701833\",\"schema\":1,\"start_offset_ns\":485681,\"worker\":0}\n{\"case_id\":\"tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields\",\"duration_ns\":5244138,\"event\":\"case_finished\",\"outcome\":\"passed\",\"reason\":null,\"run_id\":\"22-1798560871362701833\",\"schema\":1}\n{\"completed\":1,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"duration_ns\":5881640,\"event\":\"run_finished\",\"reason\":null,\"run_id\":\"22-1798560871362701833\",\"schema\":1,\"selected\":1,\"status\":0}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "extra-field",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{path:\"tool\", imports: [], extra: 2}])\n",
+      "source_sha256": "94fc160c989e937be7a0888512fe906803013f9b03294a18d8ef46bd74737342",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/extra-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: 2}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/extra-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: 2}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "independent-typed-record",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\ntype Other = {path:Str, imports:List[Str]}\nlet y: List[Other] = [{path:\"tool\",imports:[]}]\nprint (nodes() == y)\n",
+      "source_sha256": "e8219ca17c9867f99b62d9d86fc36cc125a12435177f9f64af08f8039bdc4ab9",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/independent-typed-record.xsh:6:19\n  print (nodes() == y)\n                    ^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/independent-typed-record.xsh:6:19\n  print (nodes() == y)\n                    ^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "left-empty-field",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint ([{path:\"tool\", imports: []}] == nodes())\n",
+      "source_sha256": "8eda88e66bd707a2bc749b87f598343bf86787e57e4307248efe5cec0cc2668e",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "material-bounded",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\ntype Other = {n:UInt, list:List[Str]}\nlet y: List[Other] = [{n:1,list:[]}]\nprint (y == [{n:-1,list:[]}])\n",
+      "source_sha256": "2d8738449da98bcc07a84dcd73417d60a3c78f534dbdf7dcc7b86a79a139660c",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-bounded.xsh:6:13\n  print (y == [{n:-1,list:[]}])\n              ^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-bounded.xsh:6:13\n  print (y == [{n:-1,list:[]}])\n              ^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "material-optional",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\ntype Other = {path:Str?, imports:List[Import]}\nlet y: List[Other] = [{path:\"tool\",imports:[]}]\nprint (y == [{path:\"tool\",imports:[]}])\n",
+      "source_sha256": "b898419b2475998fe59ba7438552ef5e70e43035e94aa448009034d54d4e8f0e",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-optional.xsh:6:13\n  print (y == [{path:\"tool\",imports:[]}])\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-optional.xsh:6:13\n  print (y == [{path:\"tool\",imports:[]}])\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "nested-record",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\ntype Inner = {a:List[Str]}\ntype Outer = {s:Inner,n:Int}\nlet x: List[Outer] = [{s:{a:[]}, n:1}]\nprint (x == [{s:{a: []}, n:1}])\n",
+      "source_sha256": "43b54e6a12264b7ba69f4948dbdba7b19dcc79e97b0d846b044c97f16660ed5e",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "nonempty-material",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{path:\"tool\", imports: [{name:\"a\", path:\"b\"}]}])\n",
+      "source_sha256": "e022ab3f78751686961f479145dc4866c95df02532e41b56932586ebf153540e",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonempty-material.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [{name:\"a\", path:\"b\"}]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonempty-material.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [{name:\"a\", path:\"b\"}]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "nonliteral",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nlet wrong = [{path:\"tool\", imports:[1]}]\nprint (nodes() == wrong)\n",
+      "source_sha256": "d2fb5e2ab976d68b51457efe17e28152bc01f043e7781a69d3c8bb067633f196",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonliteral.xsh:5:19\n  print (nodes() == wrong)\n                    ^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonliteral.xsh:5:19\n  print (nodes() == wrong)\n                    ^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "plain-list-invariant",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nlet items: List[Str?] = [\"a\"]\nprint (items == [\"a\"])\n",
+      "source_sha256": "0f49bdd80df2070bd910dbf151851abcf7c2f62ef47790aea0332452bb1535d5",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/plain-list-invariant.xsh:5:17\n  print (items == [\"a\"])\n                  ^^^^^ expected List[Str?], found List[Str]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/plain-list-invariant.xsh:5:17\n  print (items == [\"a\"])\n                  ^^^^^ expected List[Str?], found List[Str]\n"
+        }
+      }
+    },
+    {
+      "id": "plain-list-nested",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nlet items: List[List[Str]] = [[]]\nprint (items == [[]])\n",
+      "source_sha256": "1f55ff6c604e2d854389790974e7fd1d58583d340d7551d628f36e8bca987b56",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "record-any",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\ntype Other = {path:Str, imports:List[Any]}\nlet y: List[Other] = [{path:\"tool\",imports:[]}]\nprint (nodes() == y)\n",
+      "source_sha256": "55b4db2f1f95494e6ff7b851b28daaaaf8924c1abce5fa64a9fc2d4b71a5ec00",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/record-any.xsh:6:19\n  print (nodes() == y)\n                    ^ unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/record-any.xsh:6:19\n  print (nodes() == y)\n                    ^ unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n"
+        }
+      }
+    },
+    {
+      "id": "right-empty-field-ne",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() != [{path:\"tool\", imports: []}])\n",
+      "source_sha256": "c884a76fbbf07093de217aa7b26ecdd7d963f78a8e034415f0c707f48aae2780",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "false\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "false\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "right-empty-field",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{path:\"tool\", imports: []}])\n",
+      "source_sha256": "8f751e87935b977c36fe2c1b3b072e8e4451009e306d175db0e8103afe9a7264",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "scalar-record",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes()[0] == {path:\"tool\", imports: []})\n",
+      "source_sha256": "9e107671f32e6ba3e730039bda8fe199504914916fb01a8857fc59bebce69e34",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "splice",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [@([{path:\"tool\", imports: []}])])\n",
+      "source_sha256": "320597de8d1b46a0eda4d9b09602a8654ae6be749f82ce721b65d157105f691c",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "wrong-field-extra",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{path:\"tool\", imports: [], extra: []}])\n",
+      "source_sha256": "99bc6541021fe482a4348ac86c064cc5cfbe0babf1f5212310e1994832973dfe",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field-extra.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field-extra.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-field-order",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{imports: [], path:\"tool\"}])\n",
+      "source_sha256": "f423524ea0ee03017ce035c3d7181c32fa43f406f38b803a8463bf161a5669a0",
+      "actual_rust": {
+        "b293": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        },
+        "current": {
+          "status": 0,
+          "stdout": "true\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "wrong-field",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{path:\"tool\", others: []}])\n",
+      "source_sha256": "84c1f425bc153318a403371190875a527903389ead14688fc03ae8277e62d4d3",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", others: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", others: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-leaf-list",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{path:\"tool\", imports: [1]}])\n",
+      "source_sha256": "dfa1ed157038424499ff9408eba8b1367a96fbff42bff806dc3f9668eeab3b64",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-leaf-list.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [1]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-leaf-list.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [1]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-material",
+      "source": "type Import = {name: Str, path: Str?}\ntype Node = {path: Str, imports: List[Import]}\npure nodes() -> List[Node] { [{path:\"tool\", imports: []}] }\nprint (nodes() == [{path:1, imports: []}])\n",
+      "source_sha256": "239954fef117fed828860c1dcadb5e7b0ef75f78292ac838aa6714e92acd0c53",
+      "actual_rust": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-material.xsh:4:19\n  print (nodes() == [{path:1, imports: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-material.xsh:4:19\n  print (nodes() == [{path:1, imports: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n"
+        }
+      }
+    }
+  ]
+}
