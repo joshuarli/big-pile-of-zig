@@ -2,6 +2,7 @@
 # Tests the tree with the development compiler pinned in toolchain/dev/pin.
 #   fetch     download it, check its signature and digest, and lay it out
 #   float     compare float parsing and formatting: stable, development, C library
+#   package-list  compare nonempty exact stable and development test inventories
 #   packages  run every package's tests, and compare the failures with
 #             toolchain/dev/known-failures
 set -eu
@@ -56,10 +57,39 @@ float() {
     printf '\n%s shortest forms are the same in both\n' "$(wc -l < float-stable.txt)"
 }
 
-packages() {
-    : > "$work/failures"
+discover_package_steps() {
+    arm=$1
+    shift
+    # Do not pipe the compiler into awk: POSIX sh would only check awk's exit.
+    if ! "$@" build --help > "$work/$arm.build-help" 2> "$work/$arm.build-help.err"; then
+        cat "$work/$arm.build-help.err" >&2
+        printf 'zig-dev: %s build --help failed; no packages were scored\n' "$arm" >&2
+        return 1
+    fi
+    awk '$1 ~ /^test-unit-[a-z][a-z0-9-]*$/ && $1 != "test-unit-offline" { print $1 }' \
+        "$work/$arm.build-help" > "$work/$arm.unsorted-steps"
+    LC_ALL=C sort "$work/$arm.unsorted-steps" > "$work/$arm.steps"
+    LC_ALL=C sort -u "$work/$arm.unsorted-steps" > "$work/$arm.unique-steps"
+    if [ ! -s "$work/$arm.steps" ] || ! cmp -s "$work/$arm.steps" "$work/$arm.unique-steps"; then
+        printf 'zig-dev: %s test package inventory is empty or duplicated\n' "$arm" >&2
+        return 1
+    fi
+}
+
+package_list() {
+    mkdir -p "$work"
     cd "$root"
-    for step in $(development build --help | awk '/^ *test-unit-[a-z]/ && $1 != "test-unit-offline" { print $1 }'); do
+    discover_package_steps stable "$root/zig"
+    discover_package_steps development development
+    diff -u "$work/stable.steps" "$work/development.steps"
+    printf 'zig-dev: %s matching package test steps\n' "$(wc -l < "$work/development.steps")"
+}
+
+packages() {
+    package_list
+    : > "$work/failures"
+    : > "$work/scored-steps"
+    while IFS= read -r step; do
         name=${step#test-unit-}
         if development build "$step" --summary failures > "$work/log" 2>&1; then
             printf 'pass %s\n' "$name"
@@ -68,12 +98,15 @@ packages() {
             grep -E 'error: |FAIL|panic' "$work/log" | sort -u | head -n 12 || :
             printf '%s\n' "$name" >> "$work/failures"
         fi
-    done
+        printf '%s\n' "$step" >> "$work/scored-steps"
+    done < "$work/development.steps"
+    cmp "$work/development.steps" "$work/scored-steps"
     sed '/^#/d' "$root/toolchain/dev/known-failures" | cut -d' ' -f1 | LC_ALL=C sort > "$work/expected"
     LC_ALL=C sort "$work/failures" | diff "$work/expected" -
 }
 
 case "${1-}" in
     fetch | float | packages) "$1" ;;
-    *) printf 'usage: zig-dev.sh fetch|float|packages\n' >&2; exit 2 ;;
+    package-list) package_list ;;
+    *) printf 'usage: zig-dev.sh fetch|float|package-list|packages\n' >&2; exit 2 ;;
 esac
