@@ -391,6 +391,18 @@ test "checked leaf facts preserve fresh closure indices and invalidate on source
     const zero_plugin = "##! Plugin.\nuse zero\n## Zero.\nexport let value: Float = zero.value\n";
     _ = try compare.run(tmp.dir, cwd, "zero-plugin.xsh", zero_plugin, .text, &cache);
     try t.expect(cache.peek(leaf_cache.Key.init(zero_path, signed_zero, false, 1).?) == null);
+    // More than the admission limit of otherwise eligible literal rows:
+    // reject before scanning any names and use the unchanged full checker.
+    const large = "##! Large literal module.\nconst large_00 = 0\nconst large_01 = 1\nconst large_02 = 2\nconst large_03 = 3\nconst large_04 = 4\nconst large_05 = 5\nconst large_06 = 6\nconst large_07 = 7\nconst large_08 = 8\nconst large_09 = 9\nconst large_10 = 10\nconst large_11 = 11\nconst large_12 = 12\nconst large_13 = 13\nconst large_14 = 14\nconst large_15 = 15\nconst large_16 = 16\nconst large_17 = 17\nconst large_18 = 18\nconst large_19 = 19\nconst large_20 = 20\nconst large_21 = 21\nconst large_22 = 22\nconst large_23 = 23\nconst large_24 = 24\nconst large_25 = 25\nconst large_26 = 26\nconst large_27 = 27\nconst large_28 = 28\nconst large_29 = 29\nconst large_30 = 30\nconst large_31 = 31\n## Exported.\nexport const value = 42\n";
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "shared.xsh", .data = large });
+    try t.expect(!leaf_cache.admitsLengths(shared_path.len, large.len, 33));
+    const before_large = try tmp.dir.readFileAlloc(t.io, "trace.tsv", t.allocator, .limited(64 * 1024));
+    defer t.allocator.free(before_large);
+    try t.expect(try compare.run(tmp.dir, cwd, "large-a.xsh", plugin, .text, &cache));
+    try t.expect(try compare.run(tmp.dir, cwd, "large-b.xsh", plugin, .text, &cache));
+    const after_large = try tmp.dir.readFileAlloc(t.io, "trace.tsv", t.allocator, .limited(64 * 1024));
+    defer t.allocator.free(after_large);
+    try t.expectEqualStrings(before_large, after_large);
     const imports = "##! Shared value.\nuse prefix\n## The shared value.\nexport let value: Int = prefix.value\n";
     try tmp.dir.writeFile(t.io, .{ .sub_path = "shared.xsh", .data = imports });
     try t.expect(try compare.run(tmp.dir, cwd, "imports.xsh", plugin, .text, &cache));

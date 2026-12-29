@@ -11,6 +11,11 @@ const max_path = 4096;
 const max_source = 64 * 1024;
 pub const Error = error{ OutOfMemory, TraceFailed, InconsistentFact };
 
+/// Cheap admission before inspecting any statements or hashing source.
+pub fn admitsLengths(path: usize, source: usize, statements: usize) bool {
+    return path != 0 and path <= max_path and source <= max_source and statements != 0 and statements <= max_constants;
+}
+
 pub const Scalar = union(enum) {
     int: i64,
     uint: u64,
@@ -36,7 +41,7 @@ pub const Key = struct {
     statements: u32,
 
     pub fn init(path: []const u8, source: []const u8, bytes_arguments: bool, statements: usize) ?Key {
-        if (path.len == 0 or path.len > max_path or source.len > max_source or statements == 0 or statements > max_constants) return null;
+        if (!admitsLengths(path.len, source.len, statements)) return null;
         if (std.mem.indexOfScalar(u8, path, 0) != null or !std.unicode.utf8ValidateSlice(path)) return null;
         var digest: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(source, &digest, .{});

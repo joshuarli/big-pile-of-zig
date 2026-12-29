@@ -1392,6 +1392,7 @@ pub fn checkWithLeaves(arena: std.mem.Allocator, source: Source, modules: []cons
 /// syntax, including annotations, references, types and callables, follows
 /// the ordinary checker without a record or trace claim.
 fn leafKey(module: Module, arguments: ir.ScriptArguments) ?leaf_cache.Key {
+    if (!leaf_cache.admitsLengths(module.file.absolute.len, module.file.text.len, module.program.stmts.len)) return null;
     if (module.entry or module.file.embedded != null or module.file.invalid_utf8_offset != null or module.file.imports.len != 0 or !std.Io.Dir.path.isAbsolute(module.file.absolute)) return null;
     for (module.program.stmts, 0..) |stmt, i| {
         if (stmt.kind != .let) return null;
