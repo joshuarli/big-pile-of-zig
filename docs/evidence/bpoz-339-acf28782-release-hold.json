@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "state": "hold",
+  "source": "acf287828320630b8c121a94069d80538362580b",
+  "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+  "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "driver": "3d9b37c59e18feeee252a4834bcaa71b67763b03",
+  "shipping_archive": {
+    "workflow_run": 52556397797,
+    "artifact": 18159448214,
+    "zip_bytes": 58842529,
+    "zip_sha256": "4b8e14327b61296702c50b5691d9974e5401e12881ad8cd0a50c0abfc0539957",
+    "tar_bytes": 59031563,
+    "tar_sha256": "5b29d0725020fd013009ca4a66c63b7216c47ad3c4aef0db42670ca84b38bad8",
+    "products": {
+      "zxsh": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+      "zxsht": "6a95bcc02f9baecdfb8a94eca208011662f19a94babe89316bf13881fc225786",
+      "xsh-test-helper": "132c01041d406f91d4830133ef7dcc4eba6c8efd39ccd89f2e593b0bc8116185"
+    }
+  },
+  "proof": {
+    "workflow_run": 52561222843,
+    "job": 162628676309,
+    "artifact": 18162082599,
+    "zip_bytes": 118439,
+    "zip_sha256": "3edbac0c049100cfbd333c2fc67f1b7a70fc024c4dd6ae97cc18fba64f6cca57",
+    "members": 22,
+    "crc_clean": true,
+    "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+    "stuff": "3bc0b34cddd332c4b0ceaaaa334e0fff2b743068",
+    "usr": "1cd4f5da9084c628c09f3ff89750f17e8cbf2716",
+    "jaq_sha256": "4fe965aa54006125f4befb8baa7632d28e63362a80bbee432236f2ab5085e0be"
+  },
+  "repomod": {
+    "wrapper_status": 0,
+    "runner_status": 0,
+    "all_passed": 1396,
+    "events": 2794,
+    "event_sha256": "c3d58efc479efa364ea8f8888872b84bb43aee48aa296dd53cbcc8f595482d2c",
+    "ids_sha256": "dd8b4f5ae7bc26bf523998ad2206d469fc2dcab547148f5e704b53e59efe65c0",
+    "independent_validation": "All exact unique sorted IDs, start+finish pairs, worker identities, natural offsets/durations, schema/run identity, overall successful footer, three product hashes, pinned jaq and raw status verified."
+  },
+  "endings": {
+    "status": 1,
+    "scripts": 7177,
+    "with_signal": 1595,
+    "seconds": 23,
+    "final_hang": 0,
+    "final_differ": 0,
+    "final_wrong_success": 0,
+    "final_go_on": 0,
+    "refused": 32,
+    "known": 30,
+    "transient_wrong_success": 1,
+    "model_path": "top guarded; no hook; TERM; within 300; sleep 200 0; run 1",
+    "first_result": {
+      "status": 0,
+      "words": [
+        "s2",
+        "ge",
+        "g"
+      ]
+    },
+    "model_result": {
+      "status": 3,
+      "words": [
+        "s2",
+        "ge",
+        "g"
+      ],
+      "tight": false,
+      "model_ms": 210
+    },
+    "exact_generated_source": "error E = Bad(m: Str)\ndefer {\n  print \"g\"\n  exit 0\n}\nerrdefer { print \"ge\" }\nlet w1: Result[Unit] = within 300ms {\n  time.sleep(200ms)?\n  print \"s2\"\n  run sh -c r\"kill -TERM $PPID; sleep 0.3; echo r3\"\n  print \"never\"\n}\nprint \"never\"\n",
+    "exact_source_sha256": "ac0e8f4b009e1cbab8c1738479cace69a7ba1b924bb59ecbb8ffefc398f35b37",
+    "later_outcome": "Correct last run; checker explicitly rejects earlier false successes, so status 1. Initial bad run did not emit timestamps or observed signal delivery."
+  },
+  "source_audit": {
+    "prior_published": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+    "combined_eval": "daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8",
+    "semantic_600_eval": "daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8",
+    "f95_eval": "22db2168450b118ac38a13b0fc209689aad1bfd4",
+    "process_both": "8430ecba4286842b06ea085f130ea8daf3040529",
+    "worker_retirement_both": "64726c3f47a712e94bd76a14f16cb6c04e98f5be",
+    "harness_both": "1f1058440a9a5030d278b6f2ce63592620631add",
+    "model_both": "21ece2461093d9d9b926fc826ba9e4f784dd4596",
+    "known_both": "20e10ebac4c865d037582c884015fc6179be0902",
+    "changed_both": "f94e3f31ea0579708d6d656cc131de10a568b5c8",
+    "result": "runProcess only changed optional coverage-child handling, disabled here. runInstructions changes optional coverage and unrelated module/block-devices ops. Signal record/answer, wait, deadline, relay, worker retirement unchanged by applet/module graph and relative to f95 at inspected paths. Child.waitChecking runs checkpoint before polling; if the deadline expires during wake/poll, it returns null without checkpointing again. Scope-first command expiration and answerSignals's prior within check provide a plausible timing boundary, but original trace cannot tell whether TERM was sent before deadline or after it. Do not classify as a new source regression or pure harness timing without causal evidence."
+  },
+  "local_diagnostic": {
+    "environment": "Linux x86_64 GNU shell host, user 1000, CapEff 0, seccomp, not pinned OCI; anonymous executable/source memfd",
+    "binary_sha256": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+    "instrumented_source_sha256": "c8f3186ac5501182c81b9bcbf1e116b5d11a5845ca3d56ff3a1ea56ee53dfa6a",
+    "control": "Only used shell built-in printf immediately before and after kill. Local strace admission refused EPERM; no privilege expansion.",
+    "s2_ms": 204.169,
+    "kill_before_after_rc0_ms": 206.595,
+    "guard_words_ms": 207.066,
+    "status": 3,
+    "elapsed_ms": 208.281,
+    "classification": "One ordinary unfailed witness, not reproduction or pinned fixture qualification."
+  },
+  "next": "Keep publication withheld. Use a bounded, timestamped exact-case differential against f95, acf and b293 in the pinned native fixture. Record deadline and actual child TERM generation/receipt (not only shell exit). Discriminate late child scheduling from TERM-before-deadline consumed by timeout path. No full suite retries, timeout widening, stale inventory change, or promotion before correction/rigorous evidenced disposition."
+}
