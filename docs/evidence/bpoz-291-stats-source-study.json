@@ -392,7 +392,7 @@
   },
   "instrumentation": {
     "module": "apps/zxsh/src/stats_traffic.zig",
-    "state": "source candidate, unit tests provided; no native stats command consumed it",
+    "state": "standalone native unit tests passed; no native stats command consumed it",
     "design": "one explicit request allocator boundary, TLS stage counters with fresh/continuing balance, actual successful growth delta, saturating thread-local frees, four worker scopes, constant-storage completed-worker aggregate",
     "tests": [
       "real allocation growth/shrink/remap/free and content preservation",
@@ -409,7 +409,32 @@
       "Propagate the one recorder through worker allocator ownership; enter scopes worker_setup, par_map_results, par_map_item, fused_reduce_item at actual allocation sites, sample the worker thread at stage end, aggregate after join. Respect nested work semantics and existing lifecycle fences.",
       "Profile execution requires real call site entry/exit, blocked waits, module preparation/init and worker attribution; do not convert existing prep-profile CPU/RSS into xsht-profile site data.",
       "Frontend stats requires native parser/checker/lowering retention counts and request accounting for actual phase boundaries, not Rust-specific table counts synthesized as zero."
-    ]
+    ],
+    "test_receipt": {
+      "source_commit": "1a809290d492c8faf11eef42c7c1ee11f04bb387",
+      "source_blob": "81d3603a786da998eaeff3cf5f6c354f67d7e2f8",
+      "compiler": {
+        "version": "0.17.1",
+        "binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+        "identity_sha256": "38cccb5e16e77486df128c0864a6cb912aad679c48ef5ef9acf0fdd05fc045e5"
+      },
+      "host": "Linux x86_64",
+      "command": "zig test stats_traffic.zig -target x86_64-linux-musl -O ReleaseSafe --cache-dir <isolated> --global-cache-dir <isolated>",
+      "timeout_seconds": 65,
+      "exit_status": 0,
+      "passed": 6,
+      "failed": 0,
+      "stdout": [
+        "1/6 stats_traffic.test.real growth and shrink account at the forwarded request boundary...OK",
+        "2/6 stats_traffic.test.failed allocator requests never increase the traffic...OK",
+        "3/6 stats_traffic.test.sequential phases retain only the measured thread balance...OK",
+        "4/6 stats_traffic.test.only one recorder owns a thread stage; nested scopes preserve attribution...OK",
+        "5/6 stats_traffic.test.cross-thread free saturates the freeing thread, and stages aggregate only actual samples...OK",
+        "6/6 stats_traffic.test.allocation traffic and worker totals saturate rather than wrap...OK",
+        "All 6 tests passed."
+      ],
+      "qualifications": "Standalone module only, no timing claims and no complete frontend/runtime/profile parity."
+    }
   },
   "limitations": [
     "Profile compare is separately implemented already; actual profile execution, runtime-stats, frontend-stats, ir-tags remain refused.",
