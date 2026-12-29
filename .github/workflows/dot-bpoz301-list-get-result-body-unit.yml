@@ -20,7 +20,7 @@ jobs:
     env:
       SOURCE_REVISION: 1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec
       SOURCE_TREE: 7bc6c1f2cba347b85aec7fba72373827fedf13a1
-      RECEIPT: ${{ runner.temp }}/bpoz301-result-body-unit
+      RECEIPT: ${{ github.workspace }}/bpoz301-result-body-unit-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Initialize receipt
         run: |
@@ -47,6 +47,7 @@ jobs:
             /libs/
             /vendor/
             /build/
+            /tests/xsh-contract/
             /toolchain/SHA256SUMS
             /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
 
@@ -104,5 +105,5 @@ jobs:
         if: always()
         with:
           name: bpoz301-result-body-native-unit
-          path: ${{ runner.temp }}/bpoz301-result-body-unit
+          path: ${{ github.workspace }}/bpoz301-result-body-unit-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
