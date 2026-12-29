@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "state": "release-hold-causal-recorder-no-wrong-armed-row",
+  "source": "acf287828320630b8c121a94069d80538362580b",
+  "tree": "ca0fd33bce7c82e5914357bf9a029991d834e684",
+  "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "diagnostic": {
+    "source": "ed2aa8385560bf1479983ed2f2eca77149e129a1",
+    "tree": "998b27e0ee32d9150c50765446dafc9faddd84e2",
+    "driver": "dc65b64a030b7ccf765994a236aa577d86599997",
+    "state": "diagnostic-only-never-publish",
+    "build": {
+      "workflow_run": 52572187908,
+      "job": 162666902616,
+      "artifact": 18168005644,
+      "zip_bytes": 58885067,
+      "zip_sha256": "fcff8b58447d43dd580f315eb22ee9fd4ba636c7969e83f1ccbf2b1969459d7c",
+      "members": 4,
+      "crc_clean": true,
+      "tar_bytes": 59080231,
+      "tar_sha256": "11d70df2659123fe0e58a12b0a93eadf8df1121b739f52ba0192e2bb519cfd63",
+      "target": "x86_64-linux-musl",
+      "zig": "0.17.1",
+      "profile": "ReleaseSafe",
+      "native_tests": false,
+      "products": {
+        "zxsh": {
+          "bytes": 80078048,
+          "sha256": "fd9c8172f38559e76309691edaaa3acd7e9c370e46cabbfbe2b6525f56dd9f39"
+        },
+        "zxsht": {
+          "bytes": 96616704,
+          "sha256": "b85ad808efc8df86d64bf9980116bf1ecf60e2ce19bbc1ebe254839e92c3f511"
+        },
+        "xsh-test-helper": {
+          "bytes": 4720544,
+          "sha256": "d0b634fd8578ff3244f7bc3e7eea4fe4ac9f3b694d4ae58a4f3f6f573417e403"
+        }
+      },
+      "abi": "All three independently verified ELF64 native x86-64, no PT_INTERP or DT_NEEDED."
+    }
+  },
+  "proof": {
+    "workflow_run": 52572187908,
+    "job": 162666902616,
+    "artifact": 18166214132,
+    "zip_bytes": 17591,
+    "zip_sha256": "22545d8e93e6bb287c970530710cbd6059f8d09e2fd3a334db829116a96b2b45",
+    "members": 21,
+    "crc_clean": true,
+    "event_sha256": "ea720f31383216dc07daa6b74472e55fbc6daeccc6504986fde73aaa429d1ad5",
+    "summary_sha256": "722d26b24e39f79e6a3144bfc818117df2eeac8bb21fde79f8579677ff0f57dc",
+    "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+    "uid": 1001,
+    "cap_eff": 0,
+    "seccomp": 2,
+    "workers": 16,
+    "driver_status": 0,
+    "original_sha256": "ac0e8f4b009e1cbab8c1738479cace69a7ba1b924bb59ecbb8ffefc398f35b37",
+    "samples_per_arm": 24,
+    "actual_total": 120,
+    "fd_child_exec_control": {
+      "stdout": "diagnostic-fd-closed\n",
+      "status": 0,
+      "events": 12,
+      "clock_bracket_ns": 320,
+      "primary": 0,
+      "escalation": 0
+    }
+  },
+  "results": {
+    "acf": {
+      "product_sha256": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+      "correct": 23,
+      "samples": 24,
+      "correct_elapsed_ms": [
+        205.252,
+        207.928,
+        219.01
+      ],
+      "wrong": [
+        {
+          "ordinal": 19,
+          "status": 0,
+          "stdout": "s2\nge\ng\n",
+          "stderr": "",
+          "elapsed_ms": 357.761062,
+          "trace": null
+        }
+      ]
+    },
+    "f95": {
+      "product_sha256": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+      "correct": 24,
+      "samples": 24,
+      "correct_elapsed_ms": [
+        204.897,
+        207.325,
+        229.897
+      ]
+    },
+    "rust": {
+      "product_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "correct": 24,
+      "samples": 24,
+      "correct_elapsed_ms": [
+        241.099,
+        254.314,
+        280.496
+      ]
+    },
+    "diagnostic-armed": {
+      "correct": 24,
+      "samples": 24,
+      "correct_elapsed_ms": [
+        206.245,
+        209.76,
+        243.086
+      ],
+      "valid_traces": 24,
+      "events": 552,
+      "clock_bracket_ns_min_max": [
+        230,
+        951
+      ],
+      "handler_before_deadline": 24,
+      "handler_ns_minus_deadline_min_median_max": [
+        -98633337,
+        -98213695.5,
+        -85206458
+      ],
+      "each_trace_contains": [
+        "within_open",
+        "primary_handler",
+        "relay_forward",
+        "wait_term",
+        "command_canceled",
+        "runtime_status"
+      ],
+      "absent_in_all": [
+        "wait_empty",
+        "command_expire_begin",
+        "timeout_result",
+        "within_unwind"
+      ],
+      "meaning": "These successful traces show timely observed cancellation, not the failure chronology."
+    },
+    "diagnostic-unarmed": {
+      "correct": 23,
+      "samples": 24,
+      "correct_elapsed_ms": [
+        205.623,
+        209.532,
+        214.033
+      ],
+      "wrong": [
+        {
+          "ordinal": 3,
+          "status": 0,
+          "stdout": "s2\nge\ng\n",
+          "stderr": "",
+          "elapsed_ms": 360.951874,
+          "trace": null
+        }
+      ]
+    }
+  },
+  "assessment": "The exact existing acf shipping archive again reproduces the same false success, as did the independent distinct unarmed diagnostic build. f95 and b293 Rust did not reproduce in these fixed samples. All armed runs were correct; no event trace captures a wrong status. Instrumentation executes a few atomic/timestamp events and FD admission, which can change scheduling or code/cache layout; sampling variation alone is also a plausible explanation. Do not assert a proven masking effect, statistically robust product regression, or specific lost-signal cause.",
+  "independent_verification": "ZIP digests and CRC for both artifacts; exact original source hash, all identities, 120 raw ordinal/arm rows; FD child exec control; all armed reservation counts and footer flags, exact domain brackets, handler and post-seal primary/escalation inventories, deadline span, terminal status, and event chronology independently recomputed. No invalid trace/timeout. No failed-row timestamps beyond parent elapsed.",
+  "resumption": {
+    "status": "HOLD; no release, production pin, or gate waiver. Do not blindly rerun the 7177 ending suite.",
+    "host": "Use quiet dedicated native x86-64 Linux host (e.g. Threadripper if Joshua makes it available), exact pinned fixture OCI and artifact SHA identities above. Record CPU topology/affinity, actual scheduler/load and kernel, nonroot environment. Lease isolation rather than synthetic contention or altered deadline.",
+    "method": "Use existing exact diagnostic source as basis but if needed reduce perturbation on a distinct isolated build: remove per-poll wake/checkpoint timestamps, retain fixed atomic handler timestamp already taken by shutdown.record, actual within deadline, first observed relay/forward, wait result, timeout result/PC, stopBody and terminal picked status. Keep owner-validated CLOEXEC descriptor, seal/overflow/signal snapshot and clock-domain checks. Predeclare one bounded same-fixture interleaved exact original acf/f95/b293/armed/unarmed cohort and preserve every case; zero reproduction remains HOLD. Do not mutate production runtime or alter original failing script.",
+    "classify": [
+      "If handler timestamp is at/after the actual within deadline, examine timeout→typed Err→top-level signal checkpoint→cleanup exit0. Pinned Rust source explicitly gives due-within priority, with a conditional equivalent guard-exit path. Establish equivalent actual b293 result under matched event ordering before calling it an oracle limitation; no waiver on source argument alone.",
+      "If handler arrived before deadline and a checkpoint/relay observed or forwarded before deadline, but wait returns empty / scope-first timeout then guard false success, localize precise lost cancellation and compare actual Rust at equivalent chronology. A small correction must preserve existing deadline, cancellation, cleanup and guard ordering contracts. If handler arrived early but no checkpoint ran until the deadline, both runtimes check due-within first, so early kernel acceptance alone does not prove a semantic mismatch.",
+      "If no handler trace, trace incomplete, ordering ambiguous, or only unarmed failure occurs, preserve evidence and stop. None of the present correct armed observations establishes the cause of the wrong rows."
+    ]
+  }
+}
