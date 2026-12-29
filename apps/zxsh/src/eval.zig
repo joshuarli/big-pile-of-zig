@@ -739,8 +739,8 @@ pub const shutdown = struct {
         if (escalation.load(.acquire) != 0) return;
         const first = primary_at.load(.acquire);
         if (first != 0 and at -| first >= hook_start_ns) hook_time.store(at - first, .release);
-        _ = escalation.cmpxchgStrong(0, signal, .acq_rel, .acquire);
-        ending_timing.at(.escalation_handler, at, signal, 0, 0);
+        if (escalation.cmpxchgStrong(0, signal, .acq_rel, .acquire) == null)
+            ending_timing.at(.escalation_handler, at, signal, 0, 0);
         Wake.ring(1);
     }
 
@@ -763,6 +763,14 @@ pub const shutdown = struct {
         return until == 0 or nowNs() >= until;
     }
 };
+
+/// Seal the diagnostic before reading actual shutdown state. No later
+/// reservation can succeed; an accepted handler without a published row
+/// makes the recorder footer incomplete rather than silently omitting it.
+pub fn finishEndingTiming() void {
+    const sealed = ending_timing.seal() orelse return;
+    ending_timing.finish(sealed, shutdown.primary.load(.acquire), shutdown.escalation.load(.acquire));
+}
 
 /// Relays a shutdown signal to a waited child's process group as XSH does:
 /// the signal itself, then `SIGKILL` after the grace period or at once on a

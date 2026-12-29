@@ -769,8 +769,8 @@ pub fn runScript(initial: Options) !u8 {
             } else null;
             const executable = std.process.executablePathAlloc(options.io, options.arena) catch "zxsh";
             const eval_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
-            ending_timing.start();
-            defer ending_timing.finish();
+            ending_timing.start(options.io);
+            defer eval.finishEndingTiming();
             const status = try eval.run(options.arena, .{
                 .gpa = options.gpa,
                 .io = options.io,

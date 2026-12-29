@@ -15,6 +15,9 @@ comptime {
 // Aligned 32/64-bit atomics are lock-free on this exact native target.
 const capacity = 256;
 const fd: std.posix.fd_t = 191;
+const closed_bit: u32 = 1 << 31;
+const overflow_bit: u32 = 1 << 30;
+const count_mask: u32 = overflow_bit - 1;
 const admission = "zxsh-ending-timing-ready-v1\n";
 const U32 = std.atomic.Value(u32);
 const U64 = std.atomic.Value(u64);
@@ -27,6 +30,7 @@ const Bool = std.atomic.Value(bool);
 // source is the authority for the remaining event arguments.
 pub const Event = enum(u32) {
     begin,
+    clock_domain,
     within_open,
     primary_handler,
     escalation_handler,
@@ -64,18 +68,18 @@ const Slot = struct {
     c: U64 = .init(0),
 };
 
-var active: Bool = .init(false);
-var cursor: U32 = .init(0);
-var overflow: Bool = .init(false);
+// The reservation word atomically closes admission and captures its exact
+// denominator; a handler cannot reserve a late row after sealing.
+var reservation: U32 = .init(closed_bit);
 var slots: [capacity]Slot = [_]Slot{.{}} ** capacity;
 
 pub fn enabled() bool {
-    return active.load(.acquire);
+    return reservation.load(.acquire) & closed_bit == 0;
 }
 
 /// Enter once, after preparation and immediately before the script evaluator.
 /// Without the dedicated descriptor this diagnostic has no output.
-pub fn start() void {
+pub fn start(io: std.Io) void {
     const flags = std.c.fcntl(fd, std.c.F.GETFD);
     if (flags < 0) return;
     var metadata: std.c.Stat = undefined;
@@ -87,8 +91,20 @@ pub fn start() void {
         _ = std.c.close(fd);
         return;
     }
-    active.store(true, .release);
+    const admitted_flags = std.c.fcntl(fd, std.c.F.GETFD);
+    if (admitted_flags < 0 or admitted_flags & @as(c_int, std.c.FD_CLOEXEC) == 0) {
+        _ = std.c.close(fd);
+        return;
+    }
+    // The evaluator's .awake clock must actually share the Linux monotonic
+    // domain used by shutdown.nowNs and this recorder. Bracket the exact
+    // Zig timestamp between two CLOCK_MONOTONIC observations before running.
+    const before = timestamp();
+    const awake = deadlineNs(std.Io.Clock.Timestamp.now(io, .awake).raw.nanoseconds);
+    const after = timestamp();
+    reservation.store(0, .release);
     note(.begin, 0, 0, 0);
+    note(.clock_domain, before, awake, after);
 }
 
 /// Convert the evaluator's own awake-clock deadline, preserving unavailable
@@ -119,12 +135,7 @@ pub fn note(kind: Event, a: u64, b: u64, c: u64) void {
 /// reservation and publication are distinct, so a signal interrupting a
 /// normal record takes its own unique slot and cannot race ordinary stores.
 pub fn at(kind: Event, now: u64, a: u64, b: u64, c: u64) void {
-    if (!enabled()) return;
-    const index = cursor.fetchAdd(1, .monotonic);
-    if (index >= capacity) {
-        overflow.store(true, .release);
-        return;
-    }
+    const index = reserve() orelse return;
     const slot = &slots[index];
     slot.kind.store(@intFromEnum(kind), .monotonic);
     slot.at.store(now, .monotonic);
@@ -132,6 +143,25 @@ pub fn at(kind: Event, now: u64, a: u64, b: u64, c: u64) void {
     slot.b.store(b, .monotonic);
     slot.c.store(c, .monotonic);
     slot.ready.store(true, .release);
+}
+
+// No allocation/lock or non-atomic shared state. Sealing and admission
+// linearize on this word, so a pre-seal reservation is either ready or the
+// final artifact explicitly reports it incomplete.
+fn reserve() ?u32 {
+    while (true) {
+        const state = reservation.load(.acquire);
+        if (state & closed_bit != 0 or state & overflow_bit != 0) return null;
+        const index = state & count_mask;
+        const next = if (index >= capacity) state | overflow_bit else state + 1;
+        if (reservation.cmpxchgStrong(state, next, .acq_rel, .acquire) == null)
+            return if (index >= capacity) null else index;
+    }
+}
+
+pub fn seal() ?u32 {
+    const state = reservation.fetchOr(closed_bit, .acq_rel);
+    return if (state & closed_bit != 0) null else state;
 }
 
 fn writeAll(text: []const u8) bool {
@@ -149,14 +179,18 @@ fn writeAll(text: []const u8) bool {
 
 /// No application status is changed by diagnostic failures. The consumer
 /// requires the footer, all reserved slots, valid timestamps and no overflow.
-pub fn finish() void {
-    if (!active.swap(false, .acq_rel)) return;
+pub fn finish(sealed: u32, primary: u8, escalation: u8) void {
     defer _ = std.c.close(fd);
-    const count = cursor.load(.acquire);
+    const count = sealed & count_mask;
     var buffer: [192]u8 = undefined;
     if (!writeAll("zxsh-ending-timing v1 CLOCK_MONOTONIC\n")) return;
     var incomplete: u32 = 0;
     var invalid_clock: u32 = 0;
+    var clock_rows: u32 = 0;
+    var primary_rows: u32 = 0;
+    var primary_value: u64 = 0;
+    var escalation_rows: u32 = 0;
+    var escalation_value: u64 = 0;
     for (slots[0..@min(count, capacity)], 0..) |*slot, index| {
         if (!slot.ready.load(.acquire)) {
             incomplete += 1;
@@ -165,13 +199,38 @@ pub fn finish() void {
         const now = slot.at.load(.monotonic);
         if (now == 0) invalid_clock += 1;
         const event: Event = @enumFromInt(slot.kind.load(.monotonic));
+        const a = slot.a.load(.monotonic);
+        const b = slot.b.load(.monotonic);
+        const c = slot.c.load(.monotonic);
+        switch (event) {
+            .clock_domain => {
+                clock_rows += 1;
+                if (a == 0 or a > b or b > c) invalid_clock += 1;
+            },
+            .primary_handler => {
+                primary_rows += 1;
+                primary_value = a;
+            },
+            .escalation_handler => {
+                escalation_rows += 1;
+                escalation_value = a;
+            },
+            else => {},
+        }
         const line = std.fmt.bufPrint(&buffer, "{d}\t{d}\t{s}\t{d}\t{d}\t{d}\n", .{
-            index, now, @tagName(event), slot.a.load(.monotonic), slot.b.load(.monotonic), slot.c.load(.monotonic),
+            index, now, @tagName(event), a, b, c,
         }) catch return;
         if (!writeAll(line)) return;
     }
-    const footer = std.fmt.bufPrint(&buffer, "end\t{d}\t{d}\t{d}\t{d}\n", .{
-        count, @intFromBool(overflow.load(.acquire)), incomplete, invalid_clock,
+    if (clock_rows != 1) invalid_clock += 1;
+    // A handler which published shutdown state just before admission sealed
+    // but had not reserved its row is detected by this post-seal snapshot.
+    // Any post-snapshot signal is outside the completed evaluator's window.
+    const primary_ok = if (primary == 0) primary_rows == 0 else primary_rows == 1 and primary_value == primary;
+    const escalation_ok = if (escalation == 0) escalation_rows == 0 else escalation_rows == 1 and escalation_value == escalation;
+    const footer = std.fmt.bufPrint(&buffer, "end\t{d}\t{d}\t{d}\t{d}\t{d}\t{d}\t{d}\n", .{
+        count, @intFromBool(sealed & overflow_bit != 0), incomplete, invalid_clock,
+        @intFromBool(!primary_ok or !escalation_ok), primary, escalation,
     }) catch return;
     _ = writeAll(footer);
 }
