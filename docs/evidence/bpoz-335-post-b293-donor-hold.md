@@ -156,3 +156,41 @@ word-anchor r0 1:2 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1
 absent-bre r1
 empty-bre r0 0:1 0:0 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1 -1:-1
 ```
+
+## Current donor recheck (2026-12-29)
+
+Read-only Git object recheck on BPOZ main `44b0297e52d57ae644a6d5c0f3ca8c832d8e1a53` and XSH
+master `7b8199fdc71fd9fe11c1655fe130cc98cee2700f`. All nine file blobs remain exactly
+the BPOZ / XSH master column above. The canonical b293 tree retains the
+same distinct three blobs as the prior table. No new binary run is
+claimed: the prior measured comparison remains the exact source-built
+b293 receipt, and the current source comparison does not infer executable
+equivalence.
+
+XSH #1727 is still open, draft and unmerged at the same exact head
+`e4fbdb8ff68b3b7697396f6043442682a757226e`. GitHub currently reports
+`mergeable=true`, `mergeable_state=behind`; this supersedes only the
+earlier transient mergeability observation, not the technical blocker.
+Its actual matcher-file delta relative to current XSH master is exactly:
+
+| Donor file | Current master / BPOZ | #1727 |
+| --- | --- | --- |
+| regex.h | `acbaaf91ac46aff86d7f9760e1319da030889d3f` | `23bae4fe90a5aed5a7cc12d469cd628cd70d7e06` |
+| regexec.c | `92955f633811b1dd80d63452554c8b7dad0738b2` | `3c8a772aca51021235133d972b3c0c9a1f4860a8` |
+
+The counted-repeat and nullable-anchor control path is unchanged in
+`regcomp.c` and `tre.h` in all three current donor trees. The separate
+shared candidate `5630bda0ea99660caf199140c8f56efaabba9d99` remains staged
+with the prior source-bound offset/BRE proof; the earlier counted v2
+22,594-row GNU comparison fixed 238 differences and introduced none.
+Neither proof establishes an integrated XSH wrapper, production binary
+or 100,000-input BPOZ ReleaseSafe acceptance.
+
+The next dependency is still the source owner's integrated corrected
+donor (including word-boundary reconciliation, absent-capture guards and
+nullable/count-repeat controls). Do not duplicate the donor in BPOZ,
+change the canonical reference, rerun unchanged qualification, or close
+BPOZ-335. Once the exact corrected donor is qualified, import its coherent
+delta and run the three ticket witnesses, capture/offset/BRE controls
+and the required 100,000-input ReleaseSafe fuzz gate. Preserve the
+existing protected reference contract.
