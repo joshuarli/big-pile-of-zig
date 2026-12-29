@@ -1,0 +1,357 @@
+build.zig:450:7: error: no field named 'default_step' in struct 'Build'
+    b.default_step.dependOn(check);
+      ^~~~~~~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+referenced by:
+    runPackageScript [inlined]: .work/zig-dev/prefix/lib/zig/std/Build.zig:2108:36
+    main: .work/zig-dev/prefix/lib/zig/compiler/configurer.zig:180:32
+    callMain [inlined]: .work/zig-dev/prefix/lib/zig/std/start.zig:819:88
+    callMainWithArgs [inlined]: .work/zig-dev/prefix/lib/zig/std/start.zig:759:20
+    posixCallMainAndExit: .work/zig-dev/prefix/lib/zig/std/start.zig:711:38
+    1 reference(s) hidden; use '-freference-trace=6' to see all references
+build.zig:523:21: error: no field named 'builder' in struct 'Build.Dependency'
+    const top = dep.builder.top_level_steps.get(name) orelse return null;
+                    ^~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1600:24: note: struct declared here
+pub const Dependency = struct {
+                       ^~~~~~
+build.zig:678:21: error: no field named 'builder' in struct 'Build.Dependency'
+    for (dependency.builder.modules.values()) |module| {
+                    ^~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1600:24: note: struct declared here
+pub const Dependency = struct {
+                       ^~~~~~
+libs/aho-corasick/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/archive/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/bencode/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/cli/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/compress/build.zig:5:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/cpio/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/crypto/build.zig:69:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/crypto/src/build/translate_c.zig:16:24: error: no field or member function named 'addTranslateC' in 'Build'
+    const openssl_c = b.addTranslateC(.{
+                      ~^~~~~~~~~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/crypto/src/build/translate_c.zig:16:24: note: method invocation only supports up to one level of implicit pointer dereferencing
+libs/crypto/src/build/translate_c.zig:16:24: note: use '.*' to dereference pointer
+libs/csv/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/datetime/build.zig:20:26: error: no field or member function named 'addTranslateC' in 'Build'
+    const host_c_step = b.addTranslateC(.{
+                        ~^~~~~~~~~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/datetime/build.zig:20:26: note: method invocation only supports up to one level of implicit pointer dereferencing
+libs/datetime/build.zig:20:26: note: use '.*' to dereference pointer
+libs/digest/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/dirs/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/encoding/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/extract/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/fastmem/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/fastmem/build.zig:183:14: error: no field named 'root' in struct 'Build'
+    return b.root.root_dir.path orelse ".";
+             ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/fastmem/build.zig:197:16: error: no field named 'user_input_options' in struct 'Build'
+    var it = b.user_input_options.iterator();
+               ^~~~~~~~~~~~~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/grpc/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/html/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/http/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/image/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/ini/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/json/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch return false;
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/json5/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/metrics/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/net/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/patch/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/pg/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/posix-regex/build.zig:26:15: error: no field named 'root' in struct 'Build'
+        try b.root.joinString(b.allocator, "vendor/musl-regex/shim.h"),
+              ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/process/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/protobuf/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/quic/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/regex/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/rootfs/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/shakedown/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/sigv4/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/sqlite/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/ssh/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/stdx/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/sys/build.zig:22:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/testingx/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/text/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/tls/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/tls/build.zig:52:29: error: no field named 'user_input_options' in struct 'Build'
+    const user_selected = b.user_input_options.get("target") != null or
+                            ^~~~~~~~~~~~~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/toml/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/tracy/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/trust/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/tui/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/uring/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/utf/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/walk/build.zig:29:23: error: no field or member function named 'addTranslateC' in 'Build'
+    const c_header = b.addTranslateC(.{
+                     ~^~~~~~~~~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+libs/walk/build.zig:29:23: note: method invocation only supports up to one level of implicit pointer dereferencing
+libs/walk/build.zig:29:23: note: use '.*' to dereference pointer
+libs/websocket/build.zig:4:7: error: no field named 'root' in struct 'Build'
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+      ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+tools/fuzz/build.zig:23:21: error: no field or member function named 'addTranslateC' in 'Build'
+    const puff_c = b.addTranslateC(.{
+                   ~^~~~~~~~~~~~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
+tools/fuzz/build.zig:23:21: note: method invocation only supports up to one level of implicit pointer dereferencing
+tools/fuzz/build.zig:23:21: note: use '.*' to dereference pointer
+tools/ziglint/build.zig:137:28: error: no field named 'root' in struct 'Build'
+    const stat = src.owner.root.statFile(io, src.sub_path) catch return;
+                           ^~~~
+.work/zig-dev/prefix/lib/zig/std/Build.zig:1:1: note: struct declared here
+const Build = @This();
+^~~~~
