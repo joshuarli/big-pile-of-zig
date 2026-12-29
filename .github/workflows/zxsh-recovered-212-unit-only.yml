@@ -1,0 +1,118 @@
+name: ZXSH recovered CLI isolated native units
+# Proof-only target. No interpreter, zxsht, helper or product build.
+on:
+  push:
+    branches: [proof/zxsh-b293-recovered-212-units-only]
+permissions:
+  contents: read
+concurrency:
+  group: zxsh-b293-recovered-212-units-only
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  SOURCE: 4364e55286926737a588924c3dcd730add89d0f5
+  SOURCE_TREE: 75717799e4ce89bf2067c81cd5caf162e534336a
+  PROOF_REVISION: 39eaf1906f8986beaec0dc06d029672c6a006bcd
+  PROOF_TREE: d7f7bf652a559d9612fe54dc35a7ec74f1896714
+  PROOF: ${{ github.workspace }}/recovered-212-unit-proof
+  ZIG_ARCHIVE_SHA: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_BINARY_SHA: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+jobs:
+  units:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - name: Bounded proof-only source checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.PROOF_REVISION }}
+          path: source
+          fetch-depth: 2
+      - name: Bounded exact verifier checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - name: Authenticate unchanged implementation and isolated unit-only target
+        timeout-minutes: 4
+        run: |
+          mkdir -p "$PROOF/evidence" "$PROOF/cache"
+          uname -a >"$PROOF/evidence/host"
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git -C source rev-parse HEAD)" = "$PROOF_REVISION"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$PROOF_TREE"
+          test "$(git -C source rev-parse HEAD^)" = "$SOURCE"
+          test "$(git -C source rev-parse HEAD^^{tree})" = "$SOURCE_TREE"
+          test "$(git -C source diff-tree --no-commit-id --name-only -r HEAD)" = apps/zxsh/build.zig
+          test "$(git -C source hash-object apps/zxsh/build.zig)" = 4c6f4f04effd28a25cc8cc88c6665f88d568db2a
+          test "$(git -C source rev-parse HEAD^:apps/zxsh/build.zig)" = 802756ea170d000abc2d8865d8b61e1e57733b4d
+          test "$(git -C driver hash-object .github/proof/zxsh-bpoz212-units.py)" = a2b32856510bdaba0e5078aa95fb274fb2c7d630
+          test "$(git -C source hash-object apps/zxsh/src/cli.zig)" = 3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f
+          test "$(git -C source hash-object apps/zxsh/src/eval.zig)" = 55bcf6ed330fcedaf9af1d3aafcf60c2d0479c49
+          test "$(git -C source hash-object apps/zxsh/src/parser.zig)" = a7079061e0f1e578e78e98149759475132add982
+          test "$(git -C source hash-object apps/zxsh/src/tests.zig)" = da211b769353d1ca9711da21eddfe55687dd727c
+          test "$(git -C source hash-object apps/zxsh/parity/cases/bpoz212/cli-options.xsh)" = 351c3022d89597ab1a3ce5410488eb441e659fa0
+          test "$(git -C source hash-object apps/zxsh/parity/cases/bpoz212/cli-route.xsh)" = 153c68670487025127c48f6187d9a86e7de34106
+          test "$(git -C source hash-object apps/zxsh/parity/cases/command-question-words.xsh)" = ae8360a627615e059cf2a768deaff6fc282dd396
+          test "$(git -C source hash-object apps/zxsh/parity/cases/status-equality.xsh)" = a194d68dc00726f206d165556a9146d61fee5584
+          test "$(git -C source hash-object apps/zxsh/parity/selection.tsv)" = 9b31e991adc852bc40b78c335b1f4ce213c2d292
+          test "$(git -C source hash-object apps/zxsh/src/zxsh.zig)" = 14d6bf9f7ca77ea192cbdf8ac152d7ea375e7eb5
+          test "$(jq -er .target source/apps/zxsh/compat/pins.json)" = b29303014216eda9e3ec3625f37d1b89d9003c34
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          test ! -d source/zig-out/bin && test ! -d source/apps/zxsh/zig-out/bin
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
+          git -C source rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^{tree} HEAD:apps/zxsh/src/tests.zig HEAD:apps/zxsh/src/zxsh.zig HEAD:apps/zxsh/build.zig >"$PROOF/evidence/source-identities"
+          (cd source && printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum --check)
+          (cd source && ./zig version) >"$PROOF/evidence/zig-version"
+          test "$(cat "$PROOF/evidence/zig-version")" = 0.17.1
+          compiler="source/.work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA/bin/zig"
+          printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
+          sha256sum "$compiler" >"$PROOF/evidence/toolchain-binary"
+      - name: Compile and execute only the actual CLI-filtered native unit root
+        timeout-minutes: 24
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/global" NO_COLOR=1
+          evidence="$PROOF/evidence"
+          checkout="$GITHUB_WORKSPACE/source"
+          driver="$GITHUB_WORKSPACE/driver/.github/proof/zxsh-bpoz212-units.py"
+          # Stamp the implementation revision, not the one proof-only build edit.
+          command=(../../zig build test-recovered-cli-units -Dnative-tests=true -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$SOURCE" -j1 --summary all --verbose)
+          printf '%q ' "${command[@]}" >"$evidence/cli-unit-command"
+          printf '\n' >>"$evidence/cli-unit-command"
+          status=0
+          "${command[@]}" |& tee "$evidence/cli-unit-focus.log" || status=$?
+          printf '%s\n' "$status" >"$evidence/cli-unit-focus.status"
+          test "$status" = 0
+          # Refuse any shipping graph compile; the unit root has no test_paths
+          # import or emitted product prerequisites.
+          ! grep -E 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|--name (zxsh|zxsht|xsh-test-helper)( |$)' "$evidence/cli-unit-focus.log"
+          test ! -d "$checkout/zig-out/bin" && test ! -d "$checkout/apps/zxsh/zig-out/bin"
+          python3 -I "$driver" prepare "$checkout" "$evidence"
+          jq -e '(.modules | has("test_paths") | not) and
+                 ([.compiler_argv[] | select(contains("test_paths"))] | length) == 0' "$evidence/cli-unit-admission.json" >/dev/null
+          mapfile -t replay <"$evidence/cli-unit-replay.argv"
+          test "${#replay[@]}" = 3
+          direct=0
+          "${replay[@]}" |& tee "$evidence/cli-unit-replay.log" || direct=$?
+          printf '%s\n' "$direct" >"$evidence/cli-unit-replay.status"
+          test "$direct" = 0
+          python3 -I "$driver" verify "$checkout" "$evidence"
+          test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)"
+          test ! -d "$checkout/zig-out/bin" && test ! -d "$checkout/apps/zxsh/zig-out/bin"
+      - name: Retain all isolated unit results or refusal
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-recovered-212-unit-only-4364e552
+          path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
