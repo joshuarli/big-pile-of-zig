@@ -29,6 +29,7 @@ jobs:
           mkdir -p "$PROOF/evidence" "$PROOF/cache"
           uname -a > "$PROOF/evidence/host"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           ref: ${{ env.REVISION }}
@@ -63,6 +64,7 @@ jobs:
           printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
           sha256sum "$compiler" > "$PROOF/evidence/toolchain-binary"
       - name: run only the seven source-bound native unit controls
+        timeout-minutes: 22
         working-directory: source/apps/zxsh
         run: |
           export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/global"
