@@ -1,0 +1,647 @@
+{
+  "schema": 1,
+  "scope": "Read-only source identity and conflict admission of exact #226 corrected core; no integrated native qualification, no promotion",
+  "disposition": "HOLD_W9_NATIVE_UNIT_AND_COMBINED_PRODUCT",
+  "source": {
+    "revision": "c6e7617e39e1c72d59b45b710ed771f8af396bbb",
+    "tree": "696e8ab643a98a0391d613058a8e608610e66cca",
+    "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "base_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+    "source_branch": "dot/zxsh-b293-core-corrected-staged"
+  },
+  "origins": {
+    "checker": "a6b4388daae7dfbbd68d01954a335761041780db",
+    "fused_body": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec",
+    "module_cache": "d507673f3c3f4ca64fccfc50a9539283544c62c4",
+    "checked_leaf": "00062af01c1f857e81ee9cd81bc32cf42c31c9a2",
+    "excluded": [
+      "test-only build targets",
+      "optional checker 552b",
+      "coverage69e302",
+      "descriptor/wire",
+      "module graph acf",
+      "prior branch evidence blobs",
+      "projected main deltas"
+    ]
+  },
+  "exact_source_blobs": [
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "sha": "819f377eaaedea8fe4e4e9aeee7edd8668080097",
+      "origin": "exact merge both orders"
+    },
+    {
+      "path": "apps/zxsh/src/eval.zig",
+      "sha": "8df5912f94ee41dd56659ad9bdfbf9a406d33223",
+      "origin": "exact merge both orders"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/broad-ok-diagnostic-span.xsh",
+      "sha": "8f3dcf84b8630067b1acd036977487e631a53bd9",
+      "origin": "a6b4388daae7dfbbd68d01954a335761041780db"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/loop-literal-empty-reachability.xsh",
+      "sha": "2a968d8b58308da3caa0dfe035b7d6ba82848868",
+      "origin": "a6b4388daae7dfbbd68d01954a335761041780db"
+    },
+    {
+      "path": "apps/zxsh/src/ir.zig",
+      "sha": "aeb7496afdd3400833083f5492586f25bd873962",
+      "origin": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec"
+    },
+    {
+      "path": "apps/zxsh/src/lower.zig",
+      "sha": "f05462d4674383d4990ad775f2a1b1015822a8bf",
+      "origin": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "sha": "996a951c41b53b7b4fa8ac30eee67b146f4de28c",
+      "origin": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec"
+    },
+    {
+      "path": "apps/zxsh/src/verify.zig",
+      "sha": "17a7bb56a57ab3ca2727cf70dbef8b7e23530c99",
+      "origin": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec"
+    },
+    {
+      "path": "apps/zxsh/src/checked_leaf_cache.zig",
+      "sha": "ba88265515521bdcc7a524c42488193dcb413575",
+      "origin": "00062af01c1f857e81ee9cd81bc32cf42c31c9a2"
+    },
+    {
+      "path": "apps/zxsh/src/prepared_cache.zig",
+      "sha": "965f099341397dc8121586befde34646fdff77a6",
+      "origin": "00062af01c1f857e81ee9cd81bc32cf42c31c9a2"
+    },
+    {
+      "path": "apps/zxsh/src/zxsh.zig",
+      "sha": "dbd8aa831772af49efa02308853db3c367cdf028",
+      "origin": "00062af01c1f857e81ee9cd81bc32cf42c31c9a2"
+    }
+  ],
+  "merge_order": {
+    "method": "Retrieve complete UTF-8 candidate/base Git blobs, independently compute Git SHA-1 of all six input files; replay exact per-commit old line/context hunks against common base and confirm exact input branch bytes; apply in both orders using unique full old context without fuzzy insertion; require byte equality and hash resulting Git blobs; connector remote readback must match.",
+    "check": {
+      "base": "580f592a825524a534a1ba186b2fe641f71113c6",
+      "w9": "f1c479f563164319cc90019effb2ed6917f3fd49",
+      "checker": "d53a043dcb0634ee27ece784db57a63d8fe1e942",
+      "union": "819f377eaaedea8fe4e4e9aeee7edd8668080097",
+      "both_orders_exact": true,
+      "w9_hunks": [
+        {
+          "ref": "d507",
+          "logs": []
+        },
+        {
+          "ref": "w9",
+          "logs": [
+            {
+              "baseStart": 3,
+              "appliedStart": 3,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 1370,
+              "appliedStart": 1371,
+              "oldN": 19,
+              "newN": 120
+            },
+            {
+              "baseStart": 1391,
+              "appliedStart": 1493,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 1844,
+              "appliedStart": 1947,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 2664,
+              "appliedStart": 2768,
+              "oldN": 6,
+              "newN": 49
+            },
+            {
+              "baseStart": 2698,
+              "appliedStart": 2845,
+              "oldN": 6,
+              "newN": 7
+            }
+          ]
+        },
+        {
+          "ref": "rev",
+          "logs": [
+            {
+              "baseStart": 1392,
+              "appliedStart": 1392,
+              "oldN": 11,
+              "newN": 16
+            },
+            {
+              "baseStart": 1451,
+              "appliedStart": 1456,
+              "oldN": 7,
+              "newN": 7
+            },
+            {
+              "baseStart": 1477,
+              "appliedStart": 1482,
+              "oldN": 14,
+              "newN": 20
+            },
+            {
+              "baseStart": 2775,
+              "appliedStart": 2786,
+              "oldN": 7,
+              "newN": 9
+            },
+            {
+              "baseStart": 2805,
+              "appliedStart": 2818,
+              "oldN": 7,
+              "newN": 7
+            }
+          ]
+        },
+        {
+          "ref": "cap",
+          "logs": [
+            {
+              "baseStart": 1392,
+              "appliedStart": 1392,
+              "oldN": 6,
+              "newN": 7
+            }
+          ]
+        }
+      ],
+      "a6b_on_w9_hunks": [
+        {
+          "ref": "a3d",
+          "logs": [
+            {
+              "baseStart": 29039,
+              "appliedStart": 29201,
+              "oldN": 7,
+              "newN": 7
+            },
+            {
+              "baseStart": 29891,
+              "appliedStart": 30053,
+              "oldN": 6,
+              "newN": 24
+            },
+            {
+              "baseStart": 35301,
+              "appliedStart": 35481,
+              "oldN": 6,
+              "newN": 14
+            }
+          ]
+        },
+        {
+          "ref": "a6b",
+          "logs": [
+            {
+              "baseStart": 29039,
+              "appliedStart": 29201,
+              "oldN": 7,
+              "newN": 7
+            },
+            {
+              "baseStart": 29894,
+              "appliedStart": 30056,
+              "oldN": 7,
+              "newN": 7
+            },
+            {
+              "baseStart": 29903,
+              "appliedStart": 30065,
+              "oldN": 10,
+              "newN": 15
+            },
+            {
+              "baseStart": 35295,
+              "appliedStart": 35462,
+              "oldN": 53,
+              "newN": 255
+            },
+            {
+              "baseStart": 35359,
+              "appliedStart": 35728,
+              "oldN": 7,
+              "newN": 8
+            }
+          ]
+        }
+      ]
+    },
+    "eval": {
+      "base": "daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8",
+      "w9": "20a6061308d2d45afb1e2ee9ef68024220c9bab0",
+      "fused": "48b06e3ccfbd2a4d9a42ad5712fce54e2cd14b85",
+      "union": "8df5912f94ee41dd56659ad9bdfbf9a406d33223",
+      "both_orders_exact": true,
+      "w9_hunks": [
+        {
+          "ref": "d507",
+          "logs": [
+            {
+              "baseStart": 13,
+              "appliedStart": 13,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 309,
+              "appliedStart": 310,
+              "oldN": 6,
+              "newN": 9
+            },
+            {
+              "baseStart": 2062,
+              "appliedStart": 2066,
+              "oldN": 6,
+              "newN": 69
+            },
+            {
+              "baseStart": 21828,
+              "appliedStart": 21895,
+              "oldN": 6,
+              "newN": 17
+            },
+            {
+              "baseStart": 21879,
+              "appliedStart": 21957,
+              "oldN": 7,
+              "newN": 11
+            }
+          ]
+        },
+        {
+          "ref": "w9",
+          "logs": [
+            {
+              "baseStart": 14,
+              "appliedStart": 14,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 268,
+              "appliedStart": 269,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 310,
+              "appliedStart": 312,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 2084,
+              "appliedStart": 2087,
+              "oldN": 47,
+              "newN": 70
+            },
+            {
+              "baseStart": 3863,
+              "appliedStart": 3889,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 4100,
+              "appliedStart": 4127,
+              "oldN": 6,
+              "newN": 7
+            },
+            {
+              "baseStart": 21896,
+              "appliedStart": 21924,
+              "oldN": 9,
+              "newN": 13
+            },
+            {
+              "baseStart": 21957,
+              "appliedStart": 21989,
+              "oldN": 7,
+              "newN": 16
+            }
+          ]
+        },
+        {
+          "ref": "rev",
+          "logs": [
+            {
+              "baseStart": 313,
+              "appliedStart": 313,
+              "oldN": 6,
+              "newN": 8
+            },
+            {
+              "baseStart": 3889,
+              "appliedStart": 3891,
+              "oldN": 7,
+              "newN": 6
+            },
+            {
+              "baseStart": 4127,
+              "appliedStart": 4128,
+              "oldN": 7,
+              "newN": 6
+            },
+            {
+              "baseStart": 21994,
+              "appliedStart": 21994,
+              "oldN": 11,
+              "newN": 11
+            }
+          ]
+        },
+        {
+          "ref": "cap",
+          "logs": []
+        }
+      ],
+      "fused_hunk": {
+        "oldStart": 29894,
+        "oldN": 7,
+        "newN": 10,
+        "oldChanged": 29897,
+        "deleted": 1,
+        "added": 4
+      },
+      "fused_on_w9": [
+        {
+          "baseStart": 29894,
+          "appliedStart": 30017,
+          "oldN": 7,
+          "newN": 10
+        }
+      ]
+    }
+  },
+  "inventory": {
+    "prior_paginated_pr_paths": 622,
+    "exact_child_paths": 11,
+    "added_paths": [
+      "apps/zxsh/parity/cases/broad-ok-diagnostic-span.xsh",
+      "apps/zxsh/parity/cases/loop-literal-empty-reachability.xsh",
+      "apps/zxsh/src/checked_leaf_cache.zig",
+      "apps/zxsh/src/ir.zig",
+      "apps/zxsh/src/prepared_cache.zig"
+    ],
+    "projected_total": 627,
+    "github_compare_truncation": "Compare wrapper returns only 300 paths for full delta; exact total derived from complete PR file pages plus exact single child commit's 11 paths, 5 absent from original, no deletion or rename.",
+    "pin_blob_unchanged": "dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f",
+    "selection_blob_unchanged": "bd01b826031ac4c203d56f2998d6f43d21f04ef5",
+    "protected_inventory": "untouched (none of exact source paths is a ratchet or reference pin)"
+  },
+  "parallel_projection": {
+    "main": {
+      "revision": "a1ef53b42c587501eae3e49b3c5339f82864cd2c",
+      "changed_paths": 79,
+      "intersection": []
+    },
+    "pr239": {
+      "revision": "e8b74537b787c7c673294cc74c6d034f74e32872",
+      "paths": 11,
+      "intersection": []
+    },
+    "bpoz17": {
+      "revision": "4c6befa367f5c8c2292fc3040ef06ce9c01805dd",
+      "paths": 26,
+      "intersection": []
+    },
+    "pr212": {
+      "projected": "4364e55286926737a588924c3dcd730add89d0f5",
+      "initial": "a31ca75c704ba27ea425cf7ff8f989376296a27a",
+      "nine_intentional_overlaps": [
+        "apps/zxsh/parity/cases/bpoz212/cli-options.xsh",
+        "apps/zxsh/parity/cases/bpoz212/cli-route.xsh",
+        "apps/zxsh/parity/cases/command-question-words.xsh",
+        "apps/zxsh/parity/cases/status-equality.xsh",
+        "apps/zxsh/parity/selection.tsv",
+        "apps/zxsh/src/cli.zig",
+        "apps/zxsh/src/eval.zig",
+        "apps/zxsh/src/parser.zig",
+        "apps/zxsh/src/tests.zig"
+      ],
+      "parity": [
+        {
+          "path": "apps/zxsh/parity/cases/bpoz212/cli-options.xsh",
+          "source212": "351c3022d89597ab1a3ce5410488eb441e659fa0",
+          "source600": "351c3022d89597ab1a3ce5410488eb441e659fa0",
+          "exact": true
+        },
+        {
+          "path": "apps/zxsh/parity/cases/bpoz212/cli-route.xsh",
+          "source212": "153c68670487025127c48f6187d9a86e7de34106",
+          "source600": "153c68670487025127c48f6187d9a86e7de34106",
+          "exact": true
+        },
+        {
+          "path": "apps/zxsh/parity/cases/command-question-words.xsh",
+          "source212": "ae8360a627615e059cf2a768deaff6fc282dd396",
+          "source600": "ae8360a627615e059cf2a768deaff6fc282dd396",
+          "exact": true
+        },
+        {
+          "path": "apps/zxsh/parity/cases/status-equality.xsh",
+          "source212": "a194d68dc00726f206d165556a9146d61fee5584",
+          "source600": "a194d68dc00726f206d165556a9146d61fee5584",
+          "exact": true
+        },
+        {
+          "path": "apps/zxsh/parity/selection.tsv",
+          "source212": "9b31e991adc852bc40b78c335b1f4ce213c2d292",
+          "source600": "bd01b826031ac4c203d56f2998d6f43d21f04ef5",
+          "exact": false,
+          "added212": 13,
+          "missing": [],
+          "originalRows": 6060,
+          "total226": 6549
+        }
+      ],
+      "note": "All four fixtures same Git blobs; 12 actual IDs plus heading already exactly present, no missing row. All 14 initial four-source hunks have exact postimage present and old image absent. Final 4364 two formatter/arena.print test lines still absent (old hunk unique); reconcile only after projected #212 actually lands; preserve exact fused test blob in this source. No source/registry duplication.",
+      "runtime_postimages": [
+        {
+          "ref": "a31ca75c704ba27ea425cf7ff8f989376296a27a",
+          "path": "apps/zxsh/src/cli.zig",
+          "hunks": [
+            {
+              "header": "@@ -103,7 +103,10 @@ pub fn requestsDeclaredHelp(entries: []const ir.CliEntry, args: []const []const",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -120,6 +123,7 @@ pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []c",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -143,40 +147,43 @@ pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []c",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -358,13 +365,11 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            }
+          ]
+        },
+        {
+          "ref": "a31ca75c704ba27ea425cf7ff8f989376296a27a",
+          "path": "apps/zxsh/src/eval.zig",
+          "hunks": [
+            {
+              "header": "@@ -1932,7 +1932,24 @@ test \"result call chains release shared suffixes after branches\" {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -5102,6 +5119,7 @@ const Machine = struct {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -31819,7 +31837,7 @@ const Machine = struct {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -35954,7 +35972,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            }
+          ]
+        },
+        {
+          "ref": "a31ca75c704ba27ea425cf7ff8f989376296a27a",
+          "path": "apps/zxsh/src/parser.zig",
+          "hunks": [
+            {
+              "header": "@@ -4892,15 +4892,15 @@ const Parser = struct {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -5208,7 +5208,7 @@ const Parser = struct {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -5286,6 +5286,11 @@ const Parser = struct {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -5381,7 +5386,7 @@ const Parser = struct {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            },
+            {
+              "header": "@@ -9325,6 +9330,12 @@ fn qualifiedVariantFollows(start: lexer.Lexer) bool {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            }
+          ]
+        },
+        {
+          "ref": "a31ca75c704ba27ea425cf7ff8f989376296a27a",
+          "path": "apps/zxsh/src/tests.zig",
+          "hunks": [
+            {
+              "header": "@@ -5807,6 +5807,69 @@ test \"grouped CLI help caps padding without truncating long commands\" {",
+              "newContextExact": true,
+              "oldContextStill": false,
+              "missingAdded": []
+            }
+          ]
+        },
+        {
+          "ref": "4364e55286926737a588924c3dcd730add89d0f5",
+          "path": "apps/zxsh/src/tests.zig",
+          "hunks": [
+            {
+              "header": "@@ -5814,8 +5814,8 @@ fn routedCli(arena: std.mem.Allocator, source: []const u8, args: []const []const",
+              "newContextExact": false,
+              "oldContextStill": true,
+              "missingAdded": [
+                "        .selected => |selected| try arena.print(\"entry {d} with {d} values\", .{ selected.index, if (selected.values.len != 0 and selected.values[0] == .list) selected.values[0].list.len else 0 }),",
+                "        .status => |status| try arena.print(\"{d} {s}{s}\", .{ status, stdout.written(), stderr.written() }),"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "known_prior_receipts": {
+    "checker": {
+      "receipt_revision": "a833dde1266c0ff41aadb8cd4a050ddf8b82a4f1",
+      "run": 52578739975,
+      "focus_artifact": 18167904927,
+      "scoped_match": 94,
+      "held_restored": 1,
+      "held_unchanged": 9,
+      "native_original_ids": 2,
+      "prior_applet_protected": 28,
+      "prior_direct_controls": 26
+    },
+    "module_cache": {
+      "run": 52580702456,
+      "observed": "all 9 actual unit tests pass, original driver falsely red due exact count predicate; no full shipping qualification"
+    },
+    "w9": {
+      "standalone_cache": 3,
+      "unit_driver": "9ec961a42af1fc1affb178ed18081555b80dd99e",
+      "inert_workflow": "e9abd6bf073e8c5691decf6d6f95a6b48c339aee",
+      "trigger_only_successor": "015e3c78e42f7009f7240f7b68456ce236ba3db5",
+      "state": "proof ref exists, no GitHub Actions run observed at receipt time; pending root decision"
+    },
+    "fused": {
+      "source": "1e694ec3ed9a8a301e9754e13cf4224e31eaf7ec",
+      "scope": "ordinary Result-returning body, not original default caller-frame gap; prior focused unit proof separate from exact combined product"
+    }
+  },
+  "proposed_next": {
+    "precondition": "actual W9 unit proof accepted, explicit root review and recheck current main/#212",
+    "cost": "one actual combined shipping product build and bounded original focused controls, then reuse exact immutable artifact in two independent native fixtures, one raw sweep and required consumer/frontier/paired gates; no rebuild of same product",
+    "focus": [
+      "exact original checker-flow and optional Result native IDs plus reviewed direct checker families, retain held statuses",
+      "exact original applet 28 protected + 12 Rust +14 Zig controls",
+      "W9 original test_module_load_reuses_checked_imports, d507 two original module cache tests, trace/preflight/persistent boundaries, actual selected units",
+      "ordinary fused Result-body and verifier controls, direct imported eager/observed exact reference; original default caller frame remains known open"
+    ],
+    "remaining_holds": [
+      "W9 actual native unit/source-product not yet proven",
+      "combined source uncompiled and unqualified",
+      "existing coverage scratch and counted-wire gaps, default caller frame, raw sweep disposition independent",
+      "ratchet proposal only after new actual independent evidence; no silent promotion"
+    ]
+  }
+}
