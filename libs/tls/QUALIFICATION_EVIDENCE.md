@@ -1,5 +1,47 @@
 # Native crypto qualification evidence (BPOZ-11)
 
+> **Qualification erratum (2026-12-28):** The historical differential
+> comparator ignored the actual second-field result emitted by both
+> drivers, so the reported 3,611 agreements below are not validated
+> agreement evidence. They establish only the expected row denominator.
+> The timing harness also did not vary the AEAD secret between classes
+> and did not execute its reported iteration count. See the [current
+> native qualification plan](../../docs/evidence/bpoz-11-native-qualification-plan.md)
+> for corrected gates. The dated Rust pin's independently checked
+> manifest identifies rustc 1.102.0-nightly (5b7b37aef), unlike the version
+> string in the historical receipt. Do not reinterpret these historical
+> results as exact-current qualification or production sign-off.
+
+## Current native Linux correctness proof (2026-12-28)
+
+The historical macOS-only measurements below remain historical. The
+actual corrected test-only harness on frozen main 0c0ffc27 (tested
+source 479b395fc1384c5102c60571e0ad18a6bce42f1c) passed both native
+Linux AMD64 and ARM64 jobs of run 52244554668. Strict independent
+Graviola values 3611/3611 on each architecture, two actual HKDF
+boundary tests, native provider/ACVP/CAVP and vector controls, and
+pinned static-musl OpenSSL3.6.5 native peer qualification passed.
+The four raw protocol/result/verdict files are byte-identical across
+architectures and previous qualified source, independently verified
+from the original artifacts. Explicit skips remain skips. No native
+provider or product pin changed.
+
+See [current native qualification plan](../../docs/evidence/bpoz-11-native-qualification-plan.md)
+for exact counts, immutable commit/receipt identity, skip limits, and
+raw archive. The corrected timing helper controls passed. A single bounded hosted
+timing diagnostic (run52248852218) subsequently recorded all 80 raw
+threshold summaries and 32 same-arm repeatability controls passing,
+but only 6/20 attempts met the predeclared guest admission bounds and
+none at eight iterations; 14 failed the involuntary-context-switch
+limit. Both hosted jobs correctly held, with every attempt archived;
+no retry or subset acceptance. A genuinely quiet physical deployment
+host remains required. **This is technical correctness evidence,
+not owner production approval, a constant-time proof, a formal dudect
+run, or an independent third-party security audit.** Owner production
+sign-off remains held.
+
+## Historical measurements
+
 This file records measured technical evidence for the pure-Zig native crypto
 backend. It is not a production-readiness approval, a release note, or an
 owner sign-off. `PRODUCTION_READINESS.md` remains the tls readiness spine and

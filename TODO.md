@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 339
+Next: 340
 
 `baskingspot/bs` stays out of scope.
 
@@ -16,7 +16,7 @@ Next: 339
 
 - **Area:** XSH campaign M3
 - **Where:** build.zig:5,18; libs/tls/build.zig:48-54,85-121; libs/tls/PRODUCTION_READINESS.md; libs/tls/src/crypto; docs/architecture.md; laputa-systems/graviola@6c51949
-- **Problem:** The technical evidence for BPOZ-11 is now recorded on main: 4742 Wycheproof pass / 0 fail / 294 skip, 3611 graviola differential agreements, a Welch timing screen with 0 leaks, Ed25519 CertificateVerify, ReleaseFast benchmarks, and a native-root default that refuses libcrypto in release profiles. The roadmap decision requires the pure-Zig native backend for production, but the owner has not granted production approval. Formal dudect is unavailable on this host; no third-party audit or Linux native host run was performed.
+- **Problem:** Exact test-only source `479b395fc1384c5102c60571e0ad18a6bce42f1c` Linux amd64 and arm64 technical qualification passed (run 52244554668): 4742 vector pass / 0 fail / 294 explicit skips, all 3611 independent Graviola results per architecture with exact prior wire digests, native TLS and all six required peer controls. The prior Welch timing screen and ReleaseFast benchmarks are historical. A new exact native hosted screen produced all 80 finite passing rows and 32 passing same-arm controls, but only 6/20 attempts met the predeclared guest-noise admission (no admitted eight-iteration sample); quiet native timing and formal dudect/third-party audit remain unestablished. The roadmap requires the pure-Zig native backend for production, but the owner has not granted production approval.
 - **Recommendation:** Owner reviews libs/tls/QUALIFICATION_EVIDENCE.md and the merged qualification lanes for `decision:BPOZ-11/production`. This ticket stays open until that decision; do not close on implementation presence or recorded counts alone.
 - **Blocked by:** owner: decision:BPOZ-11/production
 - **Fix with:** architect
@@ -80,7 +80,7 @@ Next: 339
 
 - **Area:** zxsh parity
 - **Where:** tests/xsh-contract/rootfs/metadata-sparse-copy
-- **Problem:** The committed foundation observation was recorded on a filesystem that reports no holes. Linux filesystems report them, so the exact-pin Rust replay still lists this case as different. The library replay now prints `skipped-target` off the recording host, and the sparse-copy tests in `tests/xsh/stdlib/fs_prims.xsh` pass on Linux. What is missing is a recorded observation for hole-reporting filesystems.
+- **Problem:** The committed foundation observation was recorded on a filesystem that reports no holes. Linux filesystems report them, so the exact-pin Rust replay still lists this case as different. The library replay now prints `skipped-target` off the recording host, and the sparse-copy tests in `tests/xsh/stdlib/fs_prims.xsh` pass on Linux. What is missing is a recorded observation for hole-reporting filesystems. The sibling Linux-typed sparse fixture is staged: pinned Rust foundation recording and actual native x86-64 regular-file sparse replay, full rootfs and registry checks passed at `e1c00c0c` (run 52242561997). The original macOS fixture remains byte-identical. See `docs/evidence/bpoz-317/native-linux-sparse-copy.md`; no new macOS/ARM64 execution claim. Keep open for final integration of this exact test-only delta.
 - **Recommendation:** Record that observation next to the foundation one, without counting an environment that was not exercised as a pass.
 - **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
 - **Effort:** S
@@ -135,7 +135,7 @@ Next: 339
 
 - **Area:** Native SSH peer qualification
 - **Where:** scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; peer entrypoint
-- **Problem:** Actual focused native musl package/parser/local OpenSSH and isolated M4 gates passed. Supplemental peer test failed three Dropbear handshake/exec/cancel scenarios with AccessDenied, both pristine main a07d7a84 and the curated lint candidate; identical all nine result rows (6 pass, 3 fail, 0 skip) on the exact same image ID c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588 in run 52239342096. Root credential field was locked in both disposable images, but daemon logs did not establish causation; no rekey result.
+- **Problem:** Actual focused native musl package/parser/local OpenSSH and isolated M4 gates passed. Supplemental peer test failed three Dropbear handshake/exec/cancel scenarios with AccessDenied, both pristine main a07d7a84 and the curated lint candidate; identical all nine result rows (6 pass, 3 fail, 0 skip) on the exact same image ID c046f24fa96691be1b85282e5b09ada114a0befdf258f9b67a2f28eafa9e4588 in run 52239342096. Root credential field was locked in both disposable images, but daemon logs did not establish causation; no rekey result. The staged fixture repair is independently qualified at `5e7192ae` (run 52242915728): 8 peer PASS, 1 original cancellation SKIP, 0 fail, plus 4/4 rekey. Key-only admission, host key, wrong key rejection, and special rekey identity were checked. The unresolved immediate cancellation is separately proposed as BPOZ-339; it is not resolved by the post-RxData witness. Keep this ticket open until exact integrated fixture scope is accepted; see `docs/evidence/bpoz-337-dropbear-second-proof.md`.
 - **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -149,6 +149,16 @@ Next: 339
 - **Blocked by:** owner: decision:BPOZ-338/reference
 - **Fix with:** none
 - **Effort:** S
+
+### BPOZ-339 · P2 · Qualify immediate post-exec Dropbear cancellation without a readiness race
+
+- **Area:** Native SSH peer qualification
+- **Where:** tests/peers/ssh/src/main.zig; scripts/verify-ssh-peers.sh; pinned Dropbear 2026.91 donor
+- **Problem:** After BPOZ-337 repaired key ownership and special rekey admission, actual run 52242915728 passed eight peer scenarios and all four rekey scenarios, but original immediate-on-exec-ack Dropbear cancellation still explicitly skipped. Separate diagnostic waited for actual first RxData before the same one TERM and bounded close and passed. The pinned donor's pre-exec child inherits a TERM handler that only sets server exit state, while parent can acknowledge exec before the child's execv resets the disposition; this is a strong race hypothesis, not a traced delivery proof. Current upstream 2026.95 and main 30af0777 retain the source path.
+- **Recommendation:** Reproduce signal delivery before and after exec deterministically on the pinned donor, and qualify a narrowly corrected donor or applicable upstream fix through normal fleet pin policy. Preserve the original immediate cancellation case, one TERM and bounded close contract, explicit uncertainty on refusal, and all key-only/host-key/rekey controls. No account or password change, no readiness requirement substituted into the original case, no expanded timeout or skip-as-pass.
+- **Acceptance:** Original immediate cancellation passes on the approved pinned peer under repeated actual native controls, including deliberate pre-exec scheduling and separate post-RxData witness. All other original peer and four rekey cases remain green, no skips. Capture exact donor source/package/image identity and before/after evidence; if upstream is not fixable, record an explicit owner disposition rather than pretending the peer qualified. Evidence: `docs/evidence/bpoz-337-dropbear-second-proof.md` and `docs/evidence/bpoz-339-dropbear-donor-provenance.md`.
+- **Fix with:** root-cause
+- **Effort:** M
 
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
