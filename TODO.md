@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 339
+Next: 340
 
 `baskingspot/bs` stays out of scope.
 
@@ -9,6 +9,16 @@ Next: 339
 - **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
 - **Problem:** In the Linux frontier at f08f543d, 27 files still carry an `ERR` label: a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file. `ERR parse.module-load` (7 files: the lscpu, lspci, lsusb, rfkill, sensors, copied-product-smoke and public-result-errors tests) follows a refusal in a loaded module. The others include `check.type-mismatch` (5), `check.unresolved-name` and `check.local-inference` (4 each), `check.arity` (3) and `parse.expected-token` (2). `tests/xsh/stdlib/net_sockets.xsh` (31 tests) and `tests/xsh/verifier-corpus-witnesses.xsh` (26 tests) are the largest files refused as a whole. In the other direction, zxsht at a181c6c5 accepts a `loop` without `break` that Rust rejects with `check.loop-no-break`.
 - **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Prove paired cases against Rust first. Close when no file in `apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740…/frontier.tsv` carries these labels and the tests they hid match Rust or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-339 · P1 · Implement zxsht module-graph for Buildlib's nested package trial
+
+- **Area:** ZXSH experimental Buildlib trial · post-b293 consumer contract
+- **Where:** apps/zxsh/src/main_xsht.zig, apps/zxsh/src/loader.zig, docs/buildlib-current-f95-trial.md, Buildlib docs/module-graph.md, scripts/package_xsh.xsh
+- **Problem:** Exact current Buildlib 03db65ff against its pinned Rust XSH 1e120b4f and the f95 experimental package matched 577/588 native cases and 10/10 commands: 16 old difference IDs GONE but 11 NEW (seven nested package and four nested consumer bootstrap cases). Artifact 18151398676 in run 52539828907 proves direct Rust module-graph returns schema 1 and a seven-module tool_install.xsh closure, while zxsht exits 2 with unknown command. All seven direct failing package tests report that missing command; the four failed bootstrap cases share the nested packaging prerequisite. This blocks the current experimental trial, not the canonical b293 ratchet.
+- **Recommendation:** Implement the native zxsht module-graph command through the existing loader with an explicit hermetic root (no ambient module path or project config), importer-near and root lookup, self-shadow exception, standard and embedded imports, deterministic sorted closure and edges, actual running runtime_revision, and accurate exit-2 diagnostics for invalid arguments, missing and unreadable imports, cycles, shadowed libraries, entry conflicts and outside-root paths. Preserve existing loader defaults; do not add a second resolver to Buildlib or waive consumer assertions.
+- **Acceptance:** Use the separate post-pin oracle 1e120b4f tests/xsh/module-graph.xsh (9 cases, blob 5f5d45c39507ed0e223c0321f1ef7fd92d6f378e); prove the current actual tool_install.xsh graph including seven modules, matching schema and candidate revision identity, all 11 NEW nested package/bootstrap tests, and the unchanged Buildlib comparison at 588/588 native cases and 10/10 commands with no NEW, reconciling the observed GONE list only from actual results. Recheck and bind any newer consumer source; retain b293 canonical protection and production Rust. Experimental trial lock moves only after exact artifact publication and current consumer qualification.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -139,16 +149,6 @@ Next: 339
 - **Recommendation:** Isolate and repair the disposable key-only authentication fixture, never change host accounts or enable password authentication. Preserve original scenarios and published failures; require actual pinned Dropbear handshake, exec and all applicable cancellation/rekey controls, no skip-as-pass. Evidence: docs/evidence/bpoz-17-ssh-focused-hold.md.
 - **Fix with:** reference-parity
 - **Effort:** M
-
-### BPOZ-338 · P2 · Review the qualified ZXSH reference promotion
-
-- **Area:** XSH campaign · reference promotion
-- **Where:** docs/zxsh-reference-refresh.md, docs/roadmap.md, https://github.com/joshuarli/big-pile-of-zig/pull/198
-- **Problem:** The owner conditionally authorized the reference refresh under its documented gates. The step 5 promotion PR requires the qualifying results, the retired IDs and open gaps; the candidate remains unqualified. Until the promotion is approved, the existing reference, inventory and ratchet remain canonical.
-- **Recommendation:** Prepare the exact promotion evidence and submit it for `decision:BPOZ-338/reference`; preparatory work remains governed by the existing qualification gates.
-- **Blocked by:** owner: decision:BPOZ-338/reference
-- **Fix with:** none
-- **Effort:** S
 
 ### BPOZ-17 · P3 · ZXSH owes imported-source lint rules
 
