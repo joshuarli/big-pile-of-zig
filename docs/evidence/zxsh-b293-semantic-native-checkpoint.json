@@ -693,7 +693,7 @@
     }
   },
   "final_raw_qualification": {
-    "state": "staged only; root review before activation; no owner exception applied",
+    "state": "activated by root after exact review; raw execution pending; no promotion or exception",
     "driver_revision": "e837efd67495b41efd9a959725db3af5b990e16c",
     "driver_tree": "622aede41cb78ace137396a5e7a080c00179697c",
     "trigger": "proof/zxsh-b293-final-qualify",
@@ -701,6 +701,7 @@
     "source_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
     "artifact": 18159263094,
     "artifact_sha256": "c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
-    "design": "Reuse identical first/second raw proof and immutable final graph product; all strict gate failures and raw receipts remain visible, no comparator or protection edits, no candidate graph rebuild, bounded exact checkout only. The strict agreement can fail; owner acceptance policy remains separate and inactive."
+    "design": "Reuse identical first/second raw proof and immutable final graph product; all strict gate failures and raw receipts remain visible, no comparator or protection edits, no candidate graph rebuild, bounded exact checkout only. The strict agreement can fail; owner acceptance policy remains separate and inactive.",
+    "run": 52557248060
   }
 }
