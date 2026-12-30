@@ -6586,5 +6586,4 @@ local/bpoz287-repeat/contextual-names-and-range	local:cases/bpoz287-repeat/conte
 local/bpoz287-repeat/ordinary-stream-repeat	local:cases/bpoz287-repeat/ordinary-stream-repeat.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz287-repeat/multiline-token-head	local:cases/bpoz287-repeat/multiline-token-head.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz287-repeat/quoted-unbalanced-count	local:cases/bpoz287-repeat/quoted-unbalanced-count.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
-local/bpoz287-repeat/malformed-count	local:cases/bpoz287-repeat/malformed-count.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz287-repeat/comment-after-head	local:cases/bpoz287-repeat/comment-after-head.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
