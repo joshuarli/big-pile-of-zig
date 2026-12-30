@@ -1,7 +1,10 @@
 //! Structural matching over written syntax, never over a lowered argument list.
 const std = @import("std");
 const ast = @import("ast.zig");
-pub const Bindings = std.StringHashMapUnmanaged(*const ast.Expr);
+const Span = @import("source.zig").Span;
+// Bind actual written ranges, including names and single opaque scope bodies.
+// A resource binding is a name token, not an invented expression node.
+pub const Bindings = std.StringHashMapUnmanaged(Span);
 pub fn supported(node: *const ast.Expr) bool {
     return switch (node.kind) {
         .name, .int, .uint, .float, .boolean, .duration, .null, .string, .path, .bytes, .regex => true,
@@ -19,6 +22,7 @@ pub fn supported(node: *const ast.Expr) bool {
         .error_context => |context| supported(context.label) and (if (singleExpression(context.body)) |e| supported(e) else false),
         .paren, .@"try" => |inner| supported(inner),
         .unary => |unary| supported(unary.operand),
+        .scope => |scope| supportedScope(scope),
         .scalar_match => |m| m.pattern_test and supported(m.subject) and supportedPatternArms(m.arms),
         .retry_delays => |r| supported(r.delays) and r.selector_facet == null and
             (if (r.selector) |s| supported(s) else true) and
@@ -33,6 +37,96 @@ pub fn supported(node: *const ast.Expr) bool {
 fn singleExpression(block: *const ast.Block) ?*const ast.Expr {
     if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
     return block.stmts[0].kind.expr;
+}
+
+fn singleStatement(block: *const ast.Block) ?*const ast.Stmt {
+    if (block.stmts.len != 1) return null;
+    return block.stmts[0];
+}
+
+fn supportedBody(block: *const ast.Block) bool {
+    const statement = singleStatement(block) orelse return false;
+    return switch (statement.kind) {
+        .expr => |expr| supported(expr),
+        .env_scope, .with => supportedScope(statement),
+        else => false,
+    };
+}
+
+fn supportedScope(statement: *const ast.Stmt) bool {
+    return switch (statement.kind) {
+        .env_scope => |scope| (scope.kind == .env or scope.kind == .cwd) and
+            scope.name.len == 0 and scope.overlay != null and scope.overlay.?.kind == .paren and
+            supported(scope.overlay.?) and supportedBody(scope.body),
+        .with => |scope| blk: {
+            if (scope.bindings.len == 0) break :blk false;
+            for (scope.bindings) |binding| if (!supported(binding.value)) break :blk false;
+            break :blk supportedBody(scope.body);
+        },
+        else => false,
+    };
+}
+
+fn bindSpan(arena: std.mem.Allocator, source: []const u8, bindings: *Bindings, name: []const u8, span: Span) std.mem.Allocator.Error!bool {
+    const current = textAt(source, span) orelse return false;
+    const bound = try bindings.getOrPut(arena, name);
+    if (bound.found_existing) {
+        const previous = textAt(source, bound.value_ptr.*) orelse return false;
+        return std.mem.eql(u8, previous, current);
+    }
+    bound.value_ptr.* = span;
+    return true;
+}
+
+fn matchBody(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindings, left: *const ast.Block, right: *const ast.Block) std.mem.Allocator.Error!bool {
+    const a = singleStatement(left) orelse return false;
+    const b = singleStatement(right) orelse return false;
+    if (a.kind == .expr and a.kind.expr.kind == .name and metaName(a.kind.expr.kind.name)) {
+        // A sole body metavariable may describe a single written context or
+        // resource statement as well as an expression. Keep its source span
+        // rather than pretending it is a value expression.
+        if (bindings) |map| {
+            const span = switch (b.kind) {
+                .expr => |expr| expr.span,
+                .env_scope, .with => b.span,
+                else => return false,
+            };
+            return bindSpan(arena, source, map, a.kind.expr.kind.name, span);
+        }
+    }
+    if (a.kind == .expr and b.kind == .expr)
+        return matchNode(arena, source, bindings, a.kind.expr, b.kind.expr);
+    if ((a.kind == .env_scope or a.kind == .with) and (b.kind == .env_scope or b.kind == .with))
+        return matchScope(arena, source, bindings, a, b);
+    return false;
+}
+
+pub fn matchScope(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindings, pattern: *const ast.Stmt, target: *const ast.Stmt) std.mem.Allocator.Error!bool {
+    if (std.meta.activeTag(pattern.kind) != std.meta.activeTag(target.kind)) return false;
+    return switch (pattern.kind) {
+        .env_scope => |scope| blk: {
+            const other = target.kind.env_scope;
+            if ((scope.kind != .env and scope.kind != .cwd) or scope.kind != other.kind or
+                scope.propagated != other.propagated or scope.name.len != 0 or other.name.len != 0) break :blk false;
+            const a = scope.overlay orelse break :blk false;
+            const b = other.overlay orelse break :blk false;
+            if (a.kind != .paren or b.kind != .paren) break :blk false;
+            break :blk try matchNode(arena, source, bindings, a, b) and
+                try matchBody(arena, source, bindings, scope.body, other.body);
+        },
+        .with => |scope| blk: {
+            const other = target.kind.with;
+            if (scope.bindings.len != other.bindings.len or scope.bindings.len == 0) break :blk false;
+            for (scope.bindings, other.bindings) |a, b| {
+                if (metaName(a.name) and bindings != null) {
+                    if (!try bindSpan(arena, source, bindings.?, a.name, b.name_span)) break :blk false;
+                } else if (!std.mem.eql(u8, a.name, b.name)) break :blk false;
+                if (!try matchNode(arena, source, bindings, a.value, b.value)) break :blk false;
+            }
+            break :blk try matchBody(arena, source, bindings, scope.body, other.body);
+        },
+        else => false,
+    };
 }
 
 fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
@@ -88,14 +182,7 @@ pub fn matchNode(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindi
         const name = pattern.kind.name;
         if (bindings) |map| {
             if (metaName(name)) {
-                const current = textAt(source, target.span) orelse return false;
-                const bound = try map.getOrPut(arena, name);
-                if (bound.found_existing) {
-                    const previous = textAt(source, bound.value_ptr.*.span) orelse return false;
-                    return std.mem.eql(u8, previous, current);
-                }
-                bound.value_ptr.* = target;
-                return true;
+                return bindSpan(arena, source, map, name, target.span);
             }
         }
     }
@@ -144,6 +231,7 @@ pub fn matchNode(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindi
         .recovery => |body| try matchNode(arena, source, bindings, singleExpression(body) orelse return false, singleExpression(target.kind.recovery) orelse return false),
         .error_context => |context| try matchNode(arena, source, bindings, context.label, target.kind.error_context.label) and
             try matchNode(arena, source, bindings, singleExpression(context.body) orelse return false, singleExpression(target.kind.error_context.body) orelse return false),
+        .scope => |scope| try matchScope(arena, source, bindings, scope, target.kind.scope),
         .scalar_match => |m| target.kind.scalar_match.pattern_test and
             try matchNode(arena, source, bindings, m.subject, target.kind.scalar_match.subject) and
             try matchPatternArms(arena, source, bindings, m.arms, target.kind.scalar_match.arms),
@@ -348,7 +436,7 @@ test "written argument order and splice identity are distinct" {
     try std.testing.expect(!try matchArgs(a, "  x", &map, &.{&meta}, &.{}, &.{&splice}, &.{}));
     try std.testing.expect(!try matchArgs(a, "  x", &map, &.{&psplice}, &.{}, &.{&spread}, &.{}));
     try std.testing.expect(try matchArgs(a, "  x", &map, &.{&psplice}, &.{}, &.{&splice}, &.{}));
-    try std.testing.expect(map.get("X").? == &value);
+    try std.testing.expectEqual(value.span, map.get("X").?);
     map.clearRetainingCapacity();
     var other: ast.Expr = .{ .id = 5, .span = .{ .start = 8, .end = 9 }, .kind = .{ .name = "y" } };
     const prior: ast.NamedArg = .{ .name = "flag", .name_span = .{ .start = 0, .end = 1 }, .value = &value, .span = .{ .start = 0, .end = 3 } };
@@ -412,7 +500,23 @@ pub fn renderTemplate(arena: std.mem.Allocator, node: *const ast.Expr, template:
         .name => |name| {
             if (!metaName(name)) return original;
             const value = bindings.get(name) orelse return null;
-            return textAt(target, value.span);
+            return textAt(target, value);
+        },
+        .scope => |statement| {
+            // The pinned reference substitutes context-scope captures, but
+            // its resource-scope refactor writes raw NAME/EXPR/BODY tokens.
+            // Keep resource rewriting held instead of installing malformed
+            // text. Grep still matches fully written resource scopes.
+            if (statement.kind != .env_scope) return null;
+            const context = statement.kind.env_scope;
+            if (context.kind != .env and context.kind != .cwd) return null;
+            const overlay = context.overlay orelse return null;
+            if (overlay.kind != .paren) return null;
+            var edits: std.ArrayList(Edit) = .empty;
+            // Preserve written parentheses by substituting only their input.
+            if (!try addChild(arena, &edits, overlay.kind.paren, template, bindings, target)) return null;
+            if (!try addChild(arena, &edits, singleExpression(context.body) orelse return null, template, bindings, target)) return null;
+            return applyChildren(arena, node, template, edits.items);
         },
         .record, .record_spread, .record_update, .map, .error_context => {
             var edits: std.ArrayList(Edit) = .empty;
@@ -509,11 +613,9 @@ test "replacement recursively expands record values but preserves selector surfa
     const arena = memory.allocator();
     var key: ast.Expr = .{ .id = 0, .span = .{ .start = 2, .end = 3 }, .kind = .{ .name = "K" } };
     var value: ast.Expr = .{ .id = 1, .span = .{ .start = 6, .end = 7 }, .kind = .{ .name = "V" } };
-    var other: ast.Expr = .{ .id = 2, .span = .{ .start = 0, .end = 2 }, .kind = .{ .int = 20 } };
-    var fixed: ast.Expr = .{ .id = 3, .span = .{ .start = 3, .end = 6 }, .kind = .{ .string = "x" } };
     var map: Bindings = .empty;
-    try map.put(arena, "K", &other);
-    try map.put(arena, "V", &fixed);
+    try map.put(arena, "K", .{ .start = 0, .end = 2 });
+    try map.put(arena, "V", .{ .start = 3, .end = 6 });
     var record: ast.Expr = .{ .id = 4, .span = .{ .start = 0, .end = 8 }, .kind = .{ .map = &.{.{ .pair = .{ .key = &key, .value = &value, .span = .{ .start = 1, .end = 7 } } }} } };
     try std.testing.expectEqualStrings("{[20]: \"x\"}", (try renderTemplate(arena, &record, "{[K]: V}", &map, "20 \"x\"")).?);
     var index: ast.Expr = .{ .id = 5, .span = .{ .start = 0, .end = 4 }, .kind = .{ .index = .{ .target = &key, .index = &value } } };
@@ -536,4 +638,101 @@ test "unsupported structured list elements cannot be equal by tag alone" {
     const record: ast.ListPattern = .{ .conditional = null, .elements = &.{.{ .record = .{ .span = .{ .start = 1, .end = 3 }, .fields = &.{} } }}, .rest = false, .tail = null, .span = .{ .start = 0, .end = 4 } };
     try std.testing.expect(!supportedListPattern(record));
     try std.testing.expect(!try matchListPattern(std.testing.allocator, "[{}]", null, record, record));
+}
+
+fn exactSpan(source: []const u8, token: []const u8) Span {
+    const start = std.mem.indexOf(u8, source, token) orelse unreachable;
+    return .{ .start = @intCast(start), .end = @intCast(start + token.len) };
+}
+
+test "written scope leaf retains the actual b293 nested context template bytes" {
+    const testing = std.testing;
+    const template = "env (EXPR) { BODY }";
+    const written = "let selected = env ({X: 7}) { cd (p\".\") { 9 } }\n";
+    // Shape and spans mirror the actual written parser: the overlay keeps
+    // parentheses and a nested context is a statement within its body.
+    var query_name: ast.Expr = .{ .id = 0, .span = exactSpan(template, "EXPR"), .kind = .{ .name = "EXPR" } };
+    var query_overlay: ast.Expr = .{ .id = 1, .span = exactSpan(template, "(EXPR)"), .kind = .{ .paren = &query_name } };
+    var query_body_name: ast.Expr = .{ .id = 2, .span = exactSpan(template, "BODY"), .kind = .{ .name = "BODY" } };
+    var query_body_stmt: ast.Stmt = .{ .span = query_body_name.span, .kind = .{ .expr = &query_body_name } };
+    var query_body: ast.Block = .{ .span = exactSpan(template, "{ BODY }"), .stmts = &.{&query_body_stmt} };
+    var query_scope: ast.Stmt = .{ .span = exactSpan(template, template), .kind = .{
+        .env_scope = .{ .kind = .env, .overlay = &query_overlay, .body = &query_body, .propagated = false },
+    } };
+    const query: ast.Expr = .{ .id = 3, .span = query_scope.span, .kind = .{ .scope = &query_scope } };
+    var actual_int: ast.Expr = .{ .id = 0, .span = exactSpan(written, "7"), .kind = .{ .int = 7 } };
+    var actual_record: ast.Expr = .{ .id = 1, .span = exactSpan(written, "{X: 7}"), .kind = .{ .record = &.{.{
+        .name = "X",
+        .name_span = exactSpan(written, "X"),
+        .value = &actual_int,
+        .span = exactSpan(written, "X: 7"),
+    }} } };
+    var actual_overlay: ast.Expr = .{ .id = 2, .span = exactSpan(written, "({X: 7})"), .kind = .{ .paren = &actual_record } };
+    var actual_cwd: ast.Expr = .{ .id = 3, .span = exactSpan(written, "p\".\""), .kind = .{ .path = "." } };
+    var actual_cwd_overlay: ast.Expr = .{ .id = 4, .span = exactSpan(written, "(p\".\")"), .kind = .{ .paren = &actual_cwd } };
+    var actual_inner_value: ast.Expr = .{ .id = 5, .span = exactSpan(written, "9"), .kind = .{ .int = 9 } };
+    var actual_inner_stmt: ast.Stmt = .{ .span = actual_inner_value.span, .kind = .{ .expr = &actual_inner_value } };
+    var actual_inner_body: ast.Block = .{ .span = exactSpan(written, "{ 9 }"), .stmts = &.{&actual_inner_stmt} };
+    var actual_inner: ast.Stmt = .{ .span = exactSpan(written, "cd (p\".\") { 9 }"), .kind = .{
+        .env_scope = .{ .kind = .cwd, .overlay = &actual_cwd_overlay, .body = &actual_inner_body, .propagated = false },
+    } };
+    var actual_body: ast.Block = .{ .span = exactSpan(written, "{ cd (p\".\") { 9 } }"), .stmts = &.{&actual_inner} };
+    var actual_scope: ast.Stmt = .{ .span = exactSpan(written, "env ({X: 7}) { cd (p\".\") { 9 } }"), .kind = .{
+        .env_scope = .{ .kind = .env, .overlay = &actual_overlay, .body = &actual_body, .propagated = false },
+    } };
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var bindings: Bindings = .empty;
+    try testing.expect(supported(&query));
+    try testing.expect(try matchScope(arena, written, &bindings, &query_scope, &actual_scope));
+    try testing.expectEqual(actual_record.span, bindings.get("EXPR").?);
+    try testing.expectEqual(actual_inner.span, bindings.get("BODY").?);
+    try testing.expectEqualStrings("env ({X: 7}) { cd (p\".\") { 9 } }", (try renderTemplate(arena, &query, template, &bindings, written)).?);
+    actual_scope.kind.env_scope.kind = .cwd;
+    try testing.expect(!try matchScope(arena, written, null, &query_scope, &actual_scope));
+    actual_scope.kind.env_scope.kind = .env;
+    actual_scope.kind.env_scope.propagated = true;
+    try testing.expect(!try matchScope(arena, written, null, &query_scope, &actual_scope));
+}
+
+test "resource names bind only their written name span and resource rewrite is held" {
+    const testing = std.testing;
+    const template = "with NAME = EXPR { BODY }";
+    const written = "with held = fs.lock(dir)? { 1 }";
+    var q_input: ast.Expr = .{ .id = 0, .span = exactSpan(template, "EXPR"), .kind = .{ .name = "EXPR" } };
+    var q_body_value: ast.Expr = .{ .id = 1, .span = exactSpan(template, "BODY"), .kind = .{ .name = "BODY" } };
+    var q_body_stmt: ast.Stmt = .{ .span = q_body_value.span, .kind = .{ .expr = &q_body_value } };
+    var q_body: ast.Block = .{ .span = exactSpan(template, "{ BODY }"), .stmts = &.{&q_body_stmt} };
+    var query_scope: ast.Stmt = .{ .span = exactSpan(template, template), .kind = .{ .with = .{
+        .bindings = &.{.{ .name = "NAME", .name_span = exactSpan(template, "NAME"), .value = &q_input }},
+        .body = &q_body,
+    } } };
+    const query: ast.Expr = .{ .id = 2, .span = query_scope.span, .kind = .{ .scope = &query_scope } };
+    var receiver: ast.Expr = .{ .id = 0, .span = exactSpan(written, "fs"), .kind = .{ .name = "fs" } };
+    var dir: ast.Expr = .{ .id = 1, .span = exactSpan(written, "dir"), .kind = .{ .name = "dir" } };
+    var call: ast.Expr = .{ .id = 2, .span = exactSpan(written, "fs.lock(dir)"), .kind = .{ .method = .{
+        .receiver = &receiver,
+        .name = "lock",
+        .name_span = exactSpan(written, "lock"),
+        .args = &.{&dir},
+    } } };
+    var input: ast.Expr = .{ .id = 3, .span = exactSpan(written, "fs.lock(dir)?"), .kind = .{ .@"try" = &call } };
+    var body_value: ast.Expr = .{ .id = 4, .span = exactSpan(written, "1"), .kind = .{ .int = 1 } };
+    var body_stmt: ast.Stmt = .{ .span = body_value.span, .kind = .{ .expr = &body_value } };
+    var body: ast.Block = .{ .span = exactSpan(written, "{ 1 }"), .stmts = &.{&body_stmt} };
+    const actual_scope: ast.Stmt = .{ .span = exactSpan(written, written), .kind = .{ .with = .{
+        .bindings = &.{.{ .name = "held", .name_span = exactSpan(written, "held"), .value = &input }},
+        .body = &body,
+    } } };
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var bindings: Bindings = .empty;
+    try testing.expect(supported(&query));
+    try testing.expect(try matchScope(arena, written, &bindings, &query_scope, &actual_scope));
+    try testing.expectEqualStrings("held", textAt(written, bindings.get("NAME").?).?);
+    try testing.expectEqualStrings("fs.lock(dir)?", textAt(written, bindings.get("EXPR").?).?);
+    try testing.expectEqualStrings("1", textAt(written, bindings.get("BODY").?).?);
+    try testing.expect((try renderTemplate(arena, &query, template, &bindings, written)) == null);
 }

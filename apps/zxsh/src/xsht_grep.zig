@@ -36,7 +36,14 @@ pub fn parse(arena: std.mem.Allocator, text: []const u8) !Pattern {
     return .{ .expression = first.kind.let.value };
 }
 
-const Match = struct { span: @import("source.zig").Span, bindings: Bindings };
+const Span = @import("source.zig").Span;
+const Match = struct { span: Span, bindings: Bindings };
+
+fn scopeQuery(node: *const ast.Expr) ?*const ast.Stmt {
+    var expression = node;
+    while (expression.kind == .paren) expression = expression.kind.paren;
+    return if (expression.kind == .scope) expression.kind.scope else null;
+}
 
 fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Match {
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
@@ -45,15 +52,29 @@ fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Matc
     const nodes = try arena.alloc(?*const ast.Expr, program.expr_count);
     @memset(nodes, null);
     var loops: std.ArrayList(*const ast.Stmt) = .empty;
-    try visit(arena, program.stmts, nodes, if (pattern == .loop) &loops else null);
+    var scopes: std.ArrayList(*const ast.Stmt) = .empty;
+    const query_scope = if (pattern == .expression) scopeQuery(pattern.expression) else null;
+    try visit(arena, program.stmts, nodes, if (pattern == .loop) &loops else null, if (query_scope != null) &scopes else null);
     var found: std.ArrayList(Match) = .empty;
     var bindings: Bindings = .empty;
     switch (pattern) {
-        .expression => |query| for (nodes) |maybe_expr| {
-            const expr = maybe_expr orelse continue;
-            if (expr.kind == .spread or expr.kind == .named_spread) continue;
-            bindings.clearRetainingCapacity();
-            if (try surface.matchNode(arena, source.text, &bindings, query, expr)) try found.append(arena, .{ .span = expr.span, .bindings = try bindings.clone(arena) });
+        .expression => |query| {
+            if (query_scope) |scope| {
+                // Scope expressions wrap the same written statement kind as
+                // direct scopes. Match that statement once by its real span.
+                var seen: std.AutoHashMapUnmanaged(Span, void) = .empty;
+                for (scopes.items) |statement| {
+                    if ((try seen.getOrPut(arena, statement.span)).found_existing) continue;
+                    bindings.clearRetainingCapacity();
+                    if (try surface.matchScope(arena, source.text, &bindings, scope, statement))
+                        try found.append(arena, .{ .span = statement.span, .bindings = try bindings.clone(arena) });
+                }
+            } else for (nodes) |maybe_expr| {
+                const expr = maybe_expr orelse continue;
+                if (expr.kind == .spread or expr.kind == .named_spread) continue;
+                bindings.clearRetainingCapacity();
+                if (try surface.matchNode(arena, source.text, &bindings, query, expr)) try found.append(arena, .{ .span = expr.span, .bindings = try bindings.clone(arena) });
+            }
         },
         .loop => |query| for (loops.items) |statement| {
             const head = statement.kind.@"for".head(false);
@@ -91,7 +112,7 @@ pub fn replacements(arena: std.mem.Allocator, pattern: Pattern, template: []cons
     const root = program.stmts[0].kind.let.value;
     const nodes = try arena.alloc(?*const ast.Expr, program.expr_count);
     @memset(nodes, null);
-    try visit(arena, program.stmts, nodes, null);
+    try visit(arena, program.stmts, nodes, null, null);
     var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
     var end: u32 = 0;
     for (try find(arena, pattern, source)) |m| {
@@ -107,7 +128,7 @@ pub fn replacements(arena: std.mem.Allocator, pattern: Pattern, template: []cons
             const expr = maybe_expr orelse continue;
             if (expr.kind != .name) continue;
             const bound = m.bindings.get(expr.kind.name) orelse continue;
-            try splice.append(arena, .{ .span = expr.span, .replacement = source.slice(bound.span) });
+            try splice.append(arena, .{ .span = expr.span, .replacement = source.slice(bound) });
         }
         const substituted = (try @import("handler_tools.zig").applyEdits(arena, text, splice.items)) orelse continue;
         try edits.append(arena, .{ .span = m.span, .replacement = substituted[prefix.len..] });
@@ -116,7 +137,7 @@ pub fn replacements(arena: std.mem.Allocator, pattern: Pattern, template: []cons
     return edits.items;
 }
 
-fn visit(arena: std.mem.Allocator, value: anytype, nodes: []?*const ast.Expr, loops: ?*std.ArrayList(*const ast.Stmt)) std.mem.Allocator.Error!void {
+fn visit(arena: std.mem.Allocator, value: anytype, nodes: []?*const ast.Expr, loops: ?*std.ArrayList(*const ast.Stmt), scopes: ?*std.ArrayList(*const ast.Stmt)) std.mem.Allocator.Error!void {
     const T = @TypeOf(value);
     if (T == *ast.Expr or T == *const ast.Expr) {
         if (nodes[value.id] != null) return;
@@ -125,22 +146,25 @@ fn visit(arena: std.mem.Allocator, value: anytype, nodes: []?*const ast.Expr, lo
         if (loops) |list| {
             if (value.kind == .@"for" and !value.kind.@"for".pipeline) try list.append(arena, value);
         }
+        if (scopes) |list| {
+            if (value.kind == .with or value.kind == .env_scope) try list.append(arena, value);
+        }
     }
     switch (@typeInfo(T)) {
         .pointer => |pointer| switch (pointer.size) {
-            .one => try visit(arena, value.*, nodes, loops),
+            .one => try visit(arena, value.*, nodes, loops, scopes),
             .slice => if (pointer.child != u8) {
-                for (value) |child| try visit(arena, child, nodes, loops);
+                for (value) |child| try visit(arena, child, nodes, loops, scopes);
             },
             else => {},
         },
-        .optional => if (value) |child| try visit(arena, child, nodes, loops),
+        .optional => if (value) |child| try visit(arena, child, nodes, loops, scopes),
         .@"struct" => |record| inline for (record.field_names) |field| {
-            try visit(arena, @field(value, field), nodes, loops);
+            try visit(arena, @field(value, field), nodes, loops, scopes);
         },
         .@"union" => |info| if (info.tag_type != null) {
             switch (value) {
-                inline else => |child| try visit(arena, child, nodes, loops),
+                inline else => |child| try visit(arena, child, nodes, loops, scopes),
             }
         },
         else => {},
@@ -215,6 +239,56 @@ test "written structural grep reproduces pinned reference line and rewritten-byt
             try testing.expectEqual(case.lines.len, edits.len);
             const rewritten = (try @import("handler_tools.zig").applyEdits(arena, case.source, edits)) orelse return error.TestUnexpectedResult;
             try testing.expectEqualStrings(case.after.?, rewritten);
+        }
+    }
+}
+
+test "written scopes match statement and value positions with exact b293 refactor output" {
+    const testing = std.testing;
+    const Evidence = struct {
+        cases: []const struct {
+            name: []const u8,
+            path: []const u8,
+            source: []const u8,
+            query: []const u8,
+            command: []const u8,
+            replacement: ?[]const u8 = null,
+            status: i32,
+            stdout: []const u8,
+            stderr: []const u8,
+            after: []const u8,
+        },
+        reference: []const u8,
+        xsht: []const u8,
+    };
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const evidence = try std.json.parseFromSliceLeaky(Evidence, arena, @embedFile("grep-scope-fixture/oracle.json"), .{});
+    try testing.expectEqualStrings("b29303014216eda9e3ec3625f37d1b89d9003c34", evidence.reference);
+    for (evidence.cases) |case| {
+        const source = try zxsh.Source.init(arena, case.path, case.source);
+        const pattern = try parse(arena, case.query);
+        try testing.expect(pattern == .expression);
+        const offsets = try matches(arena, pattern, source);
+        try testing.expectEqualStrings("", case.stderr);
+        try testing.expectEqual(@as(usize, @intFromBool(case.status == 0)), offsets.len);
+        if (offsets.len != 0) {
+            const prefix = try std.fmt.allocPrint(arena, "{s}:{d}:", .{ case.path, source.position(offsets[0]).line });
+            try testing.expect(std.mem.startsWith(u8, case.stdout, prefix));
+        } else try testing.expectEqualStrings("0 matches\n", case.stdout);
+        if (case.replacement) |replacement| {
+            const edits = try replacements(arena, pattern, replacement, source);
+            if (std.mem.eql(u8, case.name, "resource-name-rewrite")) {
+                // b293 actually writes unresolved metavariables here; this
+                // unrelated unsafe refactor route stays held, not replicated.
+                try testing.expect(std.mem.indexOf(u8, case.after, "with NAME") != null);
+                try testing.expectEqual(@as(usize, 0), edits.len);
+            } else {
+                try testing.expectEqual(@as(usize, 1), edits.len);
+                const rewritten = (try @import("handler_tools.zig").applyEdits(arena, case.source, edits)) orelse return error.TestUnexpectedResult;
+                try testing.expectEqualStrings(case.after, rewritten);
+            }
         }
     }
 }
