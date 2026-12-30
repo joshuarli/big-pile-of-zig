@@ -33,7 +33,7 @@ fn simple(expr: *const ast.Expr, depth: usize) bool {
     };
 }
 
-fn throughTerminator(text: []const u8, span: Span) Span {
+pub fn throughTerminator(text: []const u8, span: Span) Span {
     var end = span.end;
     while (end < text.len and (text[end] == ' ' or text[end] == '\t' or text[end] == '\r')) : (end += 1) {}
     if (end < text.len and (text[end] == ';' or text[end] == '\n'))
@@ -103,8 +103,7 @@ pub const Capture = struct {
     pub fn init(arena: Allocator, loaded: loader.Loaded, program: ir.Program, recorder: *sites.Recorder) !Capture {
         if (program.cli != null or program.code.len > sites.max_sites) return error.UnsupportedCoverage;
         for (program.code) |inst| switch (inst.op) {
-            .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable,
-            .test_script, .test_script_io, .run, .run_stream, .run_capture, .run_pipeline_capture => return error.UnsupportedCoverage,
+            .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable, .test_script, .test_script_io, .run, .run_stream, .run_capture, .run_pipeline_capture => return error.UnsupportedCoverage,
             else => {},
         };
         const facts = try sourceFacts(arena, loaded);
@@ -195,24 +194,29 @@ pub const Capture = struct {
         if (rendered.written().len > wire.max_trace_bytes) return error.CoverageTraceBudget;
         // Validate the full bounded receipt before publishing any bytes.
         _ = try wire.decode(arena, rendered.written());
-        const cwd = std.Io.Dir.cwd();
-        try cwd.createDirPath(io, dir);
-        const now = std.Io.Timestamp.now(io, .real).toNanoseconds();
-        for (0..100) |attempt| {
-            const name = try std.fmt.allocPrint(arena, "xsh-{d}-{d}-{d}.jsonl", .{ std.c.getpid(), now, attempt });
-            const path = try std.fs.path.join(arena, &.{ dir, name });
-            const file = cwd.createFile(io, path, .{ .exclusive = true }) catch |failure| switch (failure) {
-                error.PathAlreadyExists => continue,
-                else => return failure,
-            };
-            defer file.close(io);
-            errdefer cwd.deleteFile(io, path) catch {};
-            var buffer: [4096]u8 = undefined;
-            var writer = file.writerStreaming(io, &buffer);
-            try writer.interface.writeAll(rendered.written());
-            try writer.interface.flush();
-            return;
-        }
-        return error.CoverageTraceName;
+        try publishRendered(arena, io, dir, rendered.written());
     }
 };
+
+pub fn publishRendered(arena: Allocator, io: std.Io, dir: []const u8, payload: []const u8) !void {
+    if (payload.len == 0 or payload.len > wire.max_trace_bytes) return error.CoverageTraceBudget;
+    const cwd = std.Io.Dir.cwd();
+    try cwd.createDirPath(io, dir);
+    const now = std.Io.Timestamp.now(io, .real).toNanoseconds();
+    for (0..100) |attempt| {
+        const name = try std.fmt.allocPrint(arena, "xsh-{d}-{d}-{d}.jsonl", .{ std.c.getpid(), now, attempt });
+        const path = try std.fs.path.join(arena, &.{ dir, name });
+        const file = cwd.createFile(io, path, .{ .exclusive = true }) catch |failure| switch (failure) {
+            error.PathAlreadyExists => continue,
+            else => return failure,
+        };
+        defer file.close(io);
+        errdefer cwd.deleteFile(io, path) catch {};
+        var buffer: [4096]u8 = undefined;
+        var writer = file.writerStreaming(io, &buffer);
+        try writer.interface.writeAll(payload);
+        try writer.interface.flush();
+        return;
+    }
+    return error.CoverageTraceName;
+}

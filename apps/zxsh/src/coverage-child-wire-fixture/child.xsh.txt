@@ -1,0 +1,11 @@
+proc main() [error] {
+  var i = 0
+  while i < 4 {
+    assert bytes.unpack_be(b"\x01", 1)? == 1
+    i += 1
+  }
+  let parallel = [1, 1, 1]
+    |> par-map(jobs: 2) { |value| bytes.unpack_be(b"\x01", 1)? + value }
+    |> collect()
+  assert parallel == [2, 2, 2]
+}
