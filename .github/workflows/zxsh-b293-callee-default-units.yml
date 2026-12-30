@@ -1,0 +1,271 @@
+name: BPOZ-301 callee-owned default native units
+
+# This exact driver is inert until the coordinator creates the reviewed ref.
+# This is one native in-process test executable, not a shipping product graph.
+on:
+  push:
+    branches: [proof/zxsh-b293-callee-default-units]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  unit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      SOURCE_REVISION: 0d4e5a37a24c3fd91f63d0d53db844cc5293d772
+      SOURCE_TREE: 080d62abd50fc1a8c1b3dc76a73df0f9b1c2f694
+      CANDIDATE_REVISION: 8174c00ab7299dc5fa5bd48584067b82d20c0903
+      CANDIDATE_TREE: cb5175d9d2623697e9aad2c28db9902d23bac793
+      BASE_BUILD: 802756ea170d000abc2d8865d8b61e1e57733b4d
+      PROOF_BUILD: d506889f7383754b6de9db38e00d23afe6b2031f
+      ARCHIVE_SHA256: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+      COMPILER_SHA256: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+      RECEIPT: ${{ github.workspace }}/bpoz301-callee-default-units-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Initialize exact receipt and frozen selection
+        run: |
+          mkdir -p "$RECEIPT"
+          printf '%s\n' "$SOURCE_REVISION" > "$RECEIPT/source.expected"
+          printf '%s\n' "$SOURCE_TREE" > "$RECEIPT/tree.expected"
+          printf '%s\n' "$CANDIDATE_REVISION" > "$RECEIPT/candidate.expected"
+          printf '%s\n' 'not-run' > "$RECEIPT/build.status"
+          printf '%s\n' 'not-admitted' > "$RECEIPT/unit.status"
+          printf '%s\n' 'not-run' > "$RECEIPT/direct.status"
+          cat > "$RECEIPT/filters.expected" <<'FILTERS'
+          runtime call defaults preserve omitted failure identity and supplied arguments
+          runtime call defaults reject forged omissions and prologue edges
+          runtime call defaults unwind with allocation failures
+          runtime call defaults preflight lexical captures across call routes
+          fused Result body list get mode is explicitly verified
+          omitted arguments read the globals of their defaults from any caller
+          a call that takes no default does not wait for the globals the default reads
+          the verifier checks omitted stream arguments and default initialization
+          the verifier checks a prepared Pure default's diagnostic span mode
+          Pure handle entry points retain their checked signatures
+          closed callable target is read before its argument effects
+          the verifier refuses a function that accesses a global it does not capture
+          recursive default graphs refuse instead of endlessly creating frames
+          allocation failures release suspended stream frames
+          allocation failure releases observed typed failures and live inputs
+          prepared_cache wire format keeps every value and repeats no string
+          prepared_cache rejects malformed varints, lengths, references and instructions
+          prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency
+          the verifier checks deep default frame captures
+          FILTERS
+          cat > "$RECEIPT/named.expected" <<'NAMED'
+          apps/zxsh/src/tests.zig:34060:test "runtime call defaults preserve omitted failure identity and supplied arguments" {
+          apps/zxsh/src/tests.zig:34091:test "runtime call defaults reject forged omissions and prologue edges" {
+          apps/zxsh/src/tests.zig:34131:test "runtime call defaults unwind with allocation failures" {
+          apps/zxsh/src/tests.zig:34140:test "runtime call defaults preflight lexical captures across call routes" {
+          apps/zxsh/src/tests.zig:34019:test "fused Result body list get mode is explicitly verified" {
+          apps/zxsh/src/tests.zig:3284:test "omitted arguments read the globals of their defaults from any caller" {
+          apps/zxsh/src/tests.zig:3308:test "a call that takes no default does not wait for the globals the default reads" {
+          apps/zxsh/src/tests.zig:6276:test "the verifier checks omitted stream arguments and default initialization" {
+          apps/zxsh/src/tests.zig:3498:test "the verifier checks a prepared Pure default's diagnostic span mode" {
+          apps/zxsh/src/tests.zig:3471:test "Pure handle entry points retain their checked signatures" {
+          apps/zxsh/src/tests.zig:10065:test "closed callable target is read before its argument effects" {
+          apps/zxsh/src/tests.zig:9856:test "the verifier refuses a function that accesses a global it does not capture" {
+          apps/zxsh/src/tests.zig:19637:test "recursive default graphs refuse instead of endlessly creating frames" {
+          apps/zxsh/src/tests.zig:13501:test "allocation failures release suspended stream frames" {
+          apps/zxsh/src/tests.zig:15738:test "allocation failure releases observed typed failures and live inputs" {
+          apps/zxsh/src/prepared_cache.zig:1796:test "prepared_cache wire format keeps every value and repeats no string" {
+          apps/zxsh/src/prepared_cache.zig:1852:test "prepared_cache rejects malformed varints, lengths, references and instructions" {
+          apps/zxsh/src/prepared_cache.zig:1533:test "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency" {
+          apps/zxsh/src/tests.zig:19696:test "the verifier checks deep default frame captures" {
+          NAMED
+          cat > "$RECEIPT/anonymous.expected" <<'ANON'
+          apps/zxsh/src/tests.zig:2321:test {
+          apps/zxsh/src/zxsh.zig:20:test {
+          ANON
+          cat > "$RECEIPT/source.expected.sha256" <<'SOURCE_HASHES'
+          abfe081deb6c3c29e3e558e2fbf76426c39282cf9f55e76113f47b4797a28044  zig
+          e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454  toolchain/SHA256SUMS
+          d6d580cd615d2151f67ba71c839f25112cb23e4ea22276186ffd493ea5fd3518  apps/zxsh/build.zig
+          b01252153369a51289aac7139b4680864abf2391bf7f64cf23efc80a48a32677  apps/zxsh/src/zxsh.zig
+          8a1e68ec235567812ffc5db24e1fc87d895a96540db9d31b00394a3c8a1460b9  apps/zxsh/src/eval.zig
+          a7914af9ec80723037b4bf653ae81443380b1eecb1f44ccb44af4e231ec23555  apps/zxsh/src/ir.zig
+          0c14d649b9e077e30cdddc03beda97e45fb00dfb550073bc8786ae9d6935fcbb  apps/zxsh/src/lower.zig
+          9a2f7ea2f4777d410df909206b4afbdd70a7af54a44b6cc47f75e571a597ac25  apps/zxsh/src/prepared_cache.zig
+          2cfbb6d21b49682911c4e814a54ac58bfbecd31f6c09960ebfd75e0a8e65a896  apps/zxsh/src/tests.zig
+          7a2263e22f11e20b326710c7380a6ea145e622c71e845b215516d9f6406e31e4  apps/zxsh/src/verify.zig
+          SOURCE_HASHES
+          test "$(wc -l < "$RECEIPT/filters.expected")" -eq 19
+          test "$(LC_ALL=C sort -u "$RECEIPT/filters.expected" | wc -l)" -eq 19
+          test "$(wc -l < "$RECEIPT/named.expected")" -eq 19
+          test "$(wc -l < "$RECEIPT/anonymous.expected")" -eq 2
+          printf '%s\n' '19 named + 2 anonymous = 21 expected; pinned Zig 0.17.1' > "$RECEIPT/count.expected"
+
+      - uses: actions/checkout@v7.0.1
+        timeout-minutes: 6
+        with:
+          ref: 0d4e5a37a24c3fd91f63d0d53db844cc5293d772
+          fetch-depth: 2
+          persist-credentials: false
+          path: source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /.zig-version
+            /zig
+            /apps/zxsh/
+            /libs/
+            /vendor/
+            /build/
+            /tests/xsh-contract/
+            /toolchain/SHA256SUMS
+            /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+
+      - name: Authenticate native source, compiler, and named declarations
+        timeout-minutes: 5
+        working-directory: source
+        run: |
+          exec > >(tee "$RECEIPT/preflight.log") 2>&1
+          git rev-parse HEAD | tee "$RECEIPT/source.actual"
+          git rev-parse 'HEAD^{tree}' | tee "$RECEIPT/tree.actual"
+          git cat-file -p HEAD | sed -n 's/^parent //p' | tee "$RECEIPT/candidate.actual"
+          cmp "$RECEIPT/source.expected" "$RECEIPT/source.actual"
+          cmp "$RECEIPT/tree.expected" "$RECEIPT/tree.actual"
+          cmp "$RECEIPT/candidate.expected" "$RECEIPT/candidate.actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_REVISION"
+          test "$(git rev-parse HEAD^^{tree})" = "$CANDIDATE_TREE"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = apps/zxsh/build.zig
+          test "$(git rev-parse HEAD^:apps/zxsh/build.zig)" = "$BASE_BUILD"
+          test "$(git hash-object apps/zxsh/build.zig)" = "$PROOF_BUILD"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = b29303014216eda9e3ec3625f37d1b89d9003c34
+          uname -srm | tee "$RECEIPT/host.txt"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          sha256sum -c "$RECEIPT/source.expected.sha256"
+          while IFS= read -r row; do sha256sum "${row#*  }"; done < "$RECEIPT/source.expected.sha256" > "$RECEIPT/source.sha256"
+          cmp "$RECEIPT/source.expected.sha256" "$RECEIPT/source.sha256"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c -
+          ./zig version | tee "$RECEIPT/zig.version"
+          test "$(cat "$RECEIPT/zig.version")" = 0.17.1
+          compiler="$PWD/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+          printf '%s  %s\n' "$COMPILER_SHA256" "$compiler" | sha256sum -c -
+          sha256sum "$compiler" > "$RECEIPT/compiler.sha256"
+          # All declarations actually visible in the app and its checked-out dependencies.
+          git grep -n -E '^[[:space:]]*test[[:space:]]+"' -- apps/zxsh/src libs vendor > "$RUNNER_TEMP/bpoz-callee-default-names.txt"
+          : > "$RECEIPT/named.actual"
+          while IFS= read -r filter; do
+            grep -F -- "$filter" "$RUNNER_TEMP/bpoz-callee-default-names.txt" > "$RUNNER_TEMP/bpoz-callee-default-filter.txt"
+            test "$(wc -l < "$RUNNER_TEMP/bpoz-callee-default-filter.txt")" -eq 1
+            cat "$RUNNER_TEMP/bpoz-callee-default-filter.txt" >> "$RECEIPT/named.actual"
+          done < "$RECEIPT/filters.expected"
+          cmp "$RECEIPT/named.expected" "$RECEIPT/named.actual"
+          git grep -n -E '^[[:space:]]*test[[:space:]]*\{' -- apps/zxsh/src > "$RECEIPT/anonymous.actual"
+          cmp "$RECEIPT/anonymous.expected" "$RECEIPT/anonymous.actual"
+          grep -F 'const zxsh = @import("zxsh.zig");' apps/zxsh/src/tests.zig
+          grep -F 'else return error.NoMatchingZxshTests;' apps/zxsh/src/tests.zig
+          grep -F '_ = prepared_cache;' apps/zxsh/src/zxsh.zig
+          printf '%s\n' 'authenticated' > "$RECEIPT/preflight.status"
+
+      - name: Run only selected in-process native units
+        timeout-minutes: 25
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/bpoz-callee-default-zig-global"
+          export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/bpoz-callee-default-zig-local"
+          args=(../../zig build test-callee-default-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false "-Dsource-revision=$CANDIDATE_REVISION" -j1 --summary all --color off --verbose)
+          printf '%q ' "${args[@]}" > "$RECEIPT/argv.txt"
+          printf '\n' >> "$RECEIPT/argv.txt"
+          set +e
+          timeout --signal=TERM --kill-after=30s 20m "${args[@]}" 2>&1 | tee "$RECEIPT/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/build.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/tee.status"
+          test "${statuses[0]}" -eq 0
+          test "${statuses[1]}" -eq 0
+          # Verify the actual compiler command, not mere mentions in summary logs.
+          grep -E '^info\(verbose\): .*/bin/zig test ' "$RECEIPT/build.log" > "$RECEIPT/compiler.argv"
+          test "$(wc -l < "$RECEIPT/compiler.argv")" -eq 1
+          grep -F -- ' -Mroot=src/tests.zig ' "$RECEIPT/compiler.argv"
+          grep -F -- '/source/.work/toolchain/linux-x86_64-'"$ARCHIVE_SHA256"'/bin/zig test -Osafe -target x86_64-linux-musl ' "$RECEIPT/compiler.argv"
+          test "$(grep -o -- '--test-filter' "$RECEIPT/compiler.argv" | wc -l)" -eq 19
+          grep -oE -- '--test-filter "[^"]+"' "$RECEIPT/compiler.argv" | sed -E 's/^--test-filter "(.*)"$/\1/' > "$RECEIPT/filters.actual"
+          cmp "$RECEIPT/filters.expected" "$RECEIPT/filters.actual"
+          if grep -Eq -- ' -Mtest_paths=| --dep test_paths( |$)' "$RECEIPT/compiler.argv"; then
+            echo 'Refusing test_paths dependency' >&2
+            exit 1
+          fi
+          if grep -Eq 'compile exe (zxsh|zxsht|xsh-test-helper)( |$)|^info\(verbose\): .*/bin/zig build-exe .*--name (zxsh|zxsht|xsh-test-helper)( |$)' "$RECEIPT/build.log"; then
+            echo 'Refusing shipping product prerequisite in unit-only proof' >&2
+            exit 1
+          fi
+          grep -E '^info\(verbose\): .*/test --cache-dir=.* --seed=0x[0-9a-f]+ --listen=-$' "$RECEIPT/build.log" > "$RECEIPT/native.argv"
+          test "$(wc -l < "$RECEIPT/native.argv")" -eq 1
+          grep -F 'test-callee-default-unit success' "$RECEIPT/build.log"
+          grep -E '^Build Summary: ([0-9]+)/\1 steps succeeded; 21/21 tests passed$' "$RECEIPT/build.log" > "$RECEIPT/summary.actual"
+          test "$(wc -l < "$RECEIPT/summary.actual")" -eq 1
+          grep -F 'run test 21 pass (21 total)' "$RECEIPT/build.log" > "$RECEIPT/native.count.actual"
+          test "$(wc -l < "$RECEIPT/native.count.actual")" -eq 1
+          test "$(grep -c 'run test ' "$RECEIPT/build.log")" -eq 1
+          # Authenticate the real generated build options consumed by that compiler.
+          grep -oE -- ' -Mzxsh_options=[^ ]+' "$RECEIPT/compiler.argv" | sed 's/^ -Mzxsh_options=//' > "$RECEIPT/build-options.path"
+          test "$(wc -l < "$RECEIPT/build-options.path")" -eq 1
+          build_options="$(cat "$RECEIPT/build-options.path")"
+          test -f "$build_options"
+          test ! -L "$build_options"
+          [[ "$(realpath -e "$build_options")" == "$ZIG_LOCAL_CACHE_DIR/"* ]]
+          cp "$build_options" "$RECEIPT/build-options.zig"
+          sha256sum "$build_options" > "$RECEIPT/build-options.sha256"
+          grep -Fx 'pub const native_tests: bool = false;' "$RECEIPT/build-options.zig"
+          grep -F 'pub const source_revision:' "$RECEIPT/build-options.zig" | grep -F "\"$CANDIDATE_REVISION\";"
+          printf '%s\n' '21 pass in one native unit executable; replay pending' > "$RECEIPT/build-admission.status"
+          # Replay that exact emitted test executable, not another compile or a
+          # different test selection. Strip only the build runner protocol flag.
+          native_line="$(cat "$RECEIPT/native.argv")"
+          read -r -a native_args <<< "${native_line#info(verbose): }"
+          test "${#native_args[@]}" -eq 4
+          test "${native_args[3]}" = '--listen=-'
+          binary="${native_args[0]}"
+          [[ "${native_args[1]}" == --cache-dir="$ZIG_LOCAL_CACHE_DIR/"* ]]
+          [[ "${native_args[2]}" =~ ^--seed=0x[0-9a-f]+$ ]]
+          test -f "$binary"
+          test -x "$binary"
+          test ! -L "$binary"
+          [[ "$binary" == "$ZIG_LOCAL_CACHE_DIR/"*/o/*/test ]]
+          test "$(realpath -e "$binary")" = "$binary"
+          sha256sum "$binary" > "$RECEIPT/unit-binary.sha256"
+          direct=("${native_args[@]:0:3}")
+          printf '%q ' "${direct[@]}" > "$RECEIPT/direct-command"
+          printf '\n' >> "$RECEIPT/direct-command"
+          set +e
+          timeout --signal=TERM --kill-after=15s 3m "${direct[@]}" 2>&1 | tee "$RECEIPT/direct.log"
+          direct_status=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${direct_status[0]}" > "$RECEIPT/direct.status"
+          printf '%s\n' "${direct_status[1]}" > "$RECEIPT/direct-tee.status"
+          test "${direct_status[0]}" -eq 0
+          test "${direct_status[1]}" -eq 0
+          sha256sum -c "$RECEIPT/unit-binary.sha256"
+          # The previously verified unit root registers both pinned anonymous names.
+          sed -E 's@^apps/zxsh/src/([^:]+)\.zig:[0-9]+:test "(.*)" \{$@\1.test.\2@' "$RECEIPT/named.expected" > "$RECEIPT/direct-names.expected"
+          printf '%s\n' 'tests.test_0' 'zxsh.test_0' >> "$RECEIPT/direct-names.expected"
+          grep -E '^[0-9]+/21 .*\.\.\.OK$' "$RECEIPT/direct.log" > "$RECEIPT/direct-outcomes.actual"
+          test "$(wc -l < "$RECEIPT/direct-outcomes.actual")" -eq 21
+          sed -E 's@^([0-9]+)/21 .*@\1@' "$RECEIPT/direct-outcomes.actual" > "$RECEIPT/direct-ordinals.actual"
+          seq 1 21 > "$RECEIPT/direct-ordinals.expected"
+          cmp "$RECEIPT/direct-ordinals.expected" "$RECEIPT/direct-ordinals.actual"
+          sed -E 's@^[0-9]+/21 (.*)\.\.\.OK$@\1@' "$RECEIPT/direct-outcomes.actual" > "$RECEIPT/direct-names.actual"
+          LC_ALL=C sort "$RECEIPT/direct-names.expected" > "$RECEIPT/direct-names.expected.sorted"
+          LC_ALL=C sort "$RECEIPT/direct-names.actual" > "$RECEIPT/direct-names.actual.sorted"
+          cmp "$RECEIPT/direct-names.expected.sorted" "$RECEIPT/direct-names.actual.sorted"
+          test "$(grep -Fxc 'All 21 tests passed.' "$RECEIPT/direct.log")" -eq 1
+          printf '%s\n' '19 exact named + 2 anonymous; 21 pass, zero skip/fail in build and same-binary direct replay' > "$RECEIPT/unit.status"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bpoz301-callee-default-native-units
+          path: ${{ github.workspace }}/bpoz301-callee-default-units-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
