@@ -2849,12 +2849,16 @@ const Lowerer = struct {
     }
 
     fn errorPayload(self: *Lowerer, variant: types.ErrorVariant, args: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error!u32 {
-        const values = try self.arena.dupe(u32, try self.arguments(args, named, plan));
+        const spread = if (plan) |sources| for (sources) |source| {
+            if (source == .spread_field) break true;
+        } else false else false;
+        const values = try self.arena.dupe(u32, try self.argumentsWithMode(args, named, plan, if (spread) .snapshot else .normal));
         for (values, variant.fields, 0..) |*value, field, position| {
             if (field.ty != .uint or self.slots.items[value.*] != .int) continue;
             const argument = if (plan) |sources| switch (sources[position]) {
                 .positional => |index| args[index],
                 .named => |index| named[index].value,
+                .spread_field => |spread_field| args[spread_field.argument],
                 else => unreachable,
             } else args[position];
             value.* = try self.guardUint(value.*, field.ty, argument.span);
@@ -6342,7 +6346,10 @@ const Lowerer = struct {
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .error_fail) {
-                    const message = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
+                    const message = if (self.facts.call_plans.get(e.id)) |plan|
+                        (try self.arguments(m.args, m.named, plan))[0]
+                    else
+                        try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
                     const dst = try self.temp(self.typeOf(e));
                     const origin = if (self.result_completion == e.id) try self.spanThroughLine(e.span) else ir.none;
                     try self.emit(.{ .op = .result_fail, .a = dst, .b = message, .span = origin });
@@ -6904,9 +6911,18 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .str_find) {
-                    const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
+                    const plan = self.facts.call_plans.get(e.id).?;
+                    const spread = for (plan) |source| {
+                        if (source == .spread_field) break true;
+                    } else false;
+                    const input = if (spread) blk: {
+                        const snapshot = try self.temp(self.slots.items[receiver]);
+                        try self.copyInto(snapshot, receiver);
+                        break :blk snapshot;
+                    } else receiver;
+                    const args = try self.argumentsWithMode(m.args, m.named, plan, if (spread) .snapshot else .normal);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .str_find, .a = dst, .b = receiver, .c = try self.list(args) });
+                    try self.emit(.{ .op = .str_find, .a = dst, .b = input, .c = try self.list(args) });
                     return dst;
                 }
                 const string_op: ?ir.Op = switch (method_builtin) {
@@ -6934,7 +6950,14 @@ const Lowerer = struct {
                     if (present != receiver_ty) {
                         try self.emit(.{ .op = .unwrap, .a = snapshot, .b = source, .span = try self.span(m.receiver.span) });
                     } else try self.copyInto(snapshot, source);
-                    const arg = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else ir.none;
+                    const arg = if ((op == .str_starts_with or op == .str_ends_with) and self.facts.call_plans.contains(e.id))
+                        (try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?))[0]
+                    else if (m.args.len != 0)
+                        try self.expr(m.args[0])
+                    else if (m.named.len != 0)
+                        try self.expr(m.named[0].value)
+                    else
+                        ir.none;
                     try self.emit(.{ .op = op, .a = dst, .b = snapshot, .c = arg });
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }

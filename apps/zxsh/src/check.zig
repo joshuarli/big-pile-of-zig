@@ -19690,6 +19690,197 @@ const Checker = struct {
         return plan;
     }
 
+    // This planner is restricted to closed, already checked field contracts.
+    // Error payloads number positional fields by their declared position;
+    // ordinary registered scalar calls fill the first unbound argument instead.
+    const ClosedSpreadKind = enum { error_payload, scalar_module, scalar_prefix, scalar_find };
+
+    fn closedSpreadPlan(self: *Checker, e: *const ast.Expr, fields: []const types.Field, args: []const *ast.Expr, named: []const ast.NamedArg, kind: ClosedSpreadKind) error{OutOfMemory}!?[]const ArgSource {
+        const before = self.diags.items.items.len;
+        const plan = try self.arena.alloc(ArgSource, fields.len);
+        const filled = try self.arena.alloc(bool, fields.len);
+        @memset(filled, false);
+        if (kind == .error_payload) {
+            var leading: usize = 0;
+            while (leading < args.len and leading < fields.len) : (leading += 1) {
+                const arg = args[leading];
+                if (arg.kind == .named_spread or arg.kind == .spread or (named.len != 0 and named[0].span.start < arg.span.start)) break;
+            }
+            outer: for (fields[0..leading], 0..) |left, i| {
+                for (fields[i + 1 .. leading]) |right| {
+                    if (!errorFieldsOverlap(self.facts.table.view(), left.ty, right.ty)) continue;
+                    try self.positionalErrorDiagnostic(args[0..leading], fields[0..leading], e.span, .{ left.name, right.name });
+                    break :outer;
+                }
+            }
+        }
+
+        var pi: usize = 0;
+        var ni: usize = 0;
+        var positional: usize = 0;
+        var seen_named = false;
+        while (pi < args.len or ni < named.len) {
+            if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
+                const arg = args[pi];
+                const argument_index: u32 = @intCast(pi);
+                pi += 1;
+                if (arg.kind == .named_spread) {
+                    seen_named = true;
+                    const actual = try self.checkExpr(arg.kind.named_spread);
+                    if (actual == .poison) return null;
+                    const view = self.facts.table.view();
+                    if (!view.isRecord(actual) or self.facts.table.isOpen(actual)) {
+                        const message = "named argument spread requires a checked finite Record";
+                        try self.err("check.named-spread", message, arg.span, message);
+                        return null;
+                    }
+                    const visible = view.desc(actual).record;
+                    if (visible.len == 0) {
+                        const message = "open Record has no statically visible fields to spread";
+                        try self.err("check.named-spread", message, arg.span, message);
+                        return null;
+                    }
+                    for (visible, 0..) |field, source_index| {
+                        const index = for (fields, 0..) |target, i| {
+                            if (std.mem.eql(u8, target.name, field.name)) break i;
+                        } else {
+                            var also_supplied = false;
+                            if (kind == .scalar_prefix) {
+                                also_supplied = filled[0];
+                                for (visible) |other| if (std.mem.eql(u8, other.name, fields[0].name)) {
+                                    also_supplied = true;
+                                };
+                                for (named) |other| if (std.mem.eql(u8, other.name, fields[0].name)) {
+                                    also_supplied = true;
+                                };
+                            }
+                            try self.closedSpreadUnknown(kind, arg.span, field.name, also_supplied);
+                            if (kind != .error_payload) return null;
+                            continue;
+                        };
+                        if (filled[index]) {
+                            try self.closedSpreadDuplicate(kind, arg.span, field.name);
+                            if (kind != .error_payload) return null;
+                            continue;
+                        }
+                        const want = fields[index].ty;
+                        // Error fields already have checked declared types.
+                        // An Int -> UInt conversion is verified at payload
+                        // construction, never by relabeling the slot.
+                        if (!(kind == .error_payload and want == .uint and field.ty == .int)) {
+                            if (field.ty == .any and want != .any) {
+                                const type_name = try self.typeName(want);
+                                const message = try self.diags.fmt("unchecked Any cannot establish {s}; validate with `.require(Type)` or use a checked type pattern", .{type_name});
+                                try self.diags.add(.{
+                                    .code = "check.dynamic-boundary",
+                                    .message = message,
+                                    .span = arg.span,
+                                    .label = message,
+                                    .help = try self.diags.fmt("validate the dynamic value as {s} -> .require({s})?", .{ type_name, type_name }),
+                                });
+                            } else try self.mismatch(arg.span, want, field.ty);
+                        }
+                        plan[index] = .{ .spread_field = .{ .argument = argument_index, .field = @intCast(source_index), .ty = field.ty } };
+                        filled[index] = true;
+                    }
+                    continue;
+                }
+                if (arg.kind == .spread) {
+                    if (kind == .error_payload) {
+                        const message = "error constructors do not accept argument splices";
+                        try self.err("check.splice-target", message, arg.span, message);
+                        _ = try self.checkDiagnosticArgument(arg);
+                    } else try self.unsupported(arg.span, "a positional splice combined with a named spread in this scalar call");
+                    continue;
+                }
+                const index: ?usize = if (kind == .error_payload) blk: {
+                    const slot = positional;
+                    positional += 1;
+                    break :blk if (slot < fields.len) slot else null;
+                } else for (filled, 0..) |done, i| {
+                    if (!done) break i;
+                } else null;
+                if (index) |i| {
+                    if (filled[i]) {
+                        const message = "duplicate error payload field";
+                        try self.err("check.error-constructor", message, arg.span, message);
+                    } else {
+                        filled[i] = true;
+                        plan[i] = .{ .positional = argument_index };
+                    }
+                    try self.checkUintArgAs(arg, fields[i].ty);
+                    if (kind == .error_payload and seen_named) try self.positionalErrorDiagnostic(&.{arg}, fields[i..][0..1], arg.span, null);
+                } else {
+                    _ = try self.checkExpr(arg);
+                    const message = if (kind == .error_payload) "too many error constructor arguments" else "too many positional arguments";
+                    try self.err(if (kind == .scalar_module) "check.named-arg" else "check.arity", message, arg.span, message);
+                }
+                continue;
+            }
+
+            const arg = named[ni];
+            const argument_index: u32 = @intCast(ni);
+            ni += 1;
+            seen_named = true;
+            const index = for (fields, 0..) |field, i| {
+                if (std.mem.eql(u8, field.name, arg.name)) break i;
+            } else {
+                _ = try self.checkExpr(arg.value);
+                try self.closedSpreadUnknown(kind, arg.span, arg.name, kind == .scalar_prefix and filled[0]);
+                if (kind != .error_payload) return null;
+                continue;
+            };
+            if (filled[index]) {
+                _ = try self.checkExpr(arg.value);
+                try self.closedSpreadDuplicate(kind, arg.span, arg.name);
+                if (kind != .error_payload) return null;
+                continue;
+            }
+            if (fields[index].ty == .uint) try self.checkUintArgAs(arg.value, fields[index].ty) else try self.checkArgAsAt(arg.value, fields[index].ty, arg.span);
+            filled[index] = true;
+            plan[index] = .{ .named = argument_index };
+        }
+        for (filled, fields, plan, 0..) |done, field, *source, index| {
+            if (done) continue;
+            if (kind == .scalar_find and index == 1) {
+                // The existing native find instruction owns the omitted start.
+                source.* = .callee_default;
+                continue;
+            }
+            if (kind == .error_payload) {
+                const message = "missing error payload field";
+                try self.err("check.error-constructor", message, e.span, message);
+            } else {
+                const at = if (args.len != 0 and (named.len == 0 or args[0].span.start < named[0].span.start)) args[0].span else if (named.len != 0) named[0].span else e.span;
+                const message = try self.diags.fmt("missing required parameter `{s}`", .{field.name});
+                try self.err("check.named-arg", message, at, message);
+            }
+            return null;
+        }
+        for (self.diags.items.items[before..]) |finding| if (finding.severity == .err) return null;
+        return plan;
+    }
+
+    fn closedSpreadUnknown(self: *Checker, kind: ClosedSpreadKind, span: Span, field: []const u8, also_supplied: bool) error{OutOfMemory}!void {
+        if (kind == .error_payload) {
+            const message = "unknown error payload field";
+            return self.err("check.error-constructor", message, span, message);
+        }
+        const message = try self.diags.fmt("unknown named parameter `{s}`", .{field});
+        return self.err(if (kind == .scalar_prefix and also_supplied) "check.arity" else "check.named-arg", message, span, message);
+    }
+
+    fn closedSpreadDuplicate(self: *Checker, kind: ClosedSpreadKind, span: Span, field: []const u8) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{field});
+        try self.err("check.named-arg", message, span, message);
+        if (kind == .error_payload) {
+            const duplicate = "duplicate error payload field";
+            try self.err("check.error-constructor", duplicate, span, duplicate);
+        } else if (kind == .scalar_prefix) {
+            try self.err("check.arity", message, span, message);
+        }
+    }
+
     fn typedErrorConstructor(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, ty: Type) error{OutOfMemory}!Type {
         const family = self.facts.table.desc(ty).error_family;
         const variant_index = errorVariantIndex(family, m.name) orelse {
@@ -19712,6 +19903,13 @@ const Checker = struct {
         if (propagated) {
             try self.unsupported(e.span, "this error constructor");
             return .poison;
+        }
+        if (hasClosedNamedSpread(m.args)) {
+            const plan = (try self.closedSpreadPlan(e, variant.fields, m.args, m.named, .error_payload)) orelse return ty;
+            try self.facts.call_plans.put(self.arena, e.id, plan);
+            self.facts.builtins[e.id] = .typed_error;
+            self.facts.error_variants[e.id] = @intCast(variant_index);
+            return ty;
         }
         const plan = (try self.errorFieldPlan(e.span, m.args, m.named, variant)) orelse {
             try self.unsupported(e.span, "this error constructor");
@@ -19910,6 +20108,17 @@ const Checker = struct {
         if (call.kind != .method or call.kind.method.receiver.kind != .name) return false;
         const module = call.kind.method.receiver.kind.name;
         return self.lookup(module) == null and host.find(.module, module, call.kind.method.name) == .archive_list;
+    }
+
+    fn closedPrefixSpreadType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, receiver: Type) error{OutOfMemory}!?Type {
+        if ((receiver != .str and receiver != .bytes) or propagated or self.guarded_optional_receiver == m.receiver.id or !hasClosedNamedSpread(m.args)) return null;
+        const prefix = std.mem.eql(u8, m.name, "starts_with");
+        if (!prefix and !std.mem.eql(u8, m.name, "ends_with")) return null;
+        const fields = [_]types.Field{.{ .name = if (prefix) "prefix" else "suffix", .ty = receiver }};
+        const plan = (try self.closedSpreadPlan(e, &fields, m.args, m.named, .scalar_prefix)) orelse return .poison;
+        try self.facts.call_plans.put(self.arena, e.id, plan);
+        self.facts.builtins[e.id] = if (prefix) .str_starts_with else .str_ends_with;
+        return .bool;
     }
 
     fn plainMethodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
@@ -20556,6 +20765,7 @@ const Checker = struct {
             const receiver_type = try self.openReceiver(e, m, propagated, try self.checkExprAt(m.receiver, null, .postfix));
             const receiver = self.facts.table.view().methodReceiver(receiver_type);
             if (try self.checkClosedFieldCall(e, receiver)) |ret| return ret;
+            if (try self.closedPrefixSpreadType(e, m, propagated, receiver)) |result| return result;
             if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
             if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
@@ -21321,6 +21531,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .any_require;
             return if (propagated) wanted else self.facts.table.result(self.arena, wanted);
         }
+        if (try self.closedPrefixSpreadType(e, m, propagated, receiver)) |result| return result;
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
             if (m.args.len == 0) {
                 if (std.mem.eql(u8, m.name, "is_empty")) {
@@ -21821,6 +22032,13 @@ const Checker = struct {
 
     fn checkFindMethod(self: *Checker, e: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
         if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, method.name, receiver);
+        if ((receiver == .str or receiver == .bytes) and self.guarded_optional_receiver != method.receiver.id and hasClosedNamedSpread(method.args)) {
+            const fields = [_]types.Field{ .{ .name = "needle", .ty = receiver }, .{ .name = "start", .ty = .int } };
+            const plan = (try self.closedSpreadPlan(e, &fields, method.args, method.named, .scalar_find)) orelse return .poison;
+            try self.facts.call_plans.put(self.arena, e.id, plan);
+            self.facts.builtins[e.id] = ReceiverMethod.find.builtin();
+            return self.facts.table.optional(self.arena, .int);
+        }
         if (method.named.len == 0) {
             if (method.args.len == 0) {
                 const message = "missing required parameter `needle`";
@@ -23910,6 +24128,14 @@ const Checker = struct {
             return self.facts.table.result(self.arena, .unit);
         }
         if (isErrorModuleCall(module, m.name)) {
+            if (hasClosedNamedSpread(m.args)) {
+                const fields = [_]types.Field{.{ .name = "message", .ty = .str }};
+                const plan = (try self.closedSpreadPlan(e, &fields, m.args, m.named, .scalar_module)) orelse return .poison;
+                try self.facts.call_plans.put(self.arena, e.id, plan);
+                self.facts.builtins[e.id] = .error_fail;
+                if (std.mem.eql(u8, m.name, "failure")) return self.facts.table.errorValue(self.arena);
+                return self.facts.table.result(self.arena, .unit);
+            }
             for (m.named, 0..) |arg, i| {
                 if (!std.mem.eql(u8, arg.name, "message")) {
                     const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
@@ -35079,6 +35305,11 @@ fn shareable(view: types.View, a: Type, b: Type) bool {
     if (view.desc(a) == .map and view.desc(b) == .map) return true;
     if (view.desc(a) == .set and view.desc(b) == .set) return true;
     return view.isRecord(a) and view.isRecord(b);
+}
+
+fn hasClosedNamedSpread(args: []const *ast.Expr) bool {
+    for (args) |arg| if (arg.kind == .named_spread) return true;
+    return false;
 }
 
 fn leadingPositionals(args: []const *ast.Expr, named: []const ast.NamedArg) []const *ast.Expr {

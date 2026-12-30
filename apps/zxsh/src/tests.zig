@@ -34600,3 +34600,139 @@ test "text duplicate recovery masks outer names and preserves unique captures wi
         }
     }
 }
+
+test "closed named spreads preserve original payload and native scalar execution" {
+    const cases = [_]struct { name: []const u8, source: []const u8, stdout: []const u8 }{
+        .{ .name = "qualified", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3, message: \"supplied\"})\nif let .Bad {code: code, message: message} = failure { print $code $message }\n", .stdout = "3 supplied\n" },
+        .{ .name = "mixed", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(\"supplied\", ...{code: 3})\nif let .Bad {code, message} = failure { print $code $message }\n", .stdout = "3 supplied\n" },
+        .{ .name = "order", .source = "error SpreadPayload = Bad(message: Str, code: Int)\ntype Fields = {message: Str}\nproc mark(code: Int) [io] -> Int { print $code; code }\nproc fields() [io] -> Fields { print spread; {message:\"supplied\"} }\nlet failure = SpreadPayload.Bad(code: mark(7), ...fields())\nif let .Bad {code, message} = failure { print $code $message }\n", .stdout = "7\nspread\n7 supplied\n" },
+        .{ .name = "projection-snapshot", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nvar payload = {message:\"first\"}\nlet failure = SpreadPayload.Bad(...payload, code: if true { payload.message = \"later\"; 3 } else { 0 })\nif let .Bad {code, message} = failure { print $code $message }\nprint $payload.message\n", .stdout = "3 first\nlater\n" },
+        .{ .name = "uint", .source = "error E = Bad(code: UInt)\nlet code = 7\nlet failure = E.Bad(...{code})\nif let .Bad {code} = failure { print $code }\n", .stdout = "7\n" },
+        .{ .name = "native-prefix-order", .source = "proc receiver() [io] -> Str { print receiver; \"alphabet\" }\ntype Args = {prefix: Str}\nproc options() [io] -> Args { print options; {prefix: \"alpha\"} }\nprint ${receiver().starts_with(...options())}\n", .stdout = "receiver\noptions\ntrue\n" },
+        .{ .name = "native-error", .source = "let failure = error.fail(...{message: \"spread failure\"})\nprint ${failure is Err(_)}\n", .stdout = "true\n" },
+        .{ .name = "native-error-failure", .source = "let f = error.failure(...{message:\"one\"})\nprint ${f.message}\n", .stdout = "one\n" },
+        .{ .name = "native-receiver-mutation", .source = "var subject = \"alphabet\"\nlet answer = subject.starts_with(...{prefix: if true { subject = \"zzz\"; \"alpha\" } else { \"z\" }})\nprint $answer $subject\n", .stdout = "true zzz\n" },
+        .{ .name = "native-byte-prefix", .source = "assert b\"alphabet\".starts_with(...{prefix: b\"alpha\"})\nassert b\"alphabet\".ends_with(...{suffix:b\"bet\"})\nprint success\n", .stdout = "success\n" },
+        .{ .name = "native-find-other", .source = "assert \"alphabet\".find(...{needle:\"zzz\"}) == null\nassert \"alphabet\".find(...{needle:\"a\", start:1}) == 4\nprint success\n", .stdout = "success\n" },
+        .{ .name = "native-prefix-direct", .source = "print ${\"alphabet\".starts_with(...{prefix: \"alpha\"})}\nprint ${\"alphabet\".ends_with(...{suffix: \"bet\"})}\nif let found = \"alphabet\".find(...{needle: \"pha\"}) { print $found }\nlet failure = error.fail(...{message: \"spread failure\"})\nprint ${failure is Err(_)}\n", .stdout = "true\ntrue\n2\ntrue\n" },
+        .{ .name = "typed-spread-finite-visible", .source = "error E = Bad(first: Int)\ntype R = {first: Int}\nlet original = {first:3, second:\"ignored\"}\nlet v: R = original\nlet failure = E.Bad(...v)\nif let .Bad {first} = failure { print $first }\n", .stdout = "3\n" },
+        .{ .name = "typed-two-spreads", .source = "error E = Bad(first: Int, second: Str)\nlet failure = E.Bad(...{first:3}, ...{second:\"ok\"})\nif let .Bad {first, second} = failure { print $first $second }\n", .stdout = "3 ok\n" },
+        .{ .name = "find-receiver-mutation", .source = "var subject = \"alphabet\"\nlet result = subject.find(...{needle: if true { subject = \"zzz\"; \"alpha\" } else { \"z\" }})\nif let found = result { print $found $subject }\n", .stdout = "0 zzz\n" },
+        .{ .name = "find-start-snapshot", .source = "var start = 1\nlet result = \"alphabet\".find(start:, ...{needle: if true { start = 7; \"a\" } else { \"z\" }})\nif let found = result { print $found $start }\n", .stdout = "4 7\n" },
+        .{ .name = "find-start-default", .source = "if let found = \"alphabet\".find(...{needle:\"a\"}) { print $found }\nif let found = \"alphabet\".find(...{needle:\"a\", start:1}) { print $found }\n", .stdout = "0\n4\n" },
+        .{ .name = "typed-named-snapshot", .source = "error E = Bad(message: Str, code: Int)\nvar text = \"before\"\nlet e = E.Bad(message: text, ...{code: if true { text = \"after\"; 3 } else { 0 }})\nif let .Bad {code, message} = e { print $code $message $text }\n", .stdout = "3 before after\n" },
+        .{ .name = "typed-positional-snapshot", .source = "error E = Bad(message: Str, code: Int)\nvar text = \"before\"\nlet e = E.Bad(text, ...{code: if true { text = \"after\"; 3 } else { 0 }})\nif let .Bad {code, message} = e { print $code $message $text }\n", .stdout = "3 before after\n" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("closed spread witness {s}\n", .{case.name});
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+    }
+}
+
+test "closed named spreads preserve reference diagnostics without lowering invalid plans" {
+    const cases = [_]struct { name: []const u8, source: []const u8, expected: []const [3][]const u8 }{
+        .{ .name = "missing", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3})\n", .expected = &.{.{ "check.error-constructor", "SpreadPayload.Bad(...{code: 3})", "missing error payload field" }} },
+        .{ .name = "unknown", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3, message: \"supplied\", unknown: 1})\n", .expected = &.{.{ "check.error-constructor", "...{code: 3, message: \"supplied\", unknown: 1}", "unknown error payload field" }} },
+        .{ .name = "duplicate", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(message: \"a\", ...{code: 3, message: \"supplied\"})\n", .expected = &.{ .{ "check.named-arg", "...{code: 3, message: \"supplied\"}", "parameter `message` supplied more than once" }, .{ "check.error-constructor", "...{code: 3, message: \"supplied\"}", "duplicate error payload field" } } },
+        .{ .name = "wrong", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: \"three\", message: \"supplied\"})\n", .expected = &.{.{ "check.type-mismatch", "...{code: \"three\", message: \"supplied\"}", "expected Int, found Str" }} },
+        .{ .name = "erased", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet v: Any = {code: 3, message: \"supplied\"}\nlet failure = SpreadPayload.Bad(...v)\n", .expected = &.{.{ "check.named-spread", "...v", "named argument spread requires a checked finite Record" }} },
+        .{ .name = "optional", .source = "error SpreadPayload = Bad(message: Str, code: Int)\ntype Fields = {message: Str, code: Int}\nlet v: Fields? = {code: 3, message: \"supplied\"}\nlet failure = SpreadPayload.Bad(...v)\n", .expected = &.{.{ "check.named-spread", "...v", "named argument spread requires a checked finite Record" }} },
+        .{ .name = "map", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet v: Map[Int] = {code: 3}\nlet failure = SpreadPayload.Bad(...v)\n", .expected = &.{.{ "check.named-spread", "...v", "named argument spread requires a checked finite Record" }} },
+        .{ .name = "duplicate-spreads", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3}, ...{code: 4, message: \"supplied\"})\n", .expected = &.{ .{ "check.named-arg", "...{code: 4, message: \"supplied\"}", "parameter `code` supplied more than once" }, .{ "check.error-constructor", "...{code: 4, message: \"supplied\"}", "duplicate error payload field" } } },
+        .{ .name = "after-spread-positional", .source = "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{message: \"supplied\"}, 3)\nif let .Bad {code, message} = failure { print $code $message }\n", .expected = &.{ .{ "check.error-constructor", "3", "duplicate error payload field" }, .{ "check.type-mismatch", "3", "expected Str, found Int" }, .{ "check.positional-error-arguments", "3", "this fills `message`" }, .{ "check.error-constructor", "SpreadPayload.Bad(...{message: \"supplied\"}, 3)", "missing error payload field" } } },
+        .{ .name = "native-error-unknown", .source = "let failure = error.fail(...{other: \"wrong label\"})\n", .expected = &.{.{ "check.named-arg", "...{other: \"wrong label\"}", "unknown named parameter `other`" }} },
+        .{ .name = "native-prefix-bad", .source = "print ${\"alphabet\".starts_with(...{prefix: 1})}\n", .expected = &.{.{ "check.type-mismatch", "...{prefix: 1}", "expected Str, found Int" }} },
+        .{ .name = "native-prefix-erased", .source = "let v: Any = {prefix: \"alpha\"}\nprint ${\"alphabet\".starts_with(...v)}\n", .expected = &.{.{ "check.named-spread", "...v", "named argument spread requires a checked finite Record" }} },
+        .{ .name = "native-prefix-optional", .source = "type Args = {prefix: Str}\nlet v: Args? = {prefix: \"alpha\"}\nprint ${\"alphabet\".starts_with(...v)}\n", .expected = &.{.{ "check.named-spread", "...v", "named argument spread requires a checked finite Record" }} },
+        .{ .name = "ordinary-positional-overlap", .source = "error E = Bad(first: Int, second: Int, message: Str)\nlet e = E.Bad(1, 2, ...{message: \"ok\"})\n", .expected = &.{.{ "check.positional-error-arguments", "E.Bad(1, 2, ...{message: \"ok\"})", "positional arguments could be swapped unnoticed" }} },
+        .{ .name = "native-err-duplicate", .source = "let failure = error.fail(message: \"one\", ...{message: \"two\"})\n", .expected = &.{.{ "check.named-arg", "...{message: \"two\"}", "parameter `message` supplied more than once" }} },
+        .{ .name = "native-err-missing", .source = "let failure = error.fail(...{})\n", .expected = &.{.{ "check.named-spread", "...{}", "open Record has no statically visible fields to spread" }} },
+        .{ .name = "typed-after-spread-first-other", .source = "error E = Bad(first: Int, second: Str)\nlet failure = E.Bad(...{second:\"ok\"}, 3)\nif let .Bad {first, second} = failure { print $first $second }\n", .expected = &.{.{ "check.positional-error-arguments", "3", "this fills `first`" }} },
+        .{ .name = "typed-after-spread-payload-conflict", .source = "error E = Bad(first: Int, second: Str)\nlet failure = E.Bad(...{first:3}, \"ok\")\n", .expected = &.{ .{ "check.error-constructor", "\"ok\"", "duplicate error payload field" }, .{ "check.type-mismatch", "\"ok\"", "expected Int, found Str" }, .{ "check.positional-error-arguments", "\"ok\"", "this fills `first`" }, .{ "check.error-constructor", "E.Bad(...{first:3}, \"ok\")", "missing error payload field" } } },
+        .{ .name = "typed-spread-open-record", .source = "error E = Bad(first: Int)\nlet v: Record = {first:3}\nlet failure = E.Bad(...v)\n", .expected = &.{.{ "check.named-spread", "...v", "named argument spread requires a checked finite Record" }} },
+        .{ .name = "typed-spread-empty", .source = "error E = Bad(first: Int)\nlet failure = E.Bad(...{})\n", .expected = &.{.{ "check.named-spread", "...{}", "open Record has no statically visible fields to spread" }} },
+        .{ .name = "unknown-plus-missing", .source = "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{other:3})\n", .expected = &.{ .{ "check.error-constructor", "...{other:3}", "unknown error payload field" }, .{ "check.error-constructor", "E.Bad(...{other:3})", "missing error payload field" } } },
+        .{ .name = "duplicate-plus-missing", .source = "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3}, ...{first:4})\n", .expected = &.{ .{ "check.named-arg", "...{first:4}", "parameter `first` supplied more than once" }, .{ "check.error-constructor", "...{first:4}", "duplicate error payload field" }, .{ "check.error-constructor", "E.Bad(...{first:3}, ...{first:4})", "missing error payload field" } } },
+        .{ .name = "unknown-after-valid", .source = "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3, other:4}, second:\"ok\")\n", .expected = &.{.{ "check.error-constructor", "...{first:3, other:4}", "unknown error payload field" }} },
+        .{ .name = "named-after-spread-dup", .source = "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3, second:\"ok\"}, first:4)\n", .expected = &.{ .{ "check.named-arg", "first:4", "parameter `first` supplied more than once" }, .{ "check.error-constructor", "first:4", "duplicate error payload field" } } },
+        .{ .name = "unknown-explicit", .source = "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3}, other:\"ok\")\n", .expected = &.{ .{ "check.error-constructor", "other:\"ok\"", "unknown error payload field" }, .{ "check.error-constructor", "E.Bad(...{first:3}, other:\"ok\")", "missing error payload field" } } },
+        .{ .name = "mixed-plain-splice", .source = "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(@[3], ...{second:\"ok\"})\n", .expected = &.{ .{ "check.splice-target", "@[3]", "error constructors do not accept argument splices" }, .{ "check.call-splice", "@[3]", "`@` splice is not valid here" }, .{ "check.error-constructor", "E.Bad(@[3], ...{second:\"ok\"})", "missing error payload field" } } },
+        .{ .name = "wrong-any-field", .source = "error E = Bad(first: Int, second: Str)\nlet raw: Any = 3\nlet e = E.Bad(...{first:raw, second:\"ok\"})\n", .expected = &.{.{ "check.dynamic-boundary", "...{first:raw, second:\"ok\"}", "unchecked Any cannot establish Int; validate with `.require(Type)` or use a checked type pattern" }} },
+        .{ .name = "native-pos-after-spread", .source = "let e = error.fail(...{message:\"ok\"}, \"x\")\n", .expected = &.{.{ "check.named-arg", "\"x\"", "too many positional arguments" }} },
+        .{ .name = "native-unknown-plus-known", .source = "let e = error.fail(...{foo:\"x\", message:\"ok\"})\n", .expected = &.{.{ "check.named-arg", "...{foo:\"x\", message:\"ok\"}", "unknown named parameter `foo`" }} },
+        .{ .name = "native-unknown-explicit", .source = "let e = error.fail(...{message:\"ok\"}, foo:\"x\")\n", .expected = &.{.{ "check.named-arg", "foo:\"x\"", "unknown named parameter `foo`" }} },
+        .{ .name = "find-missing", .source = "let r = \"abc\".find(...{start:1})\n", .expected = &.{.{ "check.named-arg", "...{start:1}", "missing required parameter `needle`" }} },
+        .{ .name = "find-wrong-start", .source = "let r = \"abc\".find(...{needle:\"a\", start:\"bad\"})\n", .expected = &.{.{ "check.type-mismatch", "...{needle:\"a\", start:\"bad\"}", "expected Int, found Str" }} },
+        .{ .name = "find-optional", .source = "type R = {needle:Str}\nlet r: R? = null\nlet found = \"abc\".find(...r)\n", .expected = &.{.{ "check.named-spread", "...r", "named argument spread requires a checked finite Record" }} },
+        .{ .name = "find-unknown", .source = "let r = \"abc\".find(...{needle:\"a\", end:1})\n", .expected = &.{.{ "check.named-arg", "...{needle:\"a\", end:1}", "unknown named parameter `end`" }} },
+        .{ .name = "prefix-duplicate", .source = "let r = \"abc\".starts_with(prefix:\"a\", ...{prefix:\"b\"})\n", .expected = &.{ .{ "check.named-arg", "...{prefix:\"b\"}", "parameter `prefix` supplied more than once" }, .{ "check.arity", "...{prefix:\"b\"}", "parameter `prefix` supplied more than once" } } },
+        .{ .name = "find-duplicate", .source = "let r = \"abc\".find(needle:\"a\", ...{needle:\"b\"})\n", .expected = &.{.{ "check.named-arg", "...{needle:\"b\"}", "parameter `needle` supplied more than once" }} },
+        .{ .name = "prefix-explicit-unknown", .source = "let r = \"abc\".starts_with(...{prefix:\"a\"}, unknown:\"b\")\n", .expected = &.{.{ "check.arity", "unknown:\"b\"", "unknown named parameter `unknown`" }} },
+        .{ .name = "prefix-pos-after-spread", .source = "let r = \"abc\".starts_with(...{prefix:\"a\"}, \"b\")\n", .expected = &.{.{ "check.arity", "\"b\"", "too many positional arguments" }} },
+        .{ .name = "prefix-duplicate-spreads", .source = "let r = \"abc\".starts_with(...{prefix:\"a\"}, ...{prefix:\"b\"})\n", .expected = &.{ .{ "check.named-arg", "...{prefix:\"b\"}", "parameter `prefix` supplied more than once" }, .{ "check.arity", "...{prefix:\"b\"}", "parameter `prefix` supplied more than once" } } },
+        .{ .name = "prefix-duplicate-explicit-after", .source = "let r = \"abc\".starts_with(...{prefix:\"a\"}, prefix:\"b\")\n", .expected = &.{ .{ "check.named-arg", "prefix:\"b\"", "parameter `prefix` supplied more than once" }, .{ "check.arity", "prefix:\"b\"", "parameter `prefix` supplied more than once" } } },
+        .{ .name = "prefix-wrong-before", .source = "let r = \"abc\".starts_with(...{suffix:\"x\"}, prefix:\"a\")\n", .expected = &.{.{ "check.arity", "...{suffix:\"x\"}", "unknown named parameter `suffix`" }} },
+        .{ .name = "find-explicit-unknown", .source = "let r = \"abc\".find(...{needle:\"a\"}, unknown:\"b\")\n", .expected = &.{.{ "check.named-arg", "unknown:\"b\"", "unknown named parameter `unknown`" }} },
+        .{ .name = "prefix-wide-unknown", .source = "let r = \"abc\".starts_with(...{prefix:\"a\", unknown:\"b\"})\n", .expected = &.{.{ "check.arity", "...{prefix:\"a\", unknown:\"b\"}", "unknown named parameter `unknown`" }} },
+        .{ .name = "find-pos-after-spread", .source = "let r = \"abc\".find(...{needle:\"a\", start:0}, 2)\n", .expected = &.{.{ "check.arity", "2", "too many positional arguments" }} },
+        .{ .name = "native-prefix-unknown", .source = "print ${\"alphabet\".starts_with(...{suffix: \"alpha\"})}\n", .expected = &.{.{ "check.named-arg", "...{suffix: \"alpha\"}", "unknown named parameter `suffix`" }} },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("closed spread refusal {s}\n", .{case.name});
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "test.xsh", case.source, .run);
+        try testing.expect(result == .rejected);
+        const diagnostics = result.rejected.diagnostics;
+        errdefer for (diagnostics) |d| std.debug.print("{s}: {s}\n", .{ d.code, d.message });
+        try testing.expectEqual(case.expected.len, diagnostics.len);
+        for (case.expected, diagnostics) |expected, diagnostic| {
+            try testing.expectEqualStrings(expected[0], diagnostic.code);
+            try testing.expectEqualStrings(expected[1], case.source[diagnostic.span.start..diagnostic.span.end]);
+            try testing.expectEqualStrings(expected[2], diagnostic.label);
+        }
+    }
+}
+
+test "closed named spreads stop after propagation and check UInt publication" {
+    const cases = [_]struct { source: []const u8, stdout: []const u8, diagnostic: []const u8 }{
+        .{ .source = "error E = Bad(code: UInt)\nlet code = -1\nlet failure = E.Bad(...{code})\nif let .Bad {code} = failure { print $code }\n", .stdout = "", .diagnostic = "value violates UInt constraint in UInt" },
+        .{ .source = "error E = Bad(first: Int, second: Str)\ntype R = {first: Int}\nproc fields() [io,error] -> Result[R] { print stop; Err(error.failure(\"stopped\")) }\nproc later() [io] -> Str { print forbidden; \"ok\" }\nlet failure = E.Bad(...fields()?, second: later())\n", .stdout = "stop\n", .diagnostic = "stopped" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.diagnostic) != null);
+    }
+}
+
+test "closed named spreads keep excluded constructor forms rejected" {
+    // These remain explicitly outside the qualified-constructor spread route.
+    // The exact existing diagnostic gap is held; these must never lower.
+    const cases = [_][]const u8{
+        "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure: SpreadPayload = .Bad(...{code: 3, message: \"supplied\"})\nif let .Bad {code: code, message: message} = failure { print $code $message }\n",
+        "error E = Bad\nlet failure = E.Bad(...{message: \"custom\"})\nif let .Bad {message} = failure { print $message }\n",
+        "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(3, \"ok\", 4, ...{first:3})\n",
+    };
+    for (cases) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        try testing.expect((try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) == .rejected);
+    }
+}
+
+test "closed named spread snapshots release projected references on every allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "test.xsh", "error E = Bad(message: Str, code: Int)\nvar payload = {message:\"first\"}\nlet failure = E.Bad(...payload, code: if true { payload.message = \"later\"; 3 } else { 0 })\nif let .Bad {code, message} = failure { assert code == 3; assert message == \"first\" }\nassert payload.message == \"later\"\nassert \"alphabet\".starts_with(...{prefix: \"alpha\"}) == true\n", .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
