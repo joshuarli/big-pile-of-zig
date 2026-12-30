@@ -1,0 +1,1006 @@
+{
+  "schema": "bpoz.zxsh.next-shared-plan.v1",
+  "status": "INERT_REVIEW_ONLY_NO_WORKFLOW_NO_EXECUTION",
+  "candidate": {
+    "source_union": "a376338c5c983b7720216fadd9c4d91bacc89b13",
+    "source_tree": "dad370271fc863f079153df7c723fe9a5a544f1d",
+    "registration_source": "532c86a676f61c8716cbf2425205efec6081db63",
+    "registration_tree": "96f6195767d9b0112e8b53b10da75167eb3a10db",
+    "registration_blob": "d1ff7fbd91bbd25eeca2cc1e477fda6129e7d231",
+    "source_receipt": "802141dab45ff733a2f894d80ed16807dc1c23da",
+    "abi_note": "verification native_tests=true, not shipping; exact source must be updated only after causal source fix review"
+  },
+  "current_graph": {
+    "source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+    "tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+    "run": 52679531269,
+    "driver": "08b36ee8cc97c77429677f7a426a3ffab59e08b8",
+    "status_at_review": "Source admission, retained process and reference download passed; exact static product build/identity and archive18212781263 passed. Pair45, counted original1, counted direct, current Rust, graph25 passed at step level. Units/rootfs/applet/core/default+structural/scratch red; 104 checker skipped after dependent baseline skipped; Buildlib12 running. Await terminal artifact and independent causal classification; no product admission from step summaries."
+  },
+  "proof_inputs": {
+    "shared_selection": "8fa0581124e36e8276c458414d69b61dc06b324c",
+    "shared_prepare": "6bf01a328c131ce5b9208c432dae13c4a69a6cc9",
+    "shared_overlay": "7314b8c40d83660e9aad21c2ff85249b86408a92",
+    "shared_core_checker": "16d5e33da31662c1edc3319e0d36abb6f6ad6e88",
+    "shared_core_runtime": "2b74eb420d251092b58781aaa399fecbe3afef96",
+    "text_proof": "6498e94508b68c230f2607ca40703ce169ae0da1",
+    "text_selection": "28897b8517657f990f1d473803cf0ac92402ba07",
+    "text_replay": "2ce11e1b35736830e39f6fc25c84033ebb0502ad",
+    "netfake_proof": "8720b06cea08e2a3837f262f455819b799769b52",
+    "netfake_acceptance": "8b449b2250d255aa7aebd0f05a30df9d874858dc",
+    "grep_scope_fixture": "4525ba5bc6bc262c96ea4d3757a2dabe05c6f620",
+    "grep_reference_fixture": "b09d01e7f91157b95a245ba535e773ab1e65aab0",
+    "grep_crosscheck": "e27c8934128e9b5ec3d56717ca65ee5fcae6266e"
+  },
+  "source_rebind": {
+    "changed_existing_candidate_bindings": {
+      "apps/zxsh/src/check.zig": {
+        "old": "dcc6174e224501519b00fdd705ed17518ae8c801",
+        "new": "f27afb8369aad6ec51a3e564b49ba666fd6abcc0"
+      },
+      "apps/zxsh/src/eval.zig": {
+        "old": "bb0c5be79dd9ea2135b58899580e76357e1d4192",
+        "new": "9da4f3a99f42c75f9014ebc2767f15686d72d25a"
+      },
+      "apps/zxsh/src/ir.zig": {
+        "old": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+        "new": "c061c60edb077faf45e020606529cc0bc44d24da"
+      },
+      "apps/zxsh/src/lower.zig": {
+        "old": "7a565706a8418fa0e975cfdc8faf04d61ef14b5f",
+        "new": "fc51530730f3212d52d7801aca779b9dc65744be"
+      },
+      "apps/zxsh/src/prepared_cache.zig": {
+        "old": "a2b86f39d97eff529bae69724764c299a81e711b",
+        "new": "d6d9c34b8dda9121af36eb970c594fb44311668a"
+      },
+      "apps/zxsh/src/tests.zig": {
+        "old": "2cbef3de8544d7bb4e70fd16e67c099cd1128cf2",
+        "new": "d1ff7fbd91bbd25eeca2cc1e477fda6129e7d231"
+      },
+      "apps/zxsh/src/verify.zig": {
+        "old": "d8abea052c6eebe02fd0182c9e2525f09e66181b",
+        "new": "028cfcd57928a056386b476abbe345f59e846955"
+      }
+    },
+    "new_explicit_candidate_bindings": {
+      "apps/zxsh/src/ast.zig": "000863abc583727b871b3657d417b9bf51f96432",
+      "apps/zxsh/src/grep-scope-fixture/README.md": "98690c20ff843a8407aed339c15ce77d60d54bcd",
+      "apps/zxsh/src/grep-scope-fixture/oracle.json": "4525ba5bc6bc262c96ea4d3757a2dabe05c6f620",
+      "apps/zxsh/src/host_linux_net.zig": "e5b047291ff4b69bac4f7b78602c3dd09b10580d",
+      "apps/zxsh/src/parser.zig": "a85b937f79866300fa93c0ea7c66af7f7c433f67",
+      "apps/zxsh/src/test_netlink_adapter.zig": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4",
+      "apps/zxsh/src/test_netlink_fake.zig": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+      "apps/zxsh/src/text_pattern.zig": "675b567ec524d34f0e4eef8a70f317587a11e623",
+      "apps/zxsh/src/text_pattern_oracle.zig": "a3b6cb396f207545d40a5e3981b0e3b247547b72",
+      "apps/zxsh/src/text_pattern_plan.zig": "f1b50462958aafc3d7d9128b6f10d93ca063eae9",
+      "apps/zxsh/src/xsht_format.zig": "db2ee381a6f5ade4a162d13814f3d6b22f88abc2",
+      "apps/zxsh/src/xsht_grep.zig": "5c24659880605ab6efd4cb9eab4bb9c548c2b268",
+      "apps/zxsh/src/xsht_grep_match.zig": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50",
+      "apps/zxsh/src/xsht_lint.zig": "d3d74b73b957e4f087bba2d5769f36b026684bd6",
+      "apps/zxsh/src/xsht_scopes.zig": "81d78e84c77e4d97cc24bbe5507963af8631c2aa"
+    },
+    "unchanged_existing": 40,
+    "total_explicit_candidate_bindings": 62,
+    "current_coverage_sites_kind_corrected": "c0f516a787a7b070529dd61b88ad254a8853e3ac",
+    "cache_format": 10,
+    "cache_magic_unchanged": "ZXSHPR09"
+  },
+  "units": [
+    {
+      "group": "default",
+      "name": "runtime call defaults preserve omitted failure identity and supplied arguments",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults preserve omitted failure identity and supplied arguments"
+    },
+    {
+      "group": "default",
+      "name": "runtime call defaults reject forged omissions and prologue edges",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults reject forged omissions and prologue edges"
+    },
+    {
+      "group": "default",
+      "name": "runtime call defaults unwind with allocation failures",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults unwind with allocation failures"
+    },
+    {
+      "group": "default",
+      "name": "runtime call defaults preflight lexical captures across call routes",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults preflight lexical captures across call routes"
+    },
+    {
+      "group": "default",
+      "name": "fused Result body list get mode is explicitly verified",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.fused Result body list get mode is explicitly verified"
+    },
+    {
+      "group": "default",
+      "name": "omitted arguments read the globals of their defaults from any caller",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.omitted arguments read the globals of their defaults from any caller"
+    },
+    {
+      "group": "default",
+      "name": "a call that takes no default does not wait for the globals the default reads",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.a call that takes no default does not wait for the globals the default reads"
+    },
+    {
+      "group": "default",
+      "name": "the verifier checks omitted stream arguments and default initialization",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier checks omitted stream arguments and default initialization"
+    },
+    {
+      "group": "default",
+      "name": "the verifier checks a prepared Pure default's diagnostic span mode",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier checks a prepared Pure default's diagnostic span mode"
+    },
+    {
+      "group": "default",
+      "name": "Pure handle entry points retain their checked signatures",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.Pure handle entry points retain their checked signatures"
+    },
+    {
+      "group": "default",
+      "name": "closed callable target is read before its argument effects",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.closed callable target is read before its argument effects"
+    },
+    {
+      "group": "default",
+      "name": "the verifier refuses a function that accesses a global it does not capture",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier refuses a function that accesses a global it does not capture"
+    },
+    {
+      "group": "default",
+      "name": "recursive default graphs refuse instead of endlessly creating frames",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.recursive default graphs refuse instead of endlessly creating frames"
+    },
+    {
+      "group": "default",
+      "name": "allocation failures release suspended stream frames",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.allocation failures release suspended stream frames"
+    },
+    {
+      "group": "default",
+      "name": "allocation failure releases observed typed failures and live inputs",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.allocation failure releases observed typed failures and live inputs"
+    },
+    {
+      "group": "default",
+      "name": "prepared_cache wire format keeps every value and repeats no string",
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "compiled": "prepared_cache.test.prepared_cache wire format keeps every value and repeats no string"
+    },
+    {
+      "group": "default",
+      "name": "prepared_cache rejects malformed varints, lengths, references and instructions",
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "compiled": "prepared_cache.test.prepared_cache rejects malformed varints, lengths, references and instructions"
+    },
+    {
+      "group": "default",
+      "name": "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "compiled": "prepared_cache.test.prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency"
+    },
+    {
+      "group": "default",
+      "name": "the verifier checks deep default frame captures",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier checks deep default frame captures"
+    },
+    {
+      "group": "pattern",
+      "name": "nested list record patterns and alternatives publish only matched values",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.nested list record patterns and alternatives publish only matched values"
+    },
+    {
+      "group": "pattern",
+      "name": "closed and dynamic list pattern aliases and typed predicates preserve matches",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.closed and dynamic list pattern aliases and typed predicates preserve matches"
+    },
+    {
+      "group": "pattern",
+      "name": "structural final arms and record rest obey complete match and capture contracts",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.structural final arms and record rest obey complete match and capture contracts"
+    },
+    {
+      "group": "pattern",
+      "name": "verifier rejects forged dynamic list and typed element projections",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.verifier rejects forged dynamic list and typed element projections"
+    },
+    {
+      "group": "pattern",
+      "name": "structural no-match terminal protects a value result's initialization",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.structural no-match terminal protects a value result's initialization"
+    },
+    {
+      "group": "pattern",
+      "name": "list pattern aliases are not silently matched as plain syntax",
+      "source": "apps/zxsh/src/xsht_grep_match.zig",
+      "compiled": "xsht_grep_match.test.list pattern aliases are not silently matched as plain syntax"
+    },
+    {
+      "group": "pattern",
+      "name": "unsupported structured list elements cannot be equal by tag alone",
+      "source": "apps/zxsh/src/xsht_grep_match.zig",
+      "compiled": "xsht_grep_match.test.unsupported structured list elements cannot be equal by tag alone"
+    },
+    {
+      "group": "pattern",
+      "name": "list match reachability counts only unguarded length coverage",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.list match reachability counts only unguarded length coverage"
+    },
+    {
+      "group": "pattern",
+      "name": "grep preserves order and shape in grouped pattern tests",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.grep preserves order and shape in grouped pattern tests"
+    },
+    {
+      "group": "pattern",
+      "name": "a list pattern's element may have several values",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.a list pattern's element may have several values"
+    },
+    {
+      "group": "pattern",
+      "name": "pattern tests do not introduce bindings",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.pattern tests do not introduce bindings"
+    },
+    {
+      "group": "pattern",
+      "name": "pattern tests reject alternation and misplaced list rests with Rust's codes",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.pattern tests reject alternation and misplaced list rests with Rust's codes"
+    },
+    {
+      "group": "pattern",
+      "name": "list patterns around codec error variants remain unsupported",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.list patterns around codec error variants remain unsupported"
+    },
+    {
+      "group": "pattern",
+      "name": "alternative enum patterns bind the same payload name",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.alternative enum patterns bind the same payload name"
+    },
+    {
+      "group": "pattern",
+      "name": "guarded wildcard match remains subject to exhaustiveness",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.guarded wildcard match remains subject to exhaustiveness"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf cache misses, actual hits, identity and trace",
+      "source": "apps/zxsh/src/checked_leaf_cache.zig",
+      "compiled": "checked_leaf_cache.test.checked leaf cache misses, actual hits, identity and trace"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf cache bounded and rejects preexisting trace",
+      "source": "apps/zxsh/src/checked_leaf_cache.zig",
+      "compiled": "checked_leaf_cache.test.checked leaf cache bounded and rejects preexisting trace"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf publication cleans up allocations on every failure",
+      "source": "apps/zxsh/src/checked_leaf_cache.zig",
+      "compiled": "checked_leaf_cache.test.checked leaf publication cleans up allocations on every failure"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+      "source": "apps/zxsh/src/zxsh.zig",
+      "compiled": "zxsh.test.checked leaf facts preserve fresh closure indices and invalidate on source or domain change"
+    },
+    {
+      "group": "w9",
+      "name": "checked imports trace matches the original W9 assertions with native observation",
+      "source": "apps/zxsh/src/zxsh.zig",
+      "compiled": "zxsh.test.checked imports trace matches the original W9 assertions with native observation"
+    },
+    {
+      "group": "w9",
+      "name": "prepared module cache admission stays with the ordinary root host",
+      "source": "apps/zxsh/src/eval.zig",
+      "compiled": "eval.test.prepared module cache admission stays with the ordinary root host"
+    },
+    {
+      "group": "root",
+      "name": "root-bound source refuses external and replaced roots before consuming bytes",
+      "source": "apps/zxsh/src/loader.zig",
+      "compiled": "loader.test.root-bound source refuses external and replaced roots before consuming bytes"
+    },
+    {
+      "group": "counted",
+      "name": "replay actual b293 legacy and counted child wire exactly",
+      "source": "apps/zxsh/src/coverage_child_events.zig",
+      "compiled": "coverage_child_events.test.replay actual b293 legacy and counted child wire exactly"
+    },
+    {
+      "group": "counted",
+      "name": "foreign source, missing definition and synthetic zero statement refuse complete wire",
+      "source": "apps/zxsh/src/coverage_child_events.zig",
+      "compiled": "coverage_child_events.test.foreign source, missing definition and synthetic zero statement refuse complete wire"
+    },
+    {
+      "group": "counted",
+      "name": "allocation exhaustion cannot publish a child receipt prefix",
+      "source": "apps/zxsh/src/coverage_child_events.zig",
+      "compiled": "coverage_child_events.test.allocation exhaustion cannot publish a child receipt prefix"
+    },
+    {
+      "group": "counted",
+      "name": "decode and reproduce the actual pinned Rust child wire bytes",
+      "source": "apps/zxsh/src/coverage_child_wire.zig",
+      "compiled": "coverage_child_wire.test.decode and reproduce the actual pinned Rust child wire bytes"
+    },
+    {
+      "group": "counted",
+      "name": "truncated, duplicate, unknown and out-of-range child rows refuse",
+      "source": "apps/zxsh/src/coverage_child_wire.zig",
+      "compiled": "coverage_child_wire.test.truncated, duplicate, unknown and out-of-range child rows refuse"
+    },
+    {
+      "group": "counted",
+      "name": "strict v1 rejects rich unknown fields even when null",
+      "source": "apps/zxsh/src/coverage_child_wire.zig",
+      "compiled": "coverage_child_wire.test.strict v1 rejects rich unknown fields even when null"
+    },
+    {
+      "group": "counted",
+      "name": "failed rich child keeps its status and publishes no receipt",
+      "source": "apps/zxsh/src/coverage_child_plan.zig",
+      "compiled": "coverage_child_plan.test.failed rich child keeps its status and publishes no receipt"
+    },
+    {
+      "group": "counted",
+      "name": "actual trace event hooks carry original source spans and definition identity",
+      "source": "apps/zxsh/src/xsht_trace.zig",
+      "compiled": "xsht_trace.test.actual trace event hooks carry original source spans and definition identity"
+    },
+    {
+      "group": "counted",
+      "name": "counted child source plan refuses foreign PCs and definitions",
+      "source": "apps/zxsh/src/zxsh.zig",
+      "compiled": "zxsh.test.counted child source plan refuses foreign PCs and definitions"
+    },
+    {
+      "group": "counted",
+      "name": "sort and deduplicate real observation sites without losing distinct spans",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.sort and deduplicate real observation sites without losing distinct spans"
+    },
+    {
+      "group": "counted",
+      "name": "coverage identity changes for an edited import, load order or site",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.coverage identity changes for an edited import, load order or site"
+    },
+    {
+      "group": "counted",
+      "name": "out-of-range PCs and inverted source spans do not produce a plan",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.out-of-range PCs and inverted source spans do not produce a plan"
+    },
+    {
+      "group": "counted",
+      "name": "count actual distinct branch target PCs and retain shared source sites",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.count actual distinct branch target PCs and retain shared source sites"
+    },
+    {
+      "group": "scratch",
+      "name": "proc status streaming admission rejects incomplete and over-limit input",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.proc status streaming admission rejects incomplete and over-limit input"
+    },
+    {
+      "group": "scratch",
+      "name": "pre-fork peer credentials bind real worker and nested scope transfers",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers"
+    },
+    {
+      "group": "scratch",
+      "name": "native executable pin rejects replacement and nonnative child",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.native executable pin rejects replacement and nonnative child"
+    },
+    {
+      "group": "scratch",
+      "name": "descriptor transfer rejects forged path identity and extra rights",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.descriptor transfer rejects forged path identity and extra rights"
+    },
+    {
+      "group": "scratch",
+      "name": "private coverage route distinguishes options values and literal words",
+      "source": "apps/zxsh/src/xsht_test_options.zig",
+      "compiled": "xsht_test_options.test.private coverage route distinguishes options values and literal words"
+    },
+    {
+      "group": "scratch",
+      "name": "owned scope skips only default coverage descent and never explicit sources",
+      "source": "apps/zxsh/src/xsht_discovery.zig",
+      "compiled": "xsht_discovery.test.owned scope skips only default coverage descent and never explicit sources"
+    },
+    {
+      "group": "scratch",
+      "name": "empty and rejected native selections need no private scope",
+      "source": "apps/zxsh/src/main_xsht.zig",
+      "compiled": "main_xsht.test.empty and rejected native selections need no private scope"
+    },
+    {
+      "group": "scratch",
+      "name": "scratch temp base normalization is separate from private authority",
+      "source": "apps/zxsh/src/main_xsht.zig",
+      "compiled": "main_xsht.test.scratch temp base normalization is separate from private authority"
+    },
+    {
+      "group": "scratch",
+      "name": "coverage root exclusion retains nonselected rows and real collection",
+      "source": "apps/zxsh/src/Coverage.zig",
+      "compiled": "Coverage.test.coverage root exclusion retains nonselected rows and real collection"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text patterns execute frozen reference assertions",
+      "group": "text-pattern",
+      "compiled": "tests.test.text patterns execute frozen reference assertions"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text patterns preserve reference rejections",
+      "group": "text-pattern",
+      "compiled": "tests.test.text patterns preserve reference rejections"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text patterns keep dynamic and optional subjects, aliases and failed captures distinct",
+      "group": "text-pattern",
+      "compiled": "tests.test.text patterns keep dynamic and optional subjects, aliases and failed captures distinct"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern capture releases every partial allocation",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern capture releases every partial allocation"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern verifier rejects malformed encoded plans and wrong slots",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern verifier rejects malformed encoded plans and wrong slots"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern formatting preserves spellings and executable source",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern formatting preserves spellings and executable source"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern lint notes exact binding positions only and never rewrites",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern lint notes exact binding positions only and never rewrites"
+    },
+    {
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "name": "prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans",
+      "group": "text-pattern",
+      "compiled": "prepared_cache.test.prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "only matching spec letters are admitted",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.only matching spec letters are admitted"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "malformed pattern or subject and wrong output shape leave slots unchanged",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.malformed pattern or subject and wrong output shape leave slots unchanged"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "captures borrow the subject and do not need an allocator",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.captures borrow the subject and do not need an allocator"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "every pinned numeric text-hole oracle matches or refuses atomically",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.every pinned numeric text-hole oracle matches or refuses atomically"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "every pinned structural text-pattern oracle matches or refuses atomically",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.every pinned structural text-pattern oracle matches or refuses atomically"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern_plan.zig",
+      "name": "encoded text plan admits only complete verified shapes",
+      "group": "text-pattern",
+      "compiled": "text_pattern_plan.test.encoded text plan admits only complete verified shapes"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text duplicate recovery masks outer names and preserves unique captures without accepting",
+      "group": "text-pattern",
+      "compiled": "tests.test.text duplicate recovery masks outer names and preserves unique captures without accepting"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded generic requests match exact protocol flags command payload order and errno",
+      "compiled": "test_netlink_fake.test.recorded generic requests match exact protocol flags command payload order and errno"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded parser rejects malformed unknown binary replies and later malformed lines",
+      "compiled": "test_netlink_fake.test.recorded parser rejects malformed unknown binary replies and later malformed lines"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded multicast delivery consumes per socket including errno and never reaches live transport",
+      "compiled": "test_netlink_fake.test.recorded multicast delivery consumes per socket including errno and never reaches live transport"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded route acknowledgement uses strict production decoder for pinned malformed and size controls",
+      "compiled": "test_netlink_fake.test.recorded route acknowledgement uses strict production decoder for pinned malformed and size controls"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded fixture arena releases all backing allocations on failure",
+      "compiled": "test_netlink_fake.test.recorded fixture arena releases all backing allocations on failure"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded registry admission replacement and membership survive allocation failure",
+      "compiled": "test_netlink_fake.test.recorded registry admission replacement and membership survive allocation failure"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded receive request and payload allocations retain cursor and ownership on failure",
+      "compiled": "test_netlink_fake.test.recorded receive request and payload allocations retain cursor and ownership on failure"
+    },
+    {
+      "group": "netfake-pure",
+      "source": "apps/zxsh/src/test_netlink_fake.zig",
+      "name": "recorded truncated receive owns its exact visible prefix on allocation failure",
+      "compiled": "test_netlink_fake.test.recorded truncated receive owns its exact visible prefix on allocation failure"
+    },
+    {
+      "group": "netfake-adapter",
+      "source": "apps/zxsh/src/test_netlink_adapter.zig",
+      "name": "recorded carrier open and close release exact ownership on allocation failure",
+      "compiled": "test_netlink_adapter.test.recorded carrier open and close release exact ownership on allocation failure"
+    },
+    {
+      "group": "netfake-adapter",
+      "source": "apps/zxsh/src/test_netlink_adapter.zig",
+      "name": "recorded carrier stale identity refuses a recycled private descriptor",
+      "compiled": "test_netlink_adapter.test.recorded carrier stale identity refuses a recycled private descriptor"
+    },
+    {
+      "group": "netfake-adapter",
+      "source": "apps/zxsh/src/test_netlink_adapter.zig",
+      "name": "recorded adapter snapshots pinned regular fixture bytes on every call",
+      "compiled": "test_netlink_adapter.test.recorded adapter snapshots pinned regular fixture bytes on every call"
+    },
+    {
+      "group": "netfake-adapter",
+      "source": "apps/zxsh/src/test_netlink_adapter.zig",
+      "name": "recorded carrier private pin does not fall through after out-of-band reuse",
+      "compiled": "test_netlink_adapter.test.recorded carrier private pin does not fall through after out-of-band reuse"
+    },
+    {
+      "group": "netfake-adapter",
+      "source": "apps/zxsh/src/test_netlink_adapter.zig",
+      "name": "recorded carrier private pin wins over an older closed exposed number",
+      "compiled": "test_netlink_adapter.test.recorded carrier private pin wins over an older closed exposed number"
+    },
+    {
+      "group": "written-grep-scope",
+      "source": "apps/zxsh/src/xsht_grep_match.zig",
+      "name": "written scope leaf retains the actual b293 nested context template bytes",
+      "compiled": "xsht_grep_match.test.written scope leaf retains the actual b293 nested context template bytes"
+    },
+    {
+      "group": "written-grep-scope",
+      "source": "apps/zxsh/src/xsht_grep_match.zig",
+      "name": "resource names bind only their written name span and resource rewrite is held",
+      "compiled": "xsht_grep_match.test.resource names bind only their written name span and resource rewrite is held"
+    },
+    {
+      "group": "written-grep-scope",
+      "source": "apps/zxsh/src/xsht_grep.zig",
+      "name": "written scopes match statement and value positions with exact b293 refactor output",
+      "compiled": "xsht_grep.test.written scopes match statement and value positions with exact b293 refactor output"
+    }
+  ],
+  "anonymous": [
+    "tests.test_0",
+    "zxsh.test_0"
+  ],
+  "rootfs_names": [
+    "confine.test.validate rejects escapes and accepts relative names",
+    "confine.test.Linux openat2 resolve flags match the kernel UAPI",
+    "confine.test.regular confined reopen uses a pinned inode after pathname replacement"
+  ],
+  "unit_counts": {
+    "prior_named": 63,
+    "text": 15,
+    "netfake_pure": 8,
+    "netfake_adapter": 5,
+    "grep": 3,
+    "named": 94,
+    "anonymous": 2,
+    "total": 96,
+    "source_verified_selected_declarations": 66,
+    "prior_unchanged_selected_declarations": 28,
+    "registration_probe": "pinned Zig 0.17.1 filtered top-level const leaf import yields root anonymous only 1/1; direct anonymous import yields root and selected leaf 2/2; canonical tests registration only +1 line, no new anonymous declarations",
+    "registration_probe_raw": {
+      "absent.out": {
+        "stdout_stderr": "1/1 root.test_0...OK\nAll 1 tests passed.\n",
+        "sha256": "0c42c4e5ecd4cf75889cc86c7518a4281df70746aa38bad7d4345286a7504ea2"
+      },
+      "direct.out": {
+        "stdout_stderr": "1/2 root-direct.test_0...OK\n2/2 leaf.test.leaf admitted...OK\nAll 2 tests passed.\n",
+        "sha256": "8b67c1bb71611d09a75cd5ce00208440f62dfe6958d34c9c904ed890629b6fd1"
+      }
+    },
+    "registration_probe_compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35"
+  },
+  "paired": {
+    "core": [
+      "local/control-flow",
+      "local/pipeline-sort-result-context",
+      "local/pipeline-sort-result-context-empty",
+      "local/fresh-result-context-expectations",
+      "local/fresh-result-context-branch-invalid",
+      "local/try-retry-module-load",
+      "local/bpoz195-dynamic-list-get-named",
+      "local/bpoz195-dynamic-list-get-propagated",
+      "local/bpoz195-dynamic-list-get",
+      "local/bpoz195-dynamic-list-get-nested",
+      "local/bpoz254-module-load-any"
+    ],
+    "pattern": [
+      "local/bpoz288/records",
+      "local/bpoz288/alternatives",
+      "local/bpoz288/literals",
+      "local/bpoz288/test-binding",
+      "local/bpoz288/test-rest-binding",
+      "local/bpoz288/test-record-binding",
+      "local/bpoz288/alternative-mismatch",
+      "local/bpoz288/invalid-subject",
+      "local/bpoz288/invalid-nested-subject",
+      "local/bpoz288/invalid-record-subject",
+      "local/bpoz288/rest-middle",
+      "local/bpoz288/rest-duplicate",
+      "local/bpoz287-pattern/conditional-alias",
+      "local/bpoz287-pattern/while-alias",
+      "local/bpoz287-pattern/nested-alias",
+      "local/bpoz287-pattern/nested-list-alias",
+      "local/bpoz287-pattern/conditional-list-no-match",
+      "local/bpoz287-pattern/conditional-alias-duplicate",
+      "local/bpoz287-pattern/conditional-alias-discard",
+      "local/bpoz287-pattern/pattern-test-alias",
+      "local/bpoz287-pattern/nested-test-alias",
+      "local/bpoz287-pattern/grouped-literal",
+      "local/bpoz287-pattern/ungrouped-literal",
+      "local/bpoz287-pattern/dynamic-type",
+      "local/bpoz287-pattern/dynamic-literals",
+      "local/bpoz287-pattern/dynamic-type-wrong",
+      "local/bpoz287-pattern/dynamic-type-binding-in-test",
+      "local/bpoz287-pattern/concrete-type-pattern",
+      "local/bpoz287-pattern/dynamic-alias-any",
+      "local/bpoz287-pattern/dynamic-rest-only-conditional",
+      "local/bpoz287-pattern/nonempty-irrefutable"
+    ],
+    "counted_preservation": [
+      "local/bpoz291-direct-child-coverage",
+      "local/bpoz291-direct-child-uninstrumented",
+      "local/bpoz291-trace-raw"
+    ],
+    "text_pattern": [
+      "local/text-pattern-whole",
+      "local/text-pattern-erased",
+      "local/text-pattern-source-once",
+      "local/text-pattern-duplicate",
+      "local/text-pattern-non-string",
+      "local/text-pattern-discard-alias",
+      "local/text-pattern-reserved-hole",
+      "local/text-pattern-reserved-alias"
+    ]
+  },
+  "paired_text_source_blobs": {
+    "local/text-pattern-whole": {
+      "path": "apps/zxsh/parity/cases/text-pattern-whole.xsh",
+      "sha": "a6512430e05cc3655e120e0299f0a3f99af821d7",
+      "argv": []
+    },
+    "local/text-pattern-erased": {
+      "path": "apps/zxsh/parity/cases/text-pattern-erased.xsh",
+      "sha": "df9d104121bc5d8822776946b0051bf1379f2f40",
+      "argv": []
+    },
+    "local/text-pattern-source-once": {
+      "path": "apps/zxsh/parity/cases/text-pattern-source-once.xsh",
+      "sha": "bbb23961709e1768cfef373fe6088147c8f95861",
+      "argv": []
+    },
+    "local/text-pattern-duplicate": {
+      "path": "apps/zxsh/parity/cases/text-pattern-duplicate.xsh",
+      "sha": "bfb00e24e4f0803a8726cb95e1d49ae43e3ed7ad",
+      "argv": []
+    },
+    "local/text-pattern-non-string": {
+      "path": "apps/zxsh/parity/cases/text-pattern-non-string.xsh",
+      "sha": "8518538fb01c5f5433c5f8cb6947c94c57edd329",
+      "argv": []
+    },
+    "local/text-pattern-discard-alias": {
+      "path": "apps/zxsh/parity/cases/text-pattern-discard-alias.xsh",
+      "sha": "d8c9b54e605a8328efb195a3e9d911e727038087",
+      "argv": []
+    },
+    "local/text-pattern-reserved-hole": {
+      "path": "apps/zxsh/parity/cases/text-pattern-reserved-hole.xsh",
+      "sha": "13caf4cdd5df16b704b7ae03c781e35a3f93766c",
+      "argv": []
+    },
+    "local/text-pattern-reserved-alias": {
+      "path": "apps/zxsh/parity/cases/text-pattern-reserved-alias.xsh",
+      "sha": "89c2c500f84cfd726316593dd7d4e43262c54e70",
+      "argv": []
+    }
+  },
+  "paired_total": 53,
+  "native_previous": {
+    "protected_default": [
+      "tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default_only_when_the_option_is_omitted",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_exported_alias_is_callable_inside_a_generic_body",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_infer_generic_call_defaults",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_inferred_types_constrain_arguments_spreads_and_bodies",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_error_propagation_and_skip_later_defaults",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_explicit_anchors_across_declaration_cycles",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_generic_constructor_grounding_in_the_default",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_effects_in_callable_contracts",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_order_lazy_effects_and_cleanup",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_root_signatures_separate_from_imported_private_names",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_stream_defaults_lazy_and_supplied_arguments_eager",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_local_cleanup_precedes_body_and_lexical_return",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_nested_calls_use_heap_frames",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_nested_local_alias_calls_keep_heap_frames",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_callable_handle_domains",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_require_anchors_and_keep_parameter_scope",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_static_alias_keeps_effectful_defaults_once_and_named_slots",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_use_outer_names_and_checked_dependency_signatures",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_use_the_callable_return_target"
+    ],
+    "original_in_place": [
+      "tests/xsh/in-place-error-parity.xsh::test_generic_fallback_keeps_present_optional_results",
+      "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+      "tests/xsh/in-place-error-parity.xsh::test_optional_result_stays_present_in_inferred_fallbacks"
+    ],
+    "pattern_previously_unsupported": [
+      "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives"
+    ],
+    "method_required": "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+    "counted_original": [
+      "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in"
+    ],
+    "scratch_original": [
+      "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+      "tests/xsh/tooling-test.xsh::test_runner_cov_list_does_not_execute_tests"
+    ]
+  },
+  "native_additions": {
+    "text": [
+      "tests/xsh/string-patterns.xsh::test_a_failed_conversion_moves_to_the_next_arm",
+      "tests/xsh/string-patterns.xsh::test_lint_notes_text_taken_apart_by_position",
+      "tests/xsh/string-patterns.xsh::test_literal_statement_match_preserves_selection_and_loop_transfers",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_hole_to_the_shortest_text",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_name_once_and_nothing_in_a_test",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_binds_in_while_let_and_guard_let",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_formats_as_written",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_hole_is_a_name",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_joins_alternatives_and_aliases",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_matches_the_whole_text",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_never_covers_a_match",
+      "tests/xsh/string-patterns.xsh::test_text_pattern_rejects_what_it_cannot_compile",
+      "tests/xsh/string-patterns.xsh::test_typed_holes_convert_or_do_not_match"
+    ],
+    "grep": [
+      "tests/xsh/grep-tool.xsh::test_grep_and_refactor_context_scopes_preserve_input_body_and_scope_kind",
+      "tests/xsh/grep-tool.xsh::test_grep_matches_a_resource_scope_in_statement_and_value_position"
+    ],
+    "netfake_original30_held": [
+      "core/tests/test-iw.xsh::test_dev_info_resolves_the_name_and_unknown_names_fail_like_iw",
+      "core/tests/test-iw.xsh::test_dev_lists_interfaces_under_their_phy",
+      "core/tests/test-iw.xsh::test_event_prints_subscribed_events_until_the_stream_ends",
+      "core/tests/test-iw.xsh::test_link_reports_connection_and_not_connected",
+      "core/tests/test-iw.xsh::test_list_and_phy_info_merge_a_split_wiphy_dump",
+      "core/tests/test-iw.xsh::test_missing_nl80211_family_and_unrecorded_requests_fail_loudly",
+      "core/tests/test-iw.xsh::test_phy_selectors_by_index_by_name_and_implicit_form",
+      "core/tests/test-iw.xsh::test_reg_get_for_a_wiphy_names_it_and_a_self_managed_domain",
+      "core/tests/test-iw.xsh::test_reg_get_prints_the_recorded_kernel_domain",
+      "core/tests/test-iw.xsh::test_reg_reload_sends_one_request",
+      "core/tests/test-iw.xsh::test_reg_set_sends_the_alpha2_and_reports_a_kernel_refusal",
+      "core/tests/test-iw.xsh::test_scan_abort_event_and_abort_command",
+      "core/tests/test-iw.xsh::test_scan_dump_prints_bss_blocks_in_iw_layout",
+      "core/tests/test-iw.xsh::test_scan_dump_reports_both_element_sets_and_status",
+      "core/tests/test-iw.xsh::test_scan_trigger_builds_the_request_from_every_option",
+      "core/tests/test-iw.xsh::test_scan_triggers_subscribes_waits_and_dumps",
+      "core/tests/test-iw.xsh::test_scan_u_flag_reaches_the_results_of_a_waited_scan",
+      "core/tests/test-iw.xsh::test_set_commands_send_one_request_each",
+      "core/tests/test-iw.xsh::test_station_dump_and_get_print_every_decoded_field",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_events_reach_only_sockets_that_joined_their_group",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_fixture_answers_family_lookups_and_requests",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_unrecorded_requests_and_bad_fixture_lines_fail_loudly",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_acknowledgement_carries_the_numbers_the_call_assigned",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_kernel_refusal_is_data_not_a_failure",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_missing_reply_expires_the_deadline_and_transport_failures_keep_their_errno",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_multipart_replies_are_rejected",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_for_another_sequence_or_port_is_rejected",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_larger_than_an_acknowledgement_can_be_is_rejected",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_truncated_and_inconsistent_replies_are_malformed",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_unrecorded_requests_and_bad_lines_fail_loudly"
+    ]
+  },
+  "native_counts": {
+    "prior_distinct": 54,
+    "new_distinct": 45,
+    "new_ordinary_fixture_eligible": 15,
+    "new_held_before_execution": 30,
+    "reference_passed_for_all_new": 45,
+    "already_protected_for_new": 0,
+    "canonical_ids": 18939,
+    "canonical_protected": 17774
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "target": "x86_64-unknown-linux-musl",
+    "profile": "verification",
+    "artifact_sha256": {
+      "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+      "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1"
+    },
+    "fixture_blobs": {
+      "core/tests/test-iw.xsh": "2e7d2cabe16bb73ce94ef16492908758204e1eb0",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh": "4bfd6a5586e5e92b3ec2c68f6b0681c120ac2b2e",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh": "74869bcdf90253656bfc9c09bfb14b6fd11afdee",
+      "src/modules/linux/net_prims/fake.rs": "93ebefd53c6392a14351e1da554d48fc000ef165",
+      "src/modules/linux/real/route_request.rs": "10ab2e5ba089ba02b8adcb736d048e422f9f32ab"
+    },
+    "semantics": "Recorded fixture reloaded each call, first-match order, exact base64/typed errors, identity-qualified descriptor, group0 admitted, recv flags/rights deliberately ignored, timeout option/value ignored, request fake validation distinct from live, first strict route ACK datagram, closed descriptor BADF; preserve exact existing pinned fixture assertions."
+  },
+  "text_reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+    "fixture": "tests/xsh/string-patterns.xsh",
+    "fixture_blob": "7034c803828a29005ef4ed97af03de77f37f7a9c",
+    "fixture_sha256": "b37a0db16e1f5c728a34019b3f01b1720f7f448df1a84c6e83a053cd9e825e43"
+  },
+  "text_direct_counts": {
+    "direct": 54,
+    "cache_row": "original-01",
+    "lint_required": 5,
+    "lint_characterized_not_pass": 3,
+    "direct_characterized_holds": 2,
+    "original_native": 13
+  },
+  "holds": {
+    "netfake_original30": "HOLD_BEFORE_TESTS. The exact existing shared fixture uses docker run without network-none and installs APKs; no authenticated inherited default-deny local netlink transport admission. No network-none-only claim, no host changes. Do not execute these IDs there or any live hold. Only if already authorized no-live/default-deny nonroot fixture can be independently admitted, use same triplet and exact selected 30 IDs; otherwise record explicit hold, not skip/pass. Pure and adapter13 local-only units may execute in ordinary fixture.",
+    "netfake_live_ids": [
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_descriptors_the_fake_did_not_open_take_the_real_path",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_without_a_netlink_fixture_the_fake_leaves_netlink_real"
+    ],
+    "netfake_separate_held": "core/tests/test-ss.xsh::test_net_sockets_raw_dump_falls_back_to_procfs_only_without_a_handler",
+    "text": [
+      {
+        "id": "mixed-text-literal-alternation",
+        "label": "Frozen b293 accepts mixed literal/text alternatives; source tranche explicitly excludes heterogeneous alternatives",
+        "source": "let line = \"a\"\nlet v = match line { (f\"a\" | \"b\") => 1, else => 0 }\nprint $v\n",
+        "expected": {
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        "sha256": "e11172badddc345b7b62d8331128232410ceffda647d5df3cffb1beb7c9e60d4"
+      },
+      {
+        "id": "duplicate-advanced-cascade",
+        "label": "Additional duplicate-expression arithmetic cascade from b293; not claimed exact in narrow recovery",
+        "source": "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\nprint $r\n",
+        "expected": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:30\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                               ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:49\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                  ^^^^ unresolved name\n\nerr[check.type-mismatch]: type mismatch\n  <SOURCE>:2:56\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                         ^^^^^ expected Int, found Str\n\nerr[check.type-mismatch]: type mismatch\n  <SOURCE>:2:71\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                                        ^^^^^^ expected Int, found Str\n"
+        },
+        "sha256": "ba514a51e752ddd4ae7b80ff23a05c26a4207a48a9122f600a77a50ea63a41fd"
+      }
+    ],
+    "grep": "No resource rewrite, text structural grep or pipeline successor claims. Existing fce written-scope selection only.",
+    "release": "BPOZ342 experimental release hold retained; #212 separate archive real failure remains held; no production or ratchet changes"
+  },
+  "graph_contract": [
+    "One exact source-bound static AMD64 musl ReleaseSafe native_tests=true product DAG and one shared unit executable; no rebuild/substitute/fallback.",
+    "Wait for current corrected shared run terminal and independent raw admission; propagate only causal reviewed source fixes to 532 before source rebind.",
+    "Rebind 7 existing source hashes, add 15 new explicit source blobs, preserve 40 original unchanged bindings and exact current corrected coverage site. SOURCE/TREE identity constants of both Python core scripts change only; module and counted XSH scripts accept revision arguments and unchanged inputs.",
+    "Proof overlay shared_unit filter array append exact 31 names once, preserve existing 63 order, rootfs and all prior tests. All expected 96 unit outcomes, ordinals, compiled name/argv exact and actual zero status; no generic unknown anonymous allowance.",
+    "Extend prior 45 paired IDs by exact 8 original text rows in one existing paired step/receipt; require 53 unique selected and 53 match, no differ/invalid/env.",
+    "Use text exact replay blob in same graph after verified product; candidate/reference before/after checks, private paths and exact raw 54+cache+13 original+5 strict lint+held characterized observations.",
+    "Add one grep original exact two native ID per arm event gate on same admitted products and unmodified fixture. Require complete run, exact selected/start/end IDs passed, no missing extra duplicate/unsupported, status 0. Keep leaf proof independent.",
+    "Keep one global fixture ownership/readability contract: runner owns evidence and host redirections, only UID1000 private work roots chmod0700; after invocation safely reclaim only own private work and verify file-only non-symlink before copy. Shared product and reference binaries readable/executable but immutable SHA, evidence files mode0644. Clear per-case cache/log env, private TEMP/HOME, no shared mutable roots.",
+    "Receipt all product SHA before/after, source clean exact commit/tree and version banner, fixture ID/owner/UID/CapEff, raw outputs/events/status including failed cases; no success claims for unrun held scopes.",
+    "Do not combine #212 archive failure or experimental release with this focused proof; full strict native/paired/consumer qualification remains separate.",
+    "Old-a3d baseline admission must remain exact and independent; current workflow default-success causes skip after unrelated red. Review explicit product-verified always guard before later graph, no relaxation of exact old artifact hash/identity or checker outcomes."
+  ]
+}
