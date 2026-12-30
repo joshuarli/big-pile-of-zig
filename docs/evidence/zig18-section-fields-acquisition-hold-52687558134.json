@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "disposition": "HOLD_PINNED_COMPILER_EXTERNAL_ACQUISITION_TWO_TRANSPORT_TIMEOUTS",
+  "run": 52687558134,
+  "job": 163056254106,
+  "driver": "bdd682e5b3c4b1d67c738fff30e1a4ea51c223c6",
+  "candidate": "2383eb07c55aec5ca6147e9af610e09a091b951f",
+  "candidate_tree": "bedba1c21e9f4f4155994c06b7c0a87ac9ea4a90",
+  "previous_raw_receipt": "f96ce14765053393c3b68872e808780c8da6dc8c",
+  "actual": {
+    "source_and_all_three_prior_receipts_admitted": true,
+    "download": {
+      "url": "https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz",
+      "expected_size": 57622228,
+      "expected_sha256": "261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab",
+      "previous_timeout_ms": 90000,
+      "previous_received_bytes": 56049409,
+      "current_timeout_ms": 180000,
+      "current_received_bytes": 28802817,
+      "curl_exit": 28,
+      "complete_sha_admitted": false
+    },
+    "stable_dev_step": "skipped",
+    "new_stable_inventory": false,
+    "new_dev_inventory": false,
+    "container_executed": false
+  },
+  "official_artifact_metadata": {
+    "id": 18215630605,
+    "name": "zig18-section-fields-discovery-acquisition",
+    "size_in_bytes": 2102,
+    "digest": "sha256:1ebe25217cf415094e9e2c3243ca47dd004f2d0768701ce75aa8968916773e64",
+    "expired": false,
+    "independent_raw_zip_recomputed": false,
+    "provider_file_reference_obtained": true,
+    "local_transfer": "read-only attachment destination unavailable; no supported writable materialization",
+    "note": "Provider-reported digest, not recomputed from archive bytes in this run."
+  },
+  "official_decoded_job_log": {
+    "utf8_bytes": 50904,
+    "sha256_of_decoded_utf8": "879d2430c9728760d4813f9e204e2609e16adff19cac058895a46bfbd9987dd7",
+    "excerpt": [
+      "2026-12-30T05:43:36.0175081Z prior provider receipts verified; exact 56 stable package IDs retained; no fixture rerun",
+      "2026-12-30T05:43:36.6375065Z previous discovery independently authenticated: stable56, donor seeds, six-error dev HOLD; no package pass",
+      "2026-12-30T05:43:37.2076121Z previous package API discovery authenticated: stable56, both donor seeds, one section-field dev HOLD",
+      "2026-12-30T05:46:37.2356437Z curl: (28) Operation timed out after 180000 milliseconds with 28802817 out of 57622228 bytes received",
+      "2026-12-30T05:46:37.2394163Z ##[error]Process completed with exit code 28.",
+      "2026-12-30T05:46:38.2794118Z Artifact zig18-section-fields-discovery-acquisition successfully finalized. Artifact ID 18215630605"
+    ],
+    "raw_binary_log_digest_claim": false
+  },
+  "native_api_monitoring": {
+    "utc": "2026-12-30T05:34:27Z",
+    "status": 403,
+    "message": "API rate limit exceeded",
+    "reset_header_returned": false,
+    "auth_invalid": false,
+    "action": "Stopped native polling; used sparse official connected status/log/metadata reader."
+  },
+  "read_only_cache_check": {
+    "default_branch_exact_sha_or_version_search": {
+      "repositories": [
+        "laputa-systems/buildlib",
+        "laputa-systems/stuff",
+        "laputa-systems/xsh",
+        "joshuarli/big-pile-of-zig"
+      ],
+      "results": 0
+    },
+    "live_static_mirror": {
+      "documented_catalog": "https://mirror.17166969.xyz/current/catalog.json",
+      "generation": "cced93bee2109b378b5b72b18f34bc28506fca319467b1380db90d4eff9a6f53",
+      "catalog_sha256": "950e15d54ffeab778b40683adfb864bdfd200a4580cf023f5977efd68e9f3c1a",
+      "artifact_count": 1021,
+      "exact_sha_or_version_matches": 0
+    },
+    "manifest": {
+      "path": "laputa-systems/stuff:mirror/manifest.toml",
+      "blob": "30ebfe261d90ede7237598211eda71ad4e50a5fa",
+      "exact_sha_or_version_present": false
+    },
+    "public_exact_oci_origin": {
+      "url": "https://oci-blobs.17166969.xyz/sha256/261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab",
+      "method": "HEAD",
+      "http_status": 404,
+      "cache_control": "no-store"
+    },
+    "generic_supported_ingress": {
+      "source": "laputa-systems/stuff:crates/mymirror/README.md",
+      "blob": "aefa56fa1b438586557b5e9863f1fcbe818e5127",
+      "option": "verbatim=true preserves exact upstream bytes and digest",
+      "buildlib_source": "laputa-systems/buildlib:src/buildlib/xsh/locks.xsh",
+      "buildlib_blob": "9ab5b133d177cecfe7e7848d8950990ac8263af2",
+      "supports_verified_size_sha_ordered_urls_and_existing_verified_local_file": true,
+      "automatic_mirror_fallback": "pinned Alpine APK only",
+      "new_artifact_publication_performed": false
+    }
+  },
+  "claims": [
+    "Only external transport failed twice; no new compiler or source failure result.",
+    "No existing exact immutable fleet artifact found in inspected live catalog, origin and manifest.",
+    "Generic verbatim publication route exists, requires distinct authorized publication decision; no upload or mirror change.",
+    "No automatic retry, no further widening, no package-suite or production pin change."
+  ]
+}
