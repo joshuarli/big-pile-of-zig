@@ -1,0 +1,102 @@
+name: ZXSH recovered pinned status focused native unit
+# Inert except this one root-reviewed proof ref. One ordinary app test graph.
+on:
+  push:
+    branches: [proof/zxsh-212-c9e-pinned-status-unit]
+permissions:
+  contents: read
+concurrency:
+  group: zxsh-212-c9e-pinned-status-unit
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  SOURCE: 6658d2f9d2384dc03c78796000cd37fecef5ead4
+  SOURCE_TREE: 1eed10b16dc15b8e25201d6faeea6d81782d58b1
+  SOURCE_PARENT: 58e607484e0fe045ae8409c600ee59efd41ab7fc
+  MAIN_BASE: c9e95c213b86a92c36691a361ddb84b65c8ce99d
+  FILTER: process plans preserve argv, environment, streams, and exit status
+  PROOF: ${{ github.workspace }}/recovered-212-status-unit
+  ZIG_ARCHIVE_SHA: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+  ZIG_BINARY_SHA: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+jobs:
+  unit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - name: Bounded exact source checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.SOURCE }}
+          path: source
+          fetch-depth: 3
+      - name: Bounded proof driver checkout
+        uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - name: Admit exact native source and pinned compiler
+        timeout-minutes: 4
+        run: |
+          mkdir -p "$PROOF/evidence" "$PROOF/cache"
+          uname -a >"$PROOF/evidence/host"
+          id >"$PROOF/evidence/identity"
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(id -u)" -ne 0
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git -C source rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test "$(git -C source rev-parse HEAD^^)" = "$MAIN_BASE"
+          test "$(git -C source diff-tree --no-commit-id --name-only -r HEAD)" = apps/zxsh/src/tests.zig
+          test "$(git -C source hash-object apps/zxsh/src/tests.zig)" = f71d2cd4da40a581cd345c3a3eb4cf3e936cd1c9
+          test "$(git -C source hash-object apps/zxsh/src/eval.zig)" = 31cef9c1ce5cbe023ac479d03bfb00208d034064
+          test "$(git -C source hash-object apps/zxsh/src/cli.zig)" = 3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f
+          test "$(git -C source hash-object apps/zxsh/src/parser.zig)" = 4f49a8f3da4ed861175e84e819897333b67009cf
+          test "$(git -C source hash-object apps/zxsh/build.zig)" = 802756ea170d000abc2d8865d8b61e1e57733b4d
+          test "$(git -C source hash-object apps/zxsh/parity/selection.tsv)" = 9b31e991adc852bc40b78c335b1f4ce213c2d292
+          test "$(jq -er .target source/apps/zxsh/compat/pins.json)" = b29303014216eda9e3ec3625f37d1b89d9003c34
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          test ! -d source/zig-out/bin && test ! -d source/apps/zxsh/zig-out/bin
+          for flag in avx2 bmi2 fma movbe aes pclmulqdq adx; do
+            grep -qwm1 -- "$flag" /proc/cpuinfo
+          done
+          test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
+          git -C source rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^ HEAD:apps/zxsh/src/tests.zig HEAD:apps/zxsh/build.zig >"$PROOF/evidence/source-identities"
+          git -C driver rev-parse HEAD HEAD^{tree} >"$PROOF/evidence/driver-identities"
+          test "$(git -C driver hash-object .github/proof/zxsh-212-pinned-status-unit.py)" = 43368803149ae309d05aeb6f82e82ca4c99ba6aa
+          sha256sum driver/.github/proof/zxsh-212-pinned-status-unit.py >"$PROOF/evidence/verifier-sha256"
+          (cd source && printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum --check)
+          (cd source && ./zig version) >"$PROOF/evidence/zig-version"
+          test "$(cat "$PROOF/evidence/zig-version")" = 0.17.1
+          compiler="source/.work/toolchain/linux-x86_64-$ZIG_ARCHIVE_SHA/bin/zig"
+          printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
+          sha256sum "$compiler" >"$PROOF/evidence/toolchain-binary"
+      - name: Execute one exact focused app unit graph
+        timeout-minutes: 24
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_LOCAL_CACHE_DIR="$PROOF/cache/local" ZIG_GLOBAL_CACHE_DIR="$PROOF/cache/global" NO_COLOR=1
+          evidence="$PROOF/evidence"
+          checkout="$GITHUB_WORKSPACE/source"
+          command=(../../zig build test-focused "-Dtest-filter=$FILTER" -Dnative-tests=true -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe "-Dsource-revision=$SOURCE" -j1 --summary all --verbose)
+          printf '%q ' "${command[@]}" >"$evidence/unit.command"
+          printf '\n' >>"$evidence/unit.command"
+          status=0
+          "${command[@]}" |& tee "$evidence/unit.log" || status=$?
+          printf '%s\n' "$status" >"$evidence/unit.status"
+          test "$status" = 0
+          python3 -I -B "$GITHUB_WORKSPACE/driver/.github/proof/zxsh-212-pinned-status-unit.py" "$checkout" "$evidence"
+          test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)"
+          test ! -d "$checkout/zig-out/bin" && test ! -d "$checkout/apps/zxsh/zig-out/bin"
+      - name: Retain actual focused graph results or refusal
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-212-pinned-status-unit-6658d2f9
+          path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
