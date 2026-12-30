@@ -1,0 +1,950 @@
+{
+  "schema": "zxsh.recovered-212.full-qualification-hold.v1",
+  "source": "21fb08eb848e0fc3548d9dfe408572c57c458b8e",
+  "tree": "7927e3bab817df875b81b21988c4e57bb06bc8f7",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "producer": {
+    "artifact": 18177450569,
+    "run": 52594626106,
+    "archive_bytes": 53587490,
+    "archive_sha256": "8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca",
+    "products": {
+      "zxsh": "6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4",
+      "zxsht": "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc",
+      "helper": "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"
+    }
+  },
+  "run": 52668183565,
+  "first": {
+    "job": 162992699946,
+    "artifact": 18209879950,
+    "zip_bytes": 2241602,
+    "zip_sha256": "5c820eb9feb0544681c52a3c055bc5c6029fb0a4ff33b7a52ac43348aea10091",
+    "tar_bytes": 27617280,
+    "tar_sha256": "1ba5f7242b676b42ca624f212e519907655594da58b3ccee2d99596ff81f20df",
+    "verified_members": 4244,
+    "gates": {
+      "artifact-admission": 0,
+      "native": 1,
+      "frontier": 1,
+      "controls": 0,
+      "paired": 0,
+      "sweep": 0,
+      "archive": 0,
+      "zxsh-archive": 1,
+      "endings": 0
+    },
+    "native": {
+      "file": "gate-receipts/native/20261230T030959Z-native-67.json",
+      "identity": {
+        "bytes": 2059392,
+        "sha256": "e9e4985375f528f3c72a13e24a16e6428b1517dc4b1c5592999aa6909e6ed1d3"
+      },
+      "counts": {
+        "files": 1338,
+        "tests": 18939,
+        "passed": 17422,
+        "skipped": 354,
+        "unsupported": 1072,
+        "differ": 86,
+        "rejected": 0,
+        "missing": 0,
+        "extra": 0,
+        "spurious": 4,
+        "needs_environment": 1,
+        "upstream_race": 0,
+        "not_ratcheted": 0,
+        "slow_in_reference": 0,
+        "ratchet": "new"
+      },
+      "case_set": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+      "candidate_sha256": "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc",
+      "inventory_sha256": "e93fce69194c2328901f405f186182076690f52c293f7bad32603057d57d31d5",
+      "file_verdict_sha256": "16e8c872d2cbedacfc92539cd4c75681cb66913f790fdcfa76db1495fcef7938",
+      "status_fixed": "passed",
+      "prior_unprotected_match": "passed"
+    },
+    "frontier": {
+      "file": "gate-receipts/frontier/20261230T033832Z-frontier-261960.json",
+      "identity": {
+        "bytes": 364291,
+        "sha256": "c2f7310aba1b92212bd6b13c0ebaad8a4f38788360ada23d2e7f7edc27479bc5"
+      },
+      "counts": {
+        "files": 1338,
+        "gaps": 582,
+        "failed_tests": 938
+      },
+      "case_set": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+      "candidate_sha256": "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc",
+      "classified_case_sha256": "979aa7986878fca82d9c41e2948ac1865ac34dc231b086e592072a0b82d5f1a7",
+      "run_xsh_failures": [],
+      "failing_paths_count": 237
+    },
+    "sweep": {
+      "file": "gate-receipts/sweep/20261230T041140Z-sweep-574168.json",
+      "identity": {
+        "bytes": 213435,
+        "sha256": "190ef4eac95abf90bb87210f763f459cd33a16d82ecd7ef47d51c8b8b928e61b"
+      },
+      "counts": {
+        "files": 2208,
+        "executed": 617,
+        "rejected": 305,
+        "native_test_files_as_scripts": 1165,
+        "native_test_ids_executed": 0,
+        "unsupported": 114,
+        "differ": 0,
+        "invalid": 0,
+        "unmeasured": 7,
+        "core_checked": 375,
+        "core_unsupported": 13
+      },
+      "case_set": "5ff9319967e5eccd46f42bb681a6dee2824897453651e3c8826d3cc40fb0ed32",
+      "candidate_sha256": "6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4",
+      "curl": [
+        [
+          "xsh/docs/snippets/tour/25-retry-curl",
+          "match"
+        ]
+      ]
+    },
+    "archive": {
+      "identity": {
+        "bytes": 1151,
+        "sha256": "78c3f777caaaf004e8f8ce48801dd061ab95eca63803b5c6fc3e5080058dcd7b"
+      },
+      "tail": [
+        "xsh-contract: case extract/link-policy pass",
+        "xsh-contract: case extract/output-budget pass",
+        "xsh-contract: case extract/tar-gzip-extract pass",
+        "xsh-contract: case extract/unsafe-names pass",
+        "failed command: cd libs/extract/../.. && ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/ee0d8dd030f41509c1cf0b9d236f766c/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0xa9dc459 --listen=-",
+        "",
+        "test-unit",
+        "+- test",
+        "   +- run test stderr",
+        "extract peak live: 40 PAX entries 14402 B, 320 entries 98844 B, 301 B per entry",
+        "failed command: cd libs/extract/../.. && ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/23a64d2e887a81b2a8a43b21cb44ed46/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0xa9dc459 --listen=-",
+        ""
+      ],
+      "extract_contracts": [
+        "bad-gzip-checksum",
+        "collision-refuse-replace",
+        "corrupt-tar-trailer",
+        "entry-budget",
+        "hardlink-strip",
+        "link-policy",
+        "output-budget",
+        "tar-gzip-extract",
+        "unsafe-names"
+      ]
+    },
+    "zxsh_archive": {
+      "identity": {
+        "bytes": 562,
+        "sha256": "41dbf873f10595af63a6af2d13dd6452d36cbb302cae72479e1d5f7c7b205ced"
+      },
+      "tail": [
+        "test",
+        "+- run test 1354 pass, 1 fail (1355 total)",
+        "error: 'tests.test.process plans preserve argv, environment, streams, and exit status' failed without output",
+        "failed command: ./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/254dfa736d45d318f7d99ac33ad54e02/test --cache-dir=./.zig-cache/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49 --seed=0xf6258829 --listen=-",
+        "",
+        "Build Summary: 18/20 steps succeeded (1 failed); 1354/1355 tests passed (1 failed)",
+        "test transitive failure",
+        "+- run test 1354 pass, 1 fail (1355 total)",
+        ""
+      ]
+    },
+    "endings": {
+      "identity": {
+        "bytes": 890,
+        "sha256": "40ae92e5baed7a9e2fcab404d674553c15e227b0613f462d90af10743c03ffcd"
+      },
+      "tail": [
+        "",
+        "refused 17: err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet",
+        "refused 5: err[zxsh.unsupported]: a `cd` scope in a stream, worker or defer is not supported by zxsh yet",
+        "refused 4: err[zxsh.unsupported]: a `tempdir` scope in a stream, worker or defer is not supported by zxsh yet",
+        "refused 4: err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet",
+        "refused 1: err[zxsh.unsupported]: propagating this typed error is not supported by zxsh yet",
+        "refused 1: err[zxsh.unsupported]: Result propagation out of a multi-worker par-map callback is not supported by zxsh yet",
+        "7177 scripts, 1595 of them with a signal, in 24 s: 0 hang, 0 differ, 0 report success where XSH can't, 0 go on where XSH stops, 32 refused, 30 known",
+        "0 comes from an exit that ended the body 237, an exit in the script's own cleanup 582, the hook's exit 3, a script that ran to its end 111"
+      ]
+    },
+    "controls": {
+      "sha256": "eab2d34eaec67db78246f3bb46f6a7f1ac7cc2983e269a5fc22b9a55e0a23b3d",
+      "controls": 597,
+      "failed": 0
+    },
+    "paired": {
+      "sha256": "bf1ff4e3dc33873f279d486fc8cbeeaa6aa8e2babd2dc41fbb6210464119d0ce",
+      "unique": 6054,
+      "match": 6053,
+      "differ": 0,
+      "invalid": 0,
+      "needs_environment": 1,
+      "held_id": "local/bpoz300-kernel-calls-unsupported"
+    },
+    "curl": {
+      "source_sha256": "5242da749a30dbc36d1f46f66e52e863b0ca114e0ece5f916de2d176223727ef",
+      "version": "curl 8.23.0 (x86_64-alpine-linux-musl)",
+      "status": 5,
+      "stdout": "",
+      "stderr": "curl: (5) Unsupported proxy syntax in 'http://[': Bad IPv6 address\n"
+    }
+  },
+  "second": {
+    "job": 162992699652,
+    "artifact": 18210746632,
+    "zip_bytes": 2221640,
+    "zip_sha256": "ee0e2e8cdf8d913f8d5be2aea7b978274a82940f4274a414f595361c2d78ec9c",
+    "tar_bytes": 22927360,
+    "tar_sha256": "5b9c7ae3fc37b61d55819494bb69fee7ecbc63e0d134b77f92e3640a2b7f77a0",
+    "verified_members": 4032,
+    "gates": {
+      "artifact-admission": 0,
+      "native": 1,
+      "frontier": 1,
+      "workflow-lint": 0,
+      "buildlib": 0,
+      "repomod": 0
+    },
+    "native": {
+      "file": "gate-receipts/native/20261230T030953Z-native-55.json",
+      "identity": {
+        "bytes": 2059370,
+        "sha256": "9fc1462016998b4760775edc307f50a32053d52c24a8190abb294a5635a15a47"
+      },
+      "counts": {
+        "files": 1338,
+        "tests": 18939,
+        "passed": 17422,
+        "skipped": 354,
+        "unsupported": 1072,
+        "differ": 86,
+        "rejected": 0,
+        "missing": 0,
+        "extra": 0,
+        "spurious": 4,
+        "needs_environment": 1,
+        "upstream_race": 0,
+        "not_ratcheted": 0,
+        "slow_in_reference": 0,
+        "ratchet": "new"
+      },
+      "case_set": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+      "candidate_sha256": "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc",
+      "inventory_sha256": "e93fce69194c2328901f405f186182076690f52c293f7bad32603057d57d31d5",
+      "file_verdict_sha256": "16e8c872d2cbedacfc92539cd4c75681cb66913f790fdcfa76db1495fcef7938",
+      "status_fixed": "passed",
+      "prior_unprotected_match": "passed"
+    },
+    "frontier": {
+      "file": "gate-receipts/frontier/20261230T034208Z-frontier-265882.json",
+      "identity": {
+        "bytes": 364291,
+        "sha256": "3b3fc4a3cafaa3a9daa256edc069d047bec29e920e3e320f2d03b636cd3751bf"
+      },
+      "counts": {
+        "files": 1338,
+        "gaps": 582,
+        "failed_tests": 938
+      },
+      "case_set": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+      "candidate_sha256": "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc",
+      "classified_case_sha256": "979aa7986878fca82d9c41e2948ac1865ac34dc231b086e592072a0b82d5f1a7",
+      "run_xsh_failures": [],
+      "failing_paths_count": 237
+    },
+    "buildlib": {
+      "cases_match": 579,
+      "commands_match": 10,
+      "stale_allowlist_entries": 16,
+      "log_sha256": "a7782374e4409a8a8247cc5689a8d5d2937cf3a2ebefb872e757402c5b1d3ee0"
+    },
+    "repomod": {
+      "cases": 1396,
+      "all_passed": true,
+      "events_sha256": "6e3c99a6c125fc8f58f84c75a4de7755ca30d59fad210c08d0c157094ac52777"
+    }
+  },
+  "aggregate": {
+    "job": 163034326223,
+    "conclusion": "failure",
+    "artifact": 18210988656,
+    "zip_bytes": 24673,
+    "zip_sha256": "08284f51a00dd49fe5d4c75374493c3e16c8bb046cea59ca2016794036d53024",
+    "partition_bytes": 174844,
+    "partition_sha256": "8683b39bec6149ff5653e46524273e373c3831f2b4f154e5eaf5221237939f1b",
+    "protected": 17774,
+    "open_gaps": 1163,
+    "added_or_changed": [],
+    "removed_or_changed": [
+      {
+        "id": "tests/xsh/run.xsh::test_status_of_a_program_that_cannot_start_is_exec_data",
+        "prior": "differ",
+        "now": "passed"
+      }
+    ],
+    "non_native_failure": [
+      "first:frontier",
+      "second:frontier",
+      "first:zxsh-archive"
+    ]
+  },
+  "status": "HOLD_NON_PROGRESS_APP_UNIT",
+  "ratchet_changed": false,
+  "pin_changed": false,
+  "merge": false,
+  "source_review": {
+    "unit": "tests.test.process plans preserve argv, environment, streams, and exit status",
+    "seed": "0xf6258829",
+    "passed": 1354,
+    "total": 1355,
+    "test_body_unchanged_between_f95_and_21fb": true,
+    "likely_case": "missing_cwd (actual 21fb ordinary assertion failed; f95 passed)",
+    "peer_causal_source": "process chdir ENOENT becomes BadWorkingDirectory; candidate new execLaunchError maps NOENT to target /bin/sh executableNotFound; new statusMethodFailure changes exec exit_code failure. Actual Rust b293 may intentionally have same phase-erasing mapping; do not infer correct source correction before actual comparison.",
+    "actual_causal_result": "21fb and actual pinned Rust b293 direct cwd and missing-executable phase diagnostics byte-identical. Stale unit assertion expected generic old f95 message; correction tightens exact pinned behavior, not runtime change."
+  },
+  "local_process_replay": {
+    "fixture_sha256": "973b697ea80f0b81d10e767eb2ae5c9a6232fb2e267cf9c64ae6ac6df84018cd",
+    "fixture_bytes": 2753,
+    "actual_product_bindings": {
+      "f95": {
+        "revision": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+        "tree": "56921361d23e935d4cfc64c0764e745175f2ffc9",
+        "zip_sha256": "443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901",
+        "products": {
+          "xsh-test-helper": "3fa70bffe14604e3e2fd6c9b0cff0207cff934cfc4f79f46fd9c2bb5e853bed4",
+          "zxsh": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+          "zxsht": "a7a3afb4ac3fbb4812f8762843c9ebecf68103783c732293fc741aa47aa7b856"
+        },
+        "native_tests": false,
+        "optimize": "ReleaseSafe",
+        "ctx_xsh_bin_alias": "runner/zxsh hardlink to exact helper",
+        "abi": {
+          "xsh-test-helper": {
+            "type": 2,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              7,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "b3ebff7b54be152920298196d087d00a51992b354604b3c78e62cda5d40c348f"
+          },
+          "zxsh": {
+            "type": 2,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              1,
+              7,
+              1685382482,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "e3a951a3ec3da73fed6423c966d43a903018a36627bb46596c55e55018624e7d"
+          },
+          "zxsht": {
+            "type": 2,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              1,
+              7,
+              1685382482,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "9b6de8a663627aa17ef3886090827bf5985f22778efc799ca9c5cfa1aabad4d4"
+          }
+        }
+      },
+      "21fb": {
+        "revision": "21fb08eb848e0fc3548d9dfe408572c57c458b8e",
+        "tree": "7927e3bab817df875b81b21988c4e57bb06bc8f7",
+        "zip_sha256": "8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca",
+        "products": {
+          "xsh-test-helper": "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27",
+          "zxsh": "6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4",
+          "zxsht": "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc"
+        },
+        "native_tests": true,
+        "optimize": "ReleaseSafe",
+        "ctx_xsh_bin_alias": "runner/zxsh hardlink to exact helper",
+        "abi": {
+          "xsh-test-helper": {
+            "type": 2,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              7,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "36d251f018b771b8c1c53423f20559dbf66c5565816a0d182fe6fa5624df10bd"
+          },
+          "zxsh": {
+            "type": 2,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              1,
+              7,
+              1685382482,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "28cb900050e57f15bbd43748125f129418b524821e220dc67b1a24c43051aa97"
+          },
+          "zxsht": {
+            "type": 2,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              1,
+              7,
+              1685382482,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "9d374447bf2bbefe00d50216d5a5d72b5cea7607473600da75d23d64cff87fdf"
+          }
+        }
+      },
+      "rust": {
+        "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "products": {
+          "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+          "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+          "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1"
+        },
+        "zip_sha256": "2f13b34dcf1bde1af7b8847fae811f45db8da4f08d63b9bde83bebcc4b9b0039",
+        "native_tests": true,
+        "profile": "verification",
+        "abi": {
+          "xsh": {
+            "type": 3,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              1,
+              7,
+              2,
+              1685382482,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "515154239427124758d03ad19ca11fe894ee2d60cbf5ab71c3d459dec35c9882"
+          },
+          "xsht": {
+            "type": 3,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              1,
+              7,
+              2,
+              1685382482,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "7bec8d32aa744404828093786214fa04dc4bfa8e0fc97baea009afe3c8aac91c"
+          },
+          "xsh-test-helper": {
+            "type": 3,
+            "machine": 62,
+            "phdr_types": [
+              6,
+              1,
+              1,
+              1,
+              1,
+              7,
+              2,
+              1685382482,
+              1685382480,
+              1685382481
+            ],
+            "DT_NEEDED": 0,
+            "readelf_sha256": "05fb5d76ceb3c49a16305d363a7c49a7dacc0341f7442f9421392c23c072f33c"
+          }
+        },
+        "ctx_xsh_bin_alias": "runner/xsh hardlink to exact helper"
+      }
+    },
+    "previous_exact_cli_usage_refusal": {
+      "arm": "f95",
+      "case": "command",
+      "status": 2,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "65464a9088f97593f869fbfca6360c63d8bd49a0165fb06fbfba7865a24a2ec3",
+      "events_sha256": null,
+      "finished": []
+    },
+    "previous_static_pie_admission_refusal": "overstrict PT_DYNAMIC rejection; zero cases; exact canonical no INTERP/NEEDED and musl symbols now verified",
+    "mode": "ordinary CLI replay, not in-process unit graph",
+    "shell": {
+      "resolved": "dash",
+      "sha256": "a6f559e00b69a4aa4d8cb607be18d9386c5aee55c509e2c075549dcf00e00fc7"
+    },
+    "rows": [
+      {
+        "arm": "f95",
+        "case": "command",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::command ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "66240ffb63b7fea4ebefcd909a73f0711d22d42cdd9c6d7fa837ffb0d7eb28b4",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "9bc846777d11c6f0a049fb03a4d57b17aaa5b46e400500ed86b77bf16a804754",
+        "finished": [
+          {
+            "id": "t.xsh::command",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"23-1798606459564703627\",\"event\":\"run_started\",\"selected\":[\"t.xsh::command\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"23-1798606459564703627\",\"event\":\"case_started\",\"case_id\":\"t.xsh::command\",\"worker\":0,\"start_offset_ns\":759461}\n{\"schema\":1,\"run_id\":\"23-1798606459564703627\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::command\",\"outcome\":\"passed\",\"duration_ns\":20297707,\"reason\":null}\n{\"schema\":1,\"run_id\":\"23-1798606459564703627\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":39434356}\n"
+      },
+      {
+        "arm": "f95",
+        "case": "missing",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::missing ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "8fe9d23bef84ed61553df383be55abd77df2ddab131a942789bde727023b2bd7",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "f794634191398e73cf0d8514f3d531a520bfe346138a9c333a3da75cc61af00f",
+        "finished": [
+          {
+            "id": "t.xsh::missing",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"32-1798606459611789766\",\"event\":\"run_started\",\"selected\":[\"t.xsh::missing\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"32-1798606459611789766\",\"event\":\"case_started\",\"case_id\":\"t.xsh::missing\",\"worker\":0,\"start_offset_ns\":698693}\n{\"schema\":1,\"run_id\":\"32-1798606459611789766\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::missing\",\"outcome\":\"passed\",\"duration_ns\":20171003,\"reason\":null}\n{\"schema\":1,\"run_id\":\"32-1798606459611789766\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":27189369}\n"
+      },
+      {
+        "arm": "f95",
+        "case": "raw_argv",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::raw_argv ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "b8677465cf2cf25c25db3f78f6915423fabf7dcc3b7bc26316c37ce5e5f4e1a4",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "0277adfd7da680d7f1b464acc090b26892400d3f4536343ae68a17754a012932",
+        "finished": [
+          {
+            "id": "t.xsh::raw_argv",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"39-1798606459653555528\",\"event\":\"run_started\",\"selected\":[\"t.xsh::raw_argv\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"39-1798606459653555528\",\"event\":\"case_started\",\"case_id\":\"t.xsh::raw_argv\",\"worker\":0,\"start_offset_ns\":746883}\n{\"schema\":1,\"run_id\":\"39-1798606459653555528\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::raw_argv\",\"outcome\":\"passed\",\"duration_ns\":20431243,\"reason\":null}\n{\"schema\":1,\"run_id\":\"39-1798606459653555528\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":27275368}\n"
+      },
+      {
+        "arm": "f95",
+        "case": "redirection_failure",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::redirection_failure ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "ce39f5dec035bc5d1b85f3d428d0bd8000b7f922d5a8c14e2f7963d9d460e22a",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "b3f26e9d810442c40626f7ba59b10e9c4e5ba0b29089fd54e717bb4200b1e007",
+        "finished": [
+          {
+            "id": "t.xsh::redirection_failure",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"46-1798606459688282148\",\"event\":\"run_started\",\"selected\":[\"t.xsh::redirection_failure\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"46-1798606459688282148\",\"event\":\"case_started\",\"case_id\":\"t.xsh::redirection_failure\",\"worker\":0,\"start_offset_ns\":672039}\n{\"schema\":1,\"run_id\":\"46-1798606459688282148\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::redirection_failure\",\"outcome\":\"passed\",\"duration_ns\":20226271,\"reason\":null}\n{\"schema\":1,\"run_id\":\"46-1798606459688282148\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":43953437}\n"
+      },
+      {
+        "arm": "f95",
+        "case": "shared_output",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::shared_output ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "108062f424c34a5dc92bbb8d8d33e6ec82139f7688da132d5c805fcb0c8a21fd",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "74361abe45d5cd6d9d820fd152e87409bb941639b9f9a63b34166d65d069c77a",
+        "finished": [
+          {
+            "id": "t.xsh::shared_output",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"52-1798606459881932977\",\"event\":\"run_started\",\"selected\":[\"t.xsh::shared_output\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"52-1798606459881932977\",\"event\":\"case_started\",\"case_id\":\"t.xsh::shared_output\",\"worker\":0,\"start_offset_ns\":836532}\n{\"schema\":1,\"run_id\":\"52-1798606459881932977\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::shared_output\",\"outcome\":\"passed\",\"duration_ns\":20204502,\"reason\":null}\n{\"schema\":1,\"run_id\":\"52-1798606459881932977\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":26555537}\n"
+      },
+      {
+        "arm": "f95",
+        "case": "path_environment",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::path_environment ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "e5fc73c0922efb8e606977cc69653241cebb32b87b99f999b827a5b22d417c8f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "c77b027ad4e9d32f95f51bdbf580702a0a204cd9641f2c628272f06588795aa3",
+        "finished": [
+          {
+            "id": "t.xsh::path_environment",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"59-1798606459916875425\",\"event\":\"run_started\",\"selected\":[\"t.xsh::path_environment\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"59-1798606459916875425\",\"event\":\"case_started\",\"case_id\":\"t.xsh::path_environment\",\"worker\":0,\"start_offset_ns\":1193491}\n{\"schema\":1,\"run_id\":\"59-1798606459916875425\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::path_environment\",\"outcome\":\"passed\",\"duration_ns\":20173342,\"reason\":null}\n{\"schema\":1,\"run_id\":\"59-1798606459916875425\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":31468134}\n"
+      },
+      {
+        "arm": "f95",
+        "case": "missing_cwd",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::missing_cwd ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "5d1c81890f8e474adb581f5d3e6e7604c389f3d47419544acdc30b61ff4d226b",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "ef6842ec8545fb447f1a41be95735843db6e6f39594bc7d9d6989e0b9ae35d34",
+        "finished": [
+          {
+            "id": "t.xsh::missing_cwd",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"66-1798606459966083375\",\"event\":\"run_started\",\"selected\":[\"t.xsh::missing_cwd\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"66-1798606459966083375\",\"event\":\"case_started\",\"case_id\":\"t.xsh::missing_cwd\",\"worker\":0,\"start_offset_ns\":3516633}\n{\"schema\":1,\"run_id\":\"66-1798606459966083375\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::missing_cwd\",\"outcome\":\"passed\",\"duration_ns\":20270306,\"reason\":null}\n{\"schema\":1,\"run_id\":\"66-1798606459966083375\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":35337204}\n"
+      },
+      {
+        "arm": "21fb",
+        "case": "command",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::command ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "66240ffb63b7fea4ebefcd909a73f0711d22d42cdd9c6d7fa837ffb0d7eb28b4",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "7021fdb567264b1c7322985526153c060dbcc112a612e73fa323fe4e6e820186",
+        "finished": [
+          {
+            "id": "t.xsh::command",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"73-1798606460019476744\",\"event\":\"run_started\",\"selected\":[\"t.xsh::command\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"73-1798606460019476744\",\"event\":\"case_started\",\"case_id\":\"t.xsh::command\",\"worker\":0,\"start_offset_ns\":1229425}\n{\"schema\":1,\"run_id\":\"73-1798606460019476744\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::command\",\"outcome\":\"passed\",\"duration_ns\":42272949,\"reason\":null}\n{\"schema\":1,\"run_id\":\"73-1798606460019476744\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":48166149}\n"
+      },
+      {
+        "arm": "21fb",
+        "case": "missing",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::missing ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "8fe9d23bef84ed61553df383be55abd77df2ddab131a942789bde727023b2bd7",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "0f1432bc55fcfa1951e4ff0a457bb09321cafde6fcdb3d73d38629ff352f01bb",
+        "finished": [
+          {
+            "id": "t.xsh::missing",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"83-1798606460094636077\",\"event\":\"run_started\",\"selected\":[\"t.xsh::missing\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"83-1798606460094636077\",\"event\":\"case_started\",\"case_id\":\"t.xsh::missing\",\"worker\":0,\"start_offset_ns\":602294}\n{\"schema\":1,\"run_id\":\"83-1798606460094636077\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::missing\",\"outcome\":\"passed\",\"duration_ns\":20293988,\"reason\":null}\n{\"schema\":1,\"run_id\":\"83-1798606460094636077\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":47656869}\n"
+      },
+      {
+        "arm": "21fb",
+        "case": "raw_argv",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::raw_argv ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "b8677465cf2cf25c25db3f78f6915423fabf7dcc3b7bc26316c37ce5e5f4e1a4",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "1cf6ebc35e8ac5515c6d753255767c3ae63f1fa6c22b3a1af6836a7519f5fcf4",
+        "finished": [
+          {
+            "id": "t.xsh::raw_argv",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"89-1798606460156682894\",\"event\":\"run_started\",\"selected\":[\"t.xsh::raw_argv\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"89-1798606460156682894\",\"event\":\"case_started\",\"case_id\":\"t.xsh::raw_argv\",\"worker\":0,\"start_offset_ns\":1441778}\n{\"schema\":1,\"run_id\":\"89-1798606460156682894\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::raw_argv\",\"outcome\":\"passed\",\"duration_ns\":20190531,\"reason\":null}\n{\"schema\":1,\"run_id\":\"89-1798606460156682894\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":34599210}\n"
+      },
+      {
+        "arm": "21fb",
+        "case": "redirection_failure",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::redirection_failure ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "ce39f5dec035bc5d1b85f3d428d0bd8000b7f922d5a8c14e2f7963d9d460e22a",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "8b63ba19b632376affdee64db007a181a4cfacb42c7934036806ee2776ca7a22",
+        "finished": [
+          {
+            "id": "t.xsh::redirection_failure",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"96-1798606460214726020\",\"event\":\"run_started\",\"selected\":[\"t.xsh::redirection_failure\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"96-1798606460214726020\",\"event\":\"case_started\",\"case_id\":\"t.xsh::redirection_failure\",\"worker\":0,\"start_offset_ns\":1352860}\n{\"schema\":1,\"run_id\":\"96-1798606460214726020\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::redirection_failure\",\"outcome\":\"passed\",\"duration_ns\":20179740,\"reason\":null}\n{\"schema\":1,\"run_id\":\"96-1798606460214726020\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":30321790}\n"
+      },
+      {
+        "arm": "21fb",
+        "case": "shared_output",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::shared_output ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "108062f424c34a5dc92bbb8d8d33e6ec82139f7688da132d5c805fcb0c8a21fd",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "e92dea44528a1b7679b0766533eb44aa97dc9493953ebe7ec836f248a61ae97f",
+        "finished": [
+          {
+            "id": "t.xsh::shared_output",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"102-1798606460264602010\",\"event\":\"run_started\",\"selected\":[\"t.xsh::shared_output\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"102-1798606460264602010\",\"event\":\"case_started\",\"case_id\":\"t.xsh::shared_output\",\"worker\":0,\"start_offset_ns\":1197247}\n{\"schema\":1,\"run_id\":\"102-1798606460264602010\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::shared_output\",\"outcome\":\"passed\",\"duration_ns\":20220377,\"reason\":null}\n{\"schema\":1,\"run_id\":\"102-1798606460264602010\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":33592035}\n"
+      },
+      {
+        "arm": "21fb",
+        "case": "path_environment",
+        "status": 0,
+        "stdout": "running 1 tests\nt.xsh::path_environment ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "e5fc73c0922efb8e606977cc69653241cebb32b87b99f999b827a5b22d417c8f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "cfb13b9806c67f0d507e79f7b602a13fcdb0b78158a44c0090350a099363a64b",
+        "finished": [
+          {
+            "id": "t.xsh::path_environment",
+            "outcome": "passed",
+            "reason": null
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"109-1798606460312777736\",\"event\":\"run_started\",\"selected\":[\"t.xsh::path_environment\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"109-1798606460312777736\",\"event\":\"case_started\",\"case_id\":\"t.xsh::path_environment\",\"worker\":0,\"start_offset_ns\":739338}\n{\"schema\":1,\"run_id\":\"109-1798606460312777736\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::path_environment\",\"outcome\":\"passed\",\"duration_ns\":20262814,\"reason\":null}\n{\"schema\":1,\"run_id\":\"109-1798606460312777736\",\"event\":\"run_finished\",\"status\":0,\"reason\":null,\"counts\":{\"passed\":1,\"failed\":0,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":42116498}\n"
+      },
+      {
+        "arm": "21fb",
+        "case": "missing_cwd",
+        "status": 1,
+        "stdout": "running 1 tests\nt.xsh::missing_cwd ... FAILED\n\nfailures:\n\n---- t.xsh::missing_cwd ----\nAssertionError.Failed: assertion failed: failure.message == \"status was not an exit\"\nleft: \"the program did not start: executable not found: \\\"/bin/sh\\\"\"\nright: \"status was not an exit\"\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+        "stderr": "",
+        "stdout_sha256": "cb758cafdde4941f80d83e195bb44a5aebb44136abe0ba96bebfcc284219c710",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events_sha256": "1c0dee4614ee8f97f52d683a787e5b09a8939a2a04b1dbb107063e8e3a221765",
+        "finished": [
+          {
+            "id": "t.xsh::missing_cwd",
+            "outcome": "failed",
+            "reason": {
+              "kind": "test_failure",
+              "detail": "AssertionError.Failed: assertion failed: failure.message == \"status was not an exit\"\nleft: \"the program did not start: executable not found: \\\"/bin/sh\\\"\"\nright: \"status was not an exit\""
+            }
+          }
+        ],
+        "raw_events_jsonl": "{\"schema\":1,\"run_id\":\"116-1798606460381643847\",\"event\":\"run_started\",\"selected\":[\"t.xsh::missing_cwd\"],\"workers\":1}\n{\"schema\":1,\"run_id\":\"116-1798606460381643847\",\"event\":\"case_started\",\"case_id\":\"t.xsh::missing_cwd\",\"worker\":0,\"start_offset_ns\":6426149}\n{\"schema\":1,\"run_id\":\"116-1798606460381643847\",\"event\":\"case_finished\",\"case_id\":\"t.xsh::missing_cwd\",\"outcome\":\"failed\",\"duration_ns\":20389997,\"reason\":{\"kind\":\"test_failure\",\"detail\":\"AssertionError.Failed: assertion failed: failure.message == \\\"status was not an exit\\\"\\nleft: \\\"the program did not start: executable not found: \\\\\\\"/bin/sh\\\\\\\"\\\"\\nright: \\\"status was not an exit\\\"\"}}\n{\"schema\":1,\"run_id\":\"116-1798606460381643847\",\"event\":\"run_finished\",\"status\":1,\"reason\":null,\"counts\":{\"passed\":0,\"failed\":1,\"skipped\":0,\"timed_out\":0,\"cancelled\":0,\"not_executed\":0},\"selected\":1,\"completed\":1,\"duration_ns\":38505474}\n"
+      },
+      {
+        "arm": "rust",
+        "case": "command",
+        "status": 2,
+        "stdout": "",
+        "stderr": "xsht: missing exact test ID: t.xsh::command\n",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "610d4b81369d8fc4710b07821e1f0152f6e7382645dc59cebec16e3d20115d91",
+        "events_sha256": null,
+        "finished": []
+      }
+    ],
+    "phase_diagnostics": [
+      {
+        "arm": "f95",
+        "status": 0,
+        "stdout": "working-directory:kind=exec,ok=false,exited=false,signaled=false\nerror=status was not an exit\nerror=status was not a signal\nerror=status was neither an exit nor a signal\nmissing-executable:kind=exec,ok=false,exited=false,signaled=false\nerror=status was not an exit\nerror=status was not a signal\nerror=status was neither an exit nor a signal\n",
+        "stderr": "",
+        "stdout_sha256": "4f66a02d0e66fdf702092496885478432e4d94821c17b58a44a2e8b26b9f39f4",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "arm": "21fb",
+        "status": 0,
+        "stdout": "working-directory:kind=exec,ok=false,exited=false,signaled=false\nerror=the program did not start: executable not found: \"/bin/sh\"\nerror=the program did not start: executable not found: \"/bin/sh\"\nerror=the program did not start: executable not found: \"/bin/sh\"\nmissing-executable:kind=exec,ok=false,exited=false,signaled=false\nerror=the program did not start: executable not found: \"/does-not-exist\"\nerror=the program did not start: executable not found: \"/does-not-exist\"\nerror=the program did not start: executable not found: \"/does-not-exist\"\n",
+        "stderr": "",
+        "stdout_sha256": "823aa4c49c9247f8f7071f8af77328767af3551c4a6ac0dba7b4c054d71991c6",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "arm": "rust",
+        "status": 0,
+        "stdout": "working-directory:kind=exec,ok=false,exited=false,signaled=false\nerror=the program did not start: executable not found: \"/bin/sh\"\nerror=the program did not start: executable not found: \"/bin/sh\"\nerror=the program did not start: executable not found: \"/bin/sh\"\nmissing-executable:kind=exec,ok=false,exited=false,signaled=false\nerror=the program did not start: executable not found: \"/does-not-exist\"\nerror=the program did not start: executable not found: \"/does-not-exist\"\nerror=the program did not start: executable not found: \"/does-not-exist\"\n",
+        "stderr": "",
+        "stdout_sha256": "823aa4c49c9247f8f7071f8af77328767af3551c4a6ac0dba7b4c054d71991c6",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "diagnostic_sha256": "22c42c8b5083126b2f1ab69b642043ff304b9f75a8a2d3bbf59785b51bc88453",
+    "raw_local_receipt_sha256": "e6399ff001bc9dfba1e17ec59cfb2349388e1fd3e08b7711ee7a8a139e640b23",
+    "previous_setup_cli": {
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: `--exact-id` cannot combine with FILTER or `--exact`\n",
+      "events": 0
+    },
+    "previous_setup_static_pie": {
+      "status": 1,
+      "diagnostic": "AssertionError at overly strict check_static requiring no PT_DYNAMIC; no executable launched; pinned Rust static PIE type3 with PT_DYNAMIC, no PT_INTERP and DT_NEEDED=0",
+      "executions": 0
+    },
+    "ordinary_fixture_source": "proc execute(ctx: TestContext, vars: Record) [fs, process, error] -> Result[Int] {\n  let dir = test.temp_dir(ctx)?\n  let out = fp\"{dir}/out\"\n  let err = fp\"{dir}/err\"\n  let plan = process.command_argv(p\"/bin/sh\", [\"sh\", \"-c\", \"printf '%s' \\\"$FLAG\\\"; cat; printf err >&2; exit 7\"], dir, vars, b\"input\", out, err)\n  let status = process.run(plan)?\n  assert out.read_bytes()? == b\"valueinput\"\n  assert err.read_text()? == \"err\"\n  Ok(status.exit_code()?)\n}\ntest command { |ctx|\n  assert execute(ctx, {FLAG: \"value\"})? == 7\n  let dir = test.temp_dir(ctx)?\n  let argv0_out = fp\"{dir}/argv0-out\"\n  let argv0_err = fp\"{dir}/argv0-err\"\n  let probe_plan = process.command_argv(ctx.xsh_bin, [\"chosen\", \"show-argv0\"], dir, {}, b\"\", argv0_out, argv0_err)\n  assert process.run(probe_plan)?.exit_code()? == 0\n  assert argv0_out.read_text()? == \"63686f73656e\\n\"\n}\ntest missing { |ctx|\n  let dir = test.temp_dir(ctx)?\n  let plan = process.command_argv(p\"/does-not-exist\", [\"x\"], dir, {}, b\"\", fp\"{dir}/out\", fp\"{dir}/err\")\n  let status = process.run(plan)?\n  if let Ok(_) = status.exit_code() { assert false }\n}\ntest raw_argv { |ctx|\n  let dir = test.temp_dir(ctx)?\n  let out = fp\"{dir}/out\"\n  let err = fp\"{dir}/err\"\n  let word = b\"x\\xff\" as Path\n  let plan = process.command_argv(p\"/bin/sh\", [p\"sh\", p\"-c\", p\"printf %s \\\"$1\\\"\", p\"zero\", word], dir, {}, b\"\", out, err)\n  assert process.run(plan)?.exit_code()? == 0\n  assert out.read_bytes()? == b\"x\\xff\"\n}\ntest redirection_failure { |ctx|\n  let dir = test.temp_dir(ctx)?\n  let plan = process.command_argv(p\"/bin/sh\", [\"sh\", \"-c\", \"exit 0\"], dir, {}, b\"\", p\"/does-not-exist/out\", fp\"{dir}/err\")\n  if let Err(failure) = process.run(plan) { assert failure.message == \"No such file or directory (os error 2)\" } else { assert false }\n}\ntest shared_output { |ctx|\n  let dir = test.temp_dir(ctx)?\n  let out = fp\"{dir}/out\"\n  let plan = process.command_argv(p\"/bin/sh\", [\"sh\", \"-c\", \"printf a; printf b >&2; printf c\"], dir, {}, b\"\", out, out)\n  let status = process.run(plan)?\n  assert status.exit_code()? == 0\n  assert out.read_bytes()? == b\"abc\"\n}\ntest path_environment { |ctx|\n  let dir = test.temp_dir(ctx)?\n  let out = fp\"{dir}/out\"\n  let plan = process.command_argv(p\"/bin/sh\", [\"sh\", \"-c\", \"printf %s \\\"$FLAG\\\"\"], dir, {FLAG: [p\"/a\", p\"/b\"]}, b\"\", out, fp\"{dir}/err\")\n  let status = process.run(plan)?\n  assert status.exit_code()? == 0\n  assert out.read_bytes()? == b\"/a:/b\"\n}\ntest missing_cwd { |ctx|\n  let dir = test.temp_dir(ctx)?\n  let plan = process.command_argv(p\"/bin/sh\", [\"sh\", \"-c\", \"exit 0\"], p\"/does-not-exist\", {}, b\"\", fp\"{dir}/out\", fp\"{dir}/err\")\n  let status = process.run(plan)?\n  if let Err(failure) = status.exit_code() { assert failure.message == \"status was not an exit\" } else { assert false }\n}\n",
+    "phase_diagnostic_source": "let dir = fs.cwd()?\nlet no_cwd = process.command_argv(p\"/bin/sh\", [\"sh\", \"-c\", \"exit 0\"], p\"/does-not-exist\", {}, b\"\", fp\"{dir}/cwd-out\", fp\"{dir}/cwd-err\")\nlet no_exe = process.command_argv(p\"/does-not-exist\", [\"x\"], dir, {}, b\"\", fp\"{dir}/exe-out\", fp\"{dir}/exe-err\")\nfor {label, plan} in [{label: \"working-directory\", plan: no_cwd}, {label: \"missing-executable\", plan: no_exe}] {\n  match process.run(plan) {\n    Ok(status) => {\n      print f\"{label}:kind={status.kind},ok={status.ok},exited={status.exited()},signaled={status.signaled()}\"\n      for outcome in [status.exit_code(), status.signal_number(), status.shell_code()] {\n        match outcome {\n          Err(failure) => { print f\"error={failure.message}\" }\n          Ok(code) => { print f\"code={code}\" }\n        }\n      }\n    }\n    Err(failure) => { print f\"{label}:outer-error={failure.message}\" }\n  }\n}\n"
+  },
+  "latest_inert_source": {
+    "base": "c9e95c213b86a92c36691a361ddb84b65c8ce99d",
+    "exact_transplant": "58e607484e0fe045ae8409c600ee59efd41ab7fc",
+    "exact_tree": "875312c8f901ee1d9194b901b189f602ab16828b",
+    "corrected": "6658d2f9d2384dc03c78796000cd37fecef5ead4",
+    "corrected_tree": "1eed10b16dc15b8e25201d6faeea6d81782d58b1",
+    "test_blob": "f71d2cd4da40a581cd345c3a3eb4cf3e936cd1c9",
+    "source_preimage_audit": [
+      {
+        "path": "apps/zxsh/parity/cases/bpoz212/cli-options.xsh",
+        "status": "added",
+        "pre": null,
+        "post": "351c3022d89597ab1a3ce5410488eb441e659fa0",
+        "current": null,
+        "allowed": true,
+        "preError": true,
+        "postError": false,
+        "currentError": true
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz212/cli-route.xsh",
+        "status": "added",
+        "pre": null,
+        "post": "153c68670487025127c48f6187d9a86e7de34106",
+        "current": null,
+        "allowed": true,
+        "preError": true,
+        "postError": false,
+        "currentError": true
+      },
+      {
+        "path": "apps/zxsh/parity/cases/command-question-words.xsh",
+        "status": "added",
+        "pre": null,
+        "post": "ae8360a627615e059cf2a768deaff6fc282dd396",
+        "current": null,
+        "allowed": true,
+        "preError": true,
+        "postError": false,
+        "currentError": true
+      },
+      {
+        "path": "apps/zxsh/parity/cases/status-equality.xsh",
+        "status": "added",
+        "pre": null,
+        "post": "a194d68dc00726f206d165556a9146d61fee5584",
+        "current": null,
+        "allowed": true,
+        "preError": true,
+        "postError": false,
+        "currentError": true
+      },
+      {
+        "path": "apps/zxsh/parity/selection.tsv",
+        "status": "modified",
+        "pre": "d8e851b466a394af8b30558ff8ab04bc20dddfb5",
+        "post": "9b31e991adc852bc40b78c335b1f4ce213c2d292",
+        "current": "d8e851b466a394af8b30558ff8ab04bc20dddfb5",
+        "allowed": true,
+        "preError": false,
+        "postError": false,
+        "currentError": false
+      },
+      {
+        "path": "apps/zxsh/src/cli.zig",
+        "status": "modified",
+        "pre": "2541d9118df496b799662b9c3f77c04a0c182685",
+        "post": "3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f",
+        "current": "2541d9118df496b799662b9c3f77c04a0c182685",
+        "allowed": true,
+        "preError": false,
+        "postError": false,
+        "currentError": false
+      },
+      {
+        "path": "apps/zxsh/src/eval.zig",
+        "status": "modified",
+        "pre": "22db2168450b118ac38a13b0fc209689aad1bfd4",
+        "post": "31cef9c1ce5cbe023ac479d03bfb00208d034064",
+        "current": "22db2168450b118ac38a13b0fc209689aad1bfd4",
+        "allowed": true,
+        "preError": false,
+        "postError": false,
+        "currentError": false
+      },
+      {
+        "path": "apps/zxsh/src/parser.zig",
+        "status": "modified",
+        "pre": "5803a2820b28eb02479657cee1fa6e563159470d",
+        "post": "4f49a8f3da4ed861175e84e819897333b67009cf",
+        "current": "5803a2820b28eb02479657cee1fa6e563159470d",
+        "allowed": true,
+        "preError": false,
+        "postError": false,
+        "currentError": false
+      },
+      {
+        "path": "apps/zxsh/src/tests.zig",
+        "status": "modified",
+        "pre": "dea969549635f5d17d44a8e94dd05a4a0aa651c4",
+        "post": "da211b769353d1ca9711da21eddfe55687dd727c",
+        "current": "dea969549635f5d17d44a8e94dd05a4a0aa651c4",
+        "allowed": true,
+        "preError": false,
+        "postError": false,
+        "currentError": false
+      }
+    ],
+    "ratchets_unchanged": true,
+    "unit_correction_authored_not_yet_linked": true,
+    "activation": false
+  }
+}
