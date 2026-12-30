@@ -1,0 +1,1255 @@
+{
+  "activation": "f0fe7ec22e5cd0c6b78d5fb032bd7affa6fa92eb",
+  "archive_bytes": 79658,
+  "archive_members_crc_verified": 85,
+  "archive_sha256": "97e1e172c0593084a9aefd1f6bec7acd0afb345692edbde3ef443472e6e35517",
+  "artifact": 18219580313,
+  "classification": "actual retained artifact-only scope; no full product qualification or promotion; raw ZIP independently checked, only member digests and public fixture outcomes recorded below",
+  "copy_source": "f1fa9935446c209f600e29afe62cda357c408dc7",
+  "driver": "7082531ba6f00fd45c1bede33b073087e0d49e13",
+  "full_structural_qualification": false,
+  "job": 163091781058,
+  "members": {
+    "home/runner/work/_temp/prior-focused-artifact.json": {
+      "bytes": 738,
+      "sha256": "25d17e93c9735501ee86a11581aaacdc1a8114aee7c4a64ed8fbb216abdf7f1f"
+    },
+    "home/runner/work/_temp/product-artifact.json": {
+      "bytes": 741,
+      "sha256": "8b700f1d9081153fa6ace6ce202bc1675b63745c2391537b0ab7c311d9f7574f"
+    },
+    "home/runner/work/_temp/reference-artifact.json": {
+      "bytes": 724,
+      "sha256": "bc7a7a8ebbd657fc6b9fe5ebe10101ed68d378ab33319314df581af8269d7c3c"
+    },
+    "srv/bpoz-q/evidence/admission.json": {
+      "bytes": 2367,
+      "sha256": "4d4abfa5d629b00cf3a87b43297b2e97f1de72168aa54adc91c3e6aa524cc89d"
+    },
+    "srv/bpoz-q/evidence/applet.sha256": {
+      "bytes": 1080,
+      "sha256": "bc0bd5f3eced30fd45ac9f74d3fee679d8302e47324e279870700ec943277a54"
+    },
+    "srv/bpoz-q/evidence/applet.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/applet.stderr": {
+      "bytes": 63,
+      "sha256": "721f88b6652dadd92bcd28666cc975fd8be02f6c522b2a2cdfc64611317b08ed"
+    },
+    "srv/bpoz-q/evidence/applet.stdout": {
+      "bytes": 1188,
+      "sha256": "556953f08d13103155fd722770ed8da8707f9aba7b697c48e7797ce6506e3758"
+    },
+    "srv/bpoz-q/evidence/applet/actual-invocations.jsonl": {
+      "bytes": 34279,
+      "sha256": "c69121517194984dd0ac2d6e978ed75b029d1cf842da3aa6766c8113caafd13c"
+    },
+    "srv/bpoz-q/evidence/applet/dispositions.json": {
+      "bytes": 5520,
+      "sha256": "65fdb06cfa73097115247fd21c6903d51e5832735d110af836a5bd41ee354b7a"
+    },
+    "srv/bpoz-q/evidence/applet/identity.json": {
+      "bytes": 2110,
+      "sha256": "dee08455b8d2d6512c6f304468e02477df89825daa3c08702f1d6ad268e9912d"
+    },
+    "srv/bpoz-q/evidence/applet/native.json": {
+      "bytes": 7426,
+      "sha256": "f93aa7b2890c4be7529525c1e3480ea39c2019f6541d1a49ab2f5d192cce424b"
+    },
+    "srv/bpoz-q/evidence/applet/native.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/applet/partial-diagnostic.json": {
+      "bytes": 294,
+      "sha256": "de4868c48b5a2a073c5fc70ac937fce34868db2df0f47274ee507ab7e298c197"
+    },
+    "srv/bpoz-q/evidence/applet/result.json": {
+      "bytes": 595,
+      "sha256": "59226d8d19c7ecd2ad4cf8ed07f0cb21cc9dc21cc3620e1fcb2ad802785fd1b5"
+    },
+    "srv/bpoz-q/evidence/copy-control-receipt.json": {
+      "bytes": 4570,
+      "sha256": "524e2e57145c1308d12d9c7ce9795e44ecb3352d0d122c56a512bc8697120fee"
+    },
+    "srv/bpoz-q/evidence/fixture": {
+      "bytes": 257,
+      "sha256": "564d23a56e02221e5b65af7a56a18105b4603aa365e19d2094074a063ce5cbf8"
+    },
+    "srv/bpoz-q/evidence/fixture-admission.txt": {
+      "bytes": 38,
+      "sha256": "3e675a623744de100e4f9582c46a23680f4d9207aaaa0466969b6756269df1b7"
+    },
+    "srv/bpoz-q/evidence/fixture.id": {
+      "bytes": 65,
+      "sha256": "ddbb1da4fdb57b14e32b1ee75a158f1324eac90453c4ca145c540145f97a065f"
+    },
+    "srv/bpoz-q/evidence/gates.tsv": {
+      "bytes": 8,
+      "sha256": "244e1dc17067515b9e53ccd1907256ee1284948eb28a7ef89ced603162716ac6"
+    },
+    "srv/bpoz-q/evidence/host": {
+      "bytes": 106,
+      "sha256": "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a"
+    },
+    "srv/bpoz-q/evidence/module.sha256": {
+      "bytes": 867,
+      "sha256": "68d62d4c0e41546f4f227765899e8ba58b52af8f7a08ebe067328657453f253a"
+    },
+    "srv/bpoz-q/evidence/module.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/module.stderr": {
+      "bytes": 63,
+      "sha256": "721f88b6652dadd92bcd28666cc975fd8be02f6c522b2a2cdfc64611317b08ed"
+    },
+    "srv/bpoz-q/evidence/module.stdout": {
+      "bytes": 876,
+      "sha256": "31d4e886b7c6aec9a27c40f24fab6c6d8c1c5f2f18171f2ddbb24f5191e6da21"
+    },
+    "srv/bpoz-q/evidence/module/actual-invocations.jsonl": {
+      "bytes": 39816,
+      "sha256": "5e5241f42fe627a3506fd24cbd063ce46e241b36ea33ca6bc27aeedeb7e7fa82"
+    },
+    "srv/bpoz-q/evidence/module/identity.json": {
+      "bytes": 2110,
+      "sha256": "c5148ed1e8b5436d01186e94ab6eb050c3a0712208847bebcc2a560e8e48cee8"
+    },
+    "srv/bpoz-q/evidence/module/module-native.json": {
+      "bytes": 68903,
+      "sha256": "0bcd1207b50dcdc4b785462159f930bfc725e0811383ad8ee613c4aaedfc757a"
+    },
+    "srv/bpoz-q/evidence/module/partial-diagnostic.json": {
+      "bytes": 978,
+      "sha256": "b0e3e19c5f95d57b4c2cb1d25c271946185790ab3b062e07e2c128267c6a6057"
+    },
+    "srv/bpoz-q/evidence/module/result.json": {
+      "bytes": 1286,
+      "sha256": "3af73652d8d5fe763f62eed27577470d6e2d7f77d6ae5485b587f3688c690dd3"
+    },
+    "srv/bpoz-q/evidence/pattern-cache.sha256": {
+      "bytes": 3197,
+      "sha256": "54dda5dd53c06b01b17287ac862d5d1d6bfeea8698bfe04b714f3df1cf90168b"
+    },
+    "srv/bpoz-q/evidence/pattern-cache.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/pattern-cache.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-cache.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-cold/status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-cold/stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-cold/stdout": {
+      "bytes": 3,
+      "sha256": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-off/status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-off/stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-off/stdout": {
+      "bytes": 3,
+      "sha256": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-unchanged/status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-unchanged/stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/candidate-unchanged/stdout": {
+      "bytes": 3,
+      "sha256": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/cold-cache.json": {
+      "bytes": 282,
+      "sha256": "6b538045bef8254ffba6801f8d5a4a38882e391718d835d936a4ff6c4a4a40d3"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/cold-profile.json": {
+      "bytes": 566,
+      "sha256": "94d91c4bdd2dca6146454734d3787c41005f5b21677cb05737a03e3e98f34c69"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/off-profile.json": {
+      "bytes": 570,
+      "sha256": "6ace170a21002194a7e7eb6f686ef99d40989ea95dc2cdcc9311e6d644d92f0c"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/result.json": {
+      "bytes": 116,
+      "sha256": "c4726c0848aa1f87180320506708969915398749645da38fc3c97c855a111725"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/rust-off/status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/rust-off/stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/rust-off/stdout": {
+      "bytes": 3,
+      "sha256": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/source.xsh": {
+      "bytes": 1139,
+      "sha256": "c6755d92c34f9b72ca17c4ae0ba2fdae687dcfdee3324e9e37409d877dc56fa1"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/warm-cache.json": {
+      "bytes": 282,
+      "sha256": "6b538045bef8254ffba6801f8d5a4a38882e391718d835d936a4ff6c4a4a40d3"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/cache/warm-profile.json": {
+      "bytes": 542,
+      "sha256": "fdbba96b0f20660514e73d1d4a48ce489aa2e8e7609966204b82f992e1a1f2c8"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/identity.json": {
+      "bytes": 962,
+      "sha256": "ecd86ab10e05383ec605ab7f208ec94b2e44e4d00187147deeffc3fe9f2325f6"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/manifest.json": {
+      "bytes": 49229,
+      "sha256": "7f96d21f1aacaa4ad8857177c6fcd7e38bbd289021ccba5caec61367a6f8bdf3"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/reference-string-patterns.xsh": {
+      "bytes": 8798,
+      "sha256": "b37a0db16e1f5c728a34019b3f01b1720f7f448df1a84c6e83a053cd9e825e43"
+    },
+    "srv/bpoz-q/evidence/pattern-cache/result.json": {
+      "bytes": 480,
+      "sha256": "2b4fad88a78cae0186e7f2c73b0256b8747fe5e722c87b73ef711508302eb083"
+    },
+    "srv/bpoz-q/evidence/pattern-spread.sha256": {
+      "bytes": 554,
+      "sha256": "7e600b14b6ea7bbdbca82cd2bec57e7036cfb660d0e4695aaeacb97b3e6b20af"
+    },
+    "srv/bpoz-q/evidence/pattern-spread.status": {
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "srv/bpoz-q/evidence/pattern-spread.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-spread.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "srv/bpoz-q/evidence/pattern-spread/result.json": {
+      "bytes": 9874,
+      "sha256": "809f10b941335ad65527f5a2cb896539a99c0ba10879579846efd06284a4bec2"
+    },
+    "srv/bpoz-q/evidence/pattern-spread/rows.jsonl": {
+      "bytes": 161017,
+      "sha256": "f4f74016852d712084acf615aaa0487b40332de95f2f6658446b69d5a4dfc7b2"
+    },
+    "srv/bpoz-q/evidence/prior-focused-artifact.json": {
+      "bytes": 738,
+      "sha256": "25d17e93c9735501ee86a11581aaacdc1a8114aee7c4a64ed8fbb216abdf7f1f"
+    },
+    "srv/bpoz-q/evidence/product-abi.log": {
+      "bytes": 50,
+      "sha256": "a7df9e37a9931868d53ecb5f34aee3e43ec230c9a22521fdb7e490c3a6a3245e"
+    },
+    "srv/bpoz-q/evidence/product-artifact.json": {
+      "bytes": 741,
+      "sha256": "8b700f1d9081153fa6ace6ce202bc1675b63745c2391537b0ab7c311d9f7574f"
+    },
+    "srv/bpoz-q/evidence/product.json": {
+      "bytes": 412,
+      "sha256": "649aa80c59afca0ef796bd7bfb27fc62df7f3749e10c837394f247e85afe5328"
+    },
+    "srv/bpoz-q/evidence/products.sha256": {
+      "bytes": 225,
+      "sha256": "99a30399b15974ea58e6a963e873d11127424dc6c699b6dee6b475aabcae3b71"
+    },
+    "srv/bpoz-q/evidence/reference-artifact.json": {
+      "bytes": 724,
+      "sha256": "bc7a7a8ebbd657fc6b9fe5ebe10101ed68d378ab33319314df581af8269d7c3c"
+    },
+    "srv/bpoz-q/evidence/reference-products.sha256": {
+      "bytes": 223,
+      "sha256": "cb6dd73a687ccfbe67ffbadf28275773be789e77634e5988fef936be26f9a02a"
+    },
+    "srv/bpoz-q/evidence/reference-receipt.json": {
+      "bytes": 2782,
+      "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c"
+    },
+    "srv/bpoz-q/evidence/reference.archive.sha256": {
+      "bytes": 65,
+      "sha256": "02b4feec78ffb8228806f6664d59e3b39332d05e552625113293d19f6b14c31b"
+    },
+    "srv/bpoz-q/evidence/scope-summary.json": {
+      "bytes": 3531,
+      "sha256": "9fdf2fd9f3f27950e4ae719b327adbe59c5c32dfb8a090e5baddde022c0ea256"
+    },
+    "srv/bpoz-q/evidence/scope.txt": {
+      "bytes": 305,
+      "sha256": "7264828c62f7364efbf09b7b4b34e3ed07f6ef796dd483591db89e7f18b48e49"
+    },
+    "srv/bpoz-q/evidence/structural.sha256": {
+      "bytes": 1120,
+      "sha256": "4d2bad3c23e49297cd3dff2e119181125ca38b2885d1cecfdaae10dfa5aa319b"
+    },
+    "srv/bpoz-q/evidence/structural.status": {
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "srv/bpoz-q/evidence/structural.stderr": {
+      "bytes": 63,
+      "sha256": "721f88b6652dadd92bcd28666cc975fd8be02f6c522b2a2cdfc64611317b08ed"
+    },
+    "srv/bpoz-q/evidence/structural.stdout": {
+      "bytes": 1189,
+      "sha256": "c7f6c75ebab382adae1032602cfad0f66f8ee60cb710ee26d3eb9a4372cd0dca"
+    },
+    "srv/bpoz-q/evidence/structural/actual-invocations.jsonl": {
+      "bytes": 80416,
+      "sha256": "dda3134ea7fccd9657072a0f3d3e4cbd0939e4117dc9747618020d660bf9a5eb"
+    },
+    "srv/bpoz-q/evidence/structural/dispositions.json": {
+      "bytes": 11303,
+      "sha256": "771ffae0c2a9a212e618f44df60f8e7127958f9325eabe13891ae630e9f7313a"
+    },
+    "srv/bpoz-q/evidence/structural/identity.json": {
+      "bytes": 2114,
+      "sha256": "5df72232f703c84d1daab92de327e9075c4f36917a785e6d66d76abb77a50d70"
+    },
+    "srv/bpoz-q/evidence/structural/native.json": {
+      "bytes": 10996,
+      "sha256": "0a163506b081786d21526c6c1ebd6cfbba28ecc614c63d3729cea31a58589e6d"
+    },
+    "srv/bpoz-q/evidence/structural/native.status": {
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "srv/bpoz-q/evidence/structural/partial-diagnostic.json": {
+      "bytes": 1190,
+      "sha256": "12b717b0a698d4e833c1958ebb81d07121eebf051305579703e53c1ec8d60e02"
+    },
+    "srv/bpoz-q/evidence/structural/result.json": {
+      "bytes": 1517,
+      "sha256": "17d3a8140ffa2757e15ac044430e12b9609bc5c928a1d48ff40dce12ef5836eb"
+    }
+  },
+  "new_structural_residual": {
+    "fixture_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+    "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+    "nested_script_ordinal": 7,
+    "observed": "err[zxsh.unsupported]: `match` is not supported by zxsh yet",
+    "script": "let result = match 1 { (1, 2) => 1 else => 0 }\n",
+    "span_column": 14,
+    "span_line": 1
+  },
+  "no_rebuild_or_green_repetition": true,
+  "prior_zero_invocations_repaired": true,
+  "product": {
+    "artifact": 18217746645,
+    "native_tests": true,
+    "optimize": "ReleaseSafe",
+    "products": {
+      "xsh-test-helper": [
+        "fe0eaa18e7b8a11eca55fe386276f1f7e4e11128395c0d541a3cfe32d5626cff",
+        4733256
+      ],
+      "zxsh": [
+        "6e61f10792313be65305045abb19f258498aba3ed5df9fea9aea45fb9702d04b",
+        81744032
+      ],
+      "zxsht": [
+        "dc8dd3daa03f9a32d294afff42dda11c272cede3f60475b901de73c707af6e3c",
+        98767064
+      ]
+    },
+    "run": 52693952471,
+    "source": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+    "target": "x86_64-linux-musl",
+    "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+    "workflow": "346af0a62d544f388a52b6de25d849222a56b4f1",
+    "zip_sha256": "423dcb31e576e05f32d891b747f96ac96eb8e2e522229d87d2d46c013dc6b40d",
+    "zip_size": 55642709
+  },
+  "reference": {
+    "artifact": 17962940897,
+    "canonical_inventory_blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+    "canonical_passing_blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae",
+    "canonical_receipt_blob": "b5f45051eeedbee20fa6068af67b32e9cb25efe5",
+    "products": {
+      "xsh": [
+        "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        64915008
+      ],
+      "xsh-test-helper": [
+        "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+        1058368
+      ],
+      "xsht": [
+        "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+        73826888
+      ]
+    },
+    "profile": "verification",
+    "run": 52070968462,
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "target": "x86_64-unknown-linux-musl",
+    "zip_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "zip_size": 48601123
+  },
+  "run": 52698452904,
+  "scope_manifest_entries_verified": 59,
+  "scopes": {
+    "applet": {
+      "dispositions": {
+        "accepted": true,
+        "actual": {
+          "tests/xsh/lint-commands.xsh::test_a_fallback_with_two_readings_gets_no_edit": "passed",
+          "tests/xsh/lint-commands.xsh::test_a_name_the_module_lacks_does_not_withhold_its_import": "passed",
+          "tests/xsh/lint-commands.xsh::test_an_import_that_reveals_errors_keeps_the_other_repairs": "passed",
+          "tests/xsh/lint-commands.xsh::test_an_indented_export_is_offered": "passed",
+          "tests/xsh/lint-commands.xsh::test_command_path_display_fixes_pass_native_bytes": "passed",
+          "tests/xsh/lint-commands.xsh::test_errors_an_import_reveals_are_reported": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_drops_the_dollar_of_a_name_in_expression_context": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_groups_a_bool_fallback_beside_and_or_or": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_groups_the_fallback_a_comparison_reads": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_imports_every_module_a_file_lacks": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_imports_the_module_a_name_belongs_to": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_joins_a_detached_elif_as_else_if": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_keeps_spelling_repairs_beside_other_errors": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_leaves_a_detached_else_whose_comment_it_would_drop": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_no_file_under_an_invalid_config": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_rejected_spellings_without_formatting": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_try_before_an_expression": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_spells_symbolic_boolean_operators_as_words": "passed",
+          "tests/xsh/lint-commands.xsh::test_fix_writes_a_foreign_match_guard_as_if": "passed",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_for_a_name_only_written_in_text": "passed",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_over_a_name_the_file_declares": "passed",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_load": "passed",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_supply_the_name": "passed",
+          "tests/xsh/lint-commands.xsh::test_path_display_is_dropped_from_command_words": "passed",
+          "tests/xsh/lint-commands.xsh::test_redundant_command_interpolations_for_run_args_are_fixed": "passed",
+          "tests/xsh/lint-commands.xsh::test_single_value_command_fstrings_are_fixed": "passed",
+          "tests/xsh/lint-commands.xsh::test_the_runtime_and_the_checker_name_the_same_missing_import": "passed"
+        },
+        "counts": {
+          "differ": 0,
+          "extra": 0,
+          "files": 1,
+          "missing": 0,
+          "needs_environment": 0,
+          "not_ratcheted": 0,
+          "passed": 28,
+          "ratchet": "held",
+          "rejected": 0,
+          "skipped": 0,
+          "slow_in_reference": 0,
+          "spurious": 0,
+          "tests": 28,
+          "unsupported": 0,
+          "upstream_race": 0
+        },
+        "expected": [
+          "tests/xsh/lint-commands.xsh::test_a_fallback_with_two_readings_gets_no_edit",
+          "tests/xsh/lint-commands.xsh::test_a_name_the_module_lacks_does_not_withhold_its_import",
+          "tests/xsh/lint-commands.xsh::test_an_import_that_reveals_errors_keeps_the_other_repairs",
+          "tests/xsh/lint-commands.xsh::test_an_indented_export_is_offered",
+          "tests/xsh/lint-commands.xsh::test_command_path_display_fixes_pass_native_bytes",
+          "tests/xsh/lint-commands.xsh::test_errors_an_import_reveals_are_reported",
+          "tests/xsh/lint-commands.xsh::test_fix_drops_the_dollar_of_a_name_in_expression_context",
+          "tests/xsh/lint-commands.xsh::test_fix_groups_a_bool_fallback_beside_and_or_or",
+          "tests/xsh/lint-commands.xsh::test_fix_groups_the_fallback_a_comparison_reads",
+          "tests/xsh/lint-commands.xsh::test_fix_imports_every_module_a_file_lacks",
+          "tests/xsh/lint-commands.xsh::test_fix_imports_the_module_a_name_belongs_to",
+          "tests/xsh/lint-commands.xsh::test_fix_joins_a_detached_elif_as_else_if",
+          "tests/xsh/lint-commands.xsh::test_fix_keeps_spelling_repairs_beside_other_errors",
+          "tests/xsh/lint-commands.xsh::test_fix_leaves_a_detached_else_whose_comment_it_would_drop",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_no_file_under_an_invalid_config",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_rejected_spellings_without_formatting",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names",
+          "tests/xsh/lint-commands.xsh::test_fix_repairs_try_before_an_expression",
+          "tests/xsh/lint-commands.xsh::test_fix_spells_symbolic_boolean_operators_as_words",
+          "tests/xsh/lint-commands.xsh::test_fix_writes_a_foreign_match_guard_as_if",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_for_a_name_only_written_in_text",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_over_a_name_the_file_declares",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_load",
+          "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_supply_the_name",
+          "tests/xsh/lint-commands.xsh::test_path_display_is_dropped_from_command_words",
+          "tests/xsh/lint-commands.xsh::test_redundant_command_interpolations_for_run_args_are_fixed",
+          "tests/xsh/lint-commands.xsh::test_single_value_command_fstrings_are_fixed",
+          "tests/xsh/lint-commands.xsh::test_the_runtime_and_the_checker_name_the_same_missing_import"
+        ]
+      },
+      "entries": {
+        "applet.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "applet.stderr": "721f88b6652dadd92bcd28666cc975fd8be02f6c522b2a2cdfc64611317b08ed",
+        "applet.stdout": "556953f08d13103155fd722770ed8da8707f9aba7b697c48e7797ce6506e3758",
+        "applet/actual-invocations.jsonl": "c69121517194984dd0ac2d6e978ed75b029d1cf842da3aa6766c8113caafd13c",
+        "applet/dispositions.json": "65fdb06cfa73097115247fd21c6903d51e5832735d110af836a5bd41ee354b7a",
+        "applet/identity.json": "dee08455b8d2d6512c6f304468e02477df89825daa3c08702f1d6ad268e9912d",
+        "applet/native.json": "f93aa7b2890c4be7529525c1e3480ea39c2019f6541d1a49ab2f5d192cce424b",
+        "applet/native.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "applet/partial-diagnostic.json": "de4868c48b5a2a073c5fc70ac937fce34868db2df0f47274ee507ab7e298c197",
+        "applet/result.json": "59226d8d19c7ecd2ad4cf8ed07f0cb21cc9dc21cc3620e1fcb2ad802785fd1b5"
+      },
+      "exit": 0,
+      "invocations": [
+        {
+          "case_outcomes": {
+            "tests/xsh/lint-commands.xsh::test_a_fallback_with_two_readings_gets_no_edit": "passed",
+            "tests/xsh/lint-commands.xsh::test_a_name_the_module_lacks_does_not_withhold_its_import": "passed",
+            "tests/xsh/lint-commands.xsh::test_an_import_that_reveals_errors_keeps_the_other_repairs": "passed",
+            "tests/xsh/lint-commands.xsh::test_an_indented_export_is_offered": "passed",
+            "tests/xsh/lint-commands.xsh::test_command_path_display_fixes_pass_native_bytes": "passed",
+            "tests/xsh/lint-commands.xsh::test_errors_an_import_reveals_are_reported": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_drops_the_dollar_of_a_name_in_expression_context": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_groups_a_bool_fallback_beside_and_or_or": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_groups_the_fallback_a_comparison_reads": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_imports_every_module_a_file_lacks": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_imports_the_module_a_name_belongs_to": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_joins_a_detached_elif_as_else_if": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_keeps_spelling_repairs_beside_other_errors": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_leaves_a_detached_else_whose_comment_it_would_drop": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_repairs_no_file_under_an_invalid_config": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_repairs_rejected_spellings_without_formatting": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_repairs_try_before_an_expression": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_spells_symbolic_boolean_operators_as_words": "passed",
+            "tests/xsh/lint-commands.xsh::test_fix_writes_a_foreign_match_guard_as_if": "passed",
+            "tests/xsh/lint-commands.xsh::test_no_import_is_offered_for_a_name_only_written_in_text": "passed",
+            "tests/xsh/lint-commands.xsh::test_no_import_is_offered_over_a_name_the_file_declares": "passed",
+            "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_load": "passed",
+            "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_supply_the_name": "passed",
+            "tests/xsh/lint-commands.xsh::test_path_display_is_dropped_from_command_words": "passed",
+            "tests/xsh/lint-commands.xsh::test_redundant_command_interpolations_for_run_args_are_fixed": "passed",
+            "tests/xsh/lint-commands.xsh::test_single_value_command_fstrings_are_fixed": "passed",
+            "tests/xsh/lint-commands.xsh::test_the_runtime_and_the_checker_name_the_same_missing_import": "passed"
+          },
+          "event_sha256": "68d45747ed1cefe6e4a5ec0b3b2780911f72d897268883dd207a2068d26b3dcb",
+          "ordinal": 0,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "8f2fc2ad4956ceef49d1689e9c02f397ee3745fe826e315edcf53fa9be39509a",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/lint-commands.xsh",
+          "watchdog_only": false
+        }
+      ],
+      "manifest_sha256": "bc0bd5f3eced30fd45ac9f74d3fee679d8302e47324e279870700ec943277a54",
+      "result": {
+        "classification": "artifact-only focused proof, no release or canonical ratchet mutation",
+        "diagnostic_partial_accepted": true,
+        "native_invocations": 1,
+        "partial": {
+          "attempted": 28,
+          "diagnostic_partial_accepted": true,
+          "full_strict_accepted": true,
+          "intended_passed": 28,
+          "intended_required": 28,
+          "known_attempted": {},
+          "known_unresolved": {},
+          "surprise_pass_reference": {
+            "executed": false,
+            "passed": true,
+            "selected": []
+          }
+        },
+        "passed_contract": true,
+        "product_hashes_unchanged": true,
+        "scope": "applet",
+        "status": 0
+      }
+    },
+    "module": {
+      "dispositions": {
+        "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name": "unsupported",
+        "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests": "match",
+        "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache": "match",
+        "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program": "match",
+        "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace": "unsupported",
+        "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export": "unsupported",
+        "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports": "match"
+      },
+      "entries": {
+        "module.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "module.stderr": "721f88b6652dadd92bcd28666cc975fd8be02f6c522b2a2cdfc64611317b08ed",
+        "module.stdout": "31d4e886b7c6aec9a27c40f24fab6c6d8c1c5f2f18171f2ddbb24f5191e6da21",
+        "module/actual-invocations.jsonl": "5e5241f42fe627a3506fd24cbd063ce46e241b36ea33ca6bc27aeedeb7e7fa82",
+        "module/identity.json": "c5148ed1e8b5436d01186e94ab6eb050c3a0712208847bebcc2a560e8e48cee8",
+        "module/module-native.json": "0bcd1207b50dcdc4b785462159f930bfc725e0811383ad8ee613c4aaedfc757a",
+        "module/partial-diagnostic.json": "b0e3e19c5f95d57b4c2cb1d25c271946185790ab3b062e07e2c128267c6a6057",
+        "module/result.json": "3af73652d8d5fe763f62eed27577470d6e2d7f77d6ae5485b587f3688c690dd3"
+      },
+      "exit": 0,
+      "invocations": [
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program": "passed"
+          },
+          "event_sha256": "0fa8426a3392be233665e8c37f0a2e6e01ef77619f1c96d09a2f35fbab91c8ed",
+          "ordinal": 0,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "bd1c7fcb7017ad003f195ef23a1e7ff0c5febd1960cd94985d844147b8921cb5",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program": "passed"
+          },
+          "event_sha256": "6fdbf7981f467cf8ad28bcf386bf9a032a82e6e84bc4fe03e6d6f0a3b97a9c6e",
+          "ordinal": 1,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "3390a32d87193c113f21ef4010d54d00d85db6865f66483ec8318b20759bc3eb",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache": "passed"
+          },
+          "event_sha256": "c0d8dca7fbbde4d48222af26090cd0114e499e9f49873df8b5d9287419c4459d",
+          "ordinal": 2,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "13202766871c0fa7e1c4ba3d99ed7cc598eae978185880e8adf3cb3d6343e42c",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache": "passed"
+          },
+          "event_sha256": "c1f7df2b5ebff8ae832fd62b8d6bafd8706656fd5f5a5011a442c6a24919ef0c",
+          "ordinal": 3,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "a55006556c92ccee00ff5d135a4513da9e3cfe430727711d97d622bbc98a71cf",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests": "passed"
+          },
+          "event_sha256": "9baba08aae18807ea970ad0056e57f4f8da2e32c8dcd59df6db1bf6421504cb8",
+          "ordinal": 4,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "8fcb5207287c1e855315629edbdd529afb9ba416dd86db24976126316a15cb04",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests": "passed"
+          },
+          "event_sha256": "ba336ed883207d77de3196c458c925a746cb4f7cebb63a9d4b44b6c42ba5d433",
+          "ordinal": 5,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "2a0634ff5740f25ca61d94b2cf7b052f95d9e87bb0cd32e50171a78fee51ed23",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export": "failed"
+          },
+          "event_sha256": "c501eff89f3a800df887fcbb22029ef5379b742a5bd82d5542288b548b6315d7",
+          "ordinal": 6,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "afc8e846067221854bb0c41f548c6c506c5379e9f09b73d08a8d5ed78856a560",
+          "termination": [
+            "exit",
+            1
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export": "passed"
+          },
+          "event_sha256": "df05cb6003dfa6db10c6a47baadf67e30abbbf81ebb325a3ac4c27277f535b4a",
+          "ordinal": 7,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "745d0c419bdcdb1226079c2dc55a2db46f297275920c3c6f7b665a0a91fb3b0a",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace": "failed"
+          },
+          "event_sha256": "ecde3c97869fcae71c04f0766babf7cd32a5e008540e02dcfa9915449663c2da",
+          "ordinal": 8,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "e72dabe9e147a6b5d0d1d1147468daf5db5c356d73b8d2aa8046ac1e5d9c47ee",
+          "termination": [
+            "exit",
+            1
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace": "passed"
+          },
+          "event_sha256": "1007258903a9647894ea7aa8248996d52de66483854610e3ae1e222342f7ea34",
+          "ordinal": 9,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "bb5972455f4c789d6e65d2917b6498ee6254f837154b5499a1264a04eb8e66d0",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name": "failed"
+          },
+          "event_sha256": "cd2869be9f4e358cdd169fe54981b3b07dc843e839133d01cb3450a3ec01128e",
+          "ordinal": 10,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "346d9c1afb72436828b92c3dbfce7c40325c0ab225d3b4bad497d82e84d3e31a",
+          "termination": [
+            "exit",
+            1
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name": "passed"
+          },
+          "event_sha256": "a9da157eeab5637354ebcacde9d8a4e41ce7949600f807025f9b9686d88f5a84",
+          "ordinal": 11,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "84a821eec354a22f7778a9a3dbbd2d9dbd375392b222acef8ba6dffa8220e1fd",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports": "passed"
+          },
+          "event_sha256": "cf9aaadd0ae88123b4234d757bccc08474db85bfc31ff6585385267ce2e2c775",
+          "ordinal": 12,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "a77d99044805dc5939245605ab5f43e39617857c4e146c9cd527c1f39cf50058",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports": "passed"
+          },
+          "event_sha256": "64d52edb1640bdc0fe64a83f3791addbf26d5ac35a410f4902b722308952f778",
+          "ordinal": 13,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "bc0ceccbadf9b1f69914bc061bea8d8245515194d52e9c0cca6ceeb0f1e5ee64",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+          "watchdog_only": false
+        }
+      ],
+      "manifest_sha256": "68d62d4c0e41546f4f227765899e8ba58b52af8f7a08ebe067328657453f253a",
+      "result": {
+        "classification": "artifact-only focused proof, no release or canonical ratchet mutation",
+        "diagnostic_partial_accepted": true,
+        "native_invocations": 14,
+        "partial": {
+          "attempted": 7,
+          "diagnostic_partial_accepted": true,
+          "full_strict_accepted": false,
+          "intended_passed": 4,
+          "intended_required": 4,
+          "known_attempted": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name": "unsupported",
+            "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace": "unsupported",
+            "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export": "unsupported"
+          },
+          "known_unresolved": {
+            "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name": "unsupported",
+            "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace": "unsupported",
+            "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export": "unsupported"
+          }
+        },
+        "passed_contract": true,
+        "product_hashes_unchanged": true,
+        "scope": "module",
+        "status": 0
+      }
+    },
+    "pattern-cache": {
+      "cache_result": {
+        "cache_files": 2,
+        "cache_mode": 448,
+        "cold": "miss",
+        "off": "disabled",
+        "ok": true,
+        "unchanged": "hit",
+        "unchanged_bytes": true
+      },
+      "cache_status": {
+        "cold": "miss",
+        "off": "disabled",
+        "warm": "hit"
+      },
+      "cold_and_warm_file_inventory": [
+        {
+          "name": ".exe-id-v1",
+          "sha256": "186453bd8a89cc4437538f634cf5afb23c5f20c695e6f507ed5c184463212e5e",
+          "size": 80
+        },
+        {
+          "name": "b7404a26bc9248e51baa3257b268df74919f082b0d59fcb3c8ae37bca0067eaa.zxshprep",
+          "sha256": "d821a2853b4d6e8939c5b405f7456cc966e43823f9738812e8bfaf0b5e08ccbd",
+          "size": 3272
+        }
+      ],
+      "entries": {
+        "pattern-cache.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "pattern-cache.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-cache.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-cache/cache/candidate-cold/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "pattern-cache/cache/candidate-cold/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-cache/cache/candidate-cold/stdout": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "pattern-cache/cache/candidate-off/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "pattern-cache/cache/candidate-off/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-cache/cache/candidate-off/stdout": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "pattern-cache/cache/candidate-unchanged/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "pattern-cache/cache/candidate-unchanged/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-cache/cache/candidate-unchanged/stdout": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "pattern-cache/cache/cold-cache.json": "6b538045bef8254ffba6801f8d5a4a38882e391718d835d936a4ff6c4a4a40d3",
+        "pattern-cache/cache/cold-profile.json": "94d91c4bdd2dca6146454734d3787c41005f5b21677cb05737a03e3e98f34c69",
+        "pattern-cache/cache/off-profile.json": "6ace170a21002194a7e7eb6f686ef99d40989ea95dc2cdcc9311e6d644d92f0c",
+        "pattern-cache/cache/result.json": "c4726c0848aa1f87180320506708969915398749645da38fc3c97c855a111725",
+        "pattern-cache/cache/rust-off/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "pattern-cache/cache/rust-off/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-cache/cache/rust-off/stdout": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "pattern-cache/cache/source.xsh": "c6755d92c34f9b72ca17c4ae0ba2fdae687dcfdee3324e9e37409d877dc56fa1",
+        "pattern-cache/cache/warm-cache.json": "6b538045bef8254ffba6801f8d5a4a38882e391718d835d936a4ff6c4a4a40d3",
+        "pattern-cache/cache/warm-profile.json": "fdbba96b0f20660514e73d1d4a48ce489aa2e8e7609966204b82f992e1a1f2c8",
+        "pattern-cache/identity.json": "ecd86ab10e05383ec605ab7f208ec94b2e44e4d00187147deeffc3fe9f2325f6",
+        "pattern-cache/manifest.json": "7f96d21f1aacaa4ad8857177c6fcd7e38bbd289021ccba5caec61367a6f8bdf3",
+        "pattern-cache/reference-string-patterns.xsh": "b37a0db16e1f5c728a34019b3f01b1720f7f448df1a84c6e83a053cd9e825e43",
+        "pattern-cache/result.json": "2b4fad88a78cae0186e7f2c73b0256b8747fe5e722c87b73ef711508302eb083"
+      },
+      "exit": 0,
+      "manifest_sha256": "54dda5dd53c06b01b17287ac862d5d1d6bfeea8698bfe04b714f3df1cf90168b",
+      "process_statuses": {
+        "candidate-cold": 0,
+        "candidate-off": 0,
+        "candidate-unchanged": 0,
+        "rust-off": 0
+      },
+      "result": {
+        "cache_ok": true,
+        "cache_only": true,
+        "cache_row": "original-01",
+        "direct_repeated": false,
+        "lint_repeated": false,
+        "original_native_repeated": false,
+        "products": {
+          "helper": "fe0eaa18e7b8a11eca55fe386276f1f7e4e11128395c0d541a3cfe32d5626cff",
+          "zxsh": "6e61f10792313be65305045abb19f258498aba3ed5df9fea9aea45fb9702d04b",
+          "zxsht": "dc8dd3daa03f9a32d294afff42dda11c272cede3f60475b901de73c707af6e3c"
+        },
+        "source": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+        "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059"
+      },
+      "source_sha256": "c6755d92c34f9b72ca17c4ae0ba2fdae687dcfdee3324e9e37409d877dc56fa1",
+      "stdout_sha256": {
+        "candidate-cold": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "candidate-off": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "candidate-unchanged": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "rust-off": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22"
+      }
+    },
+    "pattern-spread": {
+      "entries": {
+        "pattern-spread.status": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "pattern-spread.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-spread.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pattern-spread/result.json": "809f10b941335ad65527f5a2cb896539a99c0ba10879579846efd06284a4bec2",
+        "pattern-spread/rows.jsonl": "f4f74016852d712084acf615aaa0487b40332de95f2f6658446b69d5a4dfc7b2"
+      },
+      "exit": 1,
+      "failed_ids": [
+        "poison-strict_negative_controls/typed-direct-unit-pipeline"
+      ],
+      "manifest_sha256": "7e600b14b6ea7bbdbca82cd2bec57e7036cfb660d0e4695aaeacb97b3e6b20af",
+      "result_summary": {
+        "accepted_gate": false,
+        "characterized_hold_count": 1,
+        "product_hashes_unchanged": true,
+        "refusal_only_count": 6,
+        "strict_count": 78
+      }
+    },
+    "structural": {
+      "dispositions": {
+        "accepted": false,
+        "actual": {
+          "tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default_only_when_the_option_is_omitted": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_exported_alias_is_callable_inside_a_generic_body": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_infer_generic_call_defaults": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_inferred_types_constrain_arguments_spreads_and_bodies": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_error_propagation_and_skip_later_defaults": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_explicit_anchors_across_declaration_cycles": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_generic_constructor_grounding_in_the_default": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_effects_in_callable_contracts": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_order_lazy_effects_and_cleanup": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_root_signatures_separate_from_imported_private_names": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_stream_defaults_lazy_and_supplied_arguments_eager": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_local_cleanup_precedes_body_and_lexical_return": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_nested_calls_use_heap_frames": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_nested_local_alias_calls_keep_heap_frames": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_callable_handle_domains": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_require_anchors_and_keep_parameter_scope": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_static_alias_keeps_effectful_defaults_once_and_named_slots": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_use_outer_names_and_checked_dependency_signatures": "passed",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_use_the_callable_return_target": "passed",
+          "tests/xsh/in-place-error-parity.xsh::test_generic_fallback_keeps_present_optional_results": "passed",
+          "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions": "passed",
+          "tests/xsh/in-place-error-parity.xsh::test_optional_result_stays_present_in_inferred_fallbacks": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": "unsupported",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests": "passed",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": "unsupported",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": "unsupported",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives": "unsupported",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": "unsupported",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives": "passed",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives": "passed"
+        },
+        "counts": {
+          "differ": 0,
+          "extra": 0,
+          "files": 4,
+          "missing": 0,
+          "needs_environment": 0,
+          "not_ratcheted": 0,
+          "passed": 46,
+          "ratchet": "new",
+          "rejected": 0,
+          "skipped": 0,
+          "slow_in_reference": 0,
+          "spurious": 0,
+          "tests": 51,
+          "unsupported": 5,
+          "upstream_race": 0
+        },
+        "expected": [
+          "tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default_only_when_the_option_is_omitted",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_exported_alias_is_callable_inside_a_generic_body",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_infer_generic_call_defaults",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_inferred_types_constrain_arguments_spreads_and_bodies",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_error_propagation_and_skip_later_defaults",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_explicit_anchors_across_declaration_cycles",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_generic_constructor_grounding_in_the_default",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_effects_in_callable_contracts",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_order_lazy_effects_and_cleanup",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_root_signatures_separate_from_imported_private_names",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_keep_stream_defaults_lazy_and_supplied_arguments_eager",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_local_cleanup_precedes_body_and_lexical_return",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_nested_calls_use_heap_frames",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_nested_local_alias_calls_keep_heap_frames",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_callable_handle_domains",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_require_anchors_and_keep_parameter_scope",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_static_alias_keeps_effectful_defaults_once_and_named_slots",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_use_outer_names_and_checked_dependency_signatures",
+          "tests/xsh/default-parameters.xsh::test_default_parameters_use_the_callable_return_target",
+          "tests/xsh/in-place-error-parity.xsh::test_generic_fallback_keeps_present_optional_results",
+          "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+          "tests/xsh/in-place-error-parity.xsh::test_optional_result_stays_present_in_inferred_fallbacks",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings",
+          "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives",
+          "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives"
+        ]
+      },
+      "entries": {
+        "structural.status": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "structural.stderr": "721f88b6652dadd92bcd28666cc975fd8be02f6c522b2a2cdfc64611317b08ed",
+        "structural.stdout": "c7f6c75ebab382adae1032602cfad0f66f8ee60cb710ee26d3eb9a4372cd0dca",
+        "structural/actual-invocations.jsonl": "dda3134ea7fccd9657072a0f3d3e4cbd0939e4117dc9747618020d660bf9a5eb",
+        "structural/dispositions.json": "771ffae0c2a9a212e618f44df60f8e7127958f9325eabe13891ae630e9f7313a",
+        "structural/identity.json": "5df72232f703c84d1daab92de327e9075c4f36917a785e6d66d76abb77a50d70",
+        "structural/native.json": "0a163506b081786d21526c6c1ebd6cfbba28ecc614c63d3729cea31a58589e6d",
+        "structural/native.status": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "structural/partial-diagnostic.json": "12b717b0a698d4e833c1958ebb81d07121eebf051305579703e53c1ec8d60e02",
+        "structural/result.json": "17d3a8140ffa2757e15ac044430e12b9609bc5c928a1d48ff40dce12ef5836eb"
+      },
+      "exit": 1,
+      "invocations": [
+        {
+          "case_outcomes": {
+            "tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default_only_when_the_option_is_omitted": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_exported_alias_is_callable_inside_a_generic_body": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_infer_generic_call_defaults": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_inferred_types_constrain_arguments_spreads_and_bodies": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_error_propagation_and_skip_later_defaults": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_explicit_anchors_across_declaration_cycles": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_generic_constructor_grounding_in_the_default": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_effects_in_callable_contracts": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_order_lazy_effects_and_cleanup": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_root_signatures_separate_from_imported_private_names": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_keep_stream_defaults_lazy_and_supplied_arguments_eager": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_local_cleanup_precedes_body_and_lexical_return": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_nested_calls_use_heap_frames": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_nested_local_alias_calls_keep_heap_frames": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_callable_handle_domains": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_require_anchors_and_keep_parameter_scope": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_static_alias_keeps_effectful_defaults_once_and_named_slots": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_use_outer_names_and_checked_dependency_signatures": "passed",
+            "tests/xsh/default-parameters.xsh::test_default_parameters_use_the_callable_return_target": "passed"
+          },
+          "event_sha256": "9e610d65db5c19fda3ebf8c0e44eb46c8d0782314d123b26f340b8f2280ab5e9",
+          "ordinal": 0,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "4648d8bbc871ec36c5507485c47b1359a2733f2739fba3069bacdf954536b6f0",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/default-parameters.xsh",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/in-place-error-parity.xsh::test_generic_fallback_keeps_present_optional_results": "passed",
+            "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions": "passed",
+            "tests/xsh/in-place-error-parity.xsh::test_optional_result_stays_present_in_inferred_fallbacks": "passed"
+          },
+          "event_sha256": "8fad08a1fe754c7e31491248462f076c654674d6d43b3cd67fd3f5bc2b49acd8",
+          "ordinal": 1,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "918e9df87a1db94fdaa6610f9f68a1f3bc510b8fad407e06c425423945ffef85",
+          "termination": [
+            "exit",
+            0
+          ],
+          "test_selection": "tests/xsh/in-place-error-parity.xsh",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": "failed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests": "passed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": "failed",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics": "passed"
+          },
+          "event_sha256": "c01eef0259ddfc33173719ec5386b387a7e099b19ac29f0f87946d2a25295984",
+          "ordinal": 2,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "4cce827b8639f8505942809efaa2c89a5d5fadd81cf364cd6b6da5b9ad0551d1",
+          "termination": [
+            "exit",
+            1
+          ],
+          "test_selection": "tests/xsh/list-pattern.xsh",
+          "watchdog_only": false
+        },
+        {
+          "case_outcomes": {
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": "failed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives": "failed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": "failed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives": "passed",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives": "passed"
+          },
+          "event_sha256": "43067d2360680f25376bc5c6daed8619c0bc0894c1b048c85c7ad46112211801",
+          "ordinal": 3,
+          "problems": [],
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "298fd5bbc16ec2b1f1503665c1b9e7d4e25c7c09dc84afea76a6f1cd75ab9a1e",
+          "termination": [
+            "exit",
+            1
+          ],
+          "test_selection": "tests/xsh/pattern-aliases.xsh",
+          "watchdog_only": false
+        }
+      ],
+      "manifest_sha256": "4d2bad3c23e49297cd3dff2e119181125ca38b2885d1cecfdaae10dfa5aa319b",
+      "result": {
+        "classification": "artifact-only focused proof, no release or canonical ratchet mutation",
+        "diagnostic_partial_accepted": false,
+        "native_invocations": 4,
+        "partial": {
+          "attempted": 51,
+          "diagnostic_partial_accepted": false,
+          "full_strict_accepted": false,
+          "intended_passed": 46,
+          "intended_required": 47,
+          "known_attempted": {
+            "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": "unsupported",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": "unsupported",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": "unsupported",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": "unsupported"
+          },
+          "known_unresolved": {
+            "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": "unsupported",
+            "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": "unsupported",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": "unsupported",
+            "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": "unsupported"
+          },
+          "surprise_pass_reference": {
+            "executed": false,
+            "passed": true,
+            "selected": []
+          }
+        },
+        "passed_contract": false,
+        "product_hashes_unchanged": true,
+        "scope": "structural",
+        "status": 1
+      }
+    }
+  }
+}
