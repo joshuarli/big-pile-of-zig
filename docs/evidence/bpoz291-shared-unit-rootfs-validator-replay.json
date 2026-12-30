@@ -1,0 +1,92 @@
+{
+  "source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+  "source_tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+  "failed_run": 52679531269,
+  "failed_job": 163029981487,
+  "activated_driver": "08b36ee8cc97c77429677f7a426a3ffab59e08b8",
+  "inert_driver_parent": "51f1b5458f76e4933a2a0805a86102817e88cfdf",
+  "focused_artifact": 18213155736,
+  "focused_zip_bytes": 316459,
+  "focused_zip_sha256": "bc437b5bb6759b2e5256385e65fca7ab7fd562a4214d2ce16150f91cbd4a90d6",
+  "zip_members_crc_verified": 514,
+  "raw_member_sha256": {
+    "rootfs-unit/unit.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "rootfs-unit/unit.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "rootfs-unit/unit.stderr": "8953a8f222a37149b3c861a9569804f4d82a5c23b75e413cac6d5f2d56cc0bfd",
+    "rootfs-unit/unit-names.expected": "1e900b0b97d67ec91ac28ea02383d536afd5beaff8bdef1a33f12851da292b74",
+    "rootfs-unit/unit-outcomes.actual": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "shared-units/compiler.argv": "4007e1a3ca4143f77ccdb6e37c1b489bb8b3ff57157c29f3e5af8f7598534f83",
+    "shared-units/filters.expected": "17a13b94e925f97b40a32dc61c0eb37f669a34db303532e23d09afffa98eea19",
+    "shared-units/filters.actual": "17a13b94e925f97b40a32dc61c0eb37f669a34db303532e23d09afffa98eea19",
+    "shared-units/test-paths.zig": "33de927c958377ee1f96222ec5621a0ee30bb1635c7c430a057f1919826dc3ac",
+    "shared-units/selection.json": "eaf60c7c96c67da9a2b9097bdc38e6cac7df3be72f8569d6b95b7c38511d80fe",
+    "applet-focus-status.tsv": "71104febcdfc5c7552fc66a3152f2852584643beea471426b2133a468daf3976",
+    "applet-original-native.log": "b109a2141fb12544d75af8c55e5bb200d53ad7689b2ee72dae5ccf88a65ebfd5",
+    "checked-applet-controls.json": "7ab54e27a6e1e91aeef13bc284d471bae006277d13127d8b2a2a217d87c3c58b"
+  },
+  "rootfs_actual_named": [
+    "confine.test.validate rejects escapes and accepts relative names",
+    "confine.test.Linux openat2 resolve flags match the kernel UAPI",
+    "confine.test.regular confined reopen uses a pinned inode after pathname replacement"
+  ],
+  "rootfs_exact_compiler_anonymous": "sysstat.test_0",
+  "rootfs_actual_status": 0,
+  "rootfs_original_gate_failed": "validator expected denominator3, native executable actually emitted 4/4 with exact anonymous; stdout empty, stderr contains all four passes and summary",
+  "artifact_only_controls": [
+    {
+      "name": "actual",
+      "status": 0,
+      "accepted": true,
+      "stderr": ""
+    },
+    {
+      "name": "wrong-anonymous",
+      "status": 1,
+      "accepted": false,
+      "stderr": ""
+    },
+    {
+      "name": "duplicate-ordinal",
+      "status": 1,
+      "accepted": false,
+      "stderr": ""
+    },
+    {
+      "name": "missing-row",
+      "status": 1,
+      "accepted": false,
+      "stderr": ""
+    },
+    {
+      "name": "surplus-numbered",
+      "status": 1,
+      "accepted": false,
+      "stderr": ""
+    },
+    {
+      "name": "wrong-summary",
+      "status": 1,
+      "accepted": false,
+      "stderr": ""
+    },
+    {
+      "name": "duplicate-summary",
+      "status": 1,
+      "accepted": false,
+      "stderr": ""
+    },
+    {
+      "name": "nonzero-status",
+      "status": 1,
+      "accepted": false,
+      "stderr": ""
+    }
+  ],
+  "unit_actual_disposition": "NOT_EXECUTED; host relative test_paths CWD lookup sha256sum failed at job log line1814 before unit-host/status/binary digest or outcomes. Existing graph product artifact 18212781263 retains only triplet, no shared-focused-test. Future authorized proof must obtain exact unit binary; no retrospective pass or rerun",
+  "applet_disposition": "26 direct actual rows accepted (12 Rust,14 candidate); original native status2 mapping captured private scratch root, no native applet outcome receipt; semantic lane owns mapper",
+  "workflow_preimage_blob": "a22b32eafd486bf8dcdedb4f22b90d19d456c4a1",
+  "workflow_postimage_blob": "bb30e54c4cc121c64cee97ab5a1593e6e7c0e988",
+  "patch_sha256": "4e12133155eee3bfa4ded7f6c4710cca22099bf58ad8cc5c9adf75431b1a4e61",
+  "scope": "inert wrapper-only correction and artifact-only rootfs raw replay; no app source, native test execution, pin/selection denominator lowering or hosted activation",
+  "future_unit_retention": "Inert wrapper adds separate zxsh-shared-focused-unit-78155073 artifact (only after source/fixture/product and graph-generated test_paths identity checks, original/copy binary SHA equality and portable unit.sha256, GITHUB_OUTPUT marker before tests). Includes original compiler argv, exact filters, generated build options and paths, source/fixture and ordinary product identity/host receipts; upload remains eligible after native test failure. Existing triplet and focused raw artifact paths unchanged. Old unit binary was not archived; no old replay claim."
+}

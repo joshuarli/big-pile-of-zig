@@ -336,6 +336,7 @@ jobs:
             /srv/bpoz-q/evidence/build-only.txt
           if-no-files-found: error
       - name: Execute exact 63 named and 2 anonymous units from the one product DAG
+        id: shared_units
         if: always() && steps.verify.outcome == 'success'
         timeout-minutes: 12
         run: |
@@ -377,7 +378,10 @@ jobs:
             key=$(printf '%s' "$mapping" | cut -d: -f1)
             name=$(printf '%s' "$mapping" | cut -d: -f2)
             source=$(sed -nE "s@^pub const $key: [^=]+ = \"([^\"]+)\";@\1@p" "$receipt/test-paths.zig")
-            test -n "$source" && test -f "$source" && test ! -L "$source"
+            test -n "$source"
+            case "$source" in /*) ;; *) source="$checkout/apps/zxsh/$source" ;; esac
+            test -f "$source"
+            test ! -L "$source"
             test "$(sha256sum "$source" | cut -d' ' -f1)" = "$(sha256sum "$bin/$name" | cut -d' ' -f1)"
           done
           fixture_id=$(cat "$evidence/fixture.id")
@@ -386,6 +390,18 @@ jobs:
           unit="$bin/shared-focused-test"
           test -x "$unit" && test ! -L "$unit"
           sha256sum "$unit" > "$receipt/compiled-unit.sha256"
+          # Retain the exact linked unit before execution. The ordinary
+          # three-product artifact and focused raw receipt stay unchanged.
+          retained="$root/retained-shared-unit"
+          install -d -m 0755 "$retained"
+          cp -- "$unit" "$retained/shared-focused-test"
+          test -x "$retained/shared-focused-test"
+          test ! -L "$retained/shared-focused-test"
+          (cd "$retained"; sha256sum shared-focused-test > unit.sha256; sha256sum -c unit.sha256)
+          test "$(cut -d' ' -f1 "$retained/unit.sha256")" = "$(cut -d' ' -f1 "$receipt/compiled-unit.sha256")"
+          cp "$receipt"/{compiled-unit.sha256,build-options.zig,test-paths.zig,compiler.argv,filters.actual,filters.expected,selection.json,unit-host.txt} "$retained/"
+          cp "$evidence"/{bpoz,fixture,fixture.id,host,product.json,products.sha256,proof-toolchain-and-build.sha256,source-before.sha256,source-after.sha256} "$retained/"
+          printf 'unit_artifact=true\n' >> "$GITHUB_OUTPUT"
           status=0
           timeout --signal=TERM --kill-after=15s 6m docker exec --user 1000:1000 --workdir "$checkout/apps/zxsh" "$fixture" "$unit" --seed=0x13579ace >"$receipt/unit.stdout" 2>"$receipt/unit.stderr" || status=$?
           printf '%s\n' "$status" > "$receipt/unit.status"
@@ -394,12 +410,20 @@ jobs:
           (cd "$bin"; sha256sum -c "$evidence/products.sha256")
           test "$status" = 0
           jq -r '.units[].compiled, .anonymous[]' "$manifest" | LC_ALL=C sort > "$receipt/unit-names.expected"
-          cat "$receipt/unit.stdout" "$receipt/unit.stderr" | grep -E '^[0-9]+/65 .*\.{3}OK$' > "$receipt/unit-outcomes.actual"
+          cat "$receipt/unit.stdout" "$receipt/unit.stderr" | grep -E '^[0-9]+/[0-9]+ ' > "$receipt/unit-outcomes.actual"
           test "$(wc -l < "$receipt/unit-outcomes.actual")" = 65
           sed -E 's@^[0-9]+/65 (.*)\.\.\.OK$@\1@' "$receipt/unit-outcomes.actual" | LC_ALL=C sort | cmp - "$receipt/unit-names.expected"
           sed -E 's@^([0-9]+)/65 .*@\1@' "$receipt/unit-outcomes.actual" | sort -n > "$receipt/unit-ordinals.actual"
           seq 1 65 | cmp - "$receipt/unit-ordinals.actual"
           test "$(cat "$receipt/unit.stdout" "$receipt/unit.stderr" | grep -Fxc 'All 65 tests passed.')" = 1
+
+      - name: Retain exact linked focused unit for artifact-only replay
+        if: always() && steps.shared_units.outputs.unit_artifact == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-shared-focused-unit-78155073
+          path: /srv/bpoz-q/retained-shared-unit
+          if-no-files-found: error
 
       - name: Execute three private regular-file rootfs confinement cases
         if: always() && steps.verify.outcome == 'success'
@@ -418,11 +442,13 @@ jobs:
           printf '%s\n' "$status" > "$receipt/unit.status"
           cat "$receipt/unit.stdout" "$receipt/unit.stderr"
           test "$status" = 0
-          jq -r '.rootfs_names[]' driver/.github/proof/shared-focus/selection.json | LC_ALL=C sort > "$receipt/unit-names.expected"
-          cat "$receipt/unit.stdout" "$receipt/unit.stderr" | grep -E '^[0-9]+/3 .*\.{3}OK$' > "$receipt/unit-outcomes.actual"
-          test "$(wc -l < "$receipt/unit-outcomes.actual")" = 3
-          sed -E 's@^[0-9]+/3 (.*)\.\.\.OK$@\1@' "$receipt/unit-outcomes.actual" | LC_ALL=C sort | cmp - "$receipt/unit-names.expected"
-          test "$(cat "$receipt/unit.stdout" "$receipt/unit.stderr" | grep -Fxc 'All 3 tests passed.')" = 1
+          { jq -r '.rootfs_names[]' driver/.github/proof/shared-focus/selection.json; printf '%s\n' 'sysstat.test_0'; } | LC_ALL=C sort > "$receipt/unit-names.expected"
+          cat "$receipt/unit.stdout" "$receipt/unit.stderr" | grep -E '^[0-9]+/[0-9]+ ' > "$receipt/unit-outcomes.actual"
+          test "$(wc -l < "$receipt/unit-outcomes.actual")" = 4
+          sed -E 's@^[0-9]+/4 (.*)\.\.\.OK$@\1@' "$receipt/unit-outcomes.actual" | LC_ALL=C sort | cmp - "$receipt/unit-names.expected"
+          sed -E 's@^([0-9]+)/4 .*@\1@' "$receipt/unit-outcomes.actual" | sort -n > "$receipt/unit-ordinals.actual"
+          seq 1 4 | cmp - "$receipt/unit-ordinals.actual"
+          test "$(cat "$receipt/unit.stdout" "$receipt/unit.stderr" | grep -Fxc 'All 4 tests passed.')" = 1
           (cd "$checkout/zig-out/bin"; sha256sum -c "$evidence/products.sha256")
 
       - name: Admit exact previous a3d graph artifact without rebuilding
