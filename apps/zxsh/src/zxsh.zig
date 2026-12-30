@@ -409,7 +409,6 @@ test "checked leaf facts preserve fresh closure indices and invalidate on source
     try t.expect(cache.peek(leaf_cache.Key.init(shared_path, imports, false, 2).?) == null);
 }
 
-
 test "checked imports trace matches the original W9 assertions with native observation" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     const t = std.testing;
@@ -484,7 +483,6 @@ test "checked imports trace matches the original W9 assertions with native obser
         try t.expectEqual(@as(usize, 4), hits);
     }
 }
-
 
 test "W9 trace preflight follows the parser boundary and preserves existing paths" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
@@ -1010,15 +1008,24 @@ fn persistentCacheRequested(env: *const std.process.Environ.Map) bool {
 pub fn runScript(initial: Options) !u8 {
     var options = initial;
     const child_coverage = @import("coverage_child_run.zig");
-    const coverage_dir = initial.env.get(@import("coverage_child_wire.zig").env_name);
+    const coverage_wire = @import("coverage_child_wire.zig");
+    const child_plan = @import("coverage_child_plan.zig");
+    const child_events = @import("coverage_child_events.zig");
+    const ChildTrace = @import("xsht_trace.zig").Trace;
+    const coverage_dir = initial.env.get(coverage_wire.env_name);
+    const counted_dir = initial.env.get(coverage_wire.counted_env_name);
     var coverage_environment: ?std.process.Environ.Map = null;
     defer if (coverage_environment) |*env| env.deinit();
     if (coverage_dir != null) {
         coverage_environment = try initial.env.clone(initial.gpa);
-        _ = coverage_environment.?.orderedRemove(@import("coverage_child_wire.zig").env_name);
+        _ = coverage_environment.?.orderedRemove(coverage_wire.env_name);
+        _ = coverage_environment.?.orderedRemove(coverage_wire.counted_env_name);
         options.env = &coverage_environment.?;
     }
-    var coverage_preparation: CoveragePreparation = .{};
+    var decision_recorder: coverage_sites.ChildRecorder = .{};
+    var coverage_preparation: CoveragePreparation = .{ .recorder = .{
+        .child = if (coverage_dir != null) &decision_recorder else null,
+    } };
     prep_profile.begin(options.env);
     const run_cpu_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     const run_wall_start = if (prep_profile.current.active) prep_profile.wallNs() else 0;
@@ -1101,6 +1108,15 @@ pub fn runScript(initial: Options) !u8 {
                     return 2;
                 }
             }
+            var rich_plan: ?child_plan.Plan = null;
+            // Worker events are serialized by the Trace mutex, but ordinary
+            // evaluator code can still allocate from options.arena while the
+            // workers run. Give the receipt its own exclusively traced arena.
+            var events_storage: ?std.heap.ArenaAllocator = null;
+            defer if (events_storage) |*storage| storage.deinit();
+            var events: ?child_events.Events = null;
+            var child_trace: ?ChildTrace = null;
+            defer if (child_trace) |*trace| trace.output.deinit();
             const captured = if (coverage_dir) |dir| blk: {
                 if (dir.len == 0) {
                     try w.writeAll("err[zxsh.unsupported]: empty child coverage trace directory\n");
@@ -1111,9 +1127,31 @@ pub fn runScript(initial: Options) !u8 {
                 break :blk child_coverage.Capture.init(options.arena, loaded, p.ir, &coverage_preparation.recorder) catch |failure| switch (failure) {
                     error.OutOfMemory => return error.OutOfMemory,
                     else => {
-                        try w.writeAll("err[zxsh.unsupported]: child coverage requires verified branch-free source sites\n");
-                        try w.flush();
-                        return 2;
+                        rich_plan = child_plan.Plan.init(options.arena, loaded, p.ir, &coverage_preparation.recorder) catch |reason| switch (reason) {
+                            error.OutOfMemory => return error.OutOfMemory,
+                            else => {
+                                try w.writeAll("err[zxsh.unsupported]: child coverage requires verified source and decision sites\n");
+                                try w.flush();
+                                return 2;
+                            },
+                        };
+                        if (loaded.source.text.ptr != p.source.text.ptr or loaded.source.text.len != p.source.text.len or
+                            loaded.source.files.ptr != p.source.files.ptr or loaded.source.files.len != p.source.files.len)
+                            return error.UnsupportedCoverage;
+                        events_storage = .init(std.heap.smp_allocator);
+                        const event_arena = events_storage.?.allocator();
+                        events = try child_events.Events.init(event_arena, p.source, child_events.Mode.select(dir, counted_dir));
+                        child_trace = .{
+                            .io = options.io,
+                            .cwd = "",
+                            .output = .init(event_arena),
+                            .limit = 0,
+                            .format = .jsonl,
+                            .raw = false,
+                            .coverage = &events.?,
+                        };
+                        child_trace.?.script = try child_trace.?.begin("script.enter", "script", null, p.source, rich_plan.?.entry, null, .none);
+                        break :blk null;
                     },
                 };
             } else null;
@@ -1124,6 +1162,8 @@ pub fn runScript(initial: Options) !u8 {
                 .io = options.io,
                 .out = options.out,
                 .err = options.err,
+                .trace = if (child_trace) |*trace| trace else null,
+                .child_coverage = if (rich_plan) |*plan| plan else null,
                 .test_coverage = if (captured) |coverage| .{
                     .code = p.ir.code,
                     .bits = coverage.bits,
@@ -1159,6 +1199,15 @@ pub fn runScript(initial: Options) !u8 {
                 try w.flush();
                 return 4;
             };
+            if (child_trace) |*trace| {
+                _ = child_plan.finishAndPublish(options.arena, coverage_dir.?, &events.?, trace, rich_plan.?.entry, status) catch |failure| {
+                    try w.print("err: failed to publish child coverage: {s}\n", .{@errorName(failure)});
+                    try w.flush();
+                    // A receipt failure must not turn a failed script into a
+                    // success or replace its already meaningful exit status.
+                    return if (status != 0) status else 4;
+                };
+            }
             return status;
         },
     }
@@ -1203,4 +1252,78 @@ test "checked nested reveal rejects preparation without losing real diagnostics"
             try std.testing.expectEqualStrings(case.reason, diagnostics[0].code);
         }
     }
+}
+
+test "counted child source plan refuses foreign PCs and definitions" {
+    const testing = std.testing;
+    const ChildPlan = @import("coverage_child_plan.zig").Plan;
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var env: std.process.Environ.Map = .init(testing.allocator);
+    defer env.deinit();
+    var sidecar: coverage_sites.ChildRecorder = .{};
+    var coverage: CoveragePreparation = .{ .recorder = .{ .child = &sidecar } };
+    const raw = @embedFile("coverage-child-wire-fixture/child.xsh.txt");
+    const result = try prepareCached(arena, testing.io, &env, "counted-coverage-child.xsh", raw, .run, null, &.{}, &coverage, null);
+    const program = switch (result) {
+        .prepared => |prepared| switch (prepared) {
+            .program => |ready| ready.ir,
+            else => return error.TestUnexpectedResult,
+        },
+        else => return error.TestUnexpectedResult,
+    };
+    const loaded = coverage.loaded orelse return error.TestUnexpectedResult;
+    const plan = try ChildPlan.init(arena, loaded, program, &coverage.recorder);
+    try testing.expect(plan.bound(program));
+    try testing.expect(sidecar.decisions.items.len > 1);
+    try testing.expect(sidecar.definitions.items.len != 0);
+    try testing.expect(program.trace_stages.len != 0);
+
+    var foreign = program;
+    foreign.code = try arena.dupe(ir.Inst, program.code);
+    try testing.expect(!plan.bound(foreign));
+    foreign = program;
+    foreign.code = program.code[0 .. program.code.len - 1];
+    try testing.expect(!plan.bound(foreign));
+
+    // Change only the untrusted shared source-site record; the rich
+    // lowering sidecar independently binds the actual original dispatch.
+    const original_sites = try arena.dupe(coverage_sites.Site, coverage.recorder.sites.items);
+    const statement_index = for (original_sites, 0..) |record, index| {
+        if (record.kind == .statement) break index;
+    } else return error.TestUnexpectedResult;
+    const other_pc = for (0..program.code.len) |pc| {
+        const used = for (original_sites) |record| {
+            if (record.pc == pc) break true;
+        } else false;
+        if (!used) break @as(u32, @intCast(pc));
+    } else return error.TestUnexpectedResult;
+    coverage.recorder.sites.items[statement_index].span.end -= 1;
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));
+    @memcpy(coverage.recorder.sites.items, original_sites);
+    coverage.recorder.sites.items[statement_index].pc = other_pc;
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));
+    @memcpy(coverage.recorder.sites.items, original_sites);
+
+    const site = sidecar.decisions.items[0];
+    sidecar.decisions.items[0].pc = @intCast(program.code.len);
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));
+    sidecar.decisions.items[0] = site;
+    sidecar.decisions.items[0].span.end -= 1;
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));
+    sidecar.decisions.items[0] = site;
+
+    const declaration = sidecar.definitions.items[0];
+    sidecar.definitions.items[0].function = ir.none;
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));
+    sidecar.definitions.items[0] = declaration;
+
+    foreign = program;
+    const stages = try arena.dupe(ir.TraceStage, program.trace_stages);
+    stages[0].span = ir.none;
+    foreign.trace_stages = stages;
+    try testing.expect(!plan.bound(foreign));
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, foreign, &coverage.recorder));
+    try testing.expect((try ChildPlan.init(arena, loaded, program, &coverage.recorder)).bound(program));
 }

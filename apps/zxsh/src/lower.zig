@@ -470,6 +470,27 @@ const Lowerer = struct {
         try recorder.add(self.arena, .{ .pc = pc, .span = source_span, .kind = kind });
     }
 
+    fn childRecorder(self: *Lowerer) ?*coverage_sites.ChildRecorder {
+        return if (self.coverage) |recorder| recorder.child else null;
+    }
+
+    fn childDecision(self: *Lowerer, source_span: Span, kind: coverage_sites.ChildRecorder.Decision.Kind) Error!void {
+        const recorder = self.childRecorder() orelse return;
+        const pc = std.math.cast(u32, self.code.items.len + self.here()) orelse {
+            recorder.unsupported = true;
+            return;
+        };
+        try recorder.decision(self.arena, .{ .pc = pc, .span = source_span, .kind = kind });
+    }
+
+    fn childPropagation(self: *Lowerer, at: Span, kind: coverage_sites.ChildRecorder.Decision.Kind) Error!void {
+        // This limited direct-child coverage route admits an authored postfix
+        // '?' only. Synthetic transfers and implicit failure conversions are
+        // not source decisions.
+        if (self.childRecorder() == null or at.end <= at.start or at.end > self.source.text.len or self.source.text[at.end - 1] != '?') return;
+        try self.childDecision(at, kind);
+    }
+
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         // `finish` copied the previous function out of these.
         self.body.clearRetainingCapacity();
@@ -1000,8 +1021,11 @@ const Lowerer = struct {
         self.instance = instance;
         defer self.instance = null;
         try self.begin(instance.locals);
-        if (info.decl.kind != .stream and info.decl.signal == null)
+        if (info.decl.kind != .stream and info.decl.signal == null) {
             try self.sourceSite(0, info.decl.span, .procedure);
+            if (self.childRecorder()) |child|
+                try child.definition(self.arena, .{ .function = @intCast(self.functions.items.len), .span = info.decl.span });
+        }
         const returned = self.facts.table.desc(instance.ret);
         const returned_item: ir.Type = switch (returned) {
             .result => |item| item,
@@ -1932,10 +1956,18 @@ const Lowerer = struct {
             break :blk rows;
         };
         if (layout == .workers) {
-            const trace_index = try self.beginStage(.par_map, stage_span, input);
+            const child_span = if (self.childRecorder() != null) scope: {
+                const terminal = self.trace_terminal orelse break :scope stage_span;
+                if (terminal.kind == .collect and terminal.input == expression)
+                    break :scope try self.span(terminal.span);
+                break :scope stage_span;
+            } else stage_span;
+            const trace_index = try self.beginStage(.par_map, child_span, input);
             const result_type = self.typeOf(expression);
             const result = try self.temp(result_type);
             try self.registerParallelCallback(expression, self.facts.table.desc(result_type).list);
+            if (direct == null and stage.jobs != null and self.facts.table.desc(self.typeOf(stage.source)) == .list)
+                try self.childDecision(stage.stage, .jobs_binding);
             try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
             self.trace_stages.items[trace_index].end = self.absolutePc();
             return result;
@@ -4042,10 +4074,18 @@ const Lowerer = struct {
             .@"while" => |w| {
                 const constant = ast.literalBool(w.cond);
                 if (constant == false) return;
+                if (self.childRecorder() != null) {
+                    // A loop's statement is entered before its backedge. An
+                    // opt-in fallthrough dispatch keeps it distinct from the
+                    // condition, which really runs on every iteration.
+                    try self.sourceSite(self.here(), s.span, .statement);
+                    try self.emit(.{ .op = .jump, .a = self.here() + 1 });
+                }
                 const top = self.here();
                 const branch = if (constant == true) null else at: {
                     const cond = try self.controlCondition(w.cond, s.span);
                     const branch = self.here();
+                    try self.childDecision(w.cond.span, .loop);
                     try self.emit(.{ .op = .branch, .a = cond });
                     break :at branch;
                 };
@@ -7972,6 +8012,7 @@ const Lowerer = struct {
                 const failed = try self.temp(.bool);
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
                 const branch = self.here();
+                try self.childPropagation(at, .propagate_failure);
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
                 const failure = try self.temp(if (failure_type == .str) failure_type else self.facts.outward_error orelse failure_type);
@@ -7994,8 +8035,10 @@ const Lowerer = struct {
         if (in_stream and typed and self.recovery == null) {
             try self.emit(.{ .op = .stream_propagate, .a = value, .b = dest, .span = try self.spanPair(at, at) });
         } else if (item == .unit) {
+            try self.childPropagation(at, .propagate_result);
             try self.emit(.{ .op = .result_propagate, .a = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
         } else {
+            try self.childPropagation(at, .propagate_result);
             try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
         }
         return dest;
@@ -9230,6 +9273,18 @@ const Lowerer = struct {
         const saved = self.trace_terminal;
         self.trace_terminal = .{ .input = iterable, .span = e.span, .kind = .collect };
         defer self.trace_terminal = saved;
+        if (self.childRecorder() != null and iterable.kind == .parallel_pipeline and
+            self.typeOf(e) == self.typeOf(iterable) and self.facts.table.desc(self.typeOf(e)) == .list)
+        {
+            // List materialization has already produced the result. Preserve
+            // its written terminal's real completion boundary only for the
+            // child receipt; the ordinary path eliminates that identity.
+            const value = try self.expr(iterable);
+            const collect = try self.beginStage(.collect, try self.span(e.span), value);
+            try self.emit(.{ .op = .jump, .a = self.here() + 1 });
+            self.endStage(collect);
+            return value;
+        }
         if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
         if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
         const where = try self.span(if (iterable.kind == .take_stream) iterable.kind.take_stream.source.span else iterable.span);

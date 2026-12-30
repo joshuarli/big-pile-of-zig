@@ -23,7 +23,54 @@ pub const Site = struct {
 
 pub const max_sites = 256 * 1024;
 
+/// Rich direct-child observations are deliberately outside Site, Plan and all
+/// cache fingerprints. Neither the parent collector nor ordinary lowering
+/// allocates or consumes this sidecar.
+pub const ChildRecorder = struct {
+    pub const Decision = struct {
+        pc: u32,
+        span: Span,
+        kind: Kind,
+
+        pub const Kind = enum { loop, propagate_result, propagate_failure, jobs_binding };
+    };
+    pub const Definition = struct { function: u32, span: Span };
+
+    decisions: std.ArrayList(Decision) = .empty,
+    statements: std.ArrayList(Site) = .empty,
+    definitions: std.ArrayList(Definition) = .empty,
+    unsupported: bool = false,
+
+    pub fn statement(self: *ChildRecorder, arena: std.mem.Allocator, site: Site) !void {
+        if (self.unsupported) return;
+        if (self.statements.items.len == max_sites) {
+            self.unsupported = true;
+            return;
+        }
+        try self.statements.append(arena, site);
+    }
+
+    pub fn decision(self: *ChildRecorder, arena: std.mem.Allocator, site: Decision) !void {
+        if (self.unsupported) return;
+        if (self.decisions.items.len == max_sites) {
+            self.unsupported = true;
+            return;
+        }
+        try self.decisions.append(arena, site);
+    }
+
+    pub fn definition(self: *ChildRecorder, arena: std.mem.Allocator, item: Definition) !void {
+        if (self.unsupported) return;
+        if (self.definitions.items.len == max_sites) {
+            self.unsupported = true;
+            return;
+        }
+        try self.definitions.append(arena, item);
+    }
+};
+
 pub const Recorder = struct {
+    child: ?*ChildRecorder = null,
     sites: std.ArrayList(Site) = .empty,
     unsupported: bool = false,
 
@@ -32,6 +79,9 @@ pub const Recorder = struct {
         if (self.sites.items.len == max_sites) {
             self.unsupported = true;
             return;
+        }
+        if (self.child) |child| {
+            if (site.kind == .statement) try child.statement(arena, site);
         }
         try self.sites.append(arena, site);
     }

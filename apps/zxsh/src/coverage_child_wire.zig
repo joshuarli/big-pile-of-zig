@@ -4,19 +4,66 @@
 const std = @import("std");
 
 pub const env_name = "XSH_COVERAGE_TRACE_DIR";
+pub const counted_env_name = "XSH_COVERAGE_COUNTED_V1_DIR";
 pub const max_trace_bytes = 16 * 1024 * 1024;
 pub const max_row_bytes = 64 * 1024;
 pub const max_rows = 256 * 1024;
 
-pub const Kind = enum {
-    @"source.file",
-    @"script.enter",
-    @"script.exit",
-    @"pure.enter",
-    @"pure.exit",
-    @"proc.enter",
-    @"proc.exit",
-    @"coverage.statement",
+pub const Kind = enum(u8) {
+    @"script.enter" = 0,
+    @"script.exit" = 1,
+    @"proc.enter" = 2,
+    @"proc.exit" = 3,
+    @"pure.enter" = 4,
+    @"pure.exit" = 5,
+    @"core.call" = 6,
+    @"core.result" = 7,
+    @"module.call" = 8,
+    @"module.result" = 9,
+    @"method.call" = 10,
+    @"method.result" = 11,
+    @"run.start" = 12,
+    @"run.end" = 13,
+    @"spawn.start" = 14,
+    @"spawn.ready" = 15,
+    @"wait.start" = 16,
+    @"wait.end" = 17,
+    @"spawn.cancel" = 18,
+    @"net.job.accepted" = 19,
+    @"net.job.scheduled" = 20,
+    @"net.transport.started" = 21,
+    @"net.transport.completed" = 22,
+    @"net.job.wait" = 23,
+    @"net.job.cancel" = 24,
+    @"net.job.cleanup" = 25,
+    @"net.job.shutdown_cancel" = 26,
+    @"net.runtime.failure" = 27,
+    @"pipeline.enter" = 28,
+    @"pipeline.exit" = 29,
+    @"pipeline.segment.start" = 30,
+    @"pipeline.segment.end" = 31,
+    @"redirection.setup" = 32,
+    @"stream.enter" = 33,
+    @"stream.exit" = 34,
+    @"stream.stage.enter" = 35,
+    @"stream.stage.exit" = 36,
+    @"stream.item.error" = 37,
+    @"parallel.job.start" = 38,
+    @"parallel.job.end" = 39,
+    @"parallel.cancel" = 40,
+    @"retry.attempt" = 41,
+    @"cwd.enter" = 42,
+    @"cwd.exit" = 43,
+    @"signal.received" = 44,
+    @"signal.hook.enter" = 45,
+    @"signal.hook.exit" = 46,
+    @"signal.forward" = 47,
+    @"signal.escalate" = 48,
+    @"result.propagate" = 49,
+    @"runtime.error" = 50,
+    @"coverage.statement" = 51,
+    @"coverage.branch" = 52,
+    @"source.file" = 255,
 };
 
 pub const Span = struct {
@@ -29,16 +76,56 @@ pub const Span = struct {
 
 /// Field order follows the lexical JSON map order of the Rust writer.
 pub const Row = struct {
+    api_id: ?[]const u8 = null,
     count: ?u64 = null,
     definition_span: ?Span = null,
     file: ?[]const u8 = null,
     kind: Kind,
     line_count: ?u32 = null,
     name: ?[]const u8 = null,
+    outcome: ?[]const u8 = null,
     /// Native receipts bind hits to the loaded bytes. The pinned Rust wire
     /// lacks this optional extension; native parents must require it.
     source_digest: ?[]const u8 = null,
     source_span: ?Span = null,
+};
+
+// Keep the existing internal decoder's exact field and enum vocabulary.
+// Parsing the broader output Row and inspecting values is insufficient:
+// explicitly null unknown fields were rejected by the original decoder.
+const V1Kind = enum {
+    @"source.file",
+    @"script.enter",
+    @"script.exit",
+    @"pure.enter",
+    @"pure.exit",
+    @"proc.enter",
+    @"proc.exit",
+    @"coverage.statement",
+};
+
+const V1Row = struct {
+    count: ?u64 = null,
+    definition_span: ?Span = null,
+    file: ?[]const u8 = null,
+    kind: V1Kind,
+    line_count: ?u32 = null,
+    name: ?[]const u8 = null,
+    source_digest: ?[]const u8 = null,
+    source_span: ?Span = null,
+
+    fn toOutput(self: V1Row) Row {
+        return .{
+            .count = self.count,
+            .definition_span = self.definition_span,
+            .file = self.file,
+            .kind = std.meta.stringToEnum(Kind, @tagName(self.kind)).?,
+            .line_count = self.line_count,
+            .name = self.name,
+            .source_digest = self.source_digest,
+            .source_span = self.source_span,
+        };
+    }
 };
 
 pub fn writeRow(out: *std.Io.Writer, row: Row) !void {
@@ -71,7 +158,7 @@ pub fn decode(arena: std.mem.Allocator, payload: []const u8) ![]const Row {
     while (lines.next()) |line| {
         if (rows.items.len == max_rows or line.len > max_row_bytes) return error.TraceBudget;
         if (line.len == 0) return error.InvalidTrace;
-        const row = try std.json.parseFromSliceLeaky(Row, arena, line, .{ .allocate = .alloc_always });
+        const row = try std.json.parseFromSliceLeaky(V1Row, arena, line, .{ .allocate = .alloc_always });
         if (row.kind != .@"source.file" and row.source_digest != null) return error.InvalidTrace;
         switch (row.kind) {
             .@"source.file" => {
@@ -111,7 +198,7 @@ pub fn decode(arena: std.mem.Allocator, payload: []const u8) ![]const Row {
                 try checkSpan(&files, row.source_span orelse return error.InvalidTrace);
             },
         }
-        try rows.append(arena, row);
+        try rows.append(arena, row.toOutput());
     }
     if (files.count() == 0) return error.InvalidTrace;
     return rows.items;
@@ -156,5 +243,23 @@ test "truncated, duplicate, unknown and out-of-range child rows refuse" {
         if (decode(state.allocator(), payload)) |_| {
             return error.TestUnexpectedResult;
         } else |_| {}
+    }
+}
+
+test "strict v1 rejects rich unknown fields even when null" {
+    const header = "{\"file\":\"child.xsh\",\"kind\":\"source.file\",\"line_count\":3";
+    const statement = "{\"kind\":\"coverage.statement\",\"count\":1,\"source_span\":{\"end_line\":1,\"end_offset\":1,\"file\":\"child.xsh\",\"start_line\":1,\"start_offset\":0}";
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try std.testing.expectEqual(@as(usize, 2), (try decode(arena, header ++ ",\"source_digest\":null}\n" ++ statement ++ "}\n")).len);
+    for ([_][]const u8{
+        header ++ ",\"api_id\":null}\n",
+        header ++ ",\"outcome\":null}\n",
+        header ++ "}\n" ++ statement ++ ",\"api_id\":null}\n",
+        header ++ "}\n" ++ statement ++ ",\"outcome\":null}\n",
+        header ++ "}\n" ++ statement ++ ",\"api_id\":\"module.bytes.unpack_be\"}\n",
+    }) |invalid| {
+        try std.testing.expectError(error.UnknownField, decode(arena, invalid));
     }
 }

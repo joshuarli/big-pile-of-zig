@@ -321,6 +321,7 @@ pub const Host = struct {
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
     trace: ?*RuntimeTrace = null,
+    child_coverage: ?*const @import("coverage_child_plan.zig").Plan = null,
     test_coverage: ?TestCoverage = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
@@ -3466,6 +3467,9 @@ const ParallelStage = struct {
     /// The stage's own event, when the events of its callbacks are kept: the
     /// workers then report as they run.
     trace_root: ?RuntimeTrace.Start = null,
+    /// The receipt binds jobs to the written full pipeline, distinct from
+    /// the runtime span used for worker diagnostics.
+    child_trace_span: ?u32 = null,
     first_index: usize = 0,
     parent: *const Machine,
     slots: []const Slot,
@@ -3653,9 +3657,16 @@ const ParallelWorker = struct {
     fn runTracedItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
         if (worker.stage.trace_root) |parent| {
             const index = worker.stage.first_index + worker.index;
-            try worker.machine.traceJob(true, index, worker.stage.span, parent);
+            const span = worker.stage.child_trace_span orelse worker.stage.span;
+            // The ordinary trace path can omit job.end on error. Such a
+            // partial child receipt has not been independently qualified,
+            // even when the stage later returns through a handled transfer.
+            errdefer if (worker.machine.host.trace) |trace| {
+                if (trace.coverage != null) trace.rejectCoverage();
+            };
+            try worker.machine.traceJob(true, index, span, parent);
             try worker.runItem(slots);
-            return worker.machine.traceJob(false, index, worker.stage.span, parent);
+            return worker.machine.traceJob(false, index, span, parent);
         }
         const timestamps = worker.stage.trace_jobs orelse return worker.runItem(slots);
         if (worker.index >= timestamps.len) {
@@ -5769,6 +5780,19 @@ const Machine = struct {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
         if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
+        const child_trace_span = if (self.host.child_coverage) |plan| observed: {
+            const trace = self.host.trace.?;
+            const frame = self.frames.items[self.frames.items.len - 1];
+            const pc = self.p.functions[frame.func].code.start + frame.pc - 1;
+            if (plan.bound(self.p)) if (plan.decisions.get(pc)) |site| {
+                if (site.kind == .jobs_binding) {
+                    trace.coverageObservation(.@"coverage.branch", self.host.source, site.span, "match:arm:0", 1);
+                    break :observed plan.worker_stage_spans.get(pc);
+                }
+            };
+            trace.rejectCoverage();
+            break :observed null;
+        } else null;
         if (slots[inst.b] == .stream) return self.nextWorkItem(slots, inst, @intCast(jobs));
         const input = slots[inst.b].list.items.items;
         const count = parallelWorkerCount(@intCast(jobs), input.len);
@@ -5803,7 +5827,11 @@ const Machine = struct {
             environ = env;
         }
         var stage: ParallelStage = .{ .parent = if (beside) &snapshot else self, .slots = saved orelse slots, .input = items, .output = output, .function = inst.d, .span = inst.span, .outer = self.workerAroundStage(), .signal_answered = self.answeredSignal(), .second_answered = self.answeredSecond() };
-        if (self.host.trace) |trace| if (self.p.callbackHasEvents(inst.d)) {
+        stage.child_trace_span = child_trace_span;
+        if (self.host.trace) |trace| if (trace.coverage != null or self.p.callbackHasEvents(inst.d)) {
+            // A callback with no ordinary trace sites can still execute an
+            // authored '?' or a child-only Bytes API event. Keep real worker
+            // events live for both reader modes; ordinary trace is unchanged.
             stage.trace_root = self.traceParent();
         } else {
             const buffer = try self.heap.alloc(?ParallelStage.Job, @min(input.len, trace.limit));
@@ -8465,6 +8493,28 @@ const Machine = struct {
             self.host.source, self.p.spans[span], parent, .{ .item = .{ .name = "par-map", .index = index, .job = true } });
     }
 
+    fn observeChildCoverage(self: *Machine, pc: u32, inst: ir.Inst, slots: []const Slot) void {
+        const plan = self.host.child_coverage.?;
+        const trace = self.host.trace.?;
+        if (!plan.bound(self.p)) return trace.rejectCoverage();
+        if (plan.statements.get(pc)) |span|
+            trace.coverageObservation(.@"coverage.statement", self.host.source, span, null, 1);
+        const decision = plan.decisions.get(pc) orelse return;
+        const outcome: struct { taken: bool, yes: []const u8, no: []const u8 } = switch (decision.kind) {
+            .loop => .{ .taken = slots[inst.a].boolean, .yes = "loop:true", .no = "loop:false" },
+            .propagate_failure => .{ .taken = slots[inst.a].boolean, .yes = "try:exit", .no = "try:continue" },
+            .propagate_result => .{
+                .taken = slots[if (inst.op == .result_propagate) inst.a else inst.b] == .result_fail,
+                .yes = "try:exit",
+                .no = "try:continue",
+            },
+            // Observe after the real jobs validation, not before dispatch.
+            .jobs_binding => return,
+        };
+        trace.coverageObservation(.@"coverage.branch", self.host.source, decision.span, outcome.yes, @intFromBool(outcome.taken));
+        trace.coverageObservation(.@"coverage.branch", self.host.source, decision.span, outcome.no, @intFromBool(!outcome.taken));
+    }
+
     fn traceStageStep(self: *Machine, pc: u32, slots: []const Slot) Error!void {
         const trace = self.host.trace.?;
         const depth = self.frames.items.len;
@@ -8633,9 +8683,28 @@ const Machine = struct {
 
     fn newFrame(self: *Machine, func: u32, ret_slot: u32, call_span: u32) Error!void {
         const f = self.p.functions[func];
-        if (self.host.trace != null and call_span != ir.none) switch (f.kind) {
-            .pure => try self.traceEnter("pure.enter", "pure.exit", f.name, null, call_span),
-            .proc => try self.traceEnter("proc.enter", "proc.exit", f.name, null, call_span),
+        if (self.host.child_coverage) |plan| {
+            if (call_span == ir.none and plan.definitions.contains(func)) self.host.trace.?.rejectCoverage();
+        }
+        if (self.host.trace) |trace| if (call_span != ir.none) switch (f.kind) {
+            .pure, .proc => {
+                const enter = if (f.kind == .pure) "pure.enter" else "proc.enter";
+                const exit = if (f.kind == .pure) "pure.exit" else "proc.exit";
+                if (self.host.child_coverage) |plan| {
+                    if (plan.bound(self.p)) {
+                        if (plan.definitions.get(func)) |definition| {
+                            try self.trace_calls.append(self.heap, .{
+                                .start = try trace.childWithDefinition(enter, f.name, self.host.source, self.p.spans[call_span], definition, self.traceParent()),
+                                .owner_depth = self.frames.items.len,
+                                .result_kind = exit,
+                                .name = f.name,
+                                .api = null,
+                                .span = call_span,
+                            });
+                        } else if (f.worker_slots == null) trace.rejectCoverage();
+                    } else trace.rejectCoverage();
+                } else try self.traceEnter(enter, exit, f.name, null, call_span);
+            },
             else => {},
         };
         try self.pushFrame(func, ret_slot, call_span);
@@ -27859,6 +27928,7 @@ const Machine = struct {
             }
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
+            if (self.host.child_coverage != null) self.observeChildCoverage(f.code.start + frame.pc, inst, self.slotsOf(frame.*));
             if (coverage) |hits| hits.markSource(self.p.code, f.code.start + frame.pc);
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
@@ -28055,7 +28125,16 @@ const Machine = struct {
                     const bytes = s[inst.b].bytes.bytes;
                     const width = s[inst.c].int;
                     const offset = if (inst.d == ir.none) 0 else s[inst.d].int;
-                    self.store(&s[inst.a], try self.unpackInt(bytes, offset, width, .big, inst.span));
+                    const traced = if (self.host.trace) |trace| trace.coverage != null and inst.span != ir.none else false;
+                    if (traced) try self.traceApi("module.bytes.unpack_be", inst.span);
+                    const value = self.unpackInt(bytes, offset, width, .big, inst.span);
+                    if (value) |slot| {
+                        self.store(&s[inst.a], slot);
+                    } else |failure| {
+                        if (traced) try self.traceReturned();
+                        return failure;
+                    }
+                    if (traced) try self.traceReturned();
                 },
                 .bytes_utf8 => {
                     const bytes = s[inst.b].bytes.bytes;
