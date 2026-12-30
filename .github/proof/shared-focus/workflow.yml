@@ -33,6 +33,7 @@ jobs:
         timeout-minutes: 3
         with:
           path: driver
+          fetch-depth: 2
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
