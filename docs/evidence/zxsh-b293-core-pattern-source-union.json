@@ -1,0 +1,453 @@
+{
+  "schema": 1,
+  "disposition": "SOURCE_UNION_ONLY_NO_INTEGRATED_PRODUCT_BUILD",
+  "source": "869b2d28e7cbee70d240b0de534050782d5ee188",
+  "tree": "abcc3f463cc51219ef841fb5206aac55839511b3",
+  "parents": [
+    "8a535ee5fe08b045a84d6b8a999ce2c0fdceb519",
+    "ff01dba7751db38882e0c48fcf89a7bbfa50391e"
+  ],
+  "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "path_count_vs_core": 42,
+  "postimages": [
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/concrete-type-pattern.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f94037090e915b386af6fc3cca48ac32d66e4fc5"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-alias-discard.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4ff8886678369aa8c1e40bfc928c02c1a2bdc4b6"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-alias-duplicate.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3138866228ac4f9bd6fcf17b1e5eee88a2fbd1ed"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0b43f0c3697c63cd381605f362782252ce35f4f4"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-list-no-match.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b28e443e498fece3cf69efc14872241737f3f4be"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-alias-any.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "11b8c068532da8d3d5dbe9913a095671f9da3d9f"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-literals.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7344f4fcdbf39cffb72d68035a5cd84958765225"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-rest-only-conditional.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c292d179f58cfcf81237b51f0c9dd467e1883028"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-type-binding-in-test.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5d13387d84f3060336ada9fcd73cbdc943c8bf14"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-type-wrong.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0117558dc2f6f07c337ddfb45fe931dcadb880cd"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-type.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6fe59c4cdad78a437685b197d18ad0b32a16788c"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/grouped-literal.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "57a95ca7f3af2622c1e4a466d8a3fe220d175861"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/nested-alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "72c7f9c337b38b8ae160c517c351388ff007f79e"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/nested-list-alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5db29735ca45a8d5173137fb6652633f773f5d28"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/nested-test-alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e0e3b01df9426cb48cbaebc13e445314ebc7eab3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/nonempty-irrefutable.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "90fb133c7768adcbb2eaa43a285b6fe9a3376eb0"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/pattern-test-alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cdc7f83894c758476b0826f415a1101e66bbf3f5"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/ungrouped-literal.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "213951ae132bf5a329f324b1dbfbd63a63d92659"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-pattern/while-alias.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "12282963e107b8189c03f32a8ccbf724fbe513ff"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/alternative-mismatch.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "47f60fcd042eec7d5ae67b82b44357871336d1a3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/alternatives.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f9146c8988f6581736639b8227f4af6d3836100"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/invalid-nested-subject.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e5c4c07b3e871b7649caf101c95f990bc15c08d3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/invalid-record-subject.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "17c3fa3c447a33cf01bd3392a099b80f7bf812b8"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/invalid-subject.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d92f52dae50f50ccf846e95b11aa8e1cde9295cb"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/literals.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b2152eccf3f4e91a646e89d7096e961a2e3c370a"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/records.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "84a5076867c20f6ecdc02aa6f57325e8dfeb2aa3"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/rest-duplicate.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "032c7d75749200f023c84e7ce1db7f19fc7d7498"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/rest-middle.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e2e1ed3390947d539476614efd5d2d21a26c4370"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/test-binding.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a661c2b556b79836fe4028abeb08b657478fa3be"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/test-record-binding.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4a9121e0a7f9fc269910ec79cef6f7f10a28c2c7"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/test-rest-binding.xsh",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a4281b81ff5802fba58ad4df28c4dd4accfce584"
+    },
+    {
+      "path": "apps/zxsh/parity/selection.tsv",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f4ea34aed0786063657e3522c9a5e2171b3c42b8"
+    },
+    {
+      "path": "apps/zxsh/src/ast.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c8b2954033472893c62a25b631b40941dc2a22fd"
+    },
+    {
+      "path": "apps/zxsh/src/parser.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_grep_match.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2aa99a81869fb7a1484a6ef221f77915d4d2bf36"
+    },
+    {
+      "path": "docs/evidence/bpoz287-288-pattern-cohort.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "719a27dedbc75df3d2ae097980af7cc30d5e3a33"
+    },
+    {
+      "path": "docs/evidence/bpoz287-288-pattern-cohort.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5d3be7ece244ed677c61a0ad533fd8ae317a8761"
+    },
+    {
+      "path": "docs/evidence/bpoz287-288-pattern-review.json",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "964c9e2979d6aa6acba0ba66ba8f2a835bb5bebb"
+    },
+    {
+      "path": "docs/evidence/bpoz287-288-pattern-review.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0ae740cd41e6d5f9c7b8342887fa9ee624a2b6c7"
+    },
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c3b93953ba582e6c9d9a3a067d0b1ffcf8c0b8ba"
+    },
+    {
+      "path": "apps/zxsh/src/lower.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "47e93a6f8cf420d1fb099190d92c0cab37d8a236"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5e1a28d5a5a6fb8a4863de425cd004e2282b2bb0"
+    }
+  ],
+  "core_existing_source_changes": {
+    "apps/zxsh/parity/cases/broad-ok-diagnostic-span.xsh": "8f3dcf84b8630067b1acd036977487e631a53bd9",
+    "apps/zxsh/parity/cases/loop-literal-empty-reachability.xsh": "2a968d8b58308da3caa0dfe035b7d6ba82848868",
+    "apps/zxsh/src/check.zig": "574cf1f70a7296cb6b24f94f92a87c8885024da4",
+    "apps/zxsh/src/checked_leaf_cache.zig": "ba88265515521bdcc7a524c42488193dcb413575",
+    "apps/zxsh/src/eval.zig": "8df5912f94ee41dd56659ad9bdfbf9a406d33223",
+    "apps/zxsh/src/ir.zig": "aeb7496afdd3400833083f5492586f25bd873962",
+    "apps/zxsh/src/lower.zig": "f05462d4674383d4990ad775f2a1b1015822a8bf",
+    "apps/zxsh/src/prepared_cache.zig": "965f099341397dc8121586befde34646fdff77a6",
+    "apps/zxsh/src/tests.zig": "996a951c41b53b7b4fa8ac30eee67b146f4de28c",
+    "apps/zxsh/src/verify.zig": "17a7bb56a57ab3ca2727cf70dbef8b7e23530c99",
+    "apps/zxsh/src/zxsh.zig": "dbd8aa831772af49efa02308853db3c367cdf028"
+  },
+  "merged": [
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "core": "574cf1f70a7296cb6b24f94f92a87c8885024da4",
+      "base": "580f592a825524a534a1ba186b2fe641f71113c6",
+      "pattern": "cda8dd62a83b7170b20fc3d0697096346fbe295a",
+      "merged": "c3b93953ba582e6c9d9a3a067d0b1ffcf8c0b8ba",
+      "bytes": 2184573,
+      "sha256": "80c4bfbab97b7a50297094c5f6ddca561de7b83c10efc1c905d4ee4c648a37d3",
+      "method": "actual git merge-file clean"
+    },
+    {
+      "path": "apps/zxsh/src/lower.zig",
+      "core": "f05462d4674383d4990ad775f2a1b1015822a8bf",
+      "base": "cfddda53aa6a8bc69f90b593c64299023d1b13da",
+      "pattern": "40dbb075f1fd810496d481ab2e2af4306c70b1df",
+      "merged": "47e93a6f8cf420d1fb099190d92c0cab37d8a236",
+      "bytes": 591443,
+      "sha256": "d2fc1d89b2be4816f3b599a283fd14bc80d15edaeac5f5ce004fc9c02bfd0b2c",
+      "method": "actual git merge-file clean"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "core": "996a951c41b53b7b4fa8ac30eee67b146f4de28c",
+      "base": "7942049f9be42218a253aeff0f71f8aa2a2439fc",
+      "pattern": "03331c9ab7c2b6927ccf1bd0836f0deb09d2c145",
+      "merged": "5e1a28d5a5a6fb8a4863de425cd004e2282b2bb0",
+      "bytes": 1698798,
+      "sha256": "b56c9aa4e73395240ae595691b100a0395bb5bae8b80b9e9b180bfc89961d750",
+      "method": "one append-only EOF conflict, exact core then pattern suffixes"
+    }
+  ],
+  "readback": "Fresh recursive Git tree and exact commit verified parents, mode and all42 postimages and eight unchanged core changes. Compare against core exact42 paths. Zero push workflows at readback.",
+  "selection": {
+    "count": 6561,
+    "retained_byte_exact_prefix": 6530,
+    "added": 31,
+    "deduplicated_recovered_212": "all twelve #212 additions already byte-identical in retained prefix; no overlapping new IDs",
+    "blob": "f4ea34aed0786063657e3522c9a5e2171b3c42b8",
+    "exact_added_ids": [
+      "local/bpoz288/records",
+      "local/bpoz288/alternatives",
+      "local/bpoz288/literals",
+      "local/bpoz288/test-binding",
+      "local/bpoz288/test-rest-binding",
+      "local/bpoz288/test-record-binding",
+      "local/bpoz288/alternative-mismatch",
+      "local/bpoz288/invalid-subject",
+      "local/bpoz288/invalid-nested-subject",
+      "local/bpoz288/invalid-record-subject",
+      "local/bpoz288/rest-middle",
+      "local/bpoz288/rest-duplicate",
+      "local/bpoz287-pattern/conditional-alias",
+      "local/bpoz287-pattern/while-alias",
+      "local/bpoz287-pattern/nested-alias",
+      "local/bpoz287-pattern/nested-list-alias",
+      "local/bpoz287-pattern/conditional-list-no-match",
+      "local/bpoz287-pattern/conditional-alias-duplicate",
+      "local/bpoz287-pattern/conditional-alias-discard",
+      "local/bpoz287-pattern/pattern-test-alias",
+      "local/bpoz287-pattern/nested-test-alias",
+      "local/bpoz287-pattern/grouped-literal",
+      "local/bpoz287-pattern/ungrouped-literal",
+      "local/bpoz287-pattern/dynamic-type",
+      "local/bpoz287-pattern/dynamic-literals",
+      "local/bpoz287-pattern/dynamic-type-wrong",
+      "local/bpoz287-pattern/dynamic-type-binding-in-test",
+      "local/bpoz287-pattern/concrete-type-pattern",
+      "local/bpoz287-pattern/dynamic-alias-any",
+      "local/bpoz287-pattern/dynamic-rest-only-conditional",
+      "local/bpoz287-pattern/nonempty-irrefutable"
+    ]
+  },
+  "focused_future_native": {
+    "list_pattern_blob": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8",
+    "pattern_aliases_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+    "ids": [
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives",
+        "status": "unsupported"
+      }
+    ],
+    "qualification": "Use one exact immutable product triplet and exact pinned reference; 31 added paired controls, 23 unmodified native IDs, report every unchanged unsupported result; no automatic acceptance of unsupported→differ. Existing 18,939 inventory and 17,774 protected outcomes remain unchanged; no promotion."
+  },
+  "separate_qualified_unit_receipt": "65a347d172c250e2938581ade88322ec768108fd",
+  "prior_raw_diagnostic_receipt": "888f84fe60a1250d7ba8bdad9fd0c6378ef40ad3"
+}
