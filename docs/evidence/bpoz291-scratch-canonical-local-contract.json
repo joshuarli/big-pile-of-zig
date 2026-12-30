@@ -1,0 +1,43 @@
+{
+  "source": "87a28a262f7546a639f9c258a8e5ea91960b3247",
+  "scope": "local standalone ordinary canonical contract only, not full app or integration qualification",
+  "source_sha256": "0b9cf3c478d29d23bc2787e226426ab30f5fae2cbf260bf1bb59b5dd4973d4b4",
+  "fixture": "raw/bpoz291-canonical-native-contract.zig",
+  "result": "raw/bpoz291-canonical-native-contract.log",
+  "test_log_sha256": "4d393e7e5d85c43cdc57293c4c5896ef96cf52cc1d97e37d2a992f225f30a44e",
+  "toolchain": "0.17.1",
+  "zig_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "host": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "uid": 1000,
+    "cap_eff": "0000000000000000"
+  },
+  "command": "zig test contract.zig -Odebug -target x86_64-linux-musl -mcpu baseline -lc --cache-dir <isolated>/cache --global-cache-dir <isolated>/global-cache",
+  "first_attempt": {
+    "exit_status": 134,
+    "tests_executed": 0,
+    "classification": "infrastructure capacity",
+    "observed": "unable to write cached ZIR code: NoSpaceLeft; clang backend IO failure: No space left on device; DWARF TODO: 'NoSpaceLeft'",
+    "filesystem_available_kib_after_cleanup": 28740
+  },
+  "retry": {
+    "change": "identical source, workspace-side isolated cache and temporary directory only",
+    "filesystem_available_kib_before_retry": 2999672,
+    "exit_status": 0,
+    "tests": 1,
+    "passed": 1
+  },
+  "controls": [
+    "existing actual directory",
+    "dot-dot normalization",
+    "existing directory symlink",
+    "absolute input",
+    "empty/current input",
+    "ordinary missing nested directory",
+    "missing nested directory under existing symlink",
+    "dangling link fails without creating target",
+    "regular file/alias/parent refuse",
+    "exact sentinel free for all success paths and unchanged regular file"
+  ]
+}
