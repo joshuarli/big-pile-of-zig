@@ -1,0 +1,181 @@
+#!/bin/sh
+# One bounded serial native proof; all commands run in the offline OCI envelope.
+set -eu
+umask 077
+export LC_ALL=C
+receipt=/receipt
+work=/work
+inputs=/inputs
+proof=/driver/.github/proof/zig18-provider
+mkdir -p "$receipt" "$work" "$work/home"
+export HOME="$work/home" XDG_CACHE_HOME="$work/home/.cache"
+unset ZIG_EXE ZIG_LIB_DIR ZIG_CANDIDATE_PREFIX ZIG_CANDIDATE_VERSION ZIG_CANDIDATE_PAYLOAD_SHA256 PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
+finish() {
+    status=$?
+    trap - EXIT
+    printf '%s\n' "$status" >"$receipt/driver.exit"
+    if [ "$status" -eq 0 ]; then printf '%s\n' 'BRIDGE_AND_INVENTORY_PASS_ONLY' >"$receipt/disposition"; else printf '%s\n' 'HOLD' >"$receipt/disposition"; fi
+    exit "$status"
+}
+trap finish EXIT
+stage_record() (
+    name=$1; shift
+    set +e
+    (set -e; "$@") >"$receipt/$name.out" 2>"$receipt/$name.err"
+    status=$?
+    set -e
+    printf '%s\n' "$status" >"$receipt/$name.exit"
+    cat "$receipt/$name.out" "$receipt/$name.err"
+    exit 0
+)
+stage() { stage_record "$@"; test "$(cat "$receipt/$1.exit")" -eq 0; }
+[ "$(uname -sm)" = 'Linux x86_64' ]
+[ "$(id -u)" -ne 0 ]
+for tool in tar sha256sum timeout awk sort cmp diff python3.15; do command -v "$tool" >/dev/null || { echo "missing exact fixture tool $tool"; exit 1; }; done
+{
+    uname -smr
+    id
+    grep -E '^(CapEff|Seccomp):' /proc/self/status
+    cat /proc/loadavg
+    command -v pkg-config || :
+    command -v readelf || :
+    command -v nm || :
+} >"$receipt/native-host.txt"
+test "$(awk '/^CapEff:/ {print $2}' /proc/self/status)" = 0000000000000000
+cd "$inputs"
+sha256sum -c SHA256SUMS >"$receipt/input-verify.txt"
+mkdir -p "$work/stable" "$work/dev" "$work/cache/stable" "$work/cache/dev"
+printf '%s  %s\n' ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335 /candidate/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c - >"$receipt/stable-archive-check.txt"
+tar -xJf /candidate/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz -C "$work/stable" --strip-components=1
+tar -xJf "$inputs/dev.tar.xz" -C "$work/dev" --strip-components=1
+stable="$work/stable/bin/zig"
+dev="$work/dev/zig"
+stable_lib="$work/stable/lib/zig"
+dev_lib="$work/dev/lib"
+sha256sum "$stable" "$dev" >"$receipt/compiler-sha256.txt"
+[ "$("$stable" version)" = 0.17.1 ]
+[ "$("$dev" version)" = 0.18.0-dev.2026+93ba569b8 ]
+"$stable" version >"$receipt/stable.version"
+"$dev" version >"$receipt/dev.version"
+zig_stable() { ZIG_LIB_DIR="$stable_lib" ZIG_EXE="$stable" ZIG_GLOBAL_CACHE_DIR="$work/cache/stable" ZIG_LOCAL_CACHE_DIR="$work/cache/local-stable" timeout 300s "$stable" "$@"; }
+zig_dev() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 300s "$dev" "$@"; }
+# Historical fail-closed discovery logic comes from e271748e. Now retain both
+# stdout and stderr and reject a failed-configuration heading from either.
+discover_package_steps() (
+    arm=$1; shift
+    help_status=0
+    "$@" build --help > "$receipt/$arm.build-help" 2> "$receipt/$arm.build-help.err" || help_status=$?
+    printf '%s\n' "$help_status" >"$receipt/$arm.build-help.exit"
+    if [ "$help_status" -ne 0 ] ||
+        grep -Fq '(unavailable due to build.zig compilation failure)' "$receipt/$arm.build-help" "$receipt/$arm.build-help.err"; then
+        cat "$receipt/$arm.build-help.err" >&2
+        printf 'zig-dev: %s build --help could not configure package steps (exit %s)\n' "$arm" "$help_status" >&2
+        exit 1
+    fi
+    awk '$1 ~ /^test-unit-[a-z][a-z0-9-]*$/ && $1 != "test-unit-offline" { print $1 }' \
+        "$receipt/$arm.build-help" > "$receipt/$arm.unsorted-steps"
+    sort "$receipt/$arm.unsorted-steps" > "$receipt/$arm.steps"
+    sort -u "$receipt/$arm.unsorted-steps" > "$receipt/$arm.unique-steps"
+    if [ ! -s "$receipt/$arm.steps" ] || ! cmp -s "$receipt/$arm.steps" "$receipt/$arm.unique-steps"; then
+        cat "$receipt/$arm.build-help.err" >&2
+        printf 'zig-dev: %s test package inventory is empty or duplicated\n' "$arm" >&2
+        exit 1
+    fi
+)
+# Fixture runs are serialized. Call each *actual* compiler, no cache replay.
+fixture_arm() (
+    arm=$1; target=$2; zig=$3
+    for tool in pkg-config readelf nm; do command -v "$tool" >/dev/null || { echo "missing exact fixture tool $tool"; exit 1; }; done
+    dir="$work/$arm/$target"
+    mkdir -p "$dir"
+    cp -R /candidate/support/c-translation "$dir/c-translation"
+    cp -R "$proof/fixture" "$dir/fixture"
+    cd "$dir/fixture"
+    mkdir -p provider/lib provider/pkgconfig
+    export PKG_CONFIG_PATH="$PWD/provider/pkgconfig" PKG_CONFIG_LIBDIR="$PWD/provider/pkgconfig"
+    cat >provider/pkgconfig/proof_provider.pc <<EOF
+prefix=$PWD/provider
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+Name: proof_provider
+Description: exact local provider contract fixture
+Version: 1.0.0
+Libs: -L\${libdir} -lproof_provider
+Cflags: -I\${includedir}
+EOF
+    pkg-config --modversion proof_provider
+    pkg-config --cflags --libs proof_provider
+    if [ "$target" = native ]; then
+        "$zig" cc -Iprovider/include -c provider/provider.c -o provider/provider.o
+        "$zig" ar rcs provider/lib/libproof_provider.a provider/provider.o
+        "$zig" build -Doptimize=fast --summary all
+    else
+        "$zig" cc -target "$target" -Iprovider/include -c provider/provider.c -o provider/provider.o
+        "$zig" ar rcs provider/lib/libproof_provider.a provider/provider.o
+        "$zig" build "-Dtarget=$target" -Doptimize=fast --summary all
+    fi
+    out="$receipt/$arm-$target-products"
+    mkdir "$out"
+    cp zig-out/bin/bare-probe zig-out/bin/linked-probe "$out/"
+    cp zig-out/lib/libbare_probe.a provider/lib/libproof_provider.a provider/provider.o "$out/"
+    cd "$out"
+    "$zig" ar t libbare_probe.a > archive.members
+    nm -A libbare_probe.a > archive.symbols
+    test -s archive.members
+    grep -Eq '[[:space:]]U[[:space:]]+proof_provider_sum$' archive.symbols
+    if grep -Eq '[[:space:]][TtWw][[:space:]]+proof_provider_sum$' archive.symbols; then echo 'provider implementation leaked into bare archive'; exit 1; fi
+    for binary in bare-probe linked-probe; do
+        readelf -h -l -d "$binary" >"$binary.elf"
+        case "$target" in
+            aarch64-linux-musl) grep -Eq 'Machine:.*AArch64' "$binary.elf" ;;
+            *) grep -Eq 'Machine:.*Advanced Micro Devices X86-64' "$binary.elf" ;;
+        esac
+        if grep -Eq 'INTERP|\(NEEDED\)' "$binary.elf"; then echo 'unexpected dynamic dependency'; exit 1; fi
+        if [ "$target" = aarch64-linux-musl ]; then
+            printf '%s\n' CROSS_COMPILE_ONLY >"$binary.run"
+        else
+            "./$binary" >"$binary.stdout" 2>"$binary.stderr"
+            printf '%s\n' NATIVE_EXECUTION_PASS >"$binary.run"
+        fi
+    done
+    sha256sum bare-probe linked-probe libbare_probe.a libproof_provider.a provider.o > SHA256SUMS
+)
+stable_fixture() { fixture_arm stable "$1" zig_stable; }
+dev_fixture() { fixture_arm dev "$1" zig_dev; }
+baseline_inventory() { cd /baseline; discover_package_steps stable-baseline zig_stable; }
+stable_inventory() { cd /candidate; discover_package_steps stable-candidate zig_stable; }
+dev_inventory() { cd /candidate; discover_package_steps development zig_dev; }
+# Record independent admission/configuration/native fixture stages before
+# enforcing their combined gate. A stable failure must not erase dev hash data.
+stage_record stable-baseline-inventory baseline_inventory
+stage_record stable-native-fixture stable_fixture native
+# Exact independent donor content-hash admission, no remote URL resolution.
+fetch_aro() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 240s "$dev" fetch "$inputs/aro.tar.gz"; }
+fetch_translate() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 240s "$dev" fetch "$inputs/translate-c.tar.gz"; }
+stage dev-aro-fetch fetch_aro
+[ "$(cat "$receipt/dev-aro-fetch.out")" = 'aro-0.2.0-dev-zsf.3-JSD1QqUaOgBWxRm3QCfVPv0vuSN5mIDDDzx_ykLGQyp9' ]
+stage dev-translate-fetch fetch_translate
+[ "$(cat "$receipt/dev-translate-fetch.out")" = 'translate_c-3.0.0-dev.5-Q_BUWrNrBwAUdJRx9GiviM-EpTLd5J3WfRCBdKTnevvD' ]
+stage_record dev-native-fixture dev_fixture native
+for gate in stable-baseline-inventory stable-native-fixture dev-native-fixture; do
+    test "$(cat "$receipt/$gate.exit")" -eq 0
+done
+stage stable-explicit-musl-fixture stable_fixture x86_64-linux-musl
+stage stable-cross-fixture stable_fixture aarch64-linux-musl
+stage stable-candidate-inventory stable_inventory
+stage stable-inventory-compare diff -u "$receipt/stable-baseline.steps" "$receipt/stable-candidate.steps"
+find "$work/cache/stable" -type d | sort >"$receipt/stable-cache-dirs.txt"
+if grep -Eq '/(translate_c-3\.0\.0-dev\.5-|aro-0\.2\.0-dev-)' "$receipt/stable-cache-dirs.txt"; then echo 'development donor in stable cache'; exit 1; fi
+stage dev-explicit-musl-fixture dev_fixture x86_64-linux-musl
+stage dev-cross-fixture dev_fixture aarch64-linux-musl
+# Source export is not a package test. Prove the support path closes.
+export_snapshot() (
+    cd /candidate
+    python3.15 -I -B scripts/export.py
+    python3.15 -I -B "$proof/check_export.py" /candidate/zig-out/export
+)
+stage exported-support export_snapshot
+stage development-inventory dev_inventory
+stage all-inventory-compare diff -u "$receipt/stable-baseline.steps" "$receipt/development.steps"
+wc -l "$receipt/stable-baseline.steps" "$receipt/stable-candidate.steps" "$receipt/development.steps" >"$receipt/inventory-counts.txt"
+sha256sum "$receipt/stable-baseline.steps" "$receipt/stable-candidate.steps" "$receipt/development.steps" >"$receipt/inventory-sha256.txt"

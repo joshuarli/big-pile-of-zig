@@ -1,0 +1,8 @@
+.{
+    .name = .translation_probe,
+    .version = "0.1.0",
+    .fingerprint = 0xb0ae0745e176a085,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{ .c_translation = .{ .path = "../c-translation" } },
+    .paths = .{ "build.zig", "build.zig.zon", "wrapper.h", "main.zig", "archive.zig", "provider" },
+}

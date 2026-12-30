@@ -1,0 +1,126 @@
+name: Zig 0.18 pinned provider and configurer proof
+
+# Inert on review refs. Root may activate once by creating the exact proof ref.
+on:
+  push:
+    branches: [proof/zig18-pinned-provider-configurer]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zig18-pinned-provider-configurer
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  CANDIDATE: 898d18a2ad74be39c0372e2a4928562a5d9a0a58
+  CANDIDATE_TREE: b3a0dc27bbff72f4d00635f33e2de2987ea9f044
+  STABLE_BASE: 8b0ea4c62c5fdf7ce8bc4af2779e6ac18e2d10dc
+  STABLE_TREE: 92e24cdae309599efb97ffc586c293ab87b9b688
+  FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+  LC_ALL: C
+
+jobs:
+  provider-configurer:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof/zig18-provider
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 898d18a2ad74be39c0372e2a4928562a5d9a0a58
+          persist-credentials: false
+          path: candidate
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/toolchain/zig-0.17.1-aarch64-apple-darwin.tar.xz
+            !/toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 8b0ea4c62c5fdf7ce8bc4af2779e6ac18e2d10dc
+          persist-credentials: false
+          path: baseline
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/toolchain/zig-0.17.1-aarch64-apple-darwin.tar.xz
+            !/toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz
+
+      - name: Seal source, provider and toolchain inputs
+        timeout-minutes: 7
+        run: |
+          mkdir -p receipt inputs work
+          printf 'HOLD\n' > receipt/disposition
+          test "$GITHUB_REF" = refs/heads/proof/zig18-pinned-provider-configurer
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          test "$(git -C baseline rev-parse HEAD)" = "$STABLE_BASE"
+          test "$(git -C baseline rev-parse 'HEAD^{tree}')" = "$STABLE_TREE"
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(id -u)" -ne 0
+          test -z "$(git -C candidate status --porcelain)"
+          test -z "$(git -C baseline status --porcelain)"
+          printf 'driver=%s\ncandidate=%s\ncandidate_tree=%s\nbaseline=%s\nbaseline_tree=%s\n' "$GITHUB_SHA" "$CANDIDATE" "$CANDIDATE_TREE" "$STABLE_BASE" "$STABLE_TREE" >receipt/source.txt
+          fetch() {
+            local file=$1 bytes=$2 sha=$3 url=$4
+            curl --proto '=https' -fsSL --max-time 90 -o "inputs/$file" "$url"
+            test "$(wc -c <"inputs/$file")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$file" >>inputs/SHA256SUMS
+          }
+          # The same development archive signature was previously admitted in
+          # run 52068968554. No new trust key or mutable download is used.
+          fetch dev.tar.xz 57622228 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab 'https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz'
+          fetch translate-c.tar.gz 160674 d4e9c91a43c664cae1fafebe98b787a3d588cd510b5fe763ce3c47bb9da12055 'https://codeberg.org/ziglang/translate-c/archive/97e75c54c6a70c7edd0f80ed138c7501f7e6bfdb.tar.gz'
+          fetch aro.tar.gz 985945 52846b9446b81326f71c055db28a97c6cdd0ed0e5b97d27c319c8f6cb014f4c4 'https://codeberg.org/ziglang/arocc/archive/fdc1952d75806512b1230095b37129f21903876c.tar.gz'
+          (cd inputs && sha256sum -c SHA256SUMS) | tee receipt/input-admission.txt
+          cp inputs/SHA256SUMS receipt/
+          for root in candidate baseline; do
+            printf '%s  %s/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz\n' ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335 "$root" | sha256sum -c -
+          done | tee receipt/stable-admission.txt
+          docker context inspect --format '{{(index .Endpoints "docker").Host}}' >receipt/docker.endpoint
+          grep -q '^unix://' receipt/docker.endpoint
+          case "${DOCKER_HOST:-}" in ''|unix://*) ;; *) exit 1 ;; esac
+          docker info --format '{{.OSType}}/{{.Architecture}}' >receipt/docker.arch
+          grep -Ex 'linux/(x86_64|amd64)' receipt/docker.arch
+          docker pull --platform linux/amd64 "$FIXTURE_IMAGE"
+          docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}{{range .RepoDigests}} {{.}}{{end}}' "$FIXTURE_IMAGE" >receipt/image.txt
+          grep -q '^linux/amd64 sha256:' receipt/image.txt
+          tr ' ' '\n' <receipt/image.txt | grep -Fx "$FIXTURE_IMAGE"
+
+      - name: Run the exact bounded offline provider and discovery proof
+        timeout-minutes: 20
+        run: |
+          status=0
+          docker run --rm --init --pull=never --platform linux/amd64 --network none \
+            --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges \
+            --mount "type=bind,source=$PWD/driver,target=/driver,readonly" \
+            --mount "type=bind,source=$PWD/inputs,target=/inputs,readonly" \
+            --mount "type=bind,source=$PWD/candidate,target=/candidate" \
+            --mount "type=bind,source=$PWD/baseline,target=/baseline" \
+            --mount "type=bind,source=$PWD/work,target=/work" \
+            --mount "type=bind,source=$PWD/receipt,target=/receipt" \
+            --workdir /work "$FIXTURE_IMAGE" sh /driver/.github/proof/zig18-provider/run \
+            >receipt/driver.log 2>&1 || status=$?
+          printf '%s\n' "$status" >receipt/container.exit
+          cat receipt/driver.log
+          test "$status" -eq 0
+          test "$(cat receipt/driver.exit)" = 0
+          test "$(cat receipt/disposition)" = BRIDGE_AND_INVENTORY_PASS_ONLY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zig18-pinned-provider-configurer-proof
+          path: receipt/
+          retention-days: 14
+          include-hidden-files: true
