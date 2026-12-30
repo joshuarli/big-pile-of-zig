@@ -13,7 +13,7 @@ pub const Id = struct { file: []const u8, name: []const u8 };
 
 /// Splits `id` at its last `::`; a test name has no `:`.
 pub fn split(id: []const u8) ?Id {
-    const at = std.mem.lastIndexOf(u8, id, "::") orelse return null;
+    const at = std.mem.findLast(u8, id, "::") orelse return null;
     return .{ .file = id[0..at], .name = id[at + 2 ..] };
 }
 
@@ -41,7 +41,7 @@ pub fn declaredTests(arena: std.mem.Allocator, path: []const u8, text: []const u
     for (program.stmts) |stmt| switch (stmt.kind) {
         .func => |function| {
             const kind: Declared.Kind = if (function.kind == .@"test") .@"test" else .helper;
-            const eligible = kind == .@"test" or (!function.exported and !function.cli and function.signal == null and std.mem.indexOfScalar(u8, function.name, '.') == null);
+            const eligible = kind == .@"test" or (!function.exported and !function.cli and function.signal == null and std.mem.findScalar(u8, function.name, '.') == null);
             try parsed.append(arena, .{ .declared = .{ .kind = kind, .name = function.name, .start = stmt.span.start, .end = stmt.span.end }, .eligible = eligible });
         },
         else => {},
@@ -138,7 +138,7 @@ fn blank(text: []u8, declaration: Declared) void {
 
 fn mentioned(text: []const u8, declaration: Declared) bool {
     var from: usize = 0;
-    while (std.mem.indexOfPos(u8, text, from, declaration.name)) |at| : (from = at + 1) {
+    while (std.mem.findPos(u8, text, from, declaration.name)) |at| : (from = at + 1) {
         const end = at + declaration.name.len;
         if (at >= declaration.start and end <= declaration.end) continue;
         const before = at == 0 or !isWordByte(text[at - 1]);
@@ -178,12 +178,12 @@ test "declared tests have their extent even where the parser drops one" {
     try testing.expectEqualStrings("test dropped {\n  let = 1\n}", text[declared[1].start..declared[1].end]);
     const only = try withOnly(arena, text, declared, &.{"last"});
     try testing.expectEqual(text.len, only.len);
-    try testing.expect(std.mem.indexOf(u8, only, "kept") == null);
-    try testing.expect(std.mem.indexOf(u8, only, "dropped") == null);
-    try testing.expect(std.mem.indexOf(u8, only, "fake") == null);
-    try testing.expect(std.mem.indexOf(u8, only, "proc used() -> Bool { true }") != null);
-    try testing.expect(std.mem.indexOf(u8, only, "proc chained() -> Bool { used() }") != null);
-    try testing.expect(std.mem.indexOf(u8, only, "test last { assert chained() }") != null);
+    try testing.expect(std.mem.find(u8, only, "kept") == null);
+    try testing.expect(std.mem.find(u8, only, "dropped") == null);
+    try testing.expect(std.mem.find(u8, only, "fake") == null);
+    try testing.expect(std.mem.find(u8, only, "proc used() -> Bool { true }") != null);
+    try testing.expect(std.mem.find(u8, only, "proc chained() -> Bool { used() }") != null);
+    try testing.expect(std.mem.find(u8, only, "test last { assert chained() }") != null);
     try testing.expectEqual(std.mem.count(u8, text, "\n"), std.mem.count(u8, only, "\n"));
 }
 

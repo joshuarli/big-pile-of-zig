@@ -90,13 +90,13 @@ const Arguments = struct {
     }
 
     fn range(self: *Arguments, field: []const u8, detail: []const u8) PrepareError {
-        return self.reject("invalid-argument", try std.fmt.allocPrint(self.scratch, "linux.{s}: {s} {s}", .{ self.call.signature().name, field, detail }));
+        return self.reject("invalid-argument", try self.scratch.print("linux.{s}: {s} {s}", .{ self.call.signature().name, field, detail }));
     }
 
     fn bounded(self: *Arguments, index: usize, field: []const u8, default: u32, max: u32) PrepareError!u32 {
         const value = if (self.values[index]) |arg| arg.int else default;
         if (value < 0 or value > max) {
-            const detail = try std.fmt.allocPrint(self.scratch, "must be between 0 and {d}", .{max});
+            const detail = try self.scratch.print("must be between 0 and {d}", .{max});
             return self.range(field, detail);
         }
         return @intCast(value);
@@ -121,7 +121,7 @@ const Arguments = struct {
                 const phase = try self.transfer(2);
                 if (cdb.len == 0 or cdb.len > 32) return self.reject("linux-sg-io", "cdb must be 1 to 32 bytes");
                 if (self.call == .linux_sg_io and !scsiReadOnly(cdb))
-                    return self.reject("linux-sg-io", try std.fmt.allocPrint(self.scratch, "operation code 0x{x:0>2} may change device state; use linux.sg_io_command", .{cdb[0]}));
+                    return self.reject("linux-sg-io", try self.scratch.print("operation code 0x{x:0>2} may change device state; use linux.sg_io_command", .{cdb[0]}));
                 _ = try self.bounded(3, "timeout_ms", 60000, max_word);
                 break :blk .{ .sg_io = .{ .cdb = cdb, .transfer = phase } };
             },
@@ -138,7 +138,7 @@ const Arguments = struct {
             .linux_nvme_admin, .linux_nvme_admin_command => {
                 const opcode: u8 = @intCast(try self.bounded(1, "opcode", 0, 255));
                 if (self.call == .linux_nvme_admin and opcode != 2 and opcode != 6 and opcode != 10)
-                    return self.reject("linux-nvme", try std.fmt.allocPrint(self.scratch, "admin opcode 0x{x:0>2} may change device state; use linux.nvme_admin_command", .{opcode}));
+                    return self.reject("linux-nvme", try self.scratch.print("admin opcode 0x{x:0>2} may change device state; use linux.nvme_admin_command", .{opcode}));
                 var cdw: [6]u32 = undefined;
                 for (&cdw, 4..) |*word, index| word.* = try self.bounded(index, "cdw", 0, max_word);
                 const nsid = try self.bounded(3, "nsid", 0, max_word);
@@ -219,7 +219,7 @@ const Arguments = struct {
                     lba = if (index == 4) 127 else @intCast(index);
                     break;
                 }
-            } else return self.reject("invalid-argument", try std.fmt.allocPrint(self.scratch, "unknown self-test kind `{s}`; expected offline, short, extended, conveyance, or abort", .{kind}));
+            } else return self.reject("invalid-argument", try self.scratch.print("unknown self-test kind `{s}`; expected offline, short, extended, conveyance, or abort", .{kind}));
         }
         const cdb_size = try self.bounded(self.values.len - 1, "cdb_size", 16, 255);
         const protocol: u8 = if (sectors == 0) 6 else 8;
@@ -334,7 +334,7 @@ fn failed(kind: []const u8, message: []const u8) Response {
 }
 
 fn fixtureFault(scratch: std.mem.Allocator, path: []const u8, line: usize, message: []const u8) error{OutOfMemory}!Response {
-    return failed("linux-storage-fake", try std.fmt.allocPrint(scratch, "{s}:{d}: {s}", .{ path, line, message }));
+    return failed("linux-storage-fake", try scratch.print("{s}:{d}: {s}", .{ path, line, message }));
 }
 
 fn fixtureJsonFault(scratch: std.mem.Allocator, path: []const u8, line: usize, scanner: *const std.json.Scanner, diagnostic: *const std.json.Diagnostics, fault: anyerror) error{OutOfMemory}!Response {
@@ -343,7 +343,7 @@ fn fixtureJsonFault(scratch: std.mem.Allocator, path: []const u8, line: usize, s
         "EndOfFile: unexpected end of file"
     else switch (scanner.state) {
         .object_start, .object_post_comma => "Syntax: expected map key",
-        .value => if (scanner.cursor < scanner.input.len and std.mem.indexOfScalar(u8, "}]", scanner.input[scanner.cursor]) != null)
+        .value => if (scanner.cursor < scanner.input.len and std.mem.findScalar(u8, "}]", scanner.input[scanner.cursor]) != null)
             "Syntax: expected a value"
         else
             "Syntax: unexpected character",
@@ -352,7 +352,7 @@ fn fixtureJsonFault(scratch: std.mem.Allocator, path: []const u8, line: usize, s
         .string_backslash => "Syntax: invalid escape in string",
         else => "Syntax: unexpected character",
     };
-    const detail = try std.fmt.allocPrint(scratch, "{s} at line {d} column {d}", .{ message, diagnostic.getLine(), diagnostic.getColumn() });
+    const detail = try scratch.print("{s} at line {d} column {d}", .{ message, diagnostic.getLine(), diagnostic.getColumn() });
     return fixtureFault(scratch, path, line, detail);
 }
 
@@ -383,13 +383,13 @@ pub fn replay(scratch: std.mem.Allocator, path: []const u8, source: []const u8, 
         const op_value = parsed.object.get("op") orelse return fixtureFault(scratch, path, line, "missing `op`");
         if (op_value != .string) return fixtureFault(scratch, path, line, "missing `op`");
         const op = std.meta.stringToEnum(Operation, op_value.string) orelse
-            return fixtureFault(scratch, path, line, try std.fmt.allocPrint(scratch, "unknown op `{s}`", .{op_value.string}));
+            return fixtureFault(scratch, path, line, try scratch.print("unknown op `{s}`", .{op_value.string}));
         var fields = parsed.object.iterator();
         while (fields.next()) |field| {
             const key = field.key_ptr.*;
             for (op.fields()) |allowed| {
                 if (std.mem.eql(u8, key, allowed)) break;
-            } else return fixtureFault(scratch, path, line, try std.fmt.allocPrint(scratch, "unknown field `{s}` for {s}", .{ key, @tagName(op) }));
+            } else return fixtureFault(scratch, path, line, try scratch.print("unknown field `{s}` for {s}", .{ key, @tagName(op) }));
             const binary = std.mem.eql(u8, key, "cdb") or std.mem.eql(u8, key, "data_out") or std.mem.eql(u8, key, "sense") or std.mem.eql(u8, key, "data");
             if (!binary) continue;
             const invalid = field.value_ptr.* != .string or invalid: {
@@ -399,7 +399,7 @@ pub fn replay(scratch: std.mem.Allocator, path: []const u8, source: []const u8, 
                 };
                 break :invalid false;
             };
-            if (invalid) return fixtureFault(scratch, path, line, try std.fmt.allocPrint(scratch, "`{s}` must be base64 text", .{key}));
+            if (invalid) return fixtureFault(scratch, path, line, try scratch.print("`{s}` must be base64 text", .{key}));
         }
         if (match == null and op == request.tag() and try entry.matches(scratch, request)) match = entry;
     }
@@ -407,14 +407,14 @@ pub fn replay(scratch: std.mem.Allocator, path: []const u8, source: []const u8, 
         const label = switch (request) {
             .sg_io, .ata => blk: {
                 const cmd = if (request == .sg_io) request.sg_io else request.ata.request;
-                break :blk try std.fmt.allocPrint(scratch, "sg_io cdb [{s}] direction {s}", .{ try hex(scratch, cmd.cdb), @tagName(cmd.transfer) });
+                break :blk try scratch.print("sg_io cdb [{s}] direction {s}", .{ try hex(scratch, cmd.cdb), @tagName(cmd.transfer) });
             },
-            .nvme_admin => |cmd| try std.fmt.allocPrint(scratch, "nvme_admin opcode 0x{x:0>2} nsid {d} cdw10..15 [{d}, {d}, {d}, {d}, {d}, {d}] direction {s}", .{
+            .nvme_admin => |cmd| try scratch.print("nvme_admin opcode 0x{x:0>2} nsid {d} cdw10..15 [{d}, {d}, {d}, {d}, {d}, {d}] direction {s}", .{
                 cmd.opcode, cmd.nsid, cmd.cdw[0], cmd.cdw[1], cmd.cdw[2], cmd.cdw[3], cmd.cdw[4], cmd.cdw[5], @tagName(cmd.transfer),
             }),
             .nvme_namespace_id => "nvme_namespace_id",
         };
-        return failed("linux-storage-fake", try std.fmt.allocPrint(scratch, "{s}: no recorded response for {s}", .{ path, label }));
+        return failed("linux-storage-fake", try scratch.print("{s}: no recorded response for {s}", .{ path, label }));
     };
     if (entry.optionalNumber("errno")) |errno| return .{ .host_error = .{
         .kind = if (request.tag() == .sg_io) "linux-sg-io" else "linux-nvme",
@@ -430,10 +430,10 @@ pub fn replay(scratch: std.mem.Allocator, path: []const u8, source: []const u8, 
             if (cmd.require_complete and status != 0) {
                 const more = if (status & 0x2000 != 0) ", more" else "";
                 const no_retry = if (status & 0x4000 != 0) ", do not retry" else "";
-                break :blk failed("linux-nvme", try std.fmt.allocPrint(scratch, "admin command 0x{x:0>2} failed: status 0x{x:0>4} (type {d}, code 0x{x:0>2}{s}{s})", .{ cmd.opcode, status, (status >> 8) & 7, status & 0xff, more, no_retry }));
+                break :blk failed("linux-nvme", try scratch.print("admin command 0x{x:0>2} failed: status 0x{x:0>4} (type {d}, code 0x{x:0>2}{s}{s})", .{ cmd.opcode, status, (status >> 8) & 7, status & 0xff, more, no_retry }));
             }
             if (cmd.require_complete and data.len != cmd.transfer.expected())
-                break :blk failed("linux-nvme", try std.fmt.allocPrint(scratch, "admin command 0x{x:0>2} returned {d} of {d} data bytes", .{ cmd.opcode, data.len, cmd.transfer.expected() }));
+                break :blk failed("linux-nvme", try scratch.print("admin command 0x{x:0>2} returned {d} of {d} data bytes", .{ cmd.opcode, data.len, cmd.transfer.expected() }));
             break :blk .{ .nvme_admin = .{ .status = status, .result = @truncate(entry.number("result", 0)), .data = data } };
         },
     };
@@ -469,24 +469,24 @@ fn ataRegisters(sense: []const u8) ?AtaRegisters {
 }
 
 fn ataReply(scratch: std.mem.Allocator, cmd: Ata, response: ScsiReply) error{OutOfMemory}!Response {
-    const context = try std.fmt.allocPrint(scratch, "ATA command 0x{x:0>2}: scsi status 0x{x:0>2}, host status 0x{x:0>4}, driver status 0x{x:0>4}", .{ cmd.command, response.status, response.host_status, response.driver_status });
+    const context = try scratch.print("ATA command 0x{x:0>2}: scsi status 0x{x:0>2}, host status 0x{x:0>4}, driver status 0x{x:0>4}", .{ cmd.command, response.status, response.host_status, response.driver_status });
     if (response.host_status != 0)
-        return failed("linux-ata", try std.fmt.allocPrint(scratch, "{s}: transport failure, sense [{s}]", .{ context, try hex(scratch, response.sense) }));
+        return failed("linux-ata", try scratch.print("{s}: transport failure, sense [{s}]", .{ context, try hex(scratch, response.sense) }));
     if (response.status != 0 and response.status != 2)
-        return failed("linux-ata", try std.fmt.allocPrint(scratch, "{s}: unexpected SCSI status, sense [{s}]", .{ context, try hex(scratch, response.sense) }));
+        return failed("linux-ata", try scratch.print("{s}: unexpected SCSI status, sense [{s}]", .{ context, try hex(scratch, response.sense) }));
     const registers = ataRegisters(response.sense) orelse
-        return failed("linux-ata", try std.fmt.allocPrint(scratch, "{s}: no ATA status return descriptor in sense data [{s}]", .{ context, try hex(scratch, response.sense) }));
+        return failed("linux-ata", try scratch.print("{s}: no ATA status return descriptor in sense data [{s}]", .{ context, try hex(scratch, response.sense) }));
     if (registers.status & 0x21 != 0)
-        return failed("linux-ata", try std.fmt.allocPrint(scratch, "{s}: device reported ATA status 0x{x:0>2}, error 0x{x:0>2}", .{ context, registers.status, registers.@"error" }));
+        return failed("linux-ata", try scratch.print("{s}: device reported ATA status 0x{x:0>2}, error 0x{x:0>2}", .{ context, registers.status, registers.@"error" }));
     const expected = cmd.request.transfer.expected();
     if (response.data.len != expected)
-        return failed("linux-ata", try std.fmt.allocPrint(scratch, "{s}: device returned {d} of {d} data bytes", .{ context, response.data.len, expected }));
+        return failed("linux-ata", try scratch.print("{s}: device returned {d} of {d} data bytes", .{ context, response.data.len, expected }));
     if (!cmd.smart_status) return .{ .ata = .{ .data = response.data, .sense = response.sense, .registers = registers } };
     const passed = if (registers.lba_mid == 0x4f and registers.lba_high == 0xc2)
         true
     else if (registers.lba_mid == 0xf4 and registers.lba_high == 0x2c)
         false
     else
-        return failed("linux-ata", try std.fmt.allocPrint(scratch, "SMART RETURN STATUS reported an unknown signature: lba_mid 0x{x:0>2}, lba_high 0x{x:0>2}", .{ registers.lba_mid, registers.lba_high }));
+        return failed("linux-ata", try scratch.print("SMART RETURN STATUS reported an unknown signature: lba_mid 0x{x:0>2}, lba_high 0x{x:0>2}", .{ registers.lba_mid, registers.lba_high }));
     return .{ .smart_status = .{ .passed = passed, .registers = registers } };
 }
