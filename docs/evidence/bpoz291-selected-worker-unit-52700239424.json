@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-291",
+  "verdict": "ACTUAL_SELECTED_WORKER_UNIT_ONLY_PASS",
+  "run": {
+    "id": 52700239424,
+    "job": 163097589568,
+    "workflow": 474008274,
+    "attempt": 1,
+    "head": "4f19bbbfb08f1e1c8234228bf871c5c98cbc431b",
+    "tree": "591d1804c5f591f9878746f86f50bfff1ef15ad1",
+    "driver": "3724273acd3646e97bb950f540a424bb40758d42",
+    "workflow_blob": "c33c79d8d196b5312a26da6d84e526450473f99a",
+    "conclusion": "success"
+  },
+  "source": {
+    "commit": "f35ab4fcbdb047a0000a6078420ecbd5163782ed",
+    "tree": "d6c39d14331603e1b80e35ac2fa90ed91c77c34c",
+    "worker_blob": "ceecbe2a4a512ff96f8afa7c6487719b504a485e",
+    "source_manifest_paths": 30,
+    "independent_exact_bytes_and_git_hashes": 30,
+    "driver_exact_file_hashes": 8,
+    "overlay_exact_inputs": 7,
+    "source_manifest_sha256": "6b50d9fc3f3134139fff7e7d674be5d0ed6442ca85f7629f2eeabeb121cefe93",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "oracle_blob": "f7d300da1900bdecaa5727302c14cdeee096b59c",
+    "oracle_sha256": "c7e2401945e81224c96ed142d3ec85470fc1028ea962884abc191571ceb8c949"
+  },
+  "artifacts": [
+    {
+      "id": 18220361074,
+      "name": "zxsh-selected-worker-unit-52700239424",
+      "sha256": "0cbac758761b6924aef48c43e31d10efb79255292cc697f3fccd2c48ba05e221",
+      "bytes": 24868057,
+      "members_crc_ok": 51
+    },
+    {
+      "id": 18220096585,
+      "name": "zxsh-selected-worker-compiled-unit-52700239424",
+      "sha256": "63329c49c4a51964bc57d0a77de1c364a4fbd2c371472e77aa0661d3463d0f84",
+      "bytes": 24581911,
+      "members_crc_ok": 9,
+      "all_members_byte_identical_to_final": true
+    }
+  ],
+  "binary": {
+    "sha256": "0492d4d58479a9e2c12efdcb29c6f901fdbd52f706d1c9c9c3297b8a9f270243",
+    "bytes": 80823728,
+    "elf_class": 64,
+    "machine": "AMD64",
+    "elf_type": "EXEC",
+    "interp": false,
+    "dynamic_needed": false,
+    "headers": 9,
+    "pre_post_and_early_bytes_match": true,
+    "compiler_version": "0.17.1",
+    "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": false,
+    "one_test_command": true,
+    "exact_actual_defined_symbols": 4
+  },
+  "execution": {
+    "pre_run": "admitted",
+    "compile_status": 0,
+    "direct_status": 0,
+    "post_run": "admitted",
+    "passes": 4,
+    "skips": 0,
+    "failures": 0,
+    "direct_log_sha256": "e6bffdf5a3034290a5583180fd00bed91369fe93034893b766b71370ed8318c7",
+    "defined_symbols_sha256": "ac88ff58fb15b2af1c3c3d010dada985ca85b515e23bedc33acd784450591e0c",
+    "graph_admission_sha256": "0e63e1ed8052fe98cd5d55d604ddb671d952d720a6de7483ff3d6dc5cb60fa22",
+    "compiler_argv_sha256": "24bde2e7670035dcf57824d053f3701f509ddbef83b35282e14a7271acb5ef36",
+    "outcomes": [
+      {
+        "test": "selected_worker_probe.test.actual selected worker independently discovers and executes original closed leaf over private socket",
+        "outcome": "pass"
+      },
+      {
+        "test": "selected_worker_probe.test.selected worker refuses stale or malformed independent assignment before execution",
+        "outcome": "pass"
+      },
+      {
+        "test": "selected_worker_probe.test.selected worker raw receipt rejects replay foreign missing outside child and budget",
+        "outcome": "pass"
+      },
+      {
+        "test": "zxsh.test_0",
+        "outcome": "pass"
+      }
+    ]
+  },
+  "actual_raw": {
+    "bytes": 14147,
+    "sha256": "a702b66d44181eea107bd98a78c8b8bf35d74f5111dd2f6944589f9723ebf95b",
+    "admission_sha256": "4c469810745a51eab98c355b76c4844b5ec019f8b90a4b6426773b47a86c6c88",
+    "independent_validator_output_byte_identical": true,
+    "classification": "ACTUAL_SELECTED_WORKER_UNIT_ONLY",
+    "raw_sha256": "a702b66d44181eea107bd98a78c8b8bf35d74f5111dd2f6944589f9723ebf95b",
+    "sources": [
+      {
+        "file": "tests/xsh/basic.xsh",
+        "lines": 210,
+        "procedures": 24,
+        "branch_points": 35,
+        "arms": 74
+      },
+      {
+        "file": "tests/xsh/tooling-test.xsh",
+        "lines": 268,
+        "procedures": 22,
+        "branch_points": 54,
+        "arms": 108
+      }
+    ],
+    "program_digest": "04440c0e1f3928c3ed3b4a384bdfa89003c9f567598b8a3e3b9e550463b8b4aa",
+    "discovery_digest": "94e1822bfd6286004bffad2263aee6a3eb909092e589569033ac987cd8590b26",
+    "metadata_digest": "f177cd67f97413c8c76d12a8e4685f6a5d5e99c7b64ae87d4d8059ec93772b92",
+    "worker_fingerprint": "b73c94f5fbcfd950d01ca41a3df038b3b6985cf9786c9aae2f762c303d9ac6e6",
+    "code_len": 856,
+    "selected": 1,
+    "observed_pcs": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6
+    ],
+    "dispatch_total": 6,
+    "legacy_refused": true
+  },
+  "controls": [
+    "Actual independent parent and two worker preparations reconstructed real private two-file discovery, regular canonical source snapshots, parsed metadata, full verified original basic Program and selected ID/ranges. Parent independently re-read full scope after real worker joined.",
+    "Actual existing runAssigned supervisor and nested TestThread/eval.runTest executed the closed selected test over one local private socketpair. Full unmasked actual dispatch raw bitmap/counters validated both directions, exact required six observed PCs and no other 850 instruction hits or nonzero padding; no failure/child/cleanup/output or replay.",
+    "Actual malformed/changed request negative unit passed: wrong function/range/program digest/ID/manifest; truncated/trailing request; valid same-length unselected change, removed/new source and root config. Raw negative unit passed: bad nonce/fingerprint, invalid/wrong header lengths/magic, invalid header/payload then replay, zero/missing/outside/repeated counts, cloned foreign actual code image, failed/child/cleanup and bound budget.",
+    "Independent offline verifier compared actual full metadata and complete raw dispatch evidence against exact b293 source/oracle and recomputed actual source/metadata/leaf/worker digests; all original fixture hashes and exact source manifest confirmed."
+  ],
+  "limits": [
+    "Actual same-process independent worker-thread/socket proof only, not external process/CLI worker, adversarial filesystem snapshot or security-isolation claim.",
+    "Original selected basic Program executes; unselected tooling source contributes complete denominator and identity only. No general branch, dynamic, imported or distinct-child execution coverage claim.",
+    "Rust raw oracle has all line and branch identities and procedure counts, not the complete list of procedure names; actual raw names unique/counts and selected name verified. Offline validator did not reserialize Program IR; actual linked parent/worker independently computed and compared the full canonical Program identity.",
+    "No production coverage route, CLI, aggregate/report, counted/JSON wire, cache format, selection, ratchet, native compatibility or shipping claim. Old refusal stays intact."
+  ],
+  "raw_retention": "Full raw artifacts remain at originating Actions run. Only compact sanitized public source/test identity, hashes and aggregate evidence retained here. No raw nonce, binary, local paths or raw transcript."
+}
