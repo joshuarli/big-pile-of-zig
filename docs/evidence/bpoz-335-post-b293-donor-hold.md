@@ -194,3 +194,97 @@ BPOZ-335. Once the exact corrected donor is qualified, import its coherent
 delta and run the three ticket witnesses, capture/offset/BRE controls
 and the required 100,000-input ReleaseSafe fuzz gate. Preserve the
 existing protected reference contract.
+
+
+## Current exact source audit (2026-12-30)
+
+Read-only recheck (no new build or native run):
+BPOZ main `c9e95c213b86a92c36691a361ddb84b65c8ce99d` tree
+`0fff2a28452e7b263d7a99acf29626fb9065bf92`;
+XSH master `c557deb03e9711a12208d1da185b9ec2a5cc8d28` tree
+`82689a143ca285ee304a9fd35433b8c6217cffde`.
+All nine donor files were individually fetched by exact revision:
+each of the earlier table's BPOZ/master and b293 blobs remains identical.
+BPOZ `apps/zxsh/compat/pins.json` blob
+`dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f` retains target
+`b29303014216eda9e3ec3625f37d1b89d9003c34`; no reference promotion.
+
+XSH #1727 is open, draft, unmerged, mergeable=true, mergeable_state=behind,
+head `e4fbdb8ff68b3b7697396f6043442682a757226e` (unchanged), API base
+`68e80f1e6d63f8fc3ea953cc795dd89a654397e9`. Among nine donor files,
+only regex.h `23bae4fe90a5aed5a7cc12d469cd628cd70d7e06` and regexec.c
+`3c8a772aca51021235133d972b3c0c9a1f4860a8` differ from current master.
+regcomp.c `fb24556ebe12e33cd07d86a7953e2ce30f45c3b7` and tre.h
+`9aae851f617af2a577499ed554e3d43ed83764e4` remain unchanged; PR #1727
+does not address counted repeats or nullable-anchor compilation.
+
+Detached exact combined source `5630bda0ea99660caf199140c8f56efaabba9d99`
+tree `1a22f4618526c4406d63d6f14cfc09079aaedcde` retains the above
+regex.h and corrected regcomp.c `712cccf8b4a94c880fe5b8abb16a860fb8b8940d`,
+regexec.c `ccac5333ec22e860905431d78a9b10c67d1de6a1`, tre.h
+`145df31567b4c7cd9d2944f8a1c1680c19247a9a`; all other donor blobs
+remain same as current master. Prior exact offset/BRE proof at
+`a95565d1b5297bb4cdc3ce890adb1390e4facf91` remains source-relevant
+(23,886 whole spans of 23,904 rows, 18 directed capture controls with
+zero independent-model discrepancies and two unchanged GNU capture
+preference differences; 22,594 counted comparisons, no introduced
+discrepancy, four acknowledged older diagnostic/capacity/parent-local
+differences; 15,488 anchor endpoint controls, zero model mismatch,
+557 GNU/model disputes explicitly separate; seven required BRE controls).
+This evidence is donor-level, not current full XSH or ZXSH qualification.
+
+### Protected b293 dialect compatibility is load-bearing
+
+The exact b293 test source `tests/xsh/stdlib/regex.xsh` blob
+`24bb4c47e9e2428cc3ae7b96fbe7884124fefc0d` contains Linux-only
+`test_regex_host_byte_captures_use_host_dialect`. It asserts ten slots,
+whole span [0,4) for the host-dialect word-boundary pattern, and error kind
+regex-match for the corresponding ordinary matcher. This exact ID is in
+BPOZ current canonical b293 `apps/zxsh/compat/progress/linux-x86-64-musl/
+b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt` blob
+`12fca8a70d785302b1a3e73bf742afc3f8c3f9ae` (1,412,541 bytes).
+It is protected; the current exact reference cannot silently acquire
+the new ordinary word-boundary behavior. #1727 replaces that test with
+`test_regex_word_boundaries_look_at_the_byte_before_the_offset` in blob
+`f3213018d84efa1344150468abd90db2ba7292ba`. Master Rust wrapper
+`src/modules/regex/posix.rs` blob `e186ad0093a406b65736cbff89a0a188fe7f05c0`
+and b293 wrapper `7678c6ee39544b21c57805f1bbdcd35803d28f50` retain
+host_dialect distinction. #1727 and combined candidate wrapper are
+`3a73b0d66db06e8cc9e49ca0efd3aa647c13d2b2`, removing that distinction,
+using NOTBOL|AFTER and keeping the preceding byte for nonzero offsets.
+BPOZ's Zig wrapper `libs/posix-regex/src/root.zig` blob
+`9c9aa9974425c888599e5f80d4411a4a5030c4bb` still supports the old
+split: ordinary compilation rejects \b/\B/\</\>, host_dialect accepts,
+captures allocates only the tail and passes NOTBOL, with no preceding
+byte. Do not import or set the new AFTER flag in isolation from the
+authenticated prefix allocation and offset contract.
+
+### Remaining delivery gate and hold
+
+The source owner first reconciles #1727, counted/nullable/backreference
+fixes, and the real wrapper (same donor sources, exact native shipping
+product). Required before a BPOZ import: the three original ticket
+witnesses, full captures/offset/POSIX BRE cases including participating
+empty vs absent groups and predecessor byte, boundary/empty/NUL behavior,
+exact current tests and measured compile-growth control. Resolve source
+owner/reference policy for any protected dialect/semantic change;
+preserve existing b293 test and protection in its canonical inventory.
+Do not label new master semantics as current b293 parity or replace old
+protected IDs without an explicit reference decision.
+
+Expanded deterministic generator source still intact at
+`dcfa9bebe30a7cf16a30059cff8c2f5759248c82` blob
+`907e2e132f8a3c994d4157d0365f1e542a8ae6f0`, source-only evidence
+`d2f307aab17829a215996bba1d99dd98e8e926a0`; current main fuzz blob
+`15ad29bbf3ac73f37895fe05b2cb93c890e64a75` unchanged. Prior eight fixed
+GNU controls and the 16,384-row independent model do not qualify the
+actual Zig fuzz target. Once owner-reviewed coherent donor delta and
+matching wrapper arrive, retain existing capture/anyPattern oracle,
+execute normal test-unit-posix-regex and exact ReleaseSafe 100,000-input
+expanded fuzz gate, including eight fixed witnesses, six format and
+finite/nullable controls. Fail closed and record actual seed/denominator;
+no skip, narrowed generator or canonical pin movement just for green.
+
+No new run, implementation/typed-state edit, upstream action, owner
+question, release change or ticket closure. BPOZ-335 remains an explicit
+dependency and compatibility hold while independent work continues.
