@@ -1,6 +1,6 @@
 ##! Report native Linux qualification capabilities.
-##! Libc identity comes from the independently verified qualification image,
-##! not from introspection of the interpreter's own executable.
+##! Libc identity is supplied by the independently verified qualification image,
+##! not by inspecting the interpreter. See direct_host_capabilities for native host identity.
 
 if args.len() != 2 or !(args[0] in ["musl", "glibc"]) {
   eprint "usage: capabilities.xsh musl|glibc VERSION"

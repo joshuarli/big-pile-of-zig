@@ -104,7 +104,7 @@ pub fn refusal(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Er
 pub fn prefixCaptures(pattern: []const u8, input: []const u8, out: *[3]?regex.Span) ?bool {
     if (pattern.len < "^([0-9]+)(.*)$".len or pattern[0] != '^' or !std.mem.endsWith(u8, pattern, ")(.*)$")) return null;
     const groups_end = pattern.len - ")(.*)$".len;
-    const open = std.mem.indexOfScalar(u8, pattern[0..groups_end], '(') orelse return null;
+    const open = std.mem.findScalar(u8, pattern[0..groups_end], '(') orelse return null;
     const literal = pattern[1..open];
     for (literal) |c| {
         if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') return null;
@@ -117,7 +117,7 @@ pub fn prefixCaptures(pattern: []const u8, input: []const u8, out: *[3]?regex.Sp
     const start = literal.len;
     var end = start;
     while (end < input.len and input[end] >= range[1] and input[end] <= range[3]) : (end += 1) {}
-    if ((end == start and range[5] == '+') or std.mem.indexOfScalarPos(u8, input, end, '\n') != null) return false;
+    if ((end == start and range[5] == '+') or std.mem.findScalarPos(u8, input, end, '\n') != null) return false;
     out.* = .{ .{ .start = 0, .end = input.len }, .{ .start = start, .end = end }, .{ .start = end, .end = input.len } };
     return true;
 }
@@ -175,13 +175,13 @@ const Class = struct {
                 self.pos += 2;
                 break :blk value;
             },
-            else => if (std.mem.indexOfScalar(u8, "\\.[](){}*+?|^$-&~", escaped) != null) escaped else error.Unsupported,
+            else => if (std.mem.findScalar(u8, "\\.[](){}*+?|^$-&~", escaped) != null) escaped else error.Unsupported,
         };
     }
 
     fn bracedHex(self: *Class) ClassError!u21 {
         const start = self.pos + 1;
-        const end = std.mem.indexOfScalarPos(u8, self.pattern, start, '}') orelse return error.Unsupported;
+        const end = std.mem.findScalarPos(u8, self.pattern, start, '}') orelse return error.Unsupported;
         const digits = self.pattern[start..end];
         if (digits.len == 0) return error.Unsupported;
         for (digits) |digit| if (!std.ascii.isHex(digit)) return error.Unsupported;
@@ -231,13 +231,13 @@ fn atom(pattern: []const u8, start: usize) ?Atom {
     if (c == '[') {
         end = classEnd(pattern, start) catch return null;
     } else if (c == '\\') {
-        if (end >= pattern.len or std.mem.indexOfScalar(u8, "\\.[](){}*+?|^$-nrt", pattern[end]) == null) return null;
+        if (end >= pattern.len or std.mem.findScalar(u8, "\\.[](){}*+?|^$-nrt", pattern[end]) == null) return null;
         end += 1;
     } else if (c >= 128) {
         const length = std.unicode.utf8ByteSequenceLength(c) catch return null;
         if (start + length > pattern.len or !std.unicode.utf8ValidateSlice(pattern[start .. start + length])) return null;
         end = start + length;
-    } else if (std.mem.indexOfScalar(u8, "[]()|{}*+?^$", c) != null) return null;
+    } else if (std.mem.findScalar(u8, "[]()|{}*+?^$", c) != null) return null;
     const base_end = end;
     if (end < pattern.len and pattern[end] == '{') {
         end += 1;
@@ -255,7 +255,7 @@ fn atom(pattern: []const u8, start: usize) ?Atom {
         if (end == pattern.len or pattern[end] != '}' or minimum > 256 or (maximum != null and (maximum.? < minimum or maximum.? > 256))) return null;
         return .{ .end = end + 1, .base_end = base_end, .quantifier = '{', .minimum = minimum, .maximum = maximum };
     }
-    const quantifier: u8 = if (end < pattern.len and std.mem.indexOfScalar(u8, "*+?", pattern[end]) != null) pattern[end] else 0;
+    const quantifier: u8 = if (end < pattern.len and std.mem.findScalar(u8, "*+?", pattern[end]) != null) pattern[end] else 0;
     return .{ .end = end + @intFromBool(quantifier != 0), .base_end = base_end, .quantifier = quantifier };
 }
 

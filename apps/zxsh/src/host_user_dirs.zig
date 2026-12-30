@@ -72,8 +72,11 @@ fn bundleId(arena: std.mem.Allocator, qualifier: []const u8, organization: []con
 fn projectName(arena: std.mem.Allocator, application: []const u8) error{OutOfMemory}![]const u8 {
     var joined: std.ArrayList(u8) = .empty;
     var iterator: std.unicode.Utf8Iterator = .{ .bytes = application, .i = 0 };
-    while (iterator.nextCodepointSlice()) |slice| {
-        if (!isWhitespace(std.unicode.utf8Decode(slice) catch unreachable)) try joined.appendSlice(arena, slice);
+    var start: usize = 0;
+    while (iterator.nextCodepoint()) |cp| {
+        const slice = application[start..iterator.i];
+        start = iterator.i;
+        if (!isWhitespace(cp)) try joined.appendSlice(arena, slice);
     }
     return unicode_text.xsh.lower(arena, joined.items, .{}) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
@@ -133,7 +136,7 @@ fn parseUserDir(arena: std.mem.Allocator, home: []const u8, text: []const u8, na
     var found: ?[]const u8 = null;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+        const equals = std.mem.findScalar(u8, line, '=') orelse continue;
         const key = std.mem.trim(u8, line[0..equals], " \t");
         if (!std.mem.startsWith(u8, key, "XDG_") or !std.mem.endsWith(u8, key, "_DIR") or key.len < 8) continue;
         if (!std.mem.eql(u8, key[4 .. key.len - 4], name)) continue;
@@ -195,4 +198,10 @@ test "project directories use the application name and absolute XDG variables" {
     try std.testing.expectEqualStrings("/home/a/.local/share/app", (try projectPath(arena, env, .data, "", "", "App")).?);
     try std.testing.expectEqualStrings("/home/a/.local/state/app", (try projectPath(arena, env, .state, "", "", "App")).?);
     try std.testing.expectEqual(null, try projectPath(arena, env, .runtime, "", "", "App"));
+}
+
+test "project names preserve complete UTF-8 units while filtering Unicode whitespace" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    try std.testing.expectEqualStrings("héllo", try projectName(state.allocator(), "  Hé\u{3000}LLO "));
 }

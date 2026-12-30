@@ -1,9 +1,36 @@
 # Legacy Linux record checker migration (BPOZ-331)
 
-Staged only: the original `check_record.py` remains authoritative and all
-call sites are unchanged. This is distinct from `check_sharded_record.py`
-and its integration machinery. The XSH version requires no new runtime
-bootstrap or Python at execution.
+## Current maintained entrypoints
+
+The strict single-record checker is `tests/gates/linux/check_record.xsh`;
+the separate structured shard checker is
+`tests/gates/linux/check_sharded_record.xsh`. Both are used by ordinary
+Linux CI through the pinned `scripts/qualification-xsh.sh` launcher.
+BPOZ-341 migrated the former frozen oracle suites to maintained XSH
+controls with independent equivalence evidence; the retired Python
+entrypoints remain in Git history, not the current checkout.
+
+```sh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_record.xsh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_sharded_record.xsh
+# Include actual native shard receipts when available:
+scripts/qualification-xsh.sh tests/gates/linux/test_check_sharded_record.xsh "$ARTIFACT_ROOT" "$REVISION"
+```
+
+The single-record suite enforces 29 exact legacy CLI controls and 64
+strict malformed-record controls. The sharded suite enforces 51 historical
+controls, two additional inventory controls and, with actual artifacts,
+six native receipt controls. See
+[oracle suite equivalence](evidence/bpoz-341/oracle-suite-equivalence.md)
+and [native Linux qualification](linux-qualification.md) for current
+contracts and invocation.
+
+## Historical staged investigation (December 28)
+
+The following records the original development state, decisions and
+results before production consumer migration. At that point the Python
+single-record checker remained authoritative and all callsites were
+unchanged; the sharded checker had a separate integration lifecycle.
 
 Actual read-only development used the published Linux x86-64 product
 `b29303014216eda9e3ec3625f37d1b89d9003c34`, authenticated by SHA-256
@@ -26,9 +53,14 @@ The 10 payload divergences are intentionally **not** waived:
   Python refusal; ordinary signed negative count combinations retain
   legacy semantics.
 
-To reproduce the complete strict comparison using real temporary
-`results.json` files on a writable host, pass the already obtained and
-authenticated release executable:
+The historical strict comparison harness is **not** part of the current
+checkout. To reproduce that pre-migration experiment using the real
+temporary `results.json` inputs, use a separate checkout of exact
+commit `516bad419a33ed8d74e9b393f13b03d6cb2e27d0`, where the
+`tests/gates/linux/test_check_record_port.py` blob is
+`ba2acec865b6ea328f3f77dd58160b3e2b97bd94`, and pass the already
+authenticated release executable. The command below is for that
+historical checkout only:
 
 ```sh
 python3 -I tests/gates/linux/test_check_record_port.py "$XSH"

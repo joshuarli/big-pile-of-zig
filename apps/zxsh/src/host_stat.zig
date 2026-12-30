@@ -80,7 +80,7 @@ pub const Found = enum {
 /// the kernel always hands it to a worker thread: two context switches and several times the cost
 /// of the call, which a script that tests every file of a tree pays each time.
 pub fn probe(dirfd: posix.fd_t, path: []const u8, follow: bool) Found {
-    if (std.mem.indexOfScalar(u8, path, 0) != null) return .unknown;
+    if (std.mem.findScalar(u8, path, 0) != null) return .unknown;
     const name = posix.toPosixPath(path) catch return .unknown;
     return switch (at(dirfd, &name, follow)) {
         .stat => |stat| if (stat.mode & posix.S.IFMT == posix.S.IFDIR) .directory else .other,

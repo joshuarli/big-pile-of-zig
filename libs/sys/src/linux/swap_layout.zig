@@ -1,6 +1,7 @@
 //! Pure plan for XSH's Linux swap-header initialization. Caller owns the
-//! regular-file bytes, geometry and entropy. No file/device/syscall,
-//! random source, swap activation or privileged operation is performed.
+//! image, geometry and entropy. No device acquisition, random source,
+//! swap activation or privileged operation is performed. An optional writer
+//! adapter operates only through a caller-supplied driver.
 
 const std = @import("std");
 
@@ -39,12 +40,19 @@ pub const Layout = struct {
 /// page instead of silently truncating a huge area. Entropy is copied
 /// verbatim, as in XSH; it is not reformatted as a UUID version.
 pub fn prepare(size: u64, page_size: u32, entropy: UuidEntropy) Error!Layout {
+    return fromValidated(try validatedLastPage(size, page_size), page_size, entropy);
+}
+
+fn validatedLastPage(size: u64, page_size: u32) Error!u32 {
     if (page_size < 4096 or page_size > 65536 or !std.math.isPowerOfTwo(page_size)) {
         return error.InvalidPageSize;
     }
     const pages = size / page_size;
     if (pages < 10) return error.SwapAreaTooSmall;
-    const last_page = std.math.cast(u32, pages - 1) orelse return error.LastPageOutOfRange;
+    return std.math.cast(u32, pages - 1) orelse error.LastPageOutOfRange;
+}
+
+fn fromValidated(last_page: u32, page_size: u32, entropy: UuidEntropy) Layout {
     var layout = Layout{
         .header = @splat(0),
         .magic_offset = @as(u64, page_size) - magic.len,
@@ -53,6 +61,23 @@ pub fn prepare(size: u64, page_size: u32, entropy: UuidEntropy) Error!Layout {
     std.mem.writeInt(u32, layout.header[4..8], last_page, .little);
     @memcpy(layout.header[uuid_offset..][0..entropy.len], &entropy);
     return layout;
+}
+
+/// Write metadata through an already-owned, seekable image driver. The
+/// caller supplies the actual image size and page size, and owns acquisition,
+/// error translation and the driver's lifetime. Match XSH's ordered entropy,
+/// seek/write, flush and sync operations. All geometry validation precedes
+/// entropy. On an I/O failure, stop immediately; like XSH, do not roll back
+/// bytes already written, including any partial write by the driver.
+pub fn writeWith(size: u64, page_size: u32, driver: anytype) !void {
+    const last_page = try validatedLastPage(size, page_size);
+    const layout = fromValidated(last_page, page_size, try driver.entropy());
+    for (layout.patches()) |patch| {
+        try driver.seek(patch.offset);
+        try driver.writeAll(patch.bytes);
+    }
+    try driver.flush();
+    try driver.sync();
 }
 
 /// Apply an already-validated layout only to a mutable byte slice. Every
@@ -156,4 +181,118 @@ test "swap fixture is recognized by the independent block-signature scanner" {
     try testing.expectEqual(signatures.Format.swap, item.format);
     try testing.expectEqual(signatures.Kind.filesystem, item.kind);
     try testing.expectEqualStrings("SWAPSPACE2", item.magic);
+}
+
+const WriteFixture = struct {
+    const Action = enum { entropy, seek, write, flush, sync };
+    const expected = [_]Action{ .entropy, .seek, .write, .seek, .write, .seek, .write, .flush, .sync };
+
+    image: []u8,
+    fail_at: ?usize = null,
+    trace: [expected.len]Action = undefined,
+    count: usize = 0,
+    pos: u64 = 0,
+
+    fn record(self: *WriteFixture, action: Action) error{Injected}!void {
+        const index = self.count;
+        self.trace[index] = action;
+        self.count += 1;
+        if (self.fail_at == index) return error.Injected;
+    }
+
+    fn entropy(self: *WriteFixture) !UuidEntropy {
+        try self.record(.entropy);
+        return fixed_entropy;
+    }
+
+    fn seek(self: *WriteFixture, offset: u64) !void {
+        try self.record(.seek);
+        self.pos = offset;
+    }
+
+    fn writeAll(self: *WriteFixture, bytes: []const u8) !void {
+        try self.record(.write);
+        const start: usize = @intCast(self.pos);
+        @memcpy(self.image[start..][0..bytes.len], bytes);
+        self.pos += bytes.len;
+    }
+
+    fn flush(self: *WriteFixture) !void {
+        try self.record(.flush);
+    }
+
+    fn sync(self: *WriteFixture) !void {
+        try self.record(.sync);
+    }
+};
+
+test "ordered swap writer validates before entropy, then stops on every first fault" {
+    const page: u32 = 4096;
+    var image: [10 * page + 19]u8 = undefined;
+    fillPattern(&image);
+    var driver: WriteFixture = .{ .image = &image };
+    try testing.expectError(error.SwapAreaTooSmall, writeWith(10 * page - 1, page, &driver));
+    try testing.expectError(error.InvalidPageSize, writeWith(image.len, 4097, &driver));
+    try testing.expectError(error.LastPageOutOfRange, writeWith((@as(u64, std.math.maxInt(u32)) + 2) * page, page, &driver));
+    try testing.expectEqual(@as(usize, 0), driver.count);
+    for (image, 0..) |byte, i| try testing.expectEqual(initialByte(i), byte);
+
+    for (0..WriteFixture.expected.len) |failure| {
+        fillPattern(&image);
+        driver = .{ .image = &image, .fail_at = failure };
+        try testing.expectError(error.Injected, writeWith(image.len, page, &driver));
+        try testing.expectEqualSlices(WriteFixture.Action, WriteFixture.expected[0 .. failure + 1], driver.trace[0..driver.count]);
+        for (image, 0..) |byte, i| {
+            const applied = (failure > 2 and i < 1024) or (failure > 4 and i >= 1024 and i < 1540) or
+                (failure > 6 and i >= page - 10 and i < page);
+            try testing.expectEqual(if (applied) expectedByte(i, page, 9) else initialByte(i), byte);
+        }
+    }
+    fillPattern(&image);
+    driver = .{ .image = &image };
+    try writeWith(image.len, page, &driver);
+    try testing.expectEqualSlices(WriteFixture.Action, &WriteFixture.expected, driver.trace[0..driver.count]);
+    try expectImage(&image, page);
+}
+
+test "ordered swap writer preserves exact owned regular-file size and bytes" {
+    const page: u32 = 4096;
+    const len = 11 * page + 19;
+    var image: [len]u8 = undefined;
+    fillPattern(&image);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try tmp.dir.createFile(testing.io, "owned-swap-image", .{ .read = true });
+    defer file.close(testing.io);
+    try file.writePositionalAll(testing.io, &image, 0);
+
+    const Driver = struct {
+        writer: std.Io.File.Writer,
+
+        fn entropy(_: *@This()) !UuidEntropy {
+            return fixed_entropy;
+        }
+
+        fn seek(self: *@This(), offset: u64) !void {
+            try self.writer.seekTo(offset);
+        }
+
+        fn writeAll(self: *@This(), bytes: []const u8) !void {
+            try self.writer.interface.writeAll(bytes);
+        }
+
+        fn flush(self: *@This()) !void {
+            try self.writer.flush();
+        }
+
+        fn sync(self: *@This()) !void {
+            try self.writer.file.sync(self.writer.io);
+        }
+    };
+    var buffer: [0]u8 = undefined;
+    var driver: Driver = .{ .writer = file.writer(testing.io, &buffer) };
+    try writeWith((try file.stat(testing.io)).size, page, &driver);
+    try testing.expectEqual(@as(u64, len), (try file.stat(testing.io)).size);
+    try testing.expectEqual(@as(usize, len), try file.readPositionalAll(testing.io, &image, 0));
+    try expectImage(&image, page);
 }
