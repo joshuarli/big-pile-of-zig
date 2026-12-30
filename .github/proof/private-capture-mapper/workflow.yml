@@ -18,20 +18,20 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Exact inert proof checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: driver
           persist-credentials: false
           sparse-checkout: .github/proof/private-capture-mapper
       - name: Exact existing 781 product source checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: candidate
           ref: 781550737e2086ba01a4cb55d1d56ea2b270770e
           persist-credentials: false
           fetch-depth: 1
       - name: Exact separately corrected mapper source
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: mapper
           ref: a99d749508520f62d72d8cebfd0be0602f303d28
@@ -42,7 +42,7 @@ jobs:
             /scripts/zxsh-parity.py
             /scripts/zxsh_native.py
       - name: Exact original focused proof controls
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: prior
           ref: 08b36ee8cc97c77429677f7a426a3ffab59e08b8
@@ -52,7 +52,7 @@ jobs:
             /.github/proof/shared-focus/core-runtime.py
             /.github/proof/shared-focus/selection.json
       - name: Exact pinned Rust reference source
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: laputa-systems/xsh
           path: reference
@@ -65,6 +65,12 @@ jobs:
         timeout-minutes: 5
         run: |
           proof=driver/.github/proof/private-capture-mapper
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-781-retained-private-capture-mapper-a99d7495
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C driver rev-parse HEAD:.github/workflows/zxsh-781-retained-private-capture-mapper.yml)" = "$(git -C driver rev-parse HEAD:.github/proof/private-capture-mapper/workflow.yml)"
+          for checkout in driver candidate mapper prior reference; do
+            test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)"
+          done
           for row in \
             'admit.py 24f6da2daee4335db5d3caa5a44124d8f36dad64' \
             'replay.py f17ad0df662f1f283b1a272c58b992bcd711d1a6' \
@@ -111,7 +117,7 @@ jobs:
             test "$(cat "$root/evidence/$scope.status")" = 0
             jq -e --arg scope "$scope" '.scope==$scope and .status==0 and .passed_contract and .product_hashes_unchanged' "$root/evidence/$scope/result.json"
           done
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: zxsh-781-retained-private-capture-mapper
