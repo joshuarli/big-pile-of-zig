@@ -1,0 +1,414 @@
+{
+  "schema": "zxsh-6ff-diagnostic-terminal-receipt-v1",
+  "run": 52703325805,
+  "job": 163107765364,
+  "activation": {
+    "commit": "34f4c590c69e09f290df02cbbfd01a343e927bc0",
+    "tree": "e439c63591452f00776dc1b8cb5acae0e49e4ce1",
+    "workflow_blob": "cd1e152ad472a6252c3c2b154ff65d29d45ed424"
+  },
+  "source": {
+    "commit": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+    "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d"
+  },
+  "classification": "LINKED_UNIT_COMPILE_FAILURE_TRIPLET_RETAINED_NO_GATES_RUN",
+  "raw_artifacts": [
+    {
+      "id": 18221891555,
+      "kind": "products",
+      "zip_size": 55682150,
+      "zip_sha256": "a7ff4fda516a7c83cbd237b7b8805de93f67498bee253356fae70f3cc950979e",
+      "members": 18,
+      "crc": "all checked",
+      "member_identities": {
+        "srv/bpoz-q/evidence/products/xsh-test-helper": {
+          "bytes": 4733256,
+          "sha256": "0cd3d589766cb8dc1d6be810498082729469f4146763b9111574f9169ec50b37"
+        },
+        "srv/bpoz-q/evidence/products/zxsht": {
+          "bytes": 98774400,
+          "sha256": "4f4d12bc1a5ba80df7516c2c62a0a7368e32f6e6db4515568a7e5d625efc2668"
+        },
+        "srv/bpoz-q/evidence/products/zxsh": {
+          "bytes": 81751384,
+          "sha256": "00a3fb85c44dd94f6aefef50e6e2ff86fbe269a6e78d52d13cb624900b203904"
+        },
+        "srv/bpoz-q/evidence/products.sha256": {
+          "bytes": 225,
+          "sha256": "9f61723e0e7285ba04dcd2614923e9c6d2843c29ab8cc9b0012062c7e84217a7"
+        },
+        "srv/bpoz-q/evidence/product.json": {
+          "bytes": 412,
+          "sha256": "01a870908efc19cef8dd70d3c288df0010af2106d23462464c974f04aeace5bc"
+        },
+        "srv/bpoz-q/evidence/bpoz": {
+          "bytes": 41,
+          "sha256": "3920be7f34df03eb5fdad707dcb4094d741d8936de14ccd2c2ca0445417e3a07"
+        },
+        "srv/bpoz-q/evidence/source.tree": {
+          "bytes": 41,
+          "sha256": "097e6336f625978de81492083fefebe25dd61e19d8d3e5eb452f2669bde7209c"
+        },
+        "srv/bpoz-q/evidence/host": {
+          "bytes": 105,
+          "sha256": "243aaeb6ff61999a4cb159d9e39e726a04bb0c8b118a94400e75475324de74b2"
+        },
+        "srv/bpoz-q/evidence/build.log": {
+          "bytes": 53234,
+          "sha256": "5a7bc64b6f362f9ca7ec845d49c415ba756029100267c70311155adef4c9860b"
+        },
+        "srv/bpoz-q/evidence/build.status": {
+          "bytes": 2,
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "srv/bpoz-q/evidence/build.tee.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "srv/bpoz-q/evidence/source-restore.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "srv/bpoz-q/evidence/source-before.sha256": {
+          "bytes": 36432,
+          "sha256": "1e0441b9284f79b4cd11c45a072a4f2f2bf38482c0ba44578edbdf0ece28a72c"
+        },
+        "srv/bpoz-q/evidence/source-manifest.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "srv/bpoz-q/evidence/source-after.sha256": {
+          "bytes": 36432,
+          "sha256": "1e0441b9284f79b4cd11c45a072a4f2f2bf38482c0ba44578edbdf0ece28a72c"
+        },
+        "srv/bpoz-q/evidence/reference.archive.sha256": {
+          "bytes": 65,
+          "sha256": "02b4feec78ffb8228806f6664d59e3b39332d05e552625113293d19f6b14c31b"
+        },
+        "srv/bpoz-q/evidence/reference-receipt.json": {
+          "bytes": 2782,
+          "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c"
+        },
+        "home/runner/work/_temp/reference-artifact.json": {
+          "bytes": 724,
+          "sha256": "bc7a7a8ebbd657fc6b9fe5ebe10101ed68d378ab33319314df581af8269d7c3c"
+        }
+      },
+      "graph_statuses": {
+        "build.status": "1",
+        "build.tee.status": "0",
+        "source-restore.status": "0",
+        "source-manifest.status": "0",
+        "restored_manifest": true,
+        "source": "6ff15e0a42c781acea5779f165cac2c041a8508c\n",
+        "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d\n"
+      },
+      "graph": {
+        "root_test_commands": 1,
+        "build_exe_names": [
+          "configurer",
+          "xsh-test-helper",
+          "zxsh",
+          "zxsht"
+        ],
+        "filters": [
+          "closed named spreads never publish a Unit or poisoned operand plan",
+          "closed positional Error payload diagnostics preserve grouped conversion and written spans",
+          "ordinary Error payload span holds still reject invalid values",
+          "committed match groups report their written comma without unsupported fallback",
+          "grouped scalar pattern tests reject every simple written alias"
+        ],
+        "errors": [
+          "src/parser.zig:10125:82: error: expected type '[]const u8', found '?[]const u8'",
+          "error: 1 compilation errors"
+        ]
+      },
+      "product_meta": {
+        "revision": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+        "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d",
+        "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "install_path": "/srv/bpoz-q/bpoz/zig-out/bin",
+        "target": "x86_64-linux-musl",
+        "optimize": "ReleaseSafe",
+        "native_tests": true,
+        "run": "52703325805",
+        "attempt": "1",
+        "classification": "focused diagnostic verification only"
+      },
+      "products": {
+        "zxsh": {
+          "bytes": 81751384,
+          "sha256": "00a3fb85c44dd94f6aefef50e6e2ff86fbe269a6e78d52d13cb624900b203904",
+          "matches_receipt": true,
+          "abi": {
+            "machine": "AMD64 ELF64",
+            "PT_INTERP": false,
+            "PT_DYNAMIC": false
+          }
+        },
+        "zxsht": {
+          "bytes": 98774400,
+          "sha256": "4f4d12bc1a5ba80df7516c2c62a0a7368e32f6e6db4515568a7e5d625efc2668",
+          "matches_receipt": true,
+          "abi": {
+            "machine": "AMD64 ELF64",
+            "PT_INTERP": false,
+            "PT_DYNAMIC": false
+          }
+        },
+        "xsh-test-helper": {
+          "bytes": 4733256,
+          "sha256": "0cd3d589766cb8dc1d6be810498082729469f4146763b9111574f9169ec50b37",
+          "matches_receipt": true,
+          "abi": {
+            "machine": "AMD64 ELF64",
+            "PT_INTERP": false,
+            "PT_DYNAMIC": false
+          }
+        }
+      },
+      "all_products_present_and_bound": true,
+      "artifact_metadata": {
+        "id": 17962940897,
+        "size": 48601123,
+        "digest": "sha256:5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+        "run": 52070968462
+      }
+    },
+    {
+      "id": 18221633636,
+      "kind": "unit",
+      "zip_size": 45561,
+      "zip_sha256": "3dabc2049e2be597db0d67fb37ff16e5b00df8416a115235409fe451265f78b2",
+      "members": 14,
+      "crc": "all checked",
+      "member_identities": {
+        "base-build.zig": {
+          "bytes": 8733,
+          "sha256": "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa"
+        },
+        "build.log": {
+          "bytes": 53234,
+          "sha256": "5a7bc64b6f362f9ca7ec845d49c415ba756029100267c70311155adef4c9860b"
+        },
+        "bpoz": {
+          "bytes": 41,
+          "sha256": "3920be7f34df03eb5fdad707dcb4094d741d8936de14ccd2c2ca0445417e3a07"
+        },
+        "build.status": {
+          "bytes": 2,
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "build.tee.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "host": {
+          "bytes": 105,
+          "sha256": "243aaeb6ff61999a4cb159d9e39e726a04bb0c8b118a94400e75475324de74b2"
+        },
+        "proof-build.zig": {
+          "bytes": 9603,
+          "sha256": "ad6f7d8e5e0b18374360135b1bb6e7d608272c7c795d2fbda411c4e39d436293"
+        },
+        "reference-receipt.json": {
+          "bytes": 2782,
+          "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c"
+        },
+        "reference.archive.sha256": {
+          "bytes": 65,
+          "sha256": "02b4feec78ffb8228806f6664d59e3b39332d05e552625113293d19f6b14c31b"
+        },
+        "source-after.sha256": {
+          "bytes": 36432,
+          "sha256": "1e0441b9284f79b4cd11c45a072a4f2f2bf38482c0ba44578edbdf0ece28a72c"
+        },
+        "source-before.sha256": {
+          "bytes": 36432,
+          "sha256": "1e0441b9284f79b4cd11c45a072a4f2f2bf38482c0ba44578edbdf0ece28a72c"
+        },
+        "source-manifest.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "source-restore.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "source.tree": {
+          "bytes": 41,
+          "sha256": "097e6336f625978de81492083fefebe25dd61e19d8d3e5eb452f2669bde7209c"
+        }
+      },
+      "graph_statuses": {
+        "build.status": "1",
+        "build.tee.status": "0",
+        "source-restore.status": "0",
+        "source-manifest.status": "0",
+        "restored_manifest": true,
+        "source": "6ff15e0a42c781acea5779f165cac2c041a8508c\n",
+        "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d\n"
+      },
+      "graph": {
+        "root_test_commands": 1,
+        "build_exe_names": [
+          "configurer",
+          "xsh-test-helper",
+          "zxsh",
+          "zxsht"
+        ],
+        "filters": [
+          "closed named spreads never publish a Unit or poisoned operand plan",
+          "closed positional Error payload diagnostics preserve grouped conversion and written spans",
+          "ordinary Error payload span holds still reject invalid values",
+          "committed match groups report their written comma without unsupported fallback",
+          "grouped scalar pattern tests reject every simple written alias"
+        ],
+        "errors": [
+          "src/parser.zig:10125:82: error: expected type '[]const u8', found '?[]const u8'",
+          "error: 1 compilation errors"
+        ]
+      },
+      "unit": null
+    },
+    {
+      "id": 18221442885,
+      "kind": "focused",
+      "zip_size": 46526,
+      "zip_sha256": "120e3122eca50d0339bc09410375a7b2543755cfb88fcf64176b9599a0155e20",
+      "members": 17,
+      "crc": "all checked",
+      "member_identities": {
+        "base-build.zig": {
+          "bytes": 8733,
+          "sha256": "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa"
+        },
+        "bpoz": {
+          "bytes": 41,
+          "sha256": "3920be7f34df03eb5fdad707dcb4094d741d8936de14ccd2c2ca0445417e3a07"
+        },
+        "build.log": {
+          "bytes": 53234,
+          "sha256": "5a7bc64b6f362f9ca7ec845d49c415ba756029100267c70311155adef4c9860b"
+        },
+        "build.status": {
+          "bytes": 2,
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "build.tee.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "product.json": {
+          "bytes": 412,
+          "sha256": "01a870908efc19cef8dd70d3c288df0010af2106d23462464c974f04aeace5bc"
+        },
+        "host": {
+          "bytes": 105,
+          "sha256": "243aaeb6ff61999a4cb159d9e39e726a04bb0c8b118a94400e75475324de74b2"
+        },
+        "products.sha256": {
+          "bytes": 225,
+          "sha256": "9f61723e0e7285ba04dcd2614923e9c6d2843c29ab8cc9b0012062c7e84217a7"
+        },
+        "proof-build.zig": {
+          "bytes": 9603,
+          "sha256": "ad6f7d8e5e0b18374360135b1bb6e7d608272c7c795d2fbda411c4e39d436293"
+        },
+        "reference-products.sha256": {
+          "bytes": 223,
+          "sha256": "cb6dd73a687ccfbe67ffbadf28275773be789e77634e5988fef936be26f9a02a"
+        },
+        "reference-receipt.json": {
+          "bytes": 2782,
+          "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c"
+        },
+        "reference.archive.sha256": {
+          "bytes": 65,
+          "sha256": "02b4feec78ffb8228806f6664d59e3b39332d05e552625113293d19f6b14c31b"
+        },
+        "source-after.sha256": {
+          "bytes": 36432,
+          "sha256": "1e0441b9284f79b4cd11c45a072a4f2f2bf38482c0ba44578edbdf0ece28a72c"
+        },
+        "source-restore.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "source-manifest.status": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "source-before.sha256": {
+          "bytes": 36432,
+          "sha256": "1e0441b9284f79b4cd11c45a072a4f2f2bf38482c0ba44578edbdf0ece28a72c"
+        },
+        "source.tree": {
+          "bytes": 41,
+          "sha256": "097e6336f625978de81492083fefebe25dd61e19d8d3e5eb452f2669bde7209c"
+        }
+      },
+      "statuses": {
+        "build.status": "1",
+        "build.tee.status": "0",
+        "source-restore.status": "0",
+        "source-manifest.status": "0",
+        "unit.status": null,
+        "grouped.status": null,
+        "closed.status": null,
+        "text.status": null,
+        "native.status": null
+      },
+      "admission": null,
+      "unit_result": null,
+      "grouped": null,
+      "closed": null,
+      "text": null,
+      "native": null,
+      "independent_raw_checks": {
+        "unit": null,
+        "grouped": {
+          "exact7": null,
+          "exact8": null,
+          "exact9": null,
+          "exact10": null
+        },
+        "closed": {
+          "closed-int-unit": null,
+          "closed-int-nested": null,
+          "closed-int-string": null,
+          "ordinary-int-unit": null,
+          "ordinary-int-string": null,
+          "closed-uint-unit": null,
+          "closed-uint-valid": null,
+          "closed-int-valid": null,
+          "closed-int-unknown": null,
+          "closed-int-named": null,
+          "ordinary-named-int": null,
+          "poison-strict_negative_controls/typed-direct-unit-pipeline": null
+        },
+        "text": null,
+        "native": {
+          "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives": {
+            "rust": null,
+            "candidate": null
+          },
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads": {
+            "rust": null,
+            "candidate": null
+          }
+        }
+      }
+    }
+  ],
+  "exact_diagnostic": "src/parser.zig:10125:82: error: expected type '[]const u8', found '?[]const u8'",
+  "first_cause": "Test-only grouped-comma recovery unit asserts program.stmts[0].kind.let.name as a slice though the actual binding field is optional; one compile error. Graph compiled three product binaries, no linked unit binary, no later gate ran.",
+  "corrected_combined_source": {
+    "commit": "066bdf2d3406e497fee8f4d9683ba656f0c2419b",
+    "tree": "45204c870779945c739395832689b42c63a79794",
+    "blob": "9053bffd6180520bb75e3e09baf7b546b230c009",
+    "reason": "One-line explicit optional failure in test only; no runtime or diagnostic semantics changed. Combined next graph includes all five previously unexecuted tests/two anonymous roots, all original direct and two native scopes, plus ten new units and two native originals.",
+    "peer_readback": "Tooling and pattern independently confirm actual optional field, exact one-line diff, no denominator weakening."
+  },
+  "disposition": "No pass claim, no qualification, no promotion; preserve actual three binary identities/raw ZIP digests and exact unsupported holds; next one exact combined proof subject to root review, not a retry of 6ff."
+}
