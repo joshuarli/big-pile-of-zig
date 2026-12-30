@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-291",
+  "verdict": "UNIT_PROOF_ONLY_PASS",
+  "run": {
+    "id": 52694493315,
+    "job": 163078905274,
+    "workflow": 473971706,
+    "attempt": 1,
+    "head": "6611f723a0a1be1545e9f02b5367871f83e55851",
+    "tree": "e5380d899f9e0632605839ba62e53d4153922d15",
+    "driver": "5c8d75625a943161d9b157913412b756e7b1dae7",
+    "workflow_blob": "a74e77318c0f92029c9e8a14e86a807906f19a2d",
+    "conclusion": "success"
+  },
+  "source": {
+    "commit": "517f18cb5499336c7d56f305d6755e08c5480602",
+    "tree": "ed8aa2cffc080591d4df7f70a8341f1ab0b54fc5",
+    "source_manifest_sha256": "22e889bcdfad2c731432618a61afec625b591da9005635d38f46ba9eab4f56c9",
+    "manifest_exact_byte_and_git_hashes": 19,
+    "driver_exact_file_hashes": 6,
+    "overlay_exact_byte_hashes": 6,
+    "probe_blob": "1c2730dfe47dafba3eff777cad0a39dea816ce76",
+    "root_blob": "cc0c184b7f462f9e88bccbc116830c9cfe847668",
+    "reference_commit": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "original_fixtures": [
+      {
+        "path": "tests/xsh/basic.xsh",
+        "blob": "72b28f3cb6b1816b36d83bf02843ef17d7237e34",
+        "sha256": "239e1491f47f6067cac43fb9638f3311d4bda48dec4c1a6b25c694f5b8eb061b"
+      },
+      {
+        "path": "tests/xsh/tooling-test.xsh",
+        "blob": "43a77977a930a5a3e3eca3c953a547d2acfbf1d8",
+        "sha256": "e0a1c35b272502b2468ca88a207e7fc19555290133ee0b4e2839429950ba7b2a"
+      }
+    ]
+  },
+  "artifacts": [
+    {
+      "id": 18217332734,
+      "name": "zxsh-selected-lower-unit-52694493315",
+      "sha256": "c4f5b877a34271dd044021a590bc55eb7f04491c84f354632db573d912e7d920",
+      "bytes": 9323562,
+      "members_crc_ok": 46
+    },
+    {
+      "id": 18216339934,
+      "name": "zxsh-selected-lower-compiled-unit-52694493315",
+      "sha256": "3d403de7b7acc686335adf1c316c7ab7bbabba548fca584e107eadc56d14ad28",
+      "bytes": 9178576,
+      "members_crc_ok": 9,
+      "all_members_byte_identical_to_final": true
+    }
+  ],
+  "binary": {
+    "sha256": "1f6c54eac31e09d9c12bcf05f31e1fade94d12a930a2a01bd40e84a262752dcd",
+    "bytes": 31829416,
+    "elf_class": 64,
+    "machine": "AMD64",
+    "elf_type": "EXEC",
+    "interp": false,
+    "dynamic_needed": false,
+    "headers": 7,
+    "pre_post_and_early_bytes_match": true,
+    "compiler_version": "0.17.1",
+    "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": false,
+    "test_root": "src/selected_ir_root.zig",
+    "test_commands": 1,
+    "graph_admission": "exact",
+    "actual_elf_symbol_admission": "independently parsed actual defined function symbols and matched raw nm exactly"
+  },
+  "execution": {
+    "pre_run": "admitted",
+    "compile_status": 0,
+    "direct_status": 0,
+    "post_run": "admitted",
+    "passes": 3,
+    "skips": 0,
+    "failures": 0,
+    "direct_log_sha256": "3b8dfa43a687c3977ee1caa5648e6c3b544fff36f8b3c93616a00872687e391b",
+    "admission_json_sha256": "3ccdcabbb4436776bfc4a0cd3aacf7f4b6c8928247a38a10b0aecadc726fd91c",
+    "compiler_argv_sha256": "dc1b6f05012bd96dec9aa430b701d423360667c67b7e125721a0b91eff78fb0c",
+    "defined_symbols_sha256": "b19b60b20467fabe3f915adbcf84ae1a8e874bb95bd5d57707bb1f908f409d74",
+    "outcomes": [
+      {
+        "test": "selected_ir_probe.test.original selected coverage actual lowerer and verifier admit both independent preparations",
+        "outcome": "pass"
+      },
+      {
+        "test": "zxsh.test_0",
+        "outcome": "pass"
+      },
+      {
+        "test": "prepared_cache.test.coverage program digest binds code operands full tables and function ranges",
+        "outcome": "pass"
+      }
+    ]
+  },
+  "actual_controls": [
+    "Both original two-file bytes authenticated and independently re-read through canonical private project paths in separate arenas; both full-scope snapshot digests equal.",
+    "Original basic whole program independently prepared, lowered, and verified twice; exactly one loaded parsed file and no imports, same loaded source identity, exact test_pass declaration span 0..34 and assertion span 26..32 with authored condition 1 == 1.",
+    "Legacy whole-program coverage refusal preserved; independent selected sidecar recorded semantic refusals for other functions but no selected/root refusal, with no global hard refusal; exact selected entry and assertion checkpoint admitted.",
+    "Actual independently allocated IR, exact plan, canonical full Program digest and bound fingerprint agree across preparations.",
+    "Global hard refusal, selected function refusal, shortened observed assertion span and actual same-length checkpoint mutation reject or change digest as specified.",
+    "Actual linked canonical Program digest unit binds opcode, all four operands, checkpoint, span, function name, function code range start/length, integer/string pool, slot type, source span and extra pool mutations; same values with independent copies preserve digest."
+  ],
+  "limits": [
+    "Tooling fixture participates in exact discovered-scope snapshot framing but is not itself lowered or executed by this unit; no general discovery or filesystem qualification.",
+    "No selected test script execution, real parent/worker transport, dispatch instrumentation, reported runtime coverage, shipping product, original XSHT coverage test closure, or promotion claim.",
+    "No production coverage route enabled, no selection/ratchet/cache format change; retain existing fallback/refusal behavior. Actual independently identity-bound worker, full raw dispatch counters and real original product qualification still required."
+  ],
+  "raw_retention": "Raw artifacts remain at originating run. This compact metadata contains only public source IDs, test identities, hashes, and aggregate admission results, not raw logs, paths, binaries, or environment content."
+}
