@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Admission for the exact focused #212 emitted product and unit artifacts."""
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
@@ -155,7 +156,7 @@ def literal(row):
 def verify_zip(path, identity, members):
     data = path.read_bytes()
     require((len(data),sha(data)) == identity[1:], f"{path}: changed ZIP identity")
-    with zipfile.ZipFile(path) as z:
+    with zipfile.ZipFile(BytesIO(data)) as z:
         names = z.namelist()
         require(len(names) == len(members) and set(names) == set(members), f"{path}: changed members")
         require(all(not m.is_dir() for m in z.infolist()) and z.testzip() is None, f"{path}: invalid ZIP")
