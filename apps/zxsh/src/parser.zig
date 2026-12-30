@@ -2897,6 +2897,7 @@ const Parser = struct {
             var facet: ?Span = null;
             var type_pattern: ?*ast.TypeExpr = null;
             var error_fields: ?[]const ast.BindingField = null;
+            var grouped_error_fields = false;
             var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
             var alternative_fields: std.ArrayList([]const ast.BindingField) = .empty;
             var last_outer_alternative: ?Span = null;
@@ -2932,6 +2933,9 @@ const Parser = struct {
                 if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match facet");
                 facet = self.tok.span;
                 self.advance();
+            } else if (side == null and self.nextStartsGroupedQualifiedFields()) {
+                grouped_error_fields = true;
+                error_fields = try self.parseGroupedQualifiedFields(&patterns, &alternative_fields);
             } else if (self.tok.tag == .ident and !eqlAny(self.text(self.tok.span), &.{ "true", "false", "null", "_" }) and blk: {
                 var probe = self.lex;
                 const next = probe.next().tag;
@@ -2978,7 +2982,7 @@ const Parser = struct {
                 }
             }
             if (self.isIdent("as")) {
-                if ((patterns.items.len == 0 and structural_pattern == null) or alternative_fields.items.len != 0) return self.unsupported(self.tok.span, "this match binding");
+                if ((patterns.items.len == 0 and structural_pattern == null) or (alternative_fields.items.len != 0 and !grouped_error_fields)) return self.unsupported(self.tok.span, "this match binding");
                 self.advance();
                 alias = try self.parsePatternAlias();
                 if (side == null and !wildcard and error_fields == null) if (last_outer_alternative) |last| {
@@ -3118,7 +3122,7 @@ const Parser = struct {
             self.arm_copies *|= @intCast(alternative_arms.items.len + 1);
             if (alternative_arms.items.len != 0 and self.arm_copies > max_arm_copies) return self.unsupported(constructor_start, "this many nested match alternatives");
             const body = try self.parseMatchArm(context);
-            try arms.append(self.arena, .{ .arm_span = constructor_start.join(body.span), .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .structural_pattern = structural_pattern, .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .alternative_fields = try alternative_fields.toOwnedSlice(self.arena), .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = body });
+            try arms.append(self.arena, .{ .arm_span = constructor_start.join(body.span), .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .structural_pattern = structural_pattern, .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .grouped_error_fields = grouped_error_fields, .alternative_fields = try alternative_fields.toOwnedSlice(self.arena), .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = body });
             for (alternative_arms.items) |*alternative| {
                 alternative.guard = guard;
                 alternative.value = arms.items[arms.items.len - 1].value;
@@ -3135,6 +3139,58 @@ const Parser = struct {
         }
         const close = (try self.expect(.rbrace, "`}`")).span;
         return self.newExpr(start.join(close), .{ .scalar_match = .{ .subject = subject, .arms = try arms.toOwnedSlice(self.arena) } });
+    }
+
+    /// Only a group beginning with a qualified field-pattern head is admitted
+    /// here. Ordinary expression grouping and all structural groups keep the
+    /// existing parser routes.
+    fn nextStartsGroupedQualifiedFields(self: *const Parser) bool {
+        if (self.tok.tag != .lparen) return false;
+        var probe = self.lex;
+        var token = probe.next();
+        while (token.tag == .newline) token = probe.next();
+        if (token.tag != .ident) return false;
+        var qualified = false;
+        while (true) {
+            token = probe.next();
+            if (token.tag == .lbrace) return qualified;
+            if (token.tag != .dot or probe.next().tag != .ident) return false;
+            qualified = true;
+        }
+    }
+
+    fn parseGroupedQualifiedFields(self: *Parser, patterns: *std.ArrayList(*ast.Expr), alternatives: *std.ArrayList([]const ast.BindingField)) Error![]const ast.BindingField {
+        _ = try self.expect(.lparen, "`(`");
+        const depth = self.bracket_depth;
+        self.bracket_depth += 1;
+        defer self.bracket_depth = depth;
+        var first: ?[]const ast.BindingField = null;
+        while (true) {
+            self.skipNewlines();
+            const saved = self.field_before_block;
+            self.field_before_block = true;
+            const pattern = self.parsePostfix() catch |err| {
+                self.field_before_block = saved;
+                return err;
+            };
+            self.field_before_block = saved;
+            if (pattern.kind != .field or self.tok.tag != .lbrace) return self.unsupported(pattern.span, "this grouped error field pattern");
+            var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+            const parsed = try self.parseBindingFields(&literals);
+            if (literals.items.len != 0) return self.unsupported(literals.items[0].span, "a literal grouped error field pattern");
+            for (parsed.fields) |field| if (field.target != .name) return self.unsupported(field.span, "a nested grouped error field pattern");
+            // Keep the complete written variant-pattern span for the existing
+            // alternative-binding and nominal-family diagnostic contracts.
+            pattern.span = pattern.span.join(parsed.close);
+            try patterns.append(self.arena, pattern);
+            if (first == null) first = parsed.fields else try alternatives.append(self.arena, parsed.fields);
+            self.skipNewlines();
+            if (self.tok.tag != .pipe) break;
+            self.advance();
+        }
+        if (self.tok.tag == .comma) return self.fail("parse.expected-token", grouped_pattern_close, self.tok.span, grouped_pattern_close);
+        _ = try self.expect(.rparen, "`)`");
+        return first.?;
     }
 
     /// One more `Family.Variant {field}` pattern of an arm that has one.

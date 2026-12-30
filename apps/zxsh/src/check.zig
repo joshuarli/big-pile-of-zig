@@ -11551,6 +11551,15 @@ const Checker = struct {
     fn scalarMatchType(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const match = expression.kind.scalar_match;
         var subject = self.solver.resolve(try self.checkExpr(match.subject));
+        // The grouped simple-field syntax is deliberately nominal: retain
+        // the already checked Error family, never infer a subject or admit
+        // an erased/dynamic subject through these new pattern forms.
+        if (self.facts.table.desc(subject) != .error_family) {
+            for (match.arms) |arm| if (arm.grouped_error_fields) {
+                if (subject == .poison) return .poison;
+                return self.unsupportedTypeExpr(match.subject, "a grouped error field pattern on this subject");
+            };
+        }
         var mixed_error_families = false;
         if (self.facts.table.desc(subject) == .variable) {
             var inferred_family: ?Type = null;
@@ -11889,6 +11898,15 @@ const Checker = struct {
                             }
                         };
                     }
+                    if (arm.grouped_error_fields) if (self.facts.scalar_error_fields.get(arm)) |plan| {
+                        if (self.bindingInScope(alias.name)) |existing| for (plan.bindings) |field| {
+                            if (field.ref) |bound| if (std.meta.eql(bound, existing.ref)) {
+                                const message = "duplicate name in pattern";
+                                try self.err("check.pattern-binding", message, alias.span, message);
+                                return .poison;
+                            };
+                        };
+                    };
                     const aliased = if (arm.constructor != null) self.facts.constructor_arms.get(arm).?.ty else subject;
                     const ref = try self.declare(alias.name, aliased, false, alias.span);
                     try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
@@ -12582,6 +12600,10 @@ const Checker = struct {
                 if (pattern.kind == .variant) {
                     _ = try self.patternVariantMiss(name, subject.*, pattern.span);
                     return;
+                }
+                if (arm.grouped_error_fields) {
+                    const message = "unknown error variant pattern";
+                    return self.err("check.pattern-constructor", message, pattern.span, message);
                 }
                 return self.unsupported(pattern.span, "this error match pattern");
             };

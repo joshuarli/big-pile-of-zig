@@ -34946,3 +34946,141 @@ test "ordinary Error payload span holds still reject invalid values" {
         try testing.expectEqualStrings(case.label, finding.label);
     }
 }
+
+
+test "grouped qualified nominal error fields preserve variant and original alias identity" {
+    const cases = [_]struct { source: []const u8, stdout: []const u8 }{
+        // original-exact
+        .{ .source = "error AliasFailure = Missing(message: Str) : NotFound | Denied(message: Str) : PermissionDenied\n\npure alias_failure_message(failure: AliasFailure) -> Str {\n  match failure {\n    (AliasFailure.Missing {message} | AliasFailure.Denied {message}) as original => {\n      let typed: AliasFailure = original\n      message + typed.message\n    }\n  }\n}\n\npure alias_inferred_tail(values: List[Int]) {\n  match values {\n    [head, ..tail] as original => original.len() + head + tail.len()\n    else => 0\n  }\n}\nproc witness() [error] {\n  assert alias_failure_message(AliasFailure.Missing(\"absent\")) == \"absentabsent\"\n  assert alias_failure_message(AliasFailure.Denied(\"denied\")) == \"denieddenied\"\n  let failure: AliasFailure = AliasFailure.Missing(\"one\")\n  if let (AliasFailure.Missing {message} | AliasFailure.Denied {message}) as original = failure {\n    assert original is NotFound == true\n    assert message == \"one\"\n  }\n  let inferred: Int = alias_inferred_tail([4, 8])\n  assert inferred == 7\n}\nwitness()\n", .stdout = "" },
+        // pure-inferred-tail-only
+        .{ .source = "pure alias_inferred_tail(values: List[Int]) { match values { [head, ..tail] as original => original.len() + head + tail.len(), else => 0 } }\nlet inferred: Int = alias_inferred_tail([4, 8])\nprint $inferred\n", .stdout = "7\n" },
+        // grouped-nominal-alias
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message}) as original => message + original.message } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n", .stdout = "aa\nbb\n" },
+        // grouped-no-alias
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message}) => message } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n", .stdout = "a\nb\n" },
+        // ungrouped-existing
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { E.A {message} | E.B {message} => message } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n", .stdout = "a\nb\n" },
+        // grouped-single-alias
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message}) as original => message + original.message, E.B {message} => message } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n", .stdout = "aa\nb\n" },
+        // iflet-grouped-alias
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nlet value: E = E.B(\"b\")\nif let (E.A {message} | E.B {message}) as original = value { let typed: E = original; print $message; print ${typed is PermissionDenied} } else { print \"miss\" }\n", .stdout = "b\ntrue\n" },
+        // iflet-single
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nlet value: E = E.B(\"b\")\nif let E.B {message} as original = value { print ${original is PermissionDenied}; print $message }\n", .stdout = "true\nb\n" },
+        // guarded-fallback
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message}) as original if original is NotFound => message, else => \"other\" } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n", .stdout = "a\nother\n" },
+        // grouped-outer-alias-shadow
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nlet original = 9\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message}) as original => message } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n", .stdout = "a\nb\n" },
+        // equal-resolved-checked-alias
+        .{ .source = "type Label = Str\nerror F = A(value: Label) | B(value: Str)\npure f(x: F) -> Str { match x { (F.A {value} | F.B {value}) as original => { let typed: F = original; value } } }\nprint ${f(F.A(\"a\"))}\nprint ${f(F.B(\"b\"))}\n", .stdout = "a\nb\n" },
+        // moved-field-binding
+        .{ .source = "error F = A(left: Str, n: Int) | B(count: Int, right: Str)\npure f(x: F) -> Str { match x { (F.A {left: name, n: count} | F.B {right: name, count}) as original => f\"{name}:{count}\" } }\nprint ${f(F.A(left:\"a\",n:2))}\nprint ${f(F.B(count:3,right:\"b\"))}\n", .stdout = "a:2\nb:3\n" },
+        // discarded-fields
+        .{ .source = "error F = A(left: Str) | B(right: Str)\npure f(x: F) -> Int { match x { (F.A {left: _} | F.B {right: _}) as original => 1 } }\nprint ${f(F.A(\"a\"))}\nprint ${f(F.B(\"b\"))}\n", .stdout = "1\n1\n" },
+        // grouped-qualified-multiline
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str {\n  match value {\n    (\n      E.A {message} |\n      E.B {message}\n    ) as original => message + original.message\n  }\n}\nprint ${f(E.A(\"a\"))}\n", .stdout = "aa\n" },
+        // grouped-single-noalias
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message}) => message, E.B {message} => message } }\nprint ${f(E.B(\"b\"))}\n", .stdout = "b\n" },
+        // guard-called-once
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nproc eligible(value: E) [] -> Bool { print \"guard\"; value is NotFound }\nproc f(value: E) [] -> Str { match value { (E.A {message} | E.B {message}) as original if eligible(original) => message, else => \"other\" } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n", .stdout = "guard\na\nguard\nother\n" },
+        // grouped-qualified-discard
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Int { match value { (E.A {message: _} | E.B {message: _}) as original => 1 } }\nprint ${f(E.B(\"b\"))}\n", .stdout = "1\n" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+    }
+}
+
+test "grouped qualified nominal error fields retain exact alias binding and primary diagnostics" {
+    const Finding = struct { code: []const u8, message: []const u8, label: []const u8, start: u32, end: u32 };
+    const cases = [_]struct { source: []const u8, findings: []const Finding, primary_only: bool = false }{
+        // guarded-nonexhaustive
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message}) as original if original is NotFound => message } }\n", .findings = &.{
+            .{ .code = "check.match-value-exhaustive", .message = "value-producing match must be exhaustive: missing variant(s) `A, B`", .label = "value-producing match must be exhaustive: missing variant(s) `A, B`", .start = 106, .end = 111 },
+        } },
+        // duplicate-alias
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message}) as message => \"x\" } }\n", .findings = &.{
+            .{ .code = "check.pattern-binding", .message = "duplicate name in pattern", .label = "duplicate name in pattern", .start = 149, .end = 156 },
+        } },
+        // duplicate-alias-use
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message}) as message => message } }\n", .findings = &.{
+            .{ .code = "check.pattern-binding", .message = "duplicate name in pattern", .label = "duplicate name in pattern", .start = 149, .end = 156 },
+        } },
+        // different-bindings
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.B {message: other}) as original => \"x\" } }\n", .findings = &.{
+            .{ .code = "check.pattern-alternative-binding", .message = "pattern alternatives must bind the same names with identical resolved types", .label = "pattern alternatives must bind the same names with identical resolved types", .start = 131, .end = 151 },
+        } },
+        // different-fields-resolved
+        .{ .source = "error F = A(value: Int) | B(value: Str)\npure f(x: F) -> Int { match x { (F.A {value} | F.B {value}) as original => 0 } }\n", .findings = &.{
+            .{ .code = "check.pattern-alternative-binding", .message = "pattern alternatives must bind the same names with identical resolved types", .label = "pattern alternatives must bind the same names with identical resolved types", .start = 87, .end = 98 },
+        } },
+        // foreign-family
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nerror Other = B(message: Str)\npure f(value: E) -> Str { match value { (E.A {message} | Other.B {message}) as original => message } }\n", .findings = &.{
+            .{ .code = "check.pattern-type", .message = "error variant pattern does not match value type", .label = "error variant pattern does not match value type", .start = 161, .end = 178 },
+        } },
+        // unknown-payload-field
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {unknown: label} | E.B {message: label}) as original => label } }\n", .findings = &.{
+            .{ .code = "check.pattern-field", .message = "unknown error payload field", .label = "unknown error payload field", .start = 120, .end = 134 },
+        }, .primary_only = true },
+        // duplicate-payload-name
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message, message: other} | E.B {message, message: other}) as original => \"x\" } }\n", .findings = &.{
+            .{ .code = "check.pattern-field", .message = "duplicate pattern field", .label = "duplicate pattern field", .start = 129, .end = 143 },
+        }, .primary_only = true },
+        // unknown-variant
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | E.C {message}) as original => message } }\n", .findings = &.{
+            .{ .code = "check.pattern-constructor", .message = "unknown error variant pattern", .label = "unknown error variant pattern", .start = 131, .end = 144 },
+        }, .primary_only = true },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "grouped-nominal-fields.xsh", case.source, .check);
+        try testing.expect(checked == .rejected);
+        if (case.primary_only) {
+            try testing.expect(checked.rejected.diagnostics.len >= case.findings.len);
+        } else try testing.expectEqual(case.findings.len, checked.rejected.diagnostics.len);
+        for (case.findings, checked.rejected.diagnostics[0..case.findings.len]) |want, finding| {
+            try testing.expectEqualStrings(want.code, finding.code);
+            try testing.expectEqualStrings(want.message, finding.message);
+            try testing.expectEqualStrings(want.label, finding.label);
+            try testing.expectEqual(want.start, finding.span.start);
+            try testing.expectEqual(want.end, finding.span.end);
+        }
+    }
+}
+
+test "grouped qualified nominal error field scope refuses broader and malformed forms" {
+    // Separate reference-positive or reference-negative controls; no broader
+    // subject inference, erased/dynamic subject, nested or literal semantics,
+    // unqualified or mixed alternatives, or extra binding cascades are claimed.
+    const cases = [_][]const u8{
+        // ungrouped-alias-negative
+        "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { E.A {message} | E.B {message} as original => message } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n",
+        // duplicate-fields-binding
+        "error F = A(left: Str, right: Str) | B(left: Str, right: Str)\npure f(x: F) -> Str { match x { (F.A {left: same, right: same} | F.B {left: same, right: same}) as original => \"x\" } }\n",
+        // unqualified-second
+        "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message} | .B {message}) as original => message } }\n",
+        // erased-family-held
+        "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: Error) -> Str { match value { (E.A {message} | E.B {message}) as original => message, else => \"other\" } }\n",
+        // mixed-scalar-held
+        "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: Any) -> Str { match value { (E.A {message} | 7) as original => \"x\", else => \"other\" } }\n",
+        // grouped-literal-held
+        "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message: \"a\"} | E.B {message: \"b\"}) as original => \"yes\", else => \"other\" } }\nprint ${f(E.A(\"a\"))}\n",
+        // grouped-erased-subject
+        "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: Error) -> Str { match value { (E.A {message} | E.B {message}) as original => message, else => \"other\" } }\n",
+        // grouped-inferred-subject
+        "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value) { match value { (E.A {message} | E.B {message}) as original => message } }\nprint ${f(E.A(\"a\"))}\n",
+        // grouped-nested-valid-held
+        "type Payload = {x: Int}\nerror F = A(data: Payload) | B(data: Payload)\npure f(value: F) -> Int { match value { (F.A {data: {x}} | F.B {data: {x}}) as original => x } }\nprint ${f(F.A({x:1}))}\n",
+    };
+    for (cases) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "grouped-nominal-fields-hold.xsh", source, .check);
+        try testing.expect(checked == .rejected);
+    }
+}
