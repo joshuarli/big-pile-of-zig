@@ -1,0 +1,807 @@
+{
+  "source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+  "tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+  "proof": "51f1b5458f76e4933a2a0805a86102817e88cfdf",
+  "activated_head": "08b36ee8cc97c77429677f7a426a3ffab59e08b8",
+  "run": 52679531269,
+  "job": 163029981487,
+  "focused": {
+    "artifact": 18213155736,
+    "bytes": 316459,
+    "sha256": "bc437b5bb6759b2e5256385e65fca7ab7fd562a4214d2ce16150f91cbd4a90d6",
+    "blob": "dedaeaafb0e6caadd70edc6d638011735861fc99",
+    "crc_members": 514
+  },
+  "product": {
+    "artifact": 18212781263,
+    "bytes": 55176408,
+    "sha256": "519d770536056e527efaac031487ee079364a729adfecd989cb56cbda4a0f2ac",
+    "scope": "verification-mode; independently admitted raw product receipt pending separate root review"
+  },
+  "steps": [
+    {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Bounded proof-driver checkout",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Exact coordinator-reviewed proof checkout",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Exact current Buildlib source for module graph proof",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Frozen direct module graph oracle",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Prior immutable module graph proof driver",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Exact previously archived process proof source",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Exact previously qualified scratch green raw source receipt",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Exact prior scratch raw source validator",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Bounded exact candidate checkout",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Authenticate exact combined source and frozen controls",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Authenticate two retained process tests and isolated scratch proof without recompiling",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Download independently authenticated source reference and old graph",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Build actual revision-bound native graph product once",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Verify actual new product identity and honest build status",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Retain actual immutable graph-built product and source receipt",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Execute exact 63 named and 2 anonymous units from the one product DAG",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "name": "Execute three private regular-file rootfs confinement cases",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "name": "Admit exact previous a3d graph artifact without rebuilding",
+      "status": "completed",
+      "conclusion": "skipped"
+    },
+    {
+      "name": "Run two exact native checker tests and 104 direct checker witnesses",
+      "status": "completed",
+      "conclusion": "skipped"
+    },
+    {
+      "name": "Run original protected native fixture and checked applet controls",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "name": "Run exact original module cases and direct core product controls",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "name": "Run exact 11 core, 31 pattern and 3 counted-preservation paired rows",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run exact original defaults, in-place errors and structural-pattern native scopes",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "name": "Run original counted-child native ID on the exact two admitted products",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run original nested coverage and protected listing native IDs",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "name": "Run frozen direct counted wire and failure/non-admission controls",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Acquire exact current Rust reference, no build or fallback",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run frozen module graph25 against the actual current Buildlib checkout",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run the unchanged twelve nested Buildlib native cases",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run exact graph9, reduced1 and direct21 module checker product replay",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "name": "Record unbound extensions and immutable focused scope",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run actions/upload-artifact@v7.0.2",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Remove only this proof's disposable fixture",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Bounded exact candidate checkout",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Exact prior scratch raw source validator",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Exact previously qualified scratch green raw source receipt",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Exact previously archived process proof source",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Prior immutable module graph proof driver",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Frozen direct module graph oracle",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Exact current Buildlib source for module graph proof",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Exact coordinator-reviewed proof checkout",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Bounded proof-driver checkout",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "module": {
+    "direct": {
+      "total": 21,
+      "exact": 9,
+      "negative": 12,
+      "refused": 12,
+      "left_or_both_held": [
+        "both-empty",
+        "left-empty-field"
+      ],
+      "result": [
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <FIXTURE>/both-empty.xsh:4:8\n  print ([{path:\"tool\", imports: []}] == [{path:\"tool\", imports: []}])\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "both-empty",
+          "matches": false,
+          "source_sha256": "574a0995b7d9998fc882296938fae347469f3bd2aee69c261519e94c2495b202"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/extra-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: 2}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <FIXTURE>/extra-field.xsh:4:8\n  print (nodes() == [{path:\"tool\", imports: [], extra: 2}])\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/extra-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: 2}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "extra-field",
+          "matches": false,
+          "source_sha256": "94fc160c989e937be7a0888512fe906803013f9b03294a18d8ef46bd74737342"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/independent-typed-record.xsh:6:19\n  print (nodes() == y)\n                    ^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/independent-typed-record.xsh:6:19\n  print (nodes() == y)\n                    ^ expected List[{imports: List[{name: Str, path: Str?}], path: Str}], found List[{imports: List[Str], path: Str}]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/independent-typed-record.xsh:6:19\n  print (nodes() == y)\n                    ^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "independent-typed-record",
+          "matches": false,
+          "source_sha256": "e8219ca17c9867f99b62d9d86fc36cc125a12435177f9f64af08f8039bdc4ab9"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <FIXTURE>/left-empty-field.xsh:4:8\n  print ([{path:\"tool\", imports: []}] == nodes())\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "left-empty-field",
+          "matches": false,
+          "source_sha256": "8eda88e66bd707a2bc749b87f598343bf86787e57e4307248efe5cec0cc2668e"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-bounded.xsh:6:13\n  print (y == [{n:-1,list:[]}])\n              ^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-bounded.xsh:6:13\n  print (y == [{n:-1,list:[]}])\n              ^^^^^^^^^^^^^^^^ expected List[{list: List[Str], n: UInt}], found List[{list: List[Str], n: Int}]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-bounded.xsh:6:13\n  print (y == [{n:-1,list:[]}])\n              ^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "material-bounded",
+          "matches": false,
+          "source_sha256": "2d8738449da98bcc07a84dcd73417d60a3c78f534dbdf7dcc7b86a79a139660c"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-optional.xsh:6:13\n  print (y == [{path:\"tool\",imports:[]}])\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-optional.xsh:6:13\n  print (y == [{path:\"tool\",imports:[]}])\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[{imports: List[{name: Str, path: Str?}], path: Str?}], found List[{imports: List[{name: Str, path: Str?}], path: Str}]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/material-optional.xsh:6:13\n  print (y == [{path:\"tool\",imports:[]}])\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "material-optional",
+          "matches": false,
+          "source_sha256": "b898419b2475998fe59ba7438552ef5e70e43035e94aa448009034d54d4e8f0e"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "nested-record",
+          "matches": true,
+          "source_sha256": "43b54e6a12264b7ba69f4948dbdba7b19dcc79e97b0d846b044c97f16660ed5e"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonempty-material.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [{name:\"a\", path:\"b\"}]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonempty-material.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [{name:\"a\", path:\"b\"}]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[{imports: List[{name: Str, path: Str?}], path: Str}], found List[{imports: List[{name: Str, path: Str}], path: Str}]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonempty-material.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [{name:\"a\", path:\"b\"}]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "nonempty-material",
+          "matches": false,
+          "source_sha256": "e022ab3f78751686961f479145dc4866c95df02532e41b56932586ebf153540e"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonliteral.xsh:5:19\n  print (nodes() == wrong)\n                    ^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonliteral.xsh:5:19\n  print (nodes() == wrong)\n                    ^^^^^ expected List[{imports: List[{name: Str, path: Str?}], path: Str}], found List[{imports: List[Int], path: Str}]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/nonliteral.xsh:5:19\n  print (nodes() == wrong)\n                    ^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "nonliteral",
+          "matches": false,
+          "source_sha256": "d2fb5e2ab976d68b51457efe17e28152bc01f043e7781a69d3c8bb067633f196"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/plain-list-invariant.xsh:5:17\n  print (items == [\"a\"])\n                  ^^^^^ expected List[Str?], found List[Str]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/plain-list-invariant.xsh:5:17\n  print (items == [\"a\"])\n                  ^^^^^ expected List[Str?], found List[Str]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/plain-list-invariant.xsh:5:17\n  print (items == [\"a\"])\n                  ^^^^^ expected List[Str?], found List[Str]\n",
+            "stdout": ""
+          },
+          "id": "plain-list-invariant",
+          "matches": true,
+          "source_sha256": "0f49bdd80df2070bd910dbf151851abcf7c2f62ef47790aea0332452bb1535d5"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "plain-list-nested",
+          "matches": true,
+          "source_sha256": "1f55ff6c604e2d854389790974e7fd1d58583d340d7551d628f36e8bca987b56"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.dynamic-boundary]: unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/record-any.xsh:6:19\n  print (nodes() == y)\n                    ^ unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.dynamic-boundary]: unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/record-any.xsh:6:19\n  print (nodes() == y)\n                    ^ unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.dynamic-boundary]: unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n  <FIXTURE>/record-any.xsh:6:19\n  print (nodes() == y)\n                    ^ unchecked List[Record] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern\n",
+            "stdout": ""
+          },
+          "id": "record-any",
+          "matches": true,
+          "source_sha256": "55b4db2f1f95494e6ff7b851b28daaaaf8924c1abce5fa64a9fc2d4b71a5ec00"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "false\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "false\n"
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "false\n"
+          },
+          "id": "right-empty-field-ne",
+          "matches": true,
+          "source_sha256": "c884a76fbbf07093de217aa7b26ecdd7d963f78a8e034415f0c707f48aae2780"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "right-empty-field",
+          "matches": true,
+          "source_sha256": "8f751e87935b977c36fe2c1b3b072e8e4451009e306d175db0e8103afe9a7264"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "scalar-record",
+          "matches": true,
+          "source_sha256": "9e107671f32e6ba3e730039bda8fe199504914916fb01a8857fc59bebce69e34"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "splice",
+          "matches": true,
+          "source_sha256": "320597de8d1b46a0eda4d9b09602a8654ae6be749f82ce721b65d157105f691c"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field-extra.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <FIXTURE>/wrong-field-extra.xsh:4:8\n  print (nodes() == [{path:\"tool\", imports: [], extra: []}])\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field-extra.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [], extra: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "wrong-field-extra",
+          "matches": false,
+          "source_sha256": "99bc6541021fe482a4348ac86c064cc5cfbe0babf1f5212310e1994832973dfe"
+        },
+        {
+          "b293": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "current": {
+            "status": 0,
+            "stderr": "",
+            "stdout": "true\n"
+          },
+          "id": "wrong-field-order",
+          "matches": true,
+          "source_sha256": "f423524ea0ee03017ce035c3d7181c32fa43f406f38b803a8463bf161a5669a0"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", others: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet\n  <FIXTURE>/wrong-field.xsh:4:8\n  print (nodes() == [{path:\"tool\", others: []}])\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-field.xsh:4:19\n  print (nodes() == [{path:\"tool\", others: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "wrong-field",
+          "matches": false,
+          "source_sha256": "84c1f425bc153318a403371190875a527903389ead14688fc03ae8277e62d4d3"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-leaf-list.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [1]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-leaf-list.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [1]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[{imports: List[{name: Str, path: Str?}], path: Str}], found List[{imports: List[Int], path: Str}]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-leaf-list.xsh:4:19\n  print (nodes() == [{path:\"tool\", imports: [1]}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "wrong-leaf-list",
+          "matches": false,
+          "source_sha256": "dfa1ed157038424499ff9408eba8b1367a96fbff42bff806dc3f9668eeab3b64"
+        },
+        {
+          "b293": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-material.xsh:4:19\n  print (nodes() == [{path:1, imports: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "calibrated": true,
+          "candidate": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-material.xsh:4:19\n  print (nodes() == [{path:1, imports: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^ expected List[{imports: List[{name: Str, path: Str?}], path: Str}], found List[{imports: List[{name: Str, path: Str?}], path: Int}]\n",
+            "stdout": ""
+          },
+          "current": {
+            "status": 2,
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <FIXTURE>/wrong-material.xsh:4:19\n  print (nodes() == [{path:1, imports: []}])\n                    ^^^^^^^^^^^^^^^^^^^^^^^ expected List[Record], found List[Record]\n",
+            "stdout": ""
+          },
+          "id": "wrong-material",
+          "matches": false,
+          "source_sha256": "239954fef117fed828860c1dcadb5e7b0ef75f78292ac838aa6714e92acd0c53"
+        }
+      ]
+    },
+    "native": {
+      "graph": {
+        "complete": true,
+        "outcomes": {
+          "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused": "passed",
+          "tests/module-graph.xsh::a_link_out_of_the_root_is_refused": "failed",
+          "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module": "passed",
+          "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members": "failed",
+          "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries": "passed",
+          "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports": "passed",
+          "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer": "passed",
+          "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules": "passed",
+          "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search": "passed"
+        },
+        "selected": [
+          "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search"
+        ],
+        "status": 1
+      },
+      "rust_graph": {
+        "complete": true,
+        "outcomes": {
+          "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused": "passed",
+          "tests/module-graph.xsh::a_link_out_of_the_root_is_refused": "passed",
+          "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module": "passed",
+          "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members": "passed",
+          "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries": "passed",
+          "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports": "passed",
+          "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer": "passed",
+          "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules": "passed",
+          "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search": "passed"
+        },
+        "selected": [
+          "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search"
+        ],
+        "status": 0
+      },
+      "reduced": {
+        "complete": true,
+        "outcomes": {
+          "tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields": "passed"
+        },
+        "selected": [
+          "tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields"
+        ],
+        "status": 0
+      },
+      "rust_reduced": {
+        "complete": true,
+        "outcomes": {
+          "tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields": "passed"
+        },
+        "selected": [
+          "tests/exact-shape-test.xsh::comparison_context_uses_only_fresh_empty_fields"
+        ],
+        "status": 0
+      }
+    },
+    "graph25": {
+      "count": 25,
+      "all_match": true
+    },
+    "nested": {
+      "n": 12,
+      "rust_status": "0",
+      "zig_status": "0"
+    },
+    "identity": {
+      "b293": {
+        "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+      },
+      "current": {
+        "revision": "1e120b4f4ded33c6279bcdfa881cb00241e5298c",
+        "xsh": "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65",
+        "xsht": "35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231"
+      },
+      "graph": "a73bf2f6585a584cf609f0755bd73766da1babbb092f7bf826887575cadaeb01",
+      "host": "Linux x86_64",
+      "products": {
+        "helper": "7c7bc4c7be664c30f85498b3bca7ab40e3063296baf0ed97207381a57ff54240",
+        "zxsh": "ec23871d7b4af532b70097ec02b6f75656abce0a6f8505c9b3993235acb8aa65",
+        "zxsht": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed"
+      },
+      "reduced": "06b82bf17e1b4691a762355c4938ec573acd1a173d0694d7738a276df902b855",
+      "revision": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+      "version": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "xsh 0.0.1 (781550737e2086ba01a4cb55d1d56ea2b270770e)\n"
+      }
+    }
+  },
+  "disposition": "shared run terminal red; retain all gates and exact identities; no promotion, no retry. Module direct21 9 exact, 12/12 negative refused; graph9 7/9, reduced1, graph25, nested12 pass. External link early safe refusal remains explicit hold; cycle diagnostic missing runtime note. No relaxed acceptance."
+}
