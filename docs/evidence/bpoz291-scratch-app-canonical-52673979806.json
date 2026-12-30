@@ -1,0 +1,213 @@
+{
+  "source": "87a28a262f7546a639f9c258a8e5ea91960b3247",
+  "tree": "ee60241d22842c9ae1bdc19aa282d3975811d476",
+  "driver": "bf18d853d8187537caf8e5349536ff2acbb8a139",
+  "run": 52673979806,
+  "job": 163011717399,
+  "artifact_id": 18209246936,
+  "archive": "raw/bpoz291-scratch-app-canonical-52673979806.zip",
+  "archive_bytes": 20224,
+  "archive_sha256": "78337220120a9a4760c8f4e0d97d7b8739d3b1a19c59789b17f3a1305f933784",
+  "scope": "native source units only, not integrated nested runner/product qualification",
+  "verified_crc_entries": 22,
+  "manifest_entries": 20,
+  "source_before_after_diff": [
+    "source/apps/zxsh/build.zig"
+  ],
+  "app": {
+    "status": 0,
+    "fresh_named_passes": 9,
+    "observed_anonymous": "zxsh.test_0",
+    "denominator": 10,
+    "passed": 10,
+    "recorded_binary_sha256": "b5f97e4b920807baed15d90ee4df24b1cf675d60bf13d2dfa2f28778719c4df1",
+    "recorded_static_amd64_elf": true,
+    "test_log": "1/10 runner_scratch.test.proc status streaming admission rejects incomplete and over-limit input...OK\n2/10 runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers...OK\n3/10 runner_scratch.test.native executable pin rejects replacement and nonnative child...OK\n4/10 runner_scratch.test.descriptor transfer rejects forged path identity and extra rights...OK\n5/10 xsht_test_options.test.private coverage route distinguishes options values and literal words...OK\n6/10 xsht_discovery.test.owned scope skips only default coverage descent and never explicit sources...OK\n7/10 main_xsht.test.empty and rejected native selections need no private scope...OK\n8/10 main_xsht.test.scratch temp base normalization is separate from private authority...OK\n9/10 Coverage.test.coverage root exclusion retains nonselected rows and real collection...OK\n10/10 zxsh.test_0...OK\nAll 10 tests passed.\n"
+  },
+  "retained_processes": {
+    "process-admission": {
+      "artifact": 18207645861,
+      "binary_sha256": "7980bfa7439c0fa68b9282330f59a6b7839f6760d703389d66bb755753b03cd4",
+      "origin_run": 52668254119,
+      "report": {
+        "actual_names": [
+          "root.test.private socket requires an owned stream and pinned same native executable"
+        ],
+        "anonymous_passes": [],
+        "errors": [],
+        "expected_names": [
+          "root.test.private socket requires an owned stream and pinned same native executable"
+        ],
+        "named_passes": 1,
+        "records": [
+          {
+            "denominator": 1,
+            "name": "root.test.private socket requires an owned stream and pinned same native executable",
+            "ordinal": 1,
+            "outcome": "OK"
+          }
+        ]
+      }
+    },
+    "process-post-fork": {
+      "artifact": 18207645861,
+      "binary_sha256": "a5eee40db2a93d0864f8b19657e20d8b179e70f54211db92370595360062b959",
+      "origin_run": 52668254119,
+      "report": {
+        "actual_names": [
+          "post_fork.test.private and ordinary inherited descriptors clear only in the forked child"
+        ],
+        "anonymous_passes": [],
+        "errors": [],
+        "expected_names": [
+          "post_fork.test.private and ordinary inherited descriptors clear only in the forked child"
+        ],
+        "named_passes": 1,
+        "records": [
+          {
+            "denominator": 1,
+            "name": "post_fork.test.private and ordinary inherited descriptors clear only in the forked child",
+            "ordinal": 1,
+            "outcome": "OK"
+          }
+        ]
+      }
+    }
+  },
+  "validation_disposition": "UNIT_PROOF_ONLY",
+  "validation_errors": [],
+  "member_identities": [
+    [
+      "app-derived-build.zig",
+      8910,
+      "e68c4bacff5d2fad9342dabb02cedff95308068de6eba1a76234fe62912291e2"
+    ],
+    [
+      "app-original-build.zig",
+      8733,
+      "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa"
+    ],
+    [
+      "app-emit.diff",
+      617,
+      "c0fffbc260cc19f8f5398d0503b1f33a39fafe8f0d92086addd43fcdb47968ef"
+    ],
+    [
+      "app.binary.sha256",
+      146,
+      "2e2c2da2e842c23be7cf76265ea9f7b03f9d4e759eb361e9a6d33e9577138d4b"
+    ],
+    [
+      "app.build.log",
+      20448,
+      "7384fd7488ad8cbebca767f966a2317574243aa41420326581b2a9f419e9355b"
+    ],
+    [
+      "app.build.status",
+      2,
+      "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    ],
+    [
+      "app.elf",
+      2553,
+      "468d69c5feb07bb53ac45604755c19c311610708c5896489bc07c5f0232a480f"
+    ],
+    [
+      "app.run.log",
+      911,
+      "f08a8f36d887e22cd0024382f0e2d05b251492aa908cc2c56f89726974e9e405"
+    ],
+    [
+      "app.run.status",
+      2,
+      "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    ],
+    [
+      "driver.revision",
+      41,
+      "3fda57f21352d77e808be92cfabac5ec7e045e42013c99fb418fa3957c141b46"
+    ],
+    [
+      "host.txt",
+      385,
+      "98ff8877753f46582767df1e6573c94eb1fd5000ef7518319f79308897b205d9"
+    ],
+    [
+      "previous-failed-app-archive.sha256",
+      132,
+      "86e1223681971b6d65e6424277515e780065af2b20ddab3e8488afb0475e79ca"
+    ],
+    [
+      "previous-process-archive.sha256",
+      141,
+      "c132178cd7c7c7503953d6b7c7c42a330a569527b1f0150f71f36e1bbcab9ee9"
+    ],
+    [
+      "source-before.sha256",
+      1999,
+      "54416b8f919dfad81e8e3e284cf20fc539ed8764082ebd49a768077923d07233"
+    ],
+    [
+      "source-blobs.txt",
+      1379,
+      "b046800c9c24eff9607799f79f82317c396af8fd91de52472fccf2fe2f92cd6e"
+    ],
+    [
+      "source-derived.sha256",
+      1999,
+      "589acf48d614db030f5b1fcc21bdc76d964086808ffef1d9fb47359704758ab8"
+    ],
+    [
+      "source.revision",
+      41,
+      "500699a8d9d8971b187df59c87bb9a8b9524488591b07a063f0336b8ee4b96ea"
+    ],
+    [
+      "source.tree",
+      41,
+      "ff552869acf3a7096a4732d7cfda8f74e230035a3617363b81bd854fa42d8d49"
+    ],
+    [
+      "validate.py",
+      7655,
+      "e6df329048acb7a1489e514a74f05c379d6ed7ab296592767771c6d7a8d32848"
+    ],
+    [
+      "validation.json",
+      5973,
+      "f5cda186646f0939c521132352b06d8770c3b2fef2f2648b9d65c7a2e94eaa43"
+    ],
+    [
+      "zig.sha256",
+      225,
+      "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+    ],
+    [
+      "zig.version",
+      7,
+      "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+    ]
+  ],
+  "source_file_sha256": {
+    "source/apps/zxsh/build.zig": "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa",
+    "source/apps/zxsh/src/Coverage.zig": "7e4d7199f246578e6b59c7a7fc4c529a61ea3528df040b939c7255be9c65de07",
+    "source/apps/zxsh/src/eval.zig": "88a02fb9872dbd72a947f07cdd63cd7f456a19ef7e7a05b6da209dadb557a1a6",
+    "source/apps/zxsh/src/main_xsht.zig": "46aaa953a0c95423b2bed089cad0a14b0891c625750b5c6eefe19d61fe8e488f",
+    "source/apps/zxsh/src/runner_scratch.zig": "712119619637cfa204f0b3abc3cac201c961b94a23ee7a50ab444e68513acd81",
+    "source/apps/zxsh/src/scratch_unit_tests.zig": "1c42aee1aa533916d3535192ba76c53892c90a6f11e060fd178820f245271373",
+    "source/apps/zxsh/src/xsht_discovery.zig": "21acafd272f8083256131900c9c8c20b70c057e89f15cecebef27bec2ed0b3f7",
+    "source/apps/zxsh/src/xsht_test_options.zig": "e0e9f645f1287e589b1e677674b96e41ee6986b6cd0be2e75ec92cb9a5511538",
+    "source/libs/process/build.zig": "51617fbbd14151c4338449177f4ebb74a66d7721fc73ece5141e9befcb209b7b",
+    "source/libs/process/src/post_fork.zig": "1dd1118fa7becc6d489fb7fb60817fc27e77472230104a7093b75e80d39b47a0",
+    "source/libs/process/src/root.zig": "903b72c8c174eb12e3725e4074e27ef4a7195e6cbc2ad61518a6f5810f1de705",
+    "source/libs/process/tests/post_fork.zig": "a3c9a3a337d4ffed77d201f46143b27ea80fdbff15e70f3604bf77080c2549c9",
+    "source/libs/rootfs/src/Rooted.zig": "5b4ee2195b6df64b486c489cefe3a172160b1546580de67e31e3b34c2c25db98",
+    "source/libs/rootfs/src/confine.zig": "7a85e65bf787b6648e26ac1007331243bb058922c0553da52b1bc853fd5da901",
+    "source/libs/rootfs/src/root.zig": "bdefd86f478ba70337817e6c18855a66e7dd65d55c08b5f9a05449475cfde5c9",
+    "source/libs/rootfs/src/sysstat.zig": "5b129ed9c389d96050c4056b5b7dfcd60d199808c880454fd3b7678c0146b7f8",
+    "source/libs/walk/src/owned_directory.zig": "48ec50eea179cd4b25c6259864c0efc501848adaeb2c2a207d1869ea9d22f86f",
+    "source/libs/walk/src/xsh.zig": "b9ac2b004072ae9f9f6c63f03e0e1fe3e157d501b86684b82c616ba98f7c54e6",
+    "source/toolchain/SHA256SUMS": "e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454",
+    "source/zig": "abfe081deb6c3c29e3e558e2fbf76426c39282cf9f55e76113f47b4797a28044"
+  }
+}
