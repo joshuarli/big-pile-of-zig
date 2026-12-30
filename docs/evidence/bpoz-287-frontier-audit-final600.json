@@ -1,0 +1,671 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-287",
+  "issue": 36,
+  "source": {
+    "issue_frontier_revision": "f08f543d",
+    "issue_frontier_blob": "393e447729395a77dc8c81e4c3f2d6991beaaa42",
+    "current_main": "c9e95c213b86a92c36691a361ddb84b65c8ce99d",
+    "retained_6aa5_frontier_blob": "5e86c4c096606f02cceac06b3adedb0b6155abb2",
+    "canonical_b293_frontier_blob": "f1ae4534753a529210016d3caeb568a071dfe762",
+    "canonical_b293": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "final600": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "final600_tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+    "final600_independent_artifacts": [
+      18160933269,
+      18162302390
+    ],
+    "final600_map_commit": "5d146cd85d6845849986cea7a418c6135bc640e4",
+    "final600_map_sha256": "6ead4bc4c446badb2d9f579f6468442d57cd5161602fad594d208f0e05fc6c06"
+  },
+  "totals": {
+    "issue_27_paths": {
+      "ids": 556,
+      "passed": 363,
+      "unsupported": 190,
+      "differ": 3,
+      "all_match_files": 11
+    },
+    "current_6aa5_ERR_paths": 23,
+    "canonical_30_paths": {
+      "ids": 557,
+      "passed": 298,
+      "unsupported": 243,
+      "differ": 15,
+      "spurious": 1,
+      "all_match_files": 6
+    },
+    "union_36": {
+      "ids": 659,
+      "passed": 397,
+      "unsupported": 246,
+      "differ": 15,
+      "spurious": 1,
+      "all_match_files": 11
+    },
+    "final600_all": {
+      "ids": 18939,
+      "passed": 17577,
+      "skipped": 354,
+      "unsupported": 934,
+      "differ": 69,
+      "spurious": 4,
+      "needs_environment": 1,
+      "protected_held": 17774
+    }
+  },
+  "rows": [
+    {
+      "path": "core/tests/test-lscpu.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.module-load"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.module-load"
+      ],
+      "canonical_b293_ERR": [
+        "ERR parse.module-load"
+      ],
+      "final600_counts": {
+        "passed": 1
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "core/tests/test-lspci.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.module-load"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.module-load"
+      ],
+      "canonical_b293_ERR": [
+        "ERR parse.module-load"
+      ],
+      "final600_counts": {
+        "passed": 4
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "core/tests/test-lsusb.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.module-load"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.module-load"
+      ],
+      "canonical_b293_ERR": [
+        "ERR parse.module-load"
+      ],
+      "final600_counts": {
+        "passed": 2
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "core/tests/test-rfkill.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.module-load"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.module-load"
+      ],
+      "canonical_b293_ERR": [
+        "ERR parse.module-load"
+      ],
+      "final600_counts": {
+        "passed": 4
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "core/tests/test-sensors.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.module-load"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.module-load"
+      ],
+      "canonical_b293_ERR": [
+        "ERR parse.module-load"
+      ],
+      "final600_counts": {
+        "passed": 7
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "dev/tests/test-consolidation-harness.xsh",
+      "issue_f08_ERR": [
+        "ERR check.field-access",
+        "ERR check.irrefutable-pattern-condition",
+        "ERR check.spread-not-record",
+        "ERR check.type-mismatch"
+      ],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [],
+      "final600_counts": {
+        "passed": 27
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "dev/tests/test-copied-product-smoke.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.module-load"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.module-load"
+      ],
+      "canonical_b293_ERR": [],
+      "final600_counts": {
+        "passed": 8
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "tests/xsh/check-compare.xsh",
+      "issue_f08_ERR": [
+        "test: ERR runtime.error"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR runtime.error"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR runtime.error"
+      ],
+      "final600_counts": {
+        "unsupported": 12,
+        "passed": 4
+      },
+      "all_match": false,
+      "disposition": "BPOZ-302 tooling comparison, not repeat/loop"
+    },
+    {
+      "path": "tests/xsh/checker-control-flow.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "test: ERR check.dynamic-boundary"
+      ],
+      "final600_counts": {
+        "passed": 6,
+        "unsupported": 3,
+        "differ": 2
+      },
+      "all_match": false,
+      "disposition": "BPOZ-287 unowned bounded loop reachability; exact cause not yet localized"
+    },
+    {
+      "path": "tests/xsh/full-inference-bodies.xsh",
+      "issue_f08_ERR": [
+        "test: ERR check.local-inference",
+        "test: ERR check.type-mismatch",
+        "test: ERR check.unresolved-name"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR check.local-inference",
+        "test: ERR check.type-mismatch",
+        "test: ERR check.unresolved-name"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR check.local-inference",
+        "test: ERR check.type-mismatch",
+        "test: ERR check.unresolved-name"
+      ],
+      "final600_counts": {
+        "passed": 127,
+        "unsupported": 41,
+        "differ": 2
+      },
+      "all_match": false,
+      "disposition": "BPOZ-289 inference, narrowly isolate family before any checker change"
+    },
+    {
+      "path": "tests/xsh/full-inference-safety.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "test: ERR compact.indexed-build"
+      ],
+      "final600_counts": {
+        "passed": 8,
+        "unsupported": 11,
+        "differ": 1
+      },
+      "all_match": false,
+      "disposition": "BPOZ-289 inference, narrowly isolate family before any checker change"
+    },
+    {
+      "path": "tests/xsh/inferred-require.xsh",
+      "issue_f08_ERR": [
+        "test: ERR check.null-safe-field"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR check.null-safe-field"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR check.null-safe-field"
+      ],
+      "final600_counts": {
+        "passed": 9,
+        "unsupported": 2
+      },
+      "all_match": false,
+      "disposition": "BPOZ-289 module/type require contracts"
+    },
+    {
+      "path": "tests/xsh/list-pattern.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.expected-token"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.expected-token"
+      ],
+      "canonical_b293_ERR": [
+        "ERR parse.expected-token"
+      ],
+      "final600_counts": {
+        "unsupported": 11
+      },
+      "all_match": false,
+      "disposition": "BPOZ-288 structural core staged; actual 781 mapper replay pending"
+    },
+    {
+      "path": "tests/xsh/module-contract-parameters.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "test: ERR check.undefined-name",
+        "test: ERR check.unresolved-name"
+      ],
+      "final600_counts": {
+        "unsupported": 16,
+        "passed": 2
+      },
+      "all_match": false,
+      "disposition": "BPOZ-289 and module owner"
+    },
+    {
+      "path": "tests/xsh/module-contract-types.xsh",
+      "issue_f08_ERR": [
+        "test: ERR check.unresolved-name"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR check.unresolved-name"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR check.unresolved-name"
+      ],
+      "final600_counts": {
+        "unsupported": 19,
+        "passed": 2
+      },
+      "all_match": false,
+      "disposition": "BPOZ-289 and module owner"
+    },
+    {
+      "path": "tests/xsh/module-returned-callables.xsh",
+      "issue_f08_ERR": [
+        "test: ERR check.unresolved-name"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR check.unresolved-name"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR check.unresolved-name"
+      ],
+      "final600_counts": {
+        "unsupported": 10,
+        "passed": 1
+      },
+      "all_match": false,
+      "disposition": "Module/callable contract owner"
+    },
+    {
+      "path": "tests/xsh/named-argument-spreading.xsh",
+      "issue_f08_ERR": [
+        "ERR check.arity",
+        "ERR check.unresolved-name"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR check.arity",
+        "ERR check.unresolved-name"
+      ],
+      "canonical_b293_ERR": [
+        "ERR check.arity",
+        "ERR check.unresolved-name"
+      ],
+      "final600_counts": {
+        "unsupported": 14
+      },
+      "all_match": false,
+      "disposition": "Pattern lane narrow c71 BPOZ-289 typed spread tranche; broader 14 remain"
+    },
+    {
+      "path": "tests/xsh/par-map-thread-limit.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "test: ERR runtime.error"
+      ],
+      "final600_counts": {
+        "differ": 2
+      },
+      "all_match": false,
+      "disposition": "Process/worker lane"
+    },
+    {
+      "path": "tests/xsh/pattern-aliases.xsh",
+      "issue_f08_ERR": [
+        "ERR parse.expected-token"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR parse.expected-token"
+      ],
+      "canonical_b293_ERR": [
+        "ERR parse.expected-token"
+      ],
+      "final600_counts": {
+        "unsupported": 12
+      },
+      "all_match": false,
+      "disposition": "BPOZ-288 structural core staged; actual 781 mapper replay pending"
+    },
+    {
+      "path": "tests/xsh/private-proc-returns.xsh",
+      "issue_f08_ERR": [
+        "ERR check.assert-message",
+        "ERR check.membership-type",
+        "ERR check.type-mismatch"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR check.assert-message",
+        "ERR check.membership-type",
+        "ERR check.type-mismatch"
+      ],
+      "canonical_b293_ERR": [
+        "ERR check.assert-message",
+        "ERR check.membership-type",
+        "ERR check.type-mismatch"
+      ],
+      "final600_counts": {
+        "unsupported": 11
+      },
+      "all_match": false,
+      "disposition": "Pattern lane private-proc-return read-only design and scoped checker source"
+    },
+    {
+      "path": "tests/xsh/public-result-errors.xsh",
+      "issue_f08_ERR": [
+        "test: ERR parse.module-load"
+      ],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [],
+      "final600_counts": {
+        "passed": 4
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "tests/xsh/repeat.xsh",
+      "issue_f08_ERR": [
+        "test: ERR parse.repeat-statement"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR parse.repeat-statement"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR parse.repeat-statement"
+      ],
+      "final600_counts": {
+        "passed": 14,
+        "unsupported": 1
+      },
+      "all_match": false,
+      "disposition": "BPOZ-287 narrow repeat migration diagnostic/recovery candidate"
+    },
+    {
+      "path": "tests/xsh/result-contexts.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "test: ERR check.type-mismatch"
+      ],
+      "final600_counts": {
+        "unsupported": 10,
+        "passed": 9,
+        "spurious": 1
+      },
+      "all_match": false,
+      "disposition": "BPOZ-289/301 inference and stream contracts; do not duplicate"
+    },
+    {
+      "path": "tests/xsh/signal-materialized-map.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "test: ERR runtime.error"
+      ],
+      "final600_counts": {
+        "passed": 2,
+        "differ": 6
+      },
+      "all_match": false,
+      "disposition": "Signal/materialized map lane, release hold independent"
+    },
+    {
+      "path": "tests/xsh/stdlib/argument_label.xsh",
+      "issue_f08_ERR": [
+        "ERR check.arity"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR check.arity"
+      ],
+      "canonical_b293_ERR": [
+        "ERR check.arity"
+      ],
+      "final600_counts": {
+        "unsupported": 5
+      },
+      "all_match": false,
+      "disposition": "Named spread, labeled method checker and tooling-lint overlap; not current repeat"
+    },
+    {
+      "path": "tests/xsh/stdlib/cross_program_error_callbacks.xsh",
+      "issue_f08_ERR": [
+        "test: ERR check.unknown-field"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR check.unknown-field"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR check.unknown-field"
+      ],
+      "final600_counts": {
+        "unsupported": 6
+      },
+      "all_match": false,
+      "disposition": "Module/callable and stream-owner contracts"
+    },
+    {
+      "path": "tests/xsh/stdlib/fs_watch.xsh",
+      "issue_f08_ERR": [
+        "ERR check.local-inference"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR check.local-inference"
+      ],
+      "canonical_b293_ERR": [
+        "ERR check.local-inference"
+      ],
+      "final600_counts": {
+        "unsupported": 5
+      },
+      "all_match": false,
+      "disposition": "BPOZ-301 host fs/watch gap"
+    },
+    {
+      "path": "tests/xsh/stdlib/module.xsh",
+      "issue_f08_ERR": [
+        "test: ERR check.undefined-name",
+        "test: ERR check.unknown-type"
+      ],
+      "retained_6aa5_ERR": [
+        "test: ERR check.undefined-name",
+        "test: ERR check.unknown-type"
+      ],
+      "canonical_b293_ERR": [
+        "test: ERR check.undefined-name",
+        "test: ERR check.unknown-type"
+      ],
+      "final600_counts": {
+        "passed": 46,
+        "unsupported": 37,
+        "differ": 1
+      },
+      "all_match": false,
+      "disposition": "Module owner, mapper and known module gaps"
+    },
+    {
+      "path": "tests/xsh/stdlib/net_http2.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "ERR parse.expected-token"
+      ],
+      "final600_counts": {
+        "unsupported": 13
+      },
+      "all_match": false,
+      "disposition": "BPOZ-301 network and structural forms, independent netfake owner"
+    },
+    {
+      "path": "tests/xsh/stdlib/net_sockets.xsh",
+      "issue_f08_ERR": [
+        "ERR check.field-access",
+        "ERR check.inferred-variant",
+        "ERR check.named-arg",
+        "ERR check.type-mismatch"
+      ],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [],
+      "final600_counts": {
+        "passed": 50,
+        "unsupported": 3
+      },
+      "all_match": false,
+      "disposition": "BPOZ-301 network/TLS three held, netfake owner distinct"
+    },
+    {
+      "path": "tests/xsh/stdlib/process_creation_mask.xsh",
+      "issue_f08_ERR": [
+        "ERR check.arity"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR check.arity"
+      ],
+      "canonical_b293_ERR": [],
+      "final600_counts": {
+        "passed": 3
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "tests/xsh/stdlib/rel_path.xsh",
+      "issue_f08_ERR": [
+        "ERR check.stream-sort",
+        "ERR check.type-mismatch",
+        "ERR check.validated-literal"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR check.stream-sort",
+        "ERR check.type-mismatch",
+        "ERR check.validated-literal"
+      ],
+      "canonical_b293_ERR": [
+        "ERR check.stream-sort",
+        "ERR check.type-mismatch"
+      ],
+      "final600_counts": {
+        "passed": 15,
+        "unsupported": 1
+      },
+      "all_match": false,
+      "disposition": "BPOZ-289 RelPath single dynamic call/stream held, module/semantic owner"
+    },
+    {
+      "path": "tests/xsh/stdlib/str_close_matches.xsh",
+      "issue_f08_ERR": [
+        "ERR check.local-inference"
+      ],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [],
+      "final600_counts": {
+        "passed": 7
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "tests/xsh/stream-options.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "test: ERR parse.expected-expression",
+        "test: ERR parse.expected-terminator"
+      ],
+      "final600_counts": {
+        "passed": 7,
+        "unsupported": 2,
+        "differ": 1
+      },
+      "all_match": false,
+      "disposition": "BPOZ-301 stream pipeline semantics and migration tooling overlap; reserve for scoped audit"
+    },
+    {
+      "path": "tests/xsh/verifier-corpus-witnesses.xsh",
+      "issue_f08_ERR": [
+        "ERR check.local-inference",
+        "ERR check.type-mismatch"
+      ],
+      "retained_6aa5_ERR": [
+        "ERR check.local-inference",
+        "ERR check.type-mismatch"
+      ],
+      "canonical_b293_ERR": [
+        "ERR check.local-inference",
+        "ERR check.type-mismatch"
+      ],
+      "final600_counts": {
+        "passed": 28
+      },
+      "all_match": true,
+      "disposition": "Final600 all native IDs match; fresh exact frontier still needed before claiming label closure."
+    },
+    {
+      "path": "tests/xsh/wide-enum-matches.xsh",
+      "issue_f08_ERR": [],
+      "retained_6aa5_ERR": [],
+      "canonical_b293_ERR": [
+        "ERR check.unresolved-name"
+      ],
+      "final600_counts": {
+        "unsupported": 1
+      },
+      "all_match": false,
+      "disposition": "BPOZ-288 structural match, avoid overlapping staged core before actual result"
+    }
+  ],
+  "limitations": "All-match native outcomes are not a freshly measured checker frontier. Do not delete historical labels or conclude protected canonical ratchet changed. Owners/dispositions reflect bounded source review and current lane coordination, not merged task closure."
+}
