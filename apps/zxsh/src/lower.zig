@@ -6921,8 +6921,21 @@ const Lowerer = struct {
                         break :blk snapshot;
                     } else receiver;
                     const args = try self.argumentsWithMode(m.args, m.named, plan, if (spread) .snapshot else .normal);
+                    const operands = if (spread and args[1] != ir.none and self.slots.items[args[1]] != .int) blk: {
+                        const actual = self.slots.items[args[1]];
+                        if (!self.facts.table.view().assignable(actual, .int)) {
+                            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "a closed find spread start cannot establish Int", .span = e.span, .label = "unsupported" });
+                            return error.Reported;
+                        }
+                        // The native find opcode expects a concrete Int slot.
+                        // Preserve the checked value by the verified copy, not
+                        // by relabeling its original UInt or bounded slot.
+                        const start = try self.temp(.int);
+                        try self.copyInto(start, args[1]);
+                        break :blk try self.list(&.{ args[0], start });
+                    } else try self.list(args);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .str_find, .a = dst, .b = input, .c = try self.list(args) });
+                    try self.emit(.{ .op = .str_find, .a = dst, .b = input, .c = operands });
                     return dst;
                 }
                 const string_op: ?ir.Op = switch (method_builtin) {

@@ -34770,3 +34770,35 @@ test "closed named spreads never publish a Unit or poisoned operand plan" {
         try testing.expect((try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) == .rejected);
     }
 }
+
+
+test "closed find spreads materialize checked integer starts without relabeling" {
+    const cases = [_]struct { name: []const u8, source: []const u8, stdout: []const u8 }{
+        .{ .name = "uint-spread", .source = "let offset: UInt = 1\nif let found = \"alphabet\".find(...{needle:\"a\", start: offset}) { print $found }\n", .stdout = "4\n" },
+        .{ .name = "uint-explicit", .source = "let offset: UInt = 1\nif let found = \"alphabet\".find(start: offset, ...{needle:\"a\"}) { print $found }\n", .stdout = "4\n" },
+        .{ .name = "bounded-int-spread", .source = "type Offset = Int range -2..=2\nlet offset: Offset = 1\nif let found = \"alphabet\".find(...{needle:\"a\", start: offset}) { print $found }\n", .stdout = "4\n" },
+        .{ .name = "bounded-uint-spread", .source = "type Offset = UInt range 0..=2\nlet offset: Offset = 1\nif let found = \"alphabet\".find(...{needle:\"a\", start: offset}) { print $found }\n", .stdout = "4\n" },
+        .{ .name = "bounded-int-negative", .source = "type Offset = Int range -2..=2\nlet offset: Offset = -1\nassert \"alphabet\".find(...{needle:\"a\", start: offset}) == null\nprint success\n", .stdout = "success\n" },
+        .{ .name = "byte-uint-spread", .source = "let offset: UInt = 1\nif let found = b\"alphabet\".find(...{needle:b\"a\", start: offset}) { print $found }\n", .stdout = "4\n" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("closed find integer witness {s}\n", .{case.name});
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+    }
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const rejected_source = "if let found = \"alphabet\".find(...{needle:\"a\", start: \"bad\"}) { print $found }\n";
+    const rejected = try zxsh.prepare(state.allocator(), "test.xsh", rejected_source, .run);
+    try testing.expect(rejected == .rejected);
+    try testing.expectEqual(@as(usize, 1), rejected.rejected.diagnostics.len);
+    const finding = rejected.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.type-mismatch", finding.code);
+    try testing.expectEqualStrings("...{needle:\"a\", start: \"bad\"}", rejected_source[finding.span.start..finding.span.end]);
+    try testing.expectEqualStrings("expected Int, found Str", finding.label);
+}
+
