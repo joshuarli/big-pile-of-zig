@@ -68,7 +68,7 @@ jobs:
           test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
           git -C source rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^ HEAD:apps/zxsh/src/tests.zig HEAD:apps/zxsh/build.zig >"$PROOF/evidence/source-identities"
           git -C driver rev-parse HEAD HEAD^{tree} >"$PROOF/evidence/driver-identities"
-          test "$(git -C driver hash-object .github/proof/zxsh-212-pinned-status-unit.py)" = 43368803149ae309d05aeb6f82e82ca4c99ba6aa
+          test "$(git -C driver hash-object .github/proof/zxsh-212-pinned-status-unit.py)" = 0285b4eabb7c91933207998dcd88e44f19100272
           sha256sum driver/.github/proof/zxsh-212-pinned-status-unit.py >"$PROOF/evidence/verifier-sha256"
           (cd source && printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum --check)
           (cd source && ./zig version) >"$PROOF/evidence/zig-version"
@@ -77,6 +77,7 @@ jobs:
           printf '%s  %s\n' "$ZIG_BINARY_SHA" "$compiler" | sha256sum --check
           sha256sum "$compiler" >"$PROOF/evidence/toolchain-binary"
       - name: Execute one exact focused app unit graph
+        id: focused
         timeout-minutes: 24
         working-directory: source/apps/zxsh
         run: |
@@ -99,4 +100,11 @@ jobs:
         with:
           name: zxsh-212-pinned-status-unit-6658d2f9
           path: ${{ env.PROOF }}/evidence/
+          if-no-files-found: error
+      - name: Retain actual emitted product prerequisites separately
+        if: always() && steps.focused.outcome == 'success'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: zxsh-212-pinned-status-emitted-products-6658d2f9
+          path: ${{ env.PROOF }}/products/
           if-no-files-found: error

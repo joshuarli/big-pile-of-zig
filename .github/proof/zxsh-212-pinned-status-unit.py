@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import os
@@ -58,11 +59,22 @@ def main():
         return path.resolve() if path.is_absolute() else (working / path).resolve()
     option_path = absolute(options[0])
     option_text = option_path.read_text()
-    helper = re.search(r'pub const xsh_test_helper: [^=]+ = "([^"]+)";', option_text)
-    require(helper is not None, "generated helper path missing")
-    helper_path = absolute(helper.group(1))
-    require(helper_path.is_file() and helper_path.name == "xsh-test-helper",
-            "unit is not using generated exact helper")
+    product_paths = {}
+    for option_name, binary_name in (("zxsh", "zxsh"), ("zxsht", "zxsht"),
+                                     ("xsh_test_helper", "xsh-test-helper")):
+        matches = re.findall(r'pub const ' + option_name + r': [^=]+ = "([^"]+)";', option_text)
+        require(len(matches) == 1, f"generated {option_name} path missing or duplicated")
+        path = absolute(matches[0])
+        require(path.is_file() and path.name == binary_name,
+                f"unit graph did not emit its actual {binary_name}")
+        product_paths[binary_name] = path
+    require(len(set(product_paths.values())) == 3, "generated products alias one another")
+    helper_path = product_paths["xsh-test-helper"]
+    build_options = [arg.split("=", 1)[1] for arg in compiler if arg.startswith("-Mzxsh_options=")]
+    require(len(build_options) == 1, "missing actual zxsh build options")
+    build_options_text = absolute(build_options[0]).read_text()
+    require("pub const native_tests: bool = true;" in build_options_text and SOURCE in build_options_text,
+            "actual build options do not bind native test mode and exact source revision")
     run_commands = [argv for argv in commands if argv and Path(argv[0]).name == "test"
                     and "--listen=-" in argv]
     require(len(run_commands) == 1, "expected one actual Zig test protocol execution")
@@ -78,20 +90,51 @@ def main():
     require(re.search(r"run test [0-9]+ pass, [0-9]+ fail", log) is None,
             "reported failure in actual graph")
     (evidence / "unit.elf").write_text(static_amd64(binary))
-    (evidence / "helper.elf").write_text(static_amd64(helper_path))
     (evidence / "generated-test-paths.zig").write_text(option_text)
+    (evidence / "generated-zxsh-options.zig").write_text(build_options_text)
+    # One graph already emitted the three prerequisites. Copy those exact
+    # bytes, never invoke or rebuild them, and retain the test binary in the
+    # distinct unit evidence artifact. These are not release-qualified.
+    product_dir = evidence.parent / "products"
+    require(not product_dir.exists(), "refusing an existing product export")
+    product_dir.mkdir()
+    products = {}
+    for name, path in product_paths.items():
+        headers = static_amd64(path)
+        if name != "xsh-test-helper":
+            symbols = set(subprocess.check_output(["nm", "-j", str(path)], text=True).splitlines())
+            require("__init_libc" in symbols and "__libc_start_main_impl" not in symbols,
+                    f"non-musl startup symbols: {name}")
+        dest = product_dir / name
+        shutil.copy2(path, dest)
+        require(dest.stat().st_size == path.stat().st_size and sha(dest) == sha(path),
+                f"copied product bytes changed: {name}")
+        (product_dir / f"{name}.elf").write_text(headers)
+        products[name] = {"bytes": dest.stat().st_size, "sha256": sha(dest)}
+    (product_dir / "products.sha256").write_text("".join(
+        f"{products[name]['sha256']}  {name}\n" for name in ("zxsh", "zxsht", "xsh-test-helper")))
+    manifest = {"revision": SOURCE, "tree": TREE, "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+                "target": "x86_64-linux-musl", "optimize": "ReleaseSafe", "native_tests": True,
+                "products": products, "origin": "actual emitted test-focused graph prerequisites",
+                "state": "not release or native qualification"}
+    (product_dir / "product.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    unit_export = evidence / "unit-test-binary"
+    shutil.copy2(binary, unit_export)
+    require(unit_export.stat().st_size == binary.stat().st_size and sha(unit_export) == sha(binary),
+            "copied unit bytes changed")
     result = {"source": SOURCE, "tree": TREE, "tests_blob": TESTS,
               "filter": FILTER, "actual_compiler_filter": FILTER,
               "compiler_command": compiler, "actual_test_command": run_argv,
               "actual_test_executions": 1, "binary_bytes": binary.stat().st_size,
               "binary_sha256": sha(binary), "helper_bytes": helper_path.stat().st_size,
               "helper_sha256": sha(helper_path), "summary": summary,
+              "products": products, "product_manifest_sha256": sha(product_dir / "product.json"),
               "raw_log_sha256": sha(evidence / "unit.log"),
               "scope": "one app focused unit graph; no independent replay or full archive"}
     (evidence / "unit-admission.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({"filter": FILTER, "summary": summary,
                       "binary_sha256": result["binary_sha256"],
-                      "helper_sha256": result["helper_sha256"],
+                      "helper_sha256": result["helper_sha256"], "products": products,
                       "actual_test_executions": 1}))
 
 if __name__ == "__main__":
