@@ -199,7 +199,7 @@ for the original native behaviors or product identities.
 
 The original b1491f82 source at run 52677315284 (job163022689296,
 activated head39c5d2fd75b7c6c51fde602c38d1180185b3c82f) passed exact
-source and retained-proof admissions but both production-mode test
+source and retained-proof admissions but both verification-mode native
 fixture app binaries failed Zig compilation. The compiler explicitly
 reports ambiguity at coverage_sites.zig:33:15 between module Kind
 and ChildRecorder.Decision.Kind. Build summary 15/24 steps (2 failed);
