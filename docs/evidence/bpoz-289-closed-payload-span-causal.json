@@ -1,0 +1,846 @@
+{
+  "status": "INERT_CAUSAL_SPAN_SOURCE_ONLY_NOT_LINKED",
+  "source": "5f5e6ebcd7e7d7ba22cf987abfefd36a53097c11",
+  "tree": "a0f610a5e14f08e9acf5bdacc05beb63e89ba612",
+  "parent": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+  "actual_terminal_run": 52693952471,
+  "actual_unit_ordinal": 44,
+  "actual_unit_failure": {
+    "ordinal": 44,
+    "name": "tests.test.closed named spreads never publish a Unit or poisoned operand plan",
+    "expected": "[1] |> each { |x| let _ = x }",
+    "actual": "([1] |> each { |x| let _ = x })",
+    "diagnostic": "check.type-mismatch"
+  },
+  "unit_artifact": {
+    "id": 18217447448,
+    "zip_sha256": "28d5b8c3cff22b958f6ae49d7ecc7de790d04280e4b3da336202579560cb0e8b",
+    "binary_sha256": "fcd9924d686c41d2b5697e6c247ff0fcdc670a25f085d6e96d783eb044c68ab5"
+  },
+  "terminal_log_reference": {
+    "member": "srv/bpoz-q/evidence/shared-units/unit.stderr",
+    "bytes": 11319,
+    "sha256": "d902a8f28bd8398d62e12c7e772ba3754bfbd94c74a47e1e3f71a62622d4c8d3"
+  },
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "retained_zxsht_sha256": "dc8dd3daa03f9a32d294afff42dda11c272cede3f60475b901de73c707af6e3c",
+  "command": [
+    "check",
+    "--format",
+    "json",
+    "/dev/stdin"
+  ],
+  "scope": "11 ordinary static source checks, no program execution; exact b293 reference and actual retained 9ad static executable (memory-backed from verified archive). Eight closed cases require exact reference spans/status/code/label. Three ordinary no-spread remain existing span holds; new separate unit asserts only rejection code/label, not stale incorrect coordinates and not parity. Existing original unit expectation unchanged.",
+  "controls": [
+    {
+      "id": "closed-int-unit",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n",
+      "sha256": "583ea0afe9790db92bbced369a554171149ad919701401df61bc4fef443abfcc",
+      "scope": "closed-required",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 21,
+            "end_line": 2,
+            "end_column": 50,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 21,
+                "end_line": 2,
+                "end_column": 50,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "[1] |> each { |x| let _ = x }",
+            "start": 21,
+            "end": 50
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 51,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 51,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "([1] |> each { |x| let _ = x })",
+            "start": 20,
+            "end": 51
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "closed-int-nested",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((([1] |> each { |x| let _ = x })), ...{message:\"no\"})\n",
+      "sha256": "b7c666d2b0c332a7de8ceaa48dc42399d9cfa3aa1dab726af18f4f4d18b35b64",
+      "scope": "closed-required",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 22,
+            "end_line": 2,
+            "end_column": 51,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 22,
+                "end_line": 2,
+                "end_column": 51,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "[1] |> each { |x| let _ = x }",
+            "start": 22,
+            "end": 51
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 53,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 53,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "(([1] |> each { |x| let _ = x }))",
+            "start": 20,
+            "end": 53
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "closed-int-string",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((\"bad\"), ...{message:\"no\"})\n",
+      "sha256": "76dabb303797179261c84d0d71e6485b6b102b9e00a7f6c2ab8712b2a2f979c4",
+      "scope": "closed-required",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 21,
+            "end_line": 2,
+            "end_column": 26,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 21,
+                "end_line": 2,
+                "end_column": 26,
+                "text": "expected Int, found Str"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Str",
+            "written": "\"bad\"",
+            "start": 21,
+            "end": 26
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 27,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 27,
+                "text": "expected Int, found Str"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Str",
+            "written": "(\"bad\")",
+            "start": 20,
+            "end": 27
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "ordinary-int-unit",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(([1] |> each { |x| let _ = x }), \"no\")\n",
+      "sha256": "ce321126af6f766444cc29d814c1a70a27563db7d85ecc4034c19bcb9a167ff9",
+      "scope": "ordinary-preexisting-span-hold",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 21,
+            "end_line": 2,
+            "end_column": 50,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 21,
+                "end_line": 2,
+                "end_column": 50,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "[1] |> each { |x| let _ = x }",
+            "start": 21,
+            "end": 50
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 51,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 51,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "([1] |> each { |x| let _ = x })",
+            "start": 20,
+            "end": 51
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "ordinary-int-string",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((\"bad\"), \"no\")\n",
+      "sha256": "542e8855e537e8dd3ca4f8af32e075f46b22316acc18f212bcd617ea108caf07",
+      "scope": "ordinary-preexisting-span-hold",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 21,
+            "end_line": 2,
+            "end_column": 26,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 21,
+                "end_line": 2,
+                "end_column": 26,
+                "text": "expected Int, found Str"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Str",
+            "written": "\"bad\"",
+            "start": 21,
+            "end": 26
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 27,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 27,
+                "text": "expected Int, found Str"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Str",
+            "written": "(\"bad\")",
+            "start": 20,
+            "end": 27
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "closed-uint-unit",
+      "source": "error E = Bad(code: UInt, message: Str)\nlet result = E.Bad(([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n",
+      "sha256": "cd345f807abf6443e17a9b6acef3fac27df8e5d64567594eccdedd743909abc4",
+      "scope": "closed-required",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 21,
+            "end_line": 2,
+            "end_column": 50,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 21,
+                "end_line": 2,
+                "end_column": 50,
+                "text": "expected UInt, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected UInt, found Unit",
+            "written": "[1] |> each { |x| let _ = x }",
+            "start": 21,
+            "end": 50
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 51,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 51,
+                "text": "expected UInt, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected UInt, found Unit",
+            "written": "([1] |> each { |x| let _ = x })",
+            "start": 20,
+            "end": 51
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "closed-uint-valid",
+      "source": "error E = Bad(code: UInt, message: Str)\nlet result = E.Bad((1), ...{message:\"no\"})\n",
+      "sha256": "e9e17596d91fc7ea38af497ed214a53fa2cbb8b514f0829461dcd58e504e7f35",
+      "scope": "closed-required",
+      "reference": {
+        "status": 0,
+        "diagnostics": [],
+        "spans": [],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 0,
+        "diagnostics": [],
+        "spans": [],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      }
+    },
+    {
+      "id": "closed-int-valid",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((1), ...{message:\"no\"})\n",
+      "sha256": "6dd1d333c618226f51942af712e39d00b8ed611b8486944fa0eb85f7de1dd590",
+      "scope": "closed-required",
+      "reference": {
+        "status": 0,
+        "diagnostics": [],
+        "spans": [],
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 0,
+        "diagnostics": [],
+        "spans": [],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      }
+    },
+    {
+      "id": "closed-int-unknown",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((unknown), ...{message:\"no\"})\n",
+      "sha256": "cf1c8ce6313ea37196cb15387f131ffb02aafc8cf229389a3b3a8af49ef3022f",
+      "scope": "closed-required",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.unresolved-name",
+            "severity": "error",
+            "message": "unresolved name `unknown`",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 21,
+            "end_line": 2,
+            "end_column": 28,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 21,
+                "end_line": 2,
+                "end_column": 28,
+                "text": "unresolved name"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.unresolved-name",
+            "label": "unresolved name",
+            "written": "unknown",
+            "start": 21,
+            "end": 28
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.unresolved-name",
+            "severity": "error",
+            "message": "unresolved name `unknown`",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 21,
+            "end_line": 2,
+            "end_column": 28,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 21,
+                "end_line": 2,
+                "end_column": 28,
+                "text": "unresolved name"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.unresolved-name",
+            "label": "unresolved name",
+            "written": "unknown",
+            "start": 21,
+            "end": 28
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "closed-int-named",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(code:([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n",
+      "sha256": "f98b47a53141ad181d8b31ed46e0a32ca8546c93dc5a0d1adcadab90f68c54ff",
+      "scope": "closed-required",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 56,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 56,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "code:([1] |> each { |x| let _ = x })",
+            "start": 20,
+            "end": 56
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 56,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 56,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "code:([1] |> each { |x| let _ = x })",
+            "start": 20,
+            "end": 56
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    },
+    {
+      "id": "ordinary-named-int",
+      "source": "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(code:([1] |> each { |x| let _ = x }), message:\"no\")\n",
+      "sha256": "de55f2e0bb3c2da8173846d43d6781781bec6aed9d47e3c4f73ffae7a8ef8507",
+      "scope": "ordinary-preexisting-span-hold",
+      "reference": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 20,
+            "end_line": 2,
+            "end_column": 56,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 20,
+                "end_line": 2,
+                "end_column": 56,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "code:([1] |> each { |x| let _ = x })",
+            "start": 20,
+            "end": 56
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      "retained_9ad": {
+        "status": 2,
+        "diagnostics": [
+          {
+            "code": "check.type-mismatch",
+            "severity": "error",
+            "message": "type mismatch",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 25,
+            "end_line": 2,
+            "end_column": 56,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 25,
+                "end_line": 2,
+                "end_column": 56,
+                "text": "expected Int, found Unit"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ],
+        "spans": [
+          {
+            "code": "check.type-mismatch",
+            "label": "expected Int, found Unit",
+            "written": "([1] |> each { |x| let _ = x })",
+            "start": 25,
+            "end": 56
+          }
+        ],
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      }
+    }
+  ],
+  "causal_source": "closedSpreadPlan positional check calls checkUintArgAs before fallback; explicit `.error_payload` grouped span route preserves checked conversion/facts and `expectSum`; existing ordinary helper delegates null/default diagnostic, named/spread/scalar unaffected.",
+  "actual_syntax": {
+    "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "check": {
+      "blob": "4c9e3b5374e04f790bb7bd6c1e8bb8ff156dd8c4",
+      "sha256": "82d31b1218739e883001291b2177a8243fb9dcf11b24abe5d0a6e164f7c5c92b",
+      "status": 0
+    },
+    "tests": {
+      "blob": "addc92aea5d064bad8341165b493564f5fcd0065",
+      "sha256": "ee017167998fa6578e17fc499a6e914e30618724fbc6c0560443e30548844d37",
+      "status": 0
+    }
+  },
+  "pending": [
+    "actual linked original unit and two new unit controls",
+    "no full app/release/reference/pin/workflow changes"
+  ]
+}
