@@ -1,0 +1,39 @@
+{
+  "source": "8850dc62393157f9d1ee2271c140f100f9f0ed28",
+  "tree": "cae63627eaa77ebb23ac1ed8fe7165c0fa5c6185",
+  "driver": "c155973c69423c2b822af62a9a165325e27bee77",
+  "run": 52671119648,
+  "job": 163002416206,
+  "artifact_id": 18207618486,
+  "archive": "raw/bpoz291-scratch-sentinel-52671119648.zip",
+  "archive_bytes": 20669,
+  "archive_sha256": "1eb3157e83bca9dd81fb7b713f8964a423845845825767747d3b77504d3bd631",
+  "verified_crc_entries": 21,
+  "app": {
+    "binary_sha256": "d8ec7a167eb21ecbf51b2af3fc807fcd1f3ba151213cb945ead192170eb36e3b",
+    "linked": true,
+    "required_named": 9,
+    "passed_named": 8,
+    "failed_named": 1,
+    "anonymous": {
+      "id": "zxsh.test_0",
+      "outcome": "OK"
+    },
+    "exit": 1,
+    "observed_failure": "main_xsht.test.scratch temp base normalization is separate from private authority",
+    "diagnostic": "FAIL (NotDir) at existing directory symlink alias; createDirPath rejects the alias before canonicalizing."
+  },
+  "retained_processes": {
+    "origin_run": 52668254119,
+    "artifact": 18207645861,
+    "passed": 2,
+    "required": 2
+  },
+  "oracle": {
+    "revision": "b2930301",
+    "path": "crates/xsht/src/xsht/test.rs",
+    "line": 1881,
+    "contract": "create_dir_all followed by canonicalize of configured temp root"
+  },
+  "correction": "Use pinned Zig 0.17.1 Dir.createDirPathOpen (POSIX opens existing directories before attempting mkdir only for FileNotFound); canonicalize from held directory and close, retain owned sentinel. Existing test expectations unchanged. Added positive alias-missing descendant and negative dangling link, regular file alias and parent controls. No private scope checks or authority changed. Record true red, not current qualification."
+}

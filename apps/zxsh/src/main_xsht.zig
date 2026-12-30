@@ -2292,8 +2292,12 @@ fn tempBaseForCases(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, reque
 /// The caller owns the allocation, including its sentinel.
 fn canonicalTempBase(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, requested: []const u8) ![:0]u8 {
     const base = if (requested.len == 0) "." else requested;
-    try dir.createDirPath(io, base);
-    return dir.realPathFileAlloc(io, base, arena);
+    // Existing aliases to directories are ordinary configuration, not private
+    // scope authority. Open the real directory first, creating missing paths
+    // only when needed, then canonicalize the held directory.
+    const target = try dir.createDirPathOpen(io, base, .{});
+    defer target.close(io);
+    return target.realPathFileAlloc(io, ".", arena);
 }
 
 test "scratch temp base normalization is separate from private authority" {
@@ -2316,8 +2320,20 @@ test "scratch temp base normalization is separate from private authority" {
     try testing.expectEqualStrings(cwd, try canonicalTempBase(tmp.dir, io, arena, ""));
     const missing = try std.fs.path.join(arena, &.{ cwd, "missing/nested" });
     try testing.expectEqualStrings(missing, try canonicalTempBase(tmp.dir, io, arena, "missing/nested"));
+    const via_alias = try std.fs.path.join(arena, &.{ actual, "missing-under-alias", "nested" });
+    try testing.expectEqualStrings(via_alias, try canonicalTempBase(tmp.dir, io, arena, "alias/missing-under-alias/nested"));
+    try testing.expectEqual(std.Io.File.Kind.directory, (try tmp.dir.statFile(io, "actual/missing-under-alias/nested", .{})).kind);
+
+    try tmp.dir.symLink(io, "absent-target", "dangling-alias", .{});
+    if (canonicalTempBase(tmp.dir, io, arena, "dangling-alias")) |_| return error.TestUnexpectedResult else |_| {}
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "absent-target", .{}));
+    try testing.expectEqual(std.Io.File.Kind.sym_link, (try tmp.dir.statFile(io, "dangling-alias", .{ .follow_symlinks = false })).kind);
+
     try tmp.dir.writeFile(io, .{ .sub_path = "not-a-directory", .data = "untouched" });
     if (canonicalTempBase(tmp.dir, io, arena, "not-a-directory")) |_| return error.TestUnexpectedResult else |_| {}
+    try tmp.dir.symLink(io, "not-a-directory", "file-alias", .{});
+    try testing.expectError(error.NotDir, canonicalTempBase(tmp.dir, io, arena, "file-alias"));
+    try testing.expectError(error.NotDir, canonicalTempBase(tmp.dir, io, arena, "not-a-directory/child"));
     try testing.expectEqualStrings("untouched", try tmp.dir.readFileAlloc(io, "not-a-directory", arena, .limited(32)));
 
     try tmp.dir.createDir(io, "unsafe", .default_dir);
