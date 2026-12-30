@@ -69,21 +69,67 @@ pub const ChildRecorder = struct {
     }
 };
 
+/// Recorder.add records into this independent optional sidecar before the
+/// legacy refusal check. Only a genuine semantic refusal
+/// belongs to a single known function start. Capacity and malformed-PC errors
+/// invalidate the entire sidecar; they must never be treated as unselected.
+pub const SelectedRecorder = struct {
+    observations: std.ArrayList(Site) = .empty,
+    refusals: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    hard_failed: bool = false,
+
+    pub fn record(self: *SelectedRecorder, arena: std.mem.Allocator, site: Site) error{OutOfMemory}!void {
+        if (self.hard_failed) return;
+        if (self.observations.items.len == max_sites or site.span.start > site.span.end) {
+            self.hard_failed = true;
+            return;
+        }
+        try self.observations.append(arena, site);
+    }
+    pub fn refuseFunction(self: *SelectedRecorder, arena: std.mem.Allocator, code_start: u32) error{OutOfMemory}!void {
+        if (self.hard_failed or self.refusals.contains(code_start)) return;
+        if (self.refusals.count() == max_sites) {
+            self.hard_failed = true;
+            return;
+        }
+        try self.refusals.put(arena, code_start, {});
+    }
+    pub fn hardRefusal(self: *SelectedRecorder) void {
+        self.hard_failed = true;
+    }
+};
+
 pub const Recorder = struct {
     child: ?*ChildRecorder = null,
+    /// Opt-in selected-leaf proof only; ordinary coverage never installs it.
+    selected: ?*SelectedRecorder = null,
     sites: std.ArrayList(Site) = .empty,
     unsupported: bool = false,
 
     pub fn add(self: *Recorder, arena: std.mem.Allocator, site: Site) !void {
+        if (self.selected) |selected| try selected.record(arena, site);
         if (self.unsupported) return;
         if (self.sites.items.len == max_sites) {
-            self.unsupported = true;
+            self.hardRefusal();
             return;
         }
         if (self.child) |child| {
             if (site.kind == .statement) try child.statement(arena, site);
         }
         try self.sites.append(arena, site);
+    }
+
+    /// A semantic refusal of the current lowered function stays fatal to
+    /// legacy coverage. The independent optional proof records its exact
+    /// function start without converting a hard failure into a soft one.
+    pub fn semanticRefusal(self: *Recorder, arena: std.mem.Allocator, code_start: u32) error{OutOfMemory}!void {
+        self.unsupported = true;
+        if (self.selected) |selected| try selected.refuseFunction(arena, code_start);
+    }
+
+    pub fn hardRefusal(self: *Recorder) void {
+        self.unsupported = true;
+        if (self.selected) |selected| selected.hardRefusal();
     }
 
     /// Each PC denotes a real dispatch in exactly this lowered program.
@@ -242,4 +288,48 @@ test "count actual distinct branch target PCs and retain shared source sites" {
         .{ .pc = 2, .span = origin, .kind = .statement },
     } };
     try std.testing.expectEqualSlices(u32, &.{}, try other.branchPcs(arena));
+}
+
+
+test "selected sidecar keeps actual later sites after legacy semantic refusal" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var sidecar: SelectedRecorder = .{};
+    var recorder: Recorder = .{ .selected = &sidecar };
+    const first: Site = .{ .pc = 1, .span = .{ .start = 0, .end = 3 }, .kind = .statement };
+    const later: Site = .{ .pc = 7, .span = .{ .start = 8, .end = 13 }, .kind = .procedure };
+    try recorder.add(arena, first);
+    try recorder.semanticRefusal(arena, 4);
+    try recorder.add(arena, later);
+    try std.testing.expect(recorder.unsupported);
+    try std.testing.expectError(error.UnsupportedCoverage, recorder.finish(8));
+    try std.testing.expectEqual(@as(usize, 1), recorder.sites.items.len);
+    try std.testing.expectEqualSlices(Site, &.{ first, later }, sidecar.observations.items);
+    try std.testing.expect(sidecar.refusals.contains(4));
+    try std.testing.expect(!sidecar.hard_failed);
+    recorder.hardRefusal();
+    try recorder.semanticRefusal(arena, 7);
+    try recorder.add(arena, later);
+    try std.testing.expect(sidecar.hard_failed);
+    try std.testing.expect(!sidecar.refusals.contains(7));
+    try std.testing.expectEqual(@as(usize, 2), sidecar.observations.items.len);
+}
+
+test "selected sidecar hard overflow does not weaken legacy or selected refusal" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var sidecar: SelectedRecorder = .{};
+    var recorder: Recorder = .{ .selected = &sidecar };
+    try recorder.sites.resize(arena, max_sites);
+    try recorder.add(arena, .{ .pc = 0, .span = .{ .start = 0, .end = 1 }, .kind = .statement });
+    try std.testing.expect(recorder.unsupported);
+    try std.testing.expect(sidecar.hard_failed);
+    try std.testing.expectError(error.UnsupportedCoverage, recorder.finish(1));
+    var ordinary: Recorder = .{};
+    try ordinary.semanticRefusal(arena, 0);
+    try ordinary.add(arena, .{ .pc = 0, .span = .{ .start = 0, .end = 1 }, .kind = .statement });
+    try std.testing.expectEqual(@as(usize, 0), ordinary.sites.items.len);
+    try std.testing.expectError(error.UnsupportedCoverage, ordinary.finish(1));
 }

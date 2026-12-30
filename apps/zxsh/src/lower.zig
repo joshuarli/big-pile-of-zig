@@ -463,11 +463,24 @@ const Lowerer = struct {
 
     fn sourceSite(self: *Lowerer, offset: u32, source_span: Span, kind: coverage_sites.Kind) Error!void {
         const recorder = self.coverage orelse return;
-        const pc = std.math.cast(u32, self.code.items.len + offset) orelse {
-            recorder.unsupported = true;
+        const absolute = std.math.add(usize, self.code.items.len, offset) catch {
+            recorder.hardRefusal();
+            return;
+        };
+        const pc = std.math.cast(u32, absolute) orelse {
+            recorder.hardRefusal();
             return;
         };
         try recorder.add(self.arena, .{ .pc = pc, .span = source_span, .kind = kind });
+    }
+
+    fn coverageSemanticRefusal(self: *Lowerer) Error!void {
+        const recorder = self.coverage orelse return;
+        const code_start = std.math.cast(u32, self.code.items.len) orelse {
+            recorder.hardRefusal();
+            return;
+        };
+        try recorder.semanticRefusal(self.arena, code_start);
     }
 
     fn childRecorder(self: *Lowerer) ?*coverage_sites.ChildRecorder {
@@ -3761,7 +3774,7 @@ const Lowerer = struct {
         switch (s.kind) {
             .let, .assign, .expr, .@"fail", .@"return" => {
                 if (first == self.here()) {
-                    self.coverage.?.unsupported = true;
+                    try self.coverageSemanticRefusal();
                     return;
                 }
                 try self.sourceSite(first, s.span, .statement);
@@ -4574,7 +4587,7 @@ const Lowerer = struct {
     fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else, statement_span: Span) Error!void {
         const selected = self.foldedNullGuard(cond_expr) orelse ast.literalBool(cond_expr);
         if (selected) |value| {
-            if (self.coverage) |recorder| recorder.unsupported = true;
+            try self.coverageSemanticRefusal();
             if (value) return self.block(then);
             if (otherwise) |o| switch (o) {
                 .block => |b| return self.block(b),
@@ -4600,14 +4613,14 @@ const Lowerer = struct {
             .block => |b| try self.block(b),
             .@"if" => |nested| try self.nestedStmt(nested),
         };
-        if (self.coverage) |recorder| {
+        if (self.coverage != null) {
             // Count actual distinct target dispatches; the parent validates
             // each against the branch instruction and its written source.
             if (otherwise != null and otherwise.? == .block and then_start < then_end and else_start < self.here()) {
                 try self.sourceSite(branch, cond_expr.span, .statement);
                 try self.sourceSite(then_start, statement_span, .if_true);
                 try self.sourceSite(else_start, statement_span, .if_false);
-            } else recorder.unsupported = true;
+            } else try self.coverageSemanticRefusal();
         }
         if (skip) |at| self.patchTarget(at, self.here());
     }

@@ -9,35 +9,7 @@ const Allocator = std.mem.Allocator;
 const Hash = std.crypto.hash.sha2.Sha256;
 const Error = error{ OutOfMemory, UnsupportedCoverage };
 
-/// The lowerer must call this independent sidecar before legacy Recorder.add,
-/// including after a legacy semantic refusal. Only a genuine semantic refusal
-/// belongs to a single known function start. Capacity and malformed-PC errors
-/// invalidate the entire sidecar; they must never be treated as unselected.
-pub const Sidecar = struct {
-    observations: std.ArrayList(sites.Site) = .empty,
-    refusals: std.AutoHashMapUnmanaged(u32, void) = .empty,
-    hard_failed: bool = false,
-
-    pub fn record(self: *Sidecar, arena: Allocator, site: sites.Site) Error!void {
-        if (self.hard_failed) return;
-        if (self.observations.items.len == sites.max_sites or site.span.start > site.span.end) {
-            self.hard_failed = true;
-            return;
-        }
-        try self.observations.append(arena, site);
-    }
-    pub fn refuseFunction(self: *Sidecar, arena: Allocator, code_start: u32) Error!void {
-        if (self.hard_failed or self.refusals.contains(code_start)) return;
-        if (self.refusals.count() == sites.max_sites) {
-            self.hard_failed = true;
-            return;
-        }
-        try self.refusals.put(arena, code_start, {});
-    }
-    pub fn hardRefusal(self: *Sidecar) void {
-        self.hard_failed = true;
-    }
-};
+pub const Sidecar = sites.SelectedRecorder;
 
 pub const Snapshot = struct { path: []const u8, bytes: []const u8, reported: bool };
 
