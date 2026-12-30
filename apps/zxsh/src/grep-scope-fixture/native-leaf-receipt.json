@@ -1,0 +1,84 @@
+{
+  "source": "fce35c70ce76d25d317e725969a22316e02de7c7",
+  "tree": "7258a44aad49f34e0fc04b191ae3d38367c51c57",
+  "scope": "pure matcher native unit control; no parser/CLI/product qualification",
+  "toolchain": {
+    "version": "0.17.1",
+    "sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35"
+  },
+  "host": {
+    "platform": "Linux x86_64",
+    "uid": 1000,
+    "cap_eff": "0000000000000000"
+  },
+  "source_closure": {
+    "xsht_grep_match.zig": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50",
+    "ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e"
+  },
+  "command": "zig test xsht_grep_match.zig -Odebug -target x86_64-linux-musl -mcpu baseline --cache-dir <isolated>/cache --global-cache-dir <isolated>/global-cache",
+  "exit_status": 0,
+  "tests": 9,
+  "passed": 9,
+  "raw_log": "native-leaf.log",
+  "raw_log_sha256": "03ba5c868cac6e0cd47c787e2c4b0d22d52b779f2ddf51994fc2e3eb687ca489",
+  "frontier": {
+    "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "both_actual_maps": [
+      {
+        "artifact": 18160933269,
+        "sha256": "ff8db8cef8b110ee6a60cdd8fabb507ab5bd1e30c24a1720af2edeed83c0e599"
+      },
+      {
+        "artifact": 18162302390,
+        "sha256": "a1f9fedb049bfff729607a68f9b36d695cf876dfb426876b12ef7004cdc701fb"
+      }
+    ],
+    "candidate": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+    "grep_tool": {
+      "passed": 37,
+      "unsupported": 6
+    },
+    "focused_ids": [
+      "tests/xsh/grep-tool.xsh::test_grep_and_refactor_context_scopes_preserve_input_body_and_scope_kind",
+      "tests/xsh/grep-tool.xsh::test_grep_matches_a_resource_scope_in_statement_and_value_position"
+    ],
+    "other_held": [
+      "test_grep_and_refactor_value_pipeline_holes_preserve_explicit_argument_placement",
+      "test_grep_list_pattern_tests_distinguish_exact_lengths_rest_and_nested_elements",
+      "test_grep_pattern_aliases_match_whole_subject_aliases_without_losing_precedence",
+      "test_refactor_value_pipeline_holes_retains_optional_calls_and_result_boundaries"
+    ],
+    "formatter_layout": {
+      "passed": 64,
+      "unsupported": 4
+    },
+    "formatter": {
+      "passed": 11,
+      "unsupported": 1
+    },
+    "profile_compare": {
+      "unsupported": 4,
+      "disposition": "pure compare leaf already implemented; native tests need actual profile collection"
+    },
+    "profile_output": {
+      "unsupported": 9
+    },
+    "profile_module": {
+      "unsupported": 5
+    },
+    "profile_parallel": {
+      "unsupported": 6
+    },
+    "ir_coverage": {
+      "passed": 1,
+      "unsupported": 3,
+      "disposition": "actual Rust IR vocabulary has no established native correspondence"
+    },
+    "stats": {
+      "disposition": "existing qualified traffic leaf 90593cdc; runtime/frontend command and workload attribution remain unimplemented"
+    }
+  }
+}
