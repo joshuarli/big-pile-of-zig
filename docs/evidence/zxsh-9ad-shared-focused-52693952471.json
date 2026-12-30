@@ -1,0 +1,860 @@
+{
+  "classification": "PARTIAL_ACTUAL_VERIFICATION_MODE_ONE_GRAPH_RED_NO_RELEASE_OR_RATCHET",
+  "run": 52693952471,
+  "attempt": 1,
+  "job": 163077133454,
+  "activation": "346af0a62d544f388a52b6de25d849222a56b4f1",
+  "source": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+  "source_tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+  "product": {
+    "artifact": 18217746645,
+    "bytes": 55642709,
+    "archive_sha256": "423dcb31e576e05f32d891b747f96ac96eb8e2e522229d87d2d46c013dc6b40d",
+    "crc_checked": 13,
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "target": "x86_64-linux-musl",
+    "profile": "ReleaseSafe",
+    "native_tests": true,
+    "static_elf_no_interp_dynamic": true,
+    "binaries": {
+      "zxsh": {
+        "bytes": 81744032,
+        "sha256": "6e61f10792313be65305045abb19f258498aba3ed5df9fea9aea45fb9702d04b"
+      },
+      "zxsht": {
+        "bytes": 98767064,
+        "sha256": "dc8dd3daa03f9a32d294afff42dda11c272cede3f60475b901de73c707af6e3c"
+      },
+      "xsh-test-helper": {
+        "bytes": 4733256,
+        "sha256": "fe0eaa18e7b8a11eca55fe386276f1f7e4e11128395c0d541a3cfe32d5626cff"
+      }
+    }
+  },
+  "linked": {
+    "raw_archive": {
+      "artifact": 18216449902,
+      "bytes": 26053217,
+      "sha256": "56301170c1ba2ee83875fef4bf2575afd3c348e8ac5c7201a72c8cf27f55410e",
+      "crc_checked": 7
+    },
+    "wrapper_archive": {
+      "artifact": 18217447448,
+      "bytes": 26095628,
+      "sha256": "28d5b8c3cff22b958f6ae49d7ecc7de790d04280e4b3da336202579560cb0e8b",
+      "crc_checked": 19
+    },
+    "exact_same_unit": {
+      "bytes": 86452144,
+      "sha256": "fcd9924d686c41d2b5697e6c247ff0fcdc670a25f085d6e96d783eb044c68ab5",
+      "static_elf_no_interp_dynamic": true
+    },
+    "actual_compiler": {
+      "named_filters": 112,
+      "exact_order": true,
+      "root_target": "x86_64-linux-musl",
+      "optimize": "ReleaseSafe",
+      "source_before_after_entries": 364,
+      "source_before_after_sha256": "c02ff199fa5592cb3e9e5dafa13630942e89a4c11a951adc1b96d1798f3c53ca",
+      "base_build_sha256": "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa",
+      "proof_build_sha256": "00b66e4fcfa18c5f7fb94ff81ce514cd2b1aa2e632b6be6622f3d0648e26a732"
+    }
+  },
+  "archive": {
+    "id": 18216894105,
+    "bytes": 533824,
+    "sha256": "bc0c45801bf26ede6b2ef66232cd96a431cdd617d62dbd6296f6d3e64cdafc7b",
+    "members": 975,
+    "all_crc_verified": true
+  },
+  "linked_unit": {
+    "actual_names": [
+      {
+        "ordinal": 1,
+        "name": "tests.test.list match reachability counts only unguarded length coverage",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 2,
+        "name": "tests.test.grep preserves order and shape in grouped pattern tests",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 3,
+        "name": "tests.test_0",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 4,
+        "name": "tests.test.omitted arguments read the globals of their defaults from any caller",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 5,
+        "name": "tests.test.a call that takes no default does not wait for the globals the default reads",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 6,
+        "name": "tests.test.Pure handle entry points retain their checked signatures",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 7,
+        "name": "tests.test.the verifier checks a prepared Pure default's diagnostic span mode",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 8,
+        "name": "tests.test.the verifier checks omitted stream arguments and default initialization",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 9,
+        "name": "tests.test.a list pattern's element may have several values",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 10,
+        "name": "tests.test.nested list record patterns and alternatives publish only matched values",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 11,
+        "name": "tests.test.the verifier refuses a function that accesses a global it does not capture",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 12,
+        "name": "tests.test.closed callable target is read before its argument effects",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 13,
+        "name": "tests.test.pattern tests do not introduce bindings",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 14,
+        "name": "tests.test.guarded wildcard match remains subject to exhaustiveness",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 15,
+        "name": "tests.test.allocation failures release suspended stream frames",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 16,
+        "name": "tests.test.allocation failure releases observed typed failures and live inputs",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 17,
+        "name": "tests.test.recursive default graphs refuse instead of endlessly creating frames",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 18,
+        "name": "tests.test.the verifier checks deep default frame captures",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 19,
+        "name": "tests.test.alternative enum patterns bind the same payload name",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 20,
+        "name": "tests.test.pattern tests reject alternation and misplaced list rests with Rust's codes",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 21,
+        "name": "tests.test.list patterns around codec error variants remain unsupported",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 22,
+        "name": "tests.test.fused Result body list get mode is explicitly verified",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 23,
+        "name": "tests.test.closed and dynamic list pattern aliases and typed predicates preserve matches",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 24,
+        "name": "tests.test.structural final arms and record rest obey complete match and capture contracts",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 25,
+        "name": "tests.test.verifier rejects forged dynamic list and typed element projections",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 26,
+        "name": "tests.test.structural no-match terminal protects a value result's initialization",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 27,
+        "name": "tests.test.runtime call defaults preserve omitted failure identity and supplied arguments",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 28,
+        "name": "tests.test.runtime call defaults reject forged omissions and prologue edges",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 29,
+        "name": "tests.test.runtime call defaults unwind with allocation failures",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 30,
+        "name": "tests.test.runtime call defaults preflight lexical captures across call routes",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 31,
+        "name": "tests.test.text patterns execute frozen reference assertions",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 32,
+        "name": "tests.test.text patterns preserve reference rejections",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 33,
+        "name": "tests.test.text patterns keep dynamic and optional subjects, aliases and failed captures distinct",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 34,
+        "name": "tests.test.text pattern capture releases every partial allocation",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 35,
+        "name": "tests.test.text pattern verifier rejects malformed encoded plans and wrong slots",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 36,
+        "name": "tests.test.text pattern formatting preserves spellings and executable source",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 37,
+        "name": "tests.test.text pattern lint notes exact binding positions only and never rewrites",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 38,
+        "name": "tests.test.text duplicate recovery masks outer names and preserves unique captures without accepting",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 39,
+        "name": "tests.test.closed named spreads preserve original payload and native scalar execution",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 40,
+        "name": "tests.test.closed named spreads preserve reference diagnostics without lowering invalid plans",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 41,
+        "name": "tests.test.closed named spreads stop after propagation and check UInt publication",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 42,
+        "name": "tests.test.closed named spreads keep excluded constructor forms rejected",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 43,
+        "name": "tests.test.closed named spread snapshots release projected references on every allocation failure",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 44,
+        "name": "tests.test.closed named spreads never publish a Unit or poisoned operand plan",
+        "outcome": "FAIL"
+      },
+      {
+        "ordinal": 45,
+        "name": "tests.test.closed find spreads materialize checked integer starts without relabeling",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 46,
+        "name": "tests.test.grouped accept expressions keep checked policy admission and refusal",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 47,
+        "name": "tests.test.record pattern duplicate captures keep only diagnostic scope",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 48,
+        "name": "tests.test.structural pipe continuation retains checked alternative bindings",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 49,
+        "name": "zxsh.test_0",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 50,
+        "name": "zxsh.test.checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 51,
+        "name": "zxsh.test.checked imports trace matches the original W9 assertions with native observation",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 52,
+        "name": "zxsh.test.counted child source plan refuses foreign PCs and definitions",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 53,
+        "name": "loader.test.root-bound source refuses external and replaced roots before consuming bytes",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 54,
+        "name": "coverage_sites.test.sort and deduplicate real observation sites without losing distinct spans",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 55,
+        "name": "coverage_sites.test.coverage identity changes for an edited import, load order or site",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 56,
+        "name": "coverage_sites.test.out-of-range PCs and inverted source spans do not produce a plan",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 57,
+        "name": "coverage_sites.test.count actual distinct branch target PCs and retain shared source sites",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 58,
+        "name": "checked_leaf_cache.test.checked leaf cache misses, actual hits, identity and trace",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 59,
+        "name": "checked_leaf_cache.test.checked leaf cache bounded and rejects preexisting trace",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 60,
+        "name": "checked_leaf_cache.test.checked leaf publication cleans up allocations on every failure",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 61,
+        "name": "text_pattern_plan.test.encoded text plan admits only complete verified shapes",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 62,
+        "name": "text_pattern.test.only matching spec letters are admitted",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 63,
+        "name": "text_pattern.test.malformed pattern or subject and wrong output shape leave slots unchanged",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 64,
+        "name": "text_pattern.test.captures borrow the subject and do not need an allocator",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 65,
+        "name": "text_pattern.test.every pinned numeric text-hole oracle matches or refuses atomically",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 66,
+        "name": "text_pattern.test.every pinned structural text-pattern oracle matches or refuses atomically",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 67,
+        "name": "parser.test.removed repeat reports both exact migration notes and recovers a range tree",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 68,
+        "name": "parser.test.repeat migration trims only one enclosing count pair",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 69,
+        "name": "parser.test.removed repeat migration spans a raw multiline count token",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 70,
+        "name": "parser.test.unsupported generic schema arguments remain unsupported syntax",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 71,
+        "name": "parser.test.statement match arms may end at their block but value arms still need separators",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 72,
+        "name": "parser.test.grouped accept expressions retain authored options and command boundaries",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 73,
+        "name": "parser.test.an ungrouped simple alternative alias does not bind earlier alternatives",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 74,
+        "name": "parser.test.structural alternatives continue only after a consumed pipe",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 75,
+        "name": "coverage_child_plan.test.failed rich child keeps its status and publishes no receipt",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 76,
+        "name": "coverage_child_wire.test.decode and reproduce the actual pinned Rust child wire bytes",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 77,
+        "name": "coverage_child_wire.test.truncated, duplicate, unknown and out-of-range child rows refuse",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 78,
+        "name": "coverage_child_wire.test.strict v1 rejects rich unknown fields even when null",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 79,
+        "name": "prepared_cache.test.prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 80,
+        "name": "prepared_cache.test.prepared_cache wire format keeps every value and repeats no string",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 81,
+        "name": "prepared_cache.test.prepared_cache rejects malformed varints, lengths, references and instructions",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 82,
+        "name": "prepared_cache.test.prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 83,
+        "name": "eval.test.prepared module cache admission stays with the ordinary root host",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 84,
+        "name": "coverage_child_events.test.replay actual b293 legacy and counted child wire exactly",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 85,
+        "name": "coverage_child_events.test.foreign source, missing definition and synthetic zero statement refuse complete wire",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 86,
+        "name": "coverage_child_events.test.allocation exhaustion cannot publish a child receipt prefix",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 87,
+        "name": "xsht_trace.test.actual trace event hooks carry original source spans and definition identity",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 88,
+        "name": "test_netlink_adapter.test.recorded carrier open and close release exact ownership on allocation failure",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 89,
+        "name": "test_netlink_adapter.test.recorded carrier stale identity refuses a recycled private descriptor",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 90,
+        "name": "test_netlink_adapter.test.recorded adapter snapshots pinned regular fixture bytes on every call",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 91,
+        "name": "test_netlink_adapter.test.recorded carrier private pin does not fall through after out-of-band reuse",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 92,
+        "name": "test_netlink_adapter.test.recorded carrier private pin wins over an older closed exposed number",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 93,
+        "name": "runner_scratch.test.proc status streaming admission rejects incomplete and over-limit input",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 94,
+        "name": "runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 95,
+        "name": "runner_scratch.test.native executable pin rejects replacement and nonnative child",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 96,
+        "name": "runner_scratch.test.descriptor transfer rejects forged path identity and extra rights",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 97,
+        "name": "test_netlink_fake.test.recorded generic requests match exact protocol flags command payload order and errno",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 98,
+        "name": "test_netlink_fake.test.recorded parser rejects malformed unknown binary replies and later malformed lines",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 99,
+        "name": "test_netlink_fake.test.recorded multicast delivery consumes per socket including errno and never reaches live transport",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 100,
+        "name": "test_netlink_fake.test.recorded route acknowledgement uses strict production decoder for pinned malformed and size controls",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 101,
+        "name": "test_netlink_fake.test.recorded fixture arena releases all backing allocations on failure",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 102,
+        "name": "test_netlink_fake.test.recorded registry admission replacement and membership survive allocation failure",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 103,
+        "name": "test_netlink_fake.test.recorded receive request and payload allocations retain cursor and ownership on failure",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 104,
+        "name": "test_netlink_fake.test.recorded truncated receive owns its exact visible prefix on allocation failure",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 105,
+        "name": "xsht_test_options.test.private coverage route distinguishes options values and literal words",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 106,
+        "name": "xsht_discovery.test.owned scope skips only default coverage descent and never explicit sources",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 107,
+        "name": "main_xsht.test.empty and rejected native selections need no private scope",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 108,
+        "name": "main_xsht.test.scratch temp base normalization is separate from private authority",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 109,
+        "name": "Coverage.test.coverage root exclusion retains nonselected rows and real collection",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 110,
+        "name": "xsht_grep_match.test.list pattern aliases are not silently matched as plain syntax",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 111,
+        "name": "xsht_grep_match.test.unsupported structured list elements cannot be equal by tag alone",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 112,
+        "name": "xsht_grep_match.test.written scope leaf retains the actual b293 nested context template bytes",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 113,
+        "name": "xsht_grep_match.test.resource names bind only their written name span and resource rewrite is held",
+        "outcome": "OK"
+      },
+      {
+        "ordinal": 114,
+        "name": "xsht_grep.test.written scopes match statement and value positions with exact b293 refactor output",
+        "outcome": "OK"
+      }
+    ],
+    "status": 1,
+    "passed": 113,
+    "skipped": 0,
+    "failed": 1,
+    "stderr": {
+      "member": "srv/bpoz-q/evidence/shared-units/unit.stderr",
+      "bytes": 11319,
+      "sha256": "d902a8f28bd8398d62e12c7e772ba3754bfbd94c74a47e1e3f71a62622d4c8d3"
+    },
+    "stdout": {
+      "member": "srv/bpoz-q/evidence/shared-units/unit.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "status_file": {
+      "member": "srv/bpoz-q/evidence/shared-units/unit.status",
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "failure": {
+      "ordinal": 44,
+      "name": "tests.test.closed named spreads never publish a Unit or poisoned operand plan",
+      "expected": "[1] |> each { |x| let _ = x }",
+      "actual": "([1] |> each { |x| let _ = x })",
+      "diagnostic": "check.type-mismatch"
+    }
+  },
+  "green": {
+    "rootfs": {
+      "passed": 4,
+      "log": {
+        "member": "srv/bpoz-q/evidence/rootfs-unit/unit.stderr",
+        "bytes": 283,
+        "sha256": "8953a8f222a37149b3c861a9569804f4d82a5c23b75e413cac6d5f2d56cc0bfd"
+      }
+    },
+    "core_checker": {
+      "direct": 104,
+      "native": 2,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/checker-focus.json",
+        "bytes": 399757,
+        "sha256": "765de5ec9094a21b25070685bba1957630ae2b896f0023761de6cf3db309d251"
+      }
+    },
+    "applet_direct": {
+      "accepted": 26,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/checked-applet-controls.json",
+        "bytes": 14813,
+        "sha256": "302aea229d0b3732001471e138d219bb6a6b788c1caf173e19344544f844b050"
+      }
+    },
+    "paired": {
+      "matches": 62,
+      "counts": {
+        "match": 62,
+        "differ": 0,
+        "invalid": 0,
+        "needs_environment": 0
+      },
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/core-paired.json",
+        "bytes": 11091,
+        "sha256": "647689f31b621a3a958fa9405446a1106a2633c29c4ee4addbe2eab683f54afa"
+      }
+    },
+    "counted_direct": {
+      "passed": 10,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/counted-direct/result.json",
+        "bytes": 764,
+        "sha256": "ff42d5a3d8298da05c1a9a97896b084549d1bd3e85c4ab50a542c3ea6ff1ff0c"
+      }
+    },
+    "counted_original": {
+      "passed_per_arm": 1,
+      "rust": {
+        "member": "srv/bpoz-q/evidence/counted-native/rust/events.jsonl",
+        "bytes": 869,
+        "sha256": "9defa6c2fada53711509519e92f0f733df48ec6fb18c621ae4f3c7f5bc2b2070"
+      },
+      "zig": {
+        "member": "srv/bpoz-q/evidence/counted-native/zig/events.jsonl",
+        "bytes": 869,
+        "sha256": "2a63a42606a8d35ef64ffb8b86c659344f25a4a08aa93e068fd5f49f45365da1"
+      }
+    },
+    "protected_listing": {
+      "passed_per_arm": 1,
+      "rust": {
+        "member": "srv/bpoz-q/evidence/scratch-native/rust/events.jsonl",
+        "bytes": 812,
+        "sha256": "d0edf9fba09edc4720dfc605e856344761e6ab6315fbcb8321c446f9f95c2ca1"
+      },
+      "zig": {
+        "member": "srv/bpoz-q/evidence/scratch-native/zig/events.jsonl",
+        "bytes": 812,
+        "sha256": "27535ffeb495cf41ed40e97c504bd55dc6bc40f08887697c510d3e2f7562554a"
+      }
+    },
+    "native_extra": {
+      "passed_per_arm": 20,
+      "ids": [
+        "tests/xsh/grep-tool.xsh::test_grep_and_refactor_context_scopes_preserve_input_body_and_scope_kind",
+        "tests/xsh/grep-tool.xsh::test_grep_matches_a_resource_scope_in_statement_and_value_position",
+        "tests/xsh/repeat.xsh::test_range_loop_formats_as_written",
+        "tests/xsh/repeat.xsh::test_repeat_and_times_stay_ordinary_names",
+        "tests/xsh/repeat.xsh::test_repeat_at_script_top_level",
+        "tests/xsh/repeat.xsh::test_repeat_body_is_checked_as_a_loop_body",
+        "tests/xsh/repeat.xsh::test_repeat_break_and_continue_target_the_repeat",
+        "tests/xsh/repeat.xsh::test_repeat_count_must_be_an_int",
+        "tests/xsh/repeat.xsh::test_repeat_count_reads_the_value_before_the_loop",
+        "tests/xsh/repeat.xsh::test_repeat_evaluates_the_count_once",
+        "tests/xsh/repeat.xsh::test_repeat_failure_traceback_names_the_written_lines",
+        "tests/xsh/repeat.xsh::test_repeat_is_a_match_arm_statement",
+        "tests/xsh/repeat.xsh::test_repeat_needs_times_before_the_block",
+        "tests/xsh/repeat.xsh::test_repeat_negative_count_follows_range",
+        "tests/xsh/repeat.xsh::test_repeat_nests",
+        "tests/xsh/repeat.xsh::test_repeat_runs_the_block_count_times",
+        "tests/xsh/repeat.xsh::test_repeat_statement_is_rejected_with_the_range_loop_to_write",
+        "tests/xsh/formatter-layout.xsh::test_fmt_keeps_accept_policy_expressions",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_native_method_signatures",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads"
+      ],
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/native-extra/result.json",
+        "bytes": 1847,
+        "sha256": "19358ef9dc2631ebfc0003112dff631a82d54a5bdc751a0d97e88cb0afe5e092"
+      }
+    },
+    "text_native": {
+      "passed_per_arm": 13,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/text-replay/native.json",
+        "bytes": 4554,
+        "sha256": "c72b05bc440727dbdaae0bffd3eb78a1a06cc5521fd550b6f0174510244347cd"
+      }
+    },
+    "text_lint": {
+      "strict_passed": 5,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/text-replay/lint.json",
+        "bytes": 1127,
+        "sha256": "34b2219008c56c42d8028a61da3eca6c154d7ef05dc5f9f1bcdf8742ba08b1a2"
+      }
+    },
+    "text_direct_partial": {
+      "strict_matched": 53,
+      "strict_total": 54,
+      "characterized_holds": 2,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/text-replay/direct.json",
+        "bytes": 3859,
+        "sha256": "458abb7257f4cc0b74e9d44dc5872dd98fceb76afc6b86678cbb3a6df85f332e"
+      }
+    },
+    "structural_direct": {
+      "strict": 30,
+      "refusal_only": 3,
+      "passed_contract": true,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/direct-structural/result.json",
+        "bytes": 3438,
+        "sha256": "02642841072ec9549670027258324885e0548093f25fe4b0ed666706b19b0ce4"
+      }
+    },
+    "grouped_direct": {
+      "strict": 14,
+      "refusal_only": 2,
+      "characterized_holds": 3,
+      "passed_contract": true,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/direct-grouped/result.json",
+        "bytes": 2055,
+        "sha256": "13ddac2018eb584bdc8525f864a16e552ff4bf87c1c9f527a99e22bede1a4bf0"
+      }
+    },
+    "core_runtime_partial": {
+      "cache_rows": 24,
+      "fused_rows": 20,
+      "native_rows": 0,
+      "receipt": {
+        "member": "srv/bpoz-q/evidence/core-runtime-summary.json",
+        "bytes": 970,
+        "sha256": "15910abc4bb68ed46543f2ad84e34a86a4c88bcdf9affd9570880b26c01edb39"
+      }
+    }
+  },
+  "unresolved": {
+    "native_mapper_applet28_actual_invocations": 0,
+    "native_mapper_structural51_actual_invocations": 0,
+    "native_module7_actual_invocations": 0,
+    "mapper_applet_receipt": {
+      "member": "srv/bpoz-q/evidence/mapper-applet/result.json",
+      "bytes": 369,
+      "sha256": "5b5b7fbe909e9dcfc95282c9ae4c1c7aa4f2e95e51742f0414ee0368ddbbfe3a"
+    },
+    "mapper_structural_receipt": {
+      "member": "srv/bpoz-q/evidence/mapper-structural/result.json",
+      "bytes": 373,
+      "sha256": "3fe99e917bbd3539cb089f3494ab79fb7db473d58d69c6e9717b3d7f8b73a936"
+    },
+    "text_full_receipt": {
+      "member": "srv/bpoz-q/evidence/text-replay/result.json",
+      "bytes": 3062,
+      "sha256": "de79c1a294125ab39e461ce64ae2946819c6868cc5e12c37bb3df30b93ea7a2f"
+    },
+    "spread_direct_rows_executed": 0,
+    "semantic_product_unit_one_failure": true,
+    "release_held": true,
+    "selected_runtime_held_original31": true,
+    "actual_original_native_of_86_attempted_passed_per_arm": 35,
+    "actual_original_remaining51_native_not_executed_due_harness": true
+  },
+  "scope": "Metadata only; actual raw logs and source/output remain in original GitHub Actions artifact; no raw host transcript copied or network requalification.",
+  "receipt_scope": "Sanitized metadata only, exact actual immutable archive IDs/digests/selected gate result counts/member hashes. Original raw transcripts remain in the authorized GitHub artifact. No source or proof results restated as future-product qualification."
+}
