@@ -1,0 +1,1569 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-301",
+  "status": "isolated native leaf passed; source-only staging, no integrated product qualification or promotion",
+  "source": {
+    "revision": "7a24403a5c411bfb0c0d672af76345f3277960ce",
+    "tree": "e0f3d9d795e448f5e201a7386af6f9616965a894",
+    "parent": "8b0ea4c62c5fdf7ce8bc4af2779e6ac18e2d10dc",
+    "files": [
+      {
+        "path": "apps/zxsh/src/text_pattern.zig",
+        "blob": "8c4f5417b91eadbcad154f3fc7fbe7e1c6c1a1b0",
+        "sha256": "271826787a6369c84db8ad432f6a25581475880a032c0309aa29fd8ab9f106f2"
+      },
+      {
+        "path": "apps/zxsh/src/text_pattern_oracle.zig",
+        "blob": "a3b6cb396f207545d40a5e3981b0e3b247547b72",
+        "sha256": "cd1072f3f1cc9469ae1ec3b3e7d191d7983542fbd92a6fcd363a55494f6692c1"
+      }
+    ]
+  },
+  "reference": {
+    "revision": "b2930301",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "core_product_sha256": "b637de2f13820a5cd8e473210438a65f5237631b189b0bfa013dab5982437912"
+  },
+  "canonical": {
+    "run": 52439758027,
+    "reference_tests_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+    "archives": [
+      {
+        "artifact": 18115180283,
+        "bytes": 2242828,
+        "sha256": "51c7eff1198b58deff8dfe251d11647a35106154b956cd9b6d81b4c9e1d9e1aa",
+        "tar_sha256": "bd4b648f2235eaa30df85bca42928ff829787dfb2404234c123ca1a7a6f148be",
+        "entry": "gate-receipts/native/20261229T031907Z-native-67.json",
+        "sha256_entry": "0452c7f30d657cf4020163f1a4909fbc7aedbcdd38028da7733220f98a1ae87e"
+      },
+      {
+        "artifact": 18112622570,
+        "bytes": 2218880,
+        "sha256": "e81f4a41fb5ff18c6c44a85c1b574288ba951da6841a08d51a236510fb2604d9",
+        "entry": "gate-receipts/native/20261229T031933Z-native-55.json",
+        "sha256_entry": "20cb4f4248434d158208c37423f9aa1295df0f7ebbfd395039ec29036ef1a754"
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_a_failed_conversion_moves_to_the_next_arm",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_lint_notes_text_taken_apart_by_position",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_literal_statement_match_preserves_selection_and_loop_transfers",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_hole_to_the_shortest_text",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_name_once_and_nothing_in_a_test",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_binds_in_while_let_and_guard_let",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_formats_as_written",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_hole_is_a_name",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_joins_alternatives_and_aliases",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_matches_the_whole_text",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_never_covers_a_match",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_rejects_what_it_cannot_compile",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_typed_holes_convert_or_do_not_match",
+        "reference": "passed",
+        "native_67": "unsupported",
+        "native_55": "unsupported"
+      }
+    ]
+  },
+  "leaf_native": {
+    "target": "x86_64-linux-musl",
+    "optimization": "ReleaseSafe",
+    "zig_payload_sha256": "aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051",
+    "zig_binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "command": "./zig test -OReleaseSafe -target x86_64-linux-musl --cache-dir PRIVATE -femit-bin=PRIVATE/text-pattern-test text_pattern.zig",
+    "fmt_status": 0,
+    "ast_check_status": 0,
+    "compile_and_run_status": 0,
+    "emitted_elf_replay_status": 0,
+    "passed": 5,
+    "rows": 141,
+    "elf_size": 4236648,
+    "elf_sha256": "8875022e9493b5ad6303654471cf6959eee75a2e99bcc199adf3b533e0687f64",
+    "elf_linkage": "ELF64 static, no INTERP/DYNAMIC",
+    "raw_both": "1/5 text_pattern.test.only matching spec letters are admitted...OK\n2/5 text_pattern.test.malformed pattern or subject and wrong output shape leave slots unchanged...OK\n3/5 text_pattern.test.captures borrow the subject and do not need an allocator...OK\n4/5 text_pattern.test.every pinned numeric text-hole oracle matches or refuses atomically...OK\n5/5 text_pattern.test.every pinned structural text-pattern oracle matches or refuses atomically...OK\nAll 5 tests passed.\n",
+    "raw_both_sha256": "ab88b3f5949ac808e5c302b2249003719276d6672acdbaa394d95378fc12f6b6"
+  },
+  "numeric_oracles": [
+    {
+      "spec": "d",
+      "source_sha256": "0ce63cdac01154651939d6f55b1c2d366fadcee2418edbf6cdd3135c48ce55cf",
+      "source": "for item in [\"\", \"0\", \"-0\", \"+0\", \"-007\", \"+12\", \"9223372036854775807\", \"-9223372036854775808\", \"9223372036854775808\", \"-9223372036854775809\", \"00000000000000000000000\", \"--1\", \"+-1\", \"1_000\", \"1.0\", \"0x10\", \"12a\", \" 1\", \"1 \", \"１\", \"١\", \"0123\", \"+\"] {\n  if let f\"{v:d}\" = item { print f\"ok {v}\" } else { print \"no\" }\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "1197a3b276c363bcfb33d66e9f013ad3d377bfc0d6018c460219b10fdd11a912",
+      "rows": [
+        {
+          "input": "",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0",
+          "rendered": "ok 0",
+          "value": "0"
+        },
+        {
+          "input": "-0",
+          "rendered": "ok 0",
+          "value": "0"
+        },
+        {
+          "input": "+0",
+          "rendered": "ok 0",
+          "value": "0"
+        },
+        {
+          "input": "-007",
+          "rendered": "ok -7",
+          "value": "-7"
+        },
+        {
+          "input": "+12",
+          "rendered": "ok 12",
+          "value": "12"
+        },
+        {
+          "input": "9223372036854775807",
+          "rendered": "ok 9223372036854775807",
+          "value": "9223372036854775807"
+        },
+        {
+          "input": "-9223372036854775808",
+          "rendered": "ok -9223372036854775808",
+          "value": "-9223372036854775808"
+        },
+        {
+          "input": "9223372036854775808",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-9223372036854775809",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "00000000000000000000000",
+          "rendered": "ok 0",
+          "value": "0"
+        },
+        {
+          "input": "--1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "+-1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1_000",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1.0",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0x10",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "12a",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": " 1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1 ",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "１",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "١",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0123",
+          "rendered": "ok 123",
+          "value": "123"
+        },
+        {
+          "input": "+",
+          "rendered": "no",
+          "value": null
+        }
+      ]
+    },
+    {
+      "spec": "x",
+      "source_sha256": "83c83aeca53319952b7d273cdebf16441fb3293d2749d32116f4d676141d4149",
+      "source": "for item in [\"\", \"ff\", \"-0xFF\", \"0X1f\", \"+0x20\", \"-0x8000000000000000\", \"0x7fffffffffffffff\", \"0x8000000000000000\", \"-0x8000000000000001\", \"0x\", \"0X\", \"g\", \"0b1\", \"0o7\", \"abc_def\", \"-+ff\", \"0x-1\", \" 0xff\", \"ffffffffffffffff\", \"00000000000000000000000\"] {\n  if let f\"{v:x}\" = item { print f\"ok {v}\" } else { print \"no\" }\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "ca506a00653ed0b4a95e24fa885d73ce53788b1881438a8bc5eb2be558af6f66",
+      "rows": [
+        {
+          "input": "",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "ff",
+          "rendered": "ok 255",
+          "value": "255"
+        },
+        {
+          "input": "-0xFF",
+          "rendered": "ok -255",
+          "value": "-255"
+        },
+        {
+          "input": "0X1f",
+          "rendered": "ok 31",
+          "value": "31"
+        },
+        {
+          "input": "+0x20",
+          "rendered": "ok 32",
+          "value": "32"
+        },
+        {
+          "input": "-0x8000000000000000",
+          "rendered": "ok -9223372036854775808",
+          "value": "-9223372036854775808"
+        },
+        {
+          "input": "0x7fffffffffffffff",
+          "rendered": "ok 9223372036854775807",
+          "value": "9223372036854775807"
+        },
+        {
+          "input": "0x8000000000000000",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-0x8000000000000001",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0x",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0X",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "g",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0b1",
+          "rendered": "ok 177",
+          "value": "177"
+        },
+        {
+          "input": "0o7",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "abc_def",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-+ff",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0x-1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": " 0xff",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "ffffffffffffffff",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "00000000000000000000000",
+          "rendered": "ok 0",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "spec": "o",
+      "source_sha256": "5e3fc07ea0047a6dc3004f8b626859d461f27bf63353503fb4aa60906add06a5",
+      "source": "for item in [\"0o17\", \"0O17\", \"-0o10\", \"+0o1\", \"7\", \"8\", \"0o\", \"0x\", \"777777777777777777777\", \"1000000000000000000000\", \"-1000000000000000000000\", \"1_0\", \"08\", \"0o-1\", \"\"] {\n  if let f\"{v:o}\" = item { print f\"ok {v}\" } else { print \"no\" }\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "3d158afd04aa88381816567eccf3216ef74310c53895d78a7c365601e3dda357",
+      "rows": [
+        {
+          "input": "0o17",
+          "rendered": "ok 15",
+          "value": "15"
+        },
+        {
+          "input": "0O17",
+          "rendered": "ok 15",
+          "value": "15"
+        },
+        {
+          "input": "-0o10",
+          "rendered": "ok -8",
+          "value": "-8"
+        },
+        {
+          "input": "+0o1",
+          "rendered": "ok 1",
+          "value": "1"
+        },
+        {
+          "input": "7",
+          "rendered": "ok 7",
+          "value": "7"
+        },
+        {
+          "input": "8",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0o",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0x",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "777777777777777777777",
+          "rendered": "ok 9223372036854775807",
+          "value": "9223372036854775807"
+        },
+        {
+          "input": "1000000000000000000000",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-1000000000000000000000",
+          "rendered": "ok -9223372036854775808",
+          "value": "-9223372036854775808"
+        },
+        {
+          "input": "1_0",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "08",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0o-1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "",
+          "rendered": "no",
+          "value": null
+        }
+      ]
+    },
+    {
+      "spec": "b",
+      "source_sha256": "2373534fecfd0963dbd3776317f018d43e81f640e14ca46f87051894c2b66c7c",
+      "source": "for item in [\"0b101\", \"-0B101\", \"+0b1\", \"0001\", \"2\", \"0b\", \"0x\", \"1000000000000000000000000000000000000000000000000000000000000000\", \"-1000000000000000000000000000000000000000000000000000000000000000\", \"111111111111111111111111111111111111111111111111111111111111111\", \"1_0\", \"-\", \"\"] {\n  if let f\"{v:b}\" = item { print f\"ok {v}\" } else { print \"no\" }\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "fc1a27470f68795ec04f594a39157786448872def9d3c0b2a5ac0b59b2a0fda4",
+      "rows": [
+        {
+          "input": "0b101",
+          "rendered": "ok 5",
+          "value": "5"
+        },
+        {
+          "input": "-0B101",
+          "rendered": "ok -5",
+          "value": "-5"
+        },
+        {
+          "input": "+0b1",
+          "rendered": "ok 1",
+          "value": "1"
+        },
+        {
+          "input": "0001",
+          "rendered": "ok 1",
+          "value": "1"
+        },
+        {
+          "input": "2",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0b",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0x",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1000000000000000000000000000000000000000000000000000000000000000",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-1000000000000000000000000000000000000000000000000000000000000000",
+          "rendered": "ok -9223372036854775808",
+          "value": "-9223372036854775808"
+        },
+        {
+          "input": "111111111111111111111111111111111111111111111111111111111111111",
+          "rendered": "ok 9223372036854775807",
+          "value": "9223372036854775807"
+        },
+        {
+          "input": "1_0",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "",
+          "rendered": "no",
+          "value": null
+        }
+      ]
+    },
+    {
+      "spec": "f",
+      "source_sha256": "a0d0061746bff84412a29bedf200455e0c4984e56f4dd71a1436c5a0da762754",
+      "source": "for item in [\"-0\", \"0\", \"+0\", \"-0.0\", \"1e-300\", \"1e+309\", \"1.\", \".5\", \"1_0\", \"0.0\", \"1.e3\", \"1e\", \"e1\", \"+1e+2\", \"-1.5e3\", \"7\", \"1E-2\", \"nan\", \"NaN\", \"Infinity\", \"inf\", \"-inf\", \"-\", \"+\", \".\", \"1.2.3\", \"0x1\", \" 1\", \"1 \", \"1e-400\", \"-1e-400\", \"5e-324\", \"1.7976931348623157e308\", \"1.7976931348623159e308\", \"2.2250738585072014e-308\"] {\n  if let f\"{v:f}\" = item { print f\"ok {v}\" } else { print \"no\" }\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "95b8f28f04c16fbf59f91defc0f5b0450efcdbf0af93df323d47f20d1467bc40",
+      "rows": [
+        {
+          "input": "-0",
+          "rendered": "ok -0",
+          "value": "8000000000000000"
+        },
+        {
+          "input": "0",
+          "rendered": "ok 0",
+          "value": "0000000000000000"
+        },
+        {
+          "input": "+0",
+          "rendered": "ok 0",
+          "value": "0000000000000000"
+        },
+        {
+          "input": "-0.0",
+          "rendered": "ok -0",
+          "value": "8000000000000000"
+        },
+        {
+          "input": "1e-300",
+          "rendered": "ok 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+          "value": "01a56e1fc2f8f359"
+        },
+        {
+          "input": "1e+309",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1.",
+          "rendered": "ok 1",
+          "value": "3ff0000000000000"
+        },
+        {
+          "input": ".5",
+          "rendered": "ok 0.5",
+          "value": "3fe0000000000000"
+        },
+        {
+          "input": "1_0",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0.0",
+          "rendered": "ok 0",
+          "value": "0000000000000000"
+        },
+        {
+          "input": "1.e3",
+          "rendered": "ok 1000",
+          "value": "408f400000000000"
+        },
+        {
+          "input": "1e",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "e1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "+1e+2",
+          "rendered": "ok 100",
+          "value": "4059000000000000"
+        },
+        {
+          "input": "-1.5e3",
+          "rendered": "ok -1500",
+          "value": "c097700000000000"
+        },
+        {
+          "input": "7",
+          "rendered": "ok 7",
+          "value": "401c000000000000"
+        },
+        {
+          "input": "1E-2",
+          "rendered": "ok 0.01",
+          "value": "3f847ae147ae147b"
+        },
+        {
+          "input": "nan",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "NaN",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "Infinity",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "inf",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-inf",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "-",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "+",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": ".",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1.2.3",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "0x1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": " 1",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1 ",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "1e-400",
+          "rendered": "ok 0",
+          "value": "0000000000000000"
+        },
+        {
+          "input": "-1e-400",
+          "rendered": "ok -0",
+          "value": "8000000000000000"
+        },
+        {
+          "input": "5e-324",
+          "rendered": "ok 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005",
+          "value": "0000000000000001"
+        },
+        {
+          "input": "1.7976931348623157e308",
+          "rendered": "ok 179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "value": "7fefffffffffffff"
+        },
+        {
+          "input": "1.7976931348623159e308",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "2.2250738585072014e-308",
+          "rendered": "ok 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000022250738585072014",
+          "value": "0010000000000000"
+        }
+      ]
+    },
+    {
+      "spec": "e",
+      "source_sha256": "b8322938b78c8cc73e2a2391ba4b41c9f4ea3b23de7ac76c5380027ba694c42d",
+      "source": "for item in [\"1.0\", \"1e3\", \"-0\", \"inf\", \"foo\", \".5\", \"1e-400\"] {\n  if let f\"{v:e}\" = item { print f\"ok {v}\" } else { print \"no\" }\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "25bb4ed58800dde501acf0c86727a72d64f0d94c7e9074ab4b2032bd04536a3c",
+      "rows": [
+        {
+          "input": "1.0",
+          "rendered": "ok 1",
+          "value": "3ff0000000000000"
+        },
+        {
+          "input": "1e3",
+          "rendered": "ok 1000",
+          "value": "408f400000000000"
+        },
+        {
+          "input": "-0",
+          "rendered": "ok -0",
+          "value": "8000000000000000"
+        },
+        {
+          "input": "inf",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "foo",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": ".5",
+          "rendered": "ok 0.5",
+          "value": "3fe0000000000000"
+        },
+        {
+          "input": "1e-400",
+          "rendered": "ok 0",
+          "value": "0000000000000000"
+        }
+      ]
+    },
+    {
+      "spec": "g",
+      "source_sha256": "f6236b4ed7272770459457243e17745e9edbcb25df01f2b868084e9dbe6e5c4a",
+      "source": "for item in [\"1.0\", \"1e3\", \"-0\", \"inf\", \"foo\", \".5\", \"1e-400\"] {\n  if let f\"{v:g}\" = item { print f\"ok {v}\" } else { print \"no\" }\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout_sha256": "25bb4ed58800dde501acf0c86727a72d64f0d94c7e9074ab4b2032bd04536a3c",
+      "rows": [
+        {
+          "input": "1.0",
+          "rendered": "ok 1",
+          "value": "3ff0000000000000"
+        },
+        {
+          "input": "1e3",
+          "rendered": "ok 1000",
+          "value": "408f400000000000"
+        },
+        {
+          "input": "-0",
+          "rendered": "ok -0",
+          "value": "8000000000000000"
+        },
+        {
+          "input": "inf",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": "foo",
+          "rendered": "no",
+          "value": null
+        },
+        {
+          "input": ".5",
+          "rendered": "ok 0.5",
+          "value": "3fe0000000000000"
+        },
+        {
+          "input": "1e-400",
+          "rendered": "ok 0",
+          "value": "0000000000000000"
+        }
+      ]
+    }
+  ],
+  "structural_oracles": [
+    {
+      "name": "split-first",
+      "pattern": "{a}={b}",
+      "subject": "a=b=c",
+      "segments": [
+        "",
+        "=",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "text"
+      ],
+      "expected": [
+        "a",
+        "b=c"
+      ],
+      "source": "let subject = \"a=b=c\"\nif let f\"{a}={b}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [a] [b=c]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [a] [b=c]\n",
+        "stderr": "",
+        "source_sha256": "3d3eb7f411694d3529676bf27ed83204dd24b30d776a1acfeed2b14fd191bd4c"
+      }
+    },
+    {
+      "name": "empty-both",
+      "pattern": "{a}={b}",
+      "subject": "=",
+      "segments": [
+        "",
+        "=",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "text"
+      ],
+      "expected": [
+        "",
+        ""
+      ],
+      "source": "let subject = \"=\"\nif let f\"{a}={b}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [] []\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [] []\n",
+        "stderr": "",
+        "source_sha256": "1bb3df7f36e3fd0c9c1745585b528c4f4ec99c4ff5b92ce709323561a4b4119f"
+      }
+    },
+    {
+      "name": "missing-middle",
+      "pattern": "{a}={b}",
+      "subject": "none",
+      "segments": [
+        "",
+        "=",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "text"
+      ],
+      "expected": null,
+      "source": "let subject = \"none\"\nif let f\"{a}={b}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "c63d66032e4b6f43102567bf1b9a4cb45af3e23d37d1032bbc461fbc58a474d9"
+      }
+    },
+    {
+      "name": "anchored-suffix",
+      "pattern": "{a}.txt",
+      "subject": "a.txt.txt",
+      "segments": [
+        "",
+        ".txt"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": [
+        "a.txt"
+      ],
+      "source": "let subject = \"a.txt.txt\"\nif let f\"{a}.txt\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [a.txt]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [a.txt]\n",
+        "stderr": "",
+        "source_sha256": "8c6633709853c0fb810ee09f301e330ebdcaeae5b430dd8663fed02081f99856"
+      }
+    },
+    {
+      "name": "wrong-suffix",
+      "pattern": "{a}.txt",
+      "subject": "a.txtx",
+      "segments": [
+        "",
+        ".txt"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": null,
+      "source": "let subject = \"a.txtx\"\nif let f\"{a}.txt\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "dcd610b76de4c7501e25625cdc70509f417afddfb1ed27973910f3cd38faa104"
+      }
+    },
+    {
+      "name": "overlap-refused",
+      "pattern": "ab{a}ba",
+      "subject": "ab",
+      "segments": [
+        "ab",
+        "ba"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": null,
+      "source": "let subject = \"ab\"\nif let f\"ab{a}ba\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "e09cc423d80d1a1874c8159a711242ef3350f8c161786fcf47c00f5b93b3a1ba"
+      }
+    },
+    {
+      "name": "overlap-zero-hole",
+      "pattern": "ab{a}ba",
+      "subject": "abba",
+      "segments": [
+        "ab",
+        "ba"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": [
+        ""
+      ],
+      "source": "let subject = \"abba\"\nif let f\"ab{a}ba\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok []\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok []\n",
+        "stderr": "",
+        "source_sha256": "9265c31cd071ce706d9cdddccef24510170bffe4729ac1670bc4b5b926532d5f"
+      }
+    },
+    {
+      "name": "unicode",
+      "pattern": "{a}ï{b} caf{c}",
+      "subject": "naïve café",
+      "segments": [
+        "",
+        "ï",
+        " caf",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "text",
+        "text"
+      ],
+      "expected": [
+        "na",
+        "ve",
+        "é"
+      ],
+      "source": "let subject = \"naïve café\"\nif let f\"{a}ï{b} caf{c}\" = subject { print f\"ok [{a}] [{b}] [{c}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [na] [ve] [é]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [na] [ve] [é]\n",
+        "stderr": "",
+        "source_sha256": "12719ce19c773568732f9a4319a6e45295a4b8faa01c86b08c4109a927e55a8c"
+      }
+    },
+    {
+      "name": "escaped-braces",
+      "pattern": "{{{a}}}",
+      "subject": "{x}",
+      "segments": [
+        "{",
+        "}"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": [
+        "x"
+      ],
+      "source": "let subject = \"{x}\"\nif let f\"{{{a}}}\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [x]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [x]\n",
+        "stderr": "",
+        "source_sha256": "c17420c6f106a07eb09b86dd1d2eb5b77bd1376bc8b63e207fb4ea31dcfe61ba"
+      }
+    },
+    {
+      "name": "literal-tab",
+      "pattern": "{a}=\\t{b}",
+      "subject": "k=\t1",
+      "segments": [
+        "",
+        "=\t",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "text"
+      ],
+      "expected": [
+        "k",
+        "1"
+      ],
+      "source": "let subject = \"k=\\t1\"\nif let f\"{a}=\\t{b}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [k] [1]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [k] [1]\n",
+        "stderr": "",
+        "source_sha256": "69dfc667c38681a7ee9e76815e3ad152a3ee2f4f1d2cbffba6f59960d53a42b9"
+      }
+    },
+    {
+      "name": "repeated-separator",
+      "pattern": "{a}::{b}::{c}",
+      "subject": "a::b:c::d",
+      "segments": [
+        "",
+        "::",
+        "::",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "text",
+        "text"
+      ],
+      "expected": [
+        "a",
+        "b:c",
+        "d"
+      ],
+      "source": "let subject = \"a::b:c::d\"\nif let f\"{a}::{b}::{c}\" = subject { print f\"ok [{a}] [{b}] [{c}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [a] [b:c] [d]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [a] [b:c] [d]\n",
+        "stderr": "",
+        "source_sha256": "a69748ead8e75573dfa6047f66981b3e10b8501b758f4bfb3d21617ff090bc96"
+      }
+    },
+    {
+      "name": "bad-suffix",
+      "pattern": "a{a}z",
+      "subject": "abxy",
+      "segments": [
+        "a",
+        "z"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": null,
+      "source": "let subject = \"abxy\"\nif let f\"a{a}z\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "6eca05e2ce7916702226d3cdd22bb850e0b5e0a3c10c67bf75a93ec0b2c9e17d"
+      }
+    },
+    {
+      "name": "literal-exact",
+      "pattern": "exact",
+      "subject": "exact",
+      "segments": [
+        "exact"
+      ],
+      "kinds": [],
+      "expected": [],
+      "source": "let subject = \"exact\"\nif let f\"exact\" = subject { print f\"ok\" } else { print \"no\" }\n",
+      "expect_stdout": "ok\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": "",
+        "source_sha256": "bd765f09ebf299db8b5c7fd62fdc18d371915266c4f077a5691a126a3da73ab8"
+      }
+    },
+    {
+      "name": "literal-prefix",
+      "pattern": "exact",
+      "subject": "exactly",
+      "segments": [
+        "exact"
+      ],
+      "kinds": [],
+      "expected": null,
+      "source": "let subject = \"exactly\"\nif let f\"exact\" = subject { print f\"ok\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "57ac90a098bac0c1429f0467a33e0a3f5f37cf8f5236d69013b8189835b63341"
+      }
+    },
+    {
+      "name": "typed-no-backtrack",
+      "pattern": "{a:d}1{b}",
+      "subject": "112",
+      "segments": [
+        "",
+        "1",
+        ""
+      ],
+      "kinds": [
+        "decimal",
+        "text"
+      ],
+      "expected": null,
+      "source": "let subject = \"112\"\nif let f\"{a:d}1{b}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "1887d11088e75a7657ade9b6d8344a3427cc26d54e74e1a536e5de6821f69c40"
+      }
+    },
+    {
+      "name": "typed-anchored-suffix",
+      "pattern": "{a:d}1",
+      "subject": "111",
+      "segments": [
+        "",
+        "1"
+      ],
+      "kinds": [
+        "decimal"
+      ],
+      "expected": [
+        "11"
+      ],
+      "source": "let subject = \"111\"\nif let f\"{a:d}1\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [11]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [11]\n",
+        "stderr": "",
+        "source_sha256": "fe7432125e10d7995eb20eb9db3199b40675daec5434ba6b8654ef59d3d77dbe"
+      }
+    },
+    {
+      "name": "typed-second-fail",
+      "pattern": "{a:d}1{b:d}",
+      "subject": "211x",
+      "segments": [
+        "",
+        "1",
+        ""
+      ],
+      "kinds": [
+        "decimal",
+        "decimal"
+      ],
+      "expected": null,
+      "source": "let subject = \"211x\"\nif let f\"{a:d}1{b:d}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "a7fdec4c3429e01f9c539630486bb29d44ef1b78e66e818945bf9ea0fb76db4d"
+      }
+    },
+    {
+      "name": "text-then-bad-int",
+      "pattern": "{a}X{b:d}",
+      "subject": "helloXbad",
+      "segments": [
+        "",
+        "X",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "decimal"
+      ],
+      "expected": null,
+      "source": "let subject = \"helloXbad\"\nif let f\"{a}X{b:d}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "no\n",
+      "actual": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": "",
+        "source_sha256": "ce307dbd3d98d8a6bbb05d779c445c1af599be4d5ccb9fea126718d215792c0f"
+      }
+    },
+    {
+      "name": "text-then-int",
+      "pattern": "{a}X{b:d}",
+      "subject": "helloX42",
+      "segments": [
+        "",
+        "X",
+        ""
+      ],
+      "kinds": [
+        "text",
+        "decimal"
+      ],
+      "expected": [
+        "hello",
+        "42"
+      ],
+      "source": "let subject = \"helloX42\"\nif let f\"{a}X{b:d}\" = subject { print f\"ok [{a}] [{b}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok [hello] [42]\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok [hello] [42]\n",
+        "stderr": "",
+        "source_sha256": "ea4f601e8c51372534960d7618662cde9bfc2f73efe2f31af26f15cde5e5c9bd"
+      }
+    },
+    {
+      "name": "prefix-empty-body",
+      "pattern": "pre{a}post",
+      "subject": "prepost",
+      "segments": [
+        "pre",
+        "post"
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": [
+        ""
+      ],
+      "source": "let subject = \"prepost\"\nif let f\"pre{a}post\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok []\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok []\n",
+        "stderr": "",
+        "source_sha256": "cbe5ea05dfb7c7f8430c20127aac9ea7225fd4795bf613b2e6ddd3dc566d099e"
+      }
+    },
+    {
+      "name": "empty-subject",
+      "pattern": "{a}",
+      "subject": "",
+      "segments": [
+        "",
+        ""
+      ],
+      "kinds": [
+        "text"
+      ],
+      "expected": [
+        ""
+      ],
+      "source": "let subject = \"\"\nif let f\"{a}\" = subject { print f\"ok [{a}]\" } else { print \"no\" }\n",
+      "expect_stdout": "ok []\n",
+      "actual": {
+        "status": 0,
+        "stdout": "ok []\n",
+        "stderr": "",
+        "source_sha256": "2b4aff57be47838894ab19fdbabf4ac4fa111292a032404b6ed2cf9cedc47991"
+      }
+    }
+  ],
+  "original_assertion_probes": [
+    {
+      "name": "test_text_pattern_binds_each_hole_to_the_shortest_text",
+      "source": "type Setting = {key: Str, value: Str}\n\npure setting(line: Str) -> Setting? {\n  if let f\"{key}={value}\" = line {\n    return {key, value}\n  }\n\n  null\n}\n\n\npure describe(line: Str) -> Str {\n  match line {\n    f\"#define {name} {body}\" => f\"define {name} [{body}]\"\n    f\"#include <{header}>\" => f\"include {header}\"\n    f\"{{{inner}}}\" => f\"braced {inner}\"\n    f\"port {n:d}\" => f\"port {n + 1}\"\n    f\"mask {bits:x} {perm:o} {flags:b}\" => f\"mask {bits} {perm} {flags}\"\n    f\"load {one:f} {five:e} {fifteen:g}\" => f\"load {one + five + fifteen}\"\n    f\"{word:s}!\" => f\"shout {word}\"\n    \"exact\" => \"exact\"\n    else => \"other\"\n  }\n}\n\n\nassert setting(\"a=b=c\") == {key: \"a\", value: \"b=c\"}\nassert setting(\"PATH=/bin:/usr/bin\") == {key: \"PATH\", value: \"/bin:/usr/bin\"}\nassert setting(\"EMPTY=\") == {key: \"EMPTY\", value: \"\"}\nassert setting(\"=only\") == {key: \"\", value: \"only\"}\nassert setting(\"no separator\") == null\n\nassert describe(\"#define MAX 4 + 4\") == \"define MAX [4 + 4]\"\nassert describe(\"#include <stdio.h>\") == \"include stdio.h\"\nassert describe(\"{x}\") == \"braced x\"\nassert describe(\"exact\") == \"exact\"\nassert describe(\"exactly\") == \"other\"\nprint \"ok\"\n",
+      "expect_rc": 0,
+      "expect_stdout": "ok\n",
+      "scope": "original test assertions at top-level; unchanged helper bodies where needed"
+    },
+    {
+      "name": "test_text_pattern_matches_the_whole_text",
+      "source": "let name = \"a.txt.txt\"\nif let f\"{stem}.txt\" = name {\n  assert stem == \"a.txt\"\n} else {\n  assert false, \"the suffix is the end of the text\"\n}\n\nassert name is f\"{_}.txt\"\nassert ! (name is f\"{_}.tx\")\nassert ! (name is f\"b{_}\")\nassert ! (\"ab\" is f\"ab{_}ba\")\nassert \"abba\" is f\"ab{_}ba\"\nassert \"naïve café\" is f\"{_}ï{_} caf{_}\"\nprint \"ok\"\n",
+      "expect_rc": 0,
+      "expect_stdout": "ok\n",
+      "scope": "original test assertions at top-level; unchanged helper bodies where needed"
+    },
+    {
+      "name": "test_typed_holes_convert_or_do_not_match",
+      "source": "pure describe(line: Str) -> Str {\n  match line {\n    f\"#define {name} {body}\" => f\"define {name} [{body}]\"\n    f\"#include <{header}>\" => f\"include {header}\"\n    f\"{{{inner}}}\" => f\"braced {inner}\"\n    f\"port {n:d}\" => f\"port {n + 1}\"\n    f\"mask {bits:x} {perm:o} {flags:b}\" => f\"mask {bits} {perm} {flags}\"\n    f\"load {one:f} {five:e} {fifteen:g}\" => f\"load {one + five + fifteen}\"\n    f\"{word:s}!\" => f\"shout {word}\"\n    \"exact\" => \"exact\"\n    else => \"other\"\n  }\n}\n\n\nassert describe(\"port 8080\") == \"port 8081\"\nassert describe(\"port -007\") == \"port -6\"\nassert describe(\"port 80a\") == \"other\"\nassert describe(\"port \") == \"other\"\nassert describe(\"port 9223372036854775808\") == \"other\"\nassert describe(\"mask ff 0o17 -0b101\") == \"mask 255 15 -5\"\nassert describe(\"mask fg 17 1\") == \"other\"\nassert describe(\"load 0.5 1e1 -2\") == \"load 8.5\"\nassert describe(\"load 0.5 nan 2\") == \"other\"\nassert describe(\"hey!\") == \"shout hey\"\nprint \"ok\"\n",
+      "expect_rc": 0,
+      "expect_stdout": "ok\n",
+      "scope": "original test assertions at top-level; unchanged helper bodies where needed"
+    },
+    {
+      "name": "test_a_failed_conversion_moves_to_the_next_arm",
+      "source": "let outcome = match \"id=seven\" {\n  f\"id={n:d}\" => f\"number {n}\",\n  f\"id={text}\" => f\"text {text}\",\n  else => \"none\",\n}\n\nassert outcome == \"text seven\"\nprint \"ok\"\n",
+      "expect_rc": 0,
+      "expect_stdout": "ok\n",
+      "scope": "original test assertions at top-level; unchanged helper bodies where needed"
+    },
+    {
+      "name": "test_text_pattern_binds_in_while_let_and_guard_let",
+      "source": "var rest = \"a,b,c\"\nlet seen = collect {\n  while let f\"{head},{tail}\" = rest {\n    yield head\n    rest = tail\n  }\n}\n\nassert seen == [\"a\", \"b\"]\nassert rest == \"c\"\n\nlet found: Str? = \"v1.2\"\nlet version = if let f\"v{major:d}.{minor:d}\" = found { major * 10 + minor } else { 0 }\n\nassert version == 12\nprint \"ok\"\n",
+      "expect_rc": 0,
+      "expect_stdout": "ok\n",
+      "scope": "original test assertions at top-level; unchanged helper bodies where needed"
+    },
+    {
+      "name": "test_text_pattern_joins_alternatives_and_aliases",
+      "source": "let label = match \"KEY: value\" {\n  (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n  \"\" => \"empty\",\n  else => \"none\",\n}\n\nassert label == \"KEY/value/KEY: value\"\nprint \"ok\"\n",
+      "expect_rc": 0,
+      "expect_stdout": "ok\n",
+      "scope": "original test assertions at top-level; unchanged helper bodies where needed"
+    },
+    {
+      "name": "test_literal_statement_match_preserves_selection_and_loop_transfers: pure assertions",
+      "source": "pure literal_statement_label(line: Str) -> Str {\n  match line {\n    \"ready\" => \"ready\"\n    \"queued\" => \"queued\"\n    else => \"other\"\n  }\n}\n\n\npure literal_statement_flow(items: List[Str]) -> List[Str] {\n  collect {\n    for item in items {\n      match item {\n        \"skip\" => continue\n        \"stop\" => { yield item; break }\n        else => yield item\n      }\n      yield \"after\"\n    }\n  }\n}\n\n\nproc propagated_text_match(input: Result[Str]) [error] -> Result[Str] {\n  var label = \"unset\"\n  match input? {\n    \"ready\" => label = \"ready\"\n    else => label = \"other\"\n  }\n  Ok(label)\n}\n\n\nassert literal_statement_label(\"ready\") == \"ready\"\nassert literal_statement_label(\"other\") == \"other\"\nassert literal_statement_flow([\"skip\", \"seen\", \"stop\", \"late\"]) == [\"seen\", \"after\", \"stop\"]\nassert propagated_text_match(Ok(\"ready\")) == Ok(\"ready\")\nprint \"ok\"\n",
+      "expect_rc": 0,
+      "expect_stdout": "ok\n",
+      "scope": "four ordinary assertions only; context missing-file case held"
+    },
+    {
+      "name": "test_text_pattern_rejects_what_it_cannot_compile",
+      "source": "pure probe(line: Str, count: Int) -> Str {\n  if let f\"{a}{b}\" = line {\n    return a + b\n  }\n\n  if let f\"{n:>5}\" = line {\n    return n\n  }\n\n  if let f\"{n:05d} {m:q}\" = line {\n    return f\"{n}{m}\"\n  }\n\n  if let f\"{n:d}\" = count {\n    return f\"{n}\"\n  }\n\n  line\n}\n\nprint ${probe(\"x\", 1)}\n",
+      "expect_rc": 2,
+      "expect_stdout": "",
+      "scope": "exact nested invalid program from original witness"
+    },
+    {
+      "name": "test_text_pattern_hole_is_a_name",
+      "source": "let line = \"a=b\"\nif let f\"{line.trim()}={value}\" = line {\n  print $value\n}\nif let f\"{}={value}\" = line {\n  print $value\n}\n",
+      "expect_rc": 2,
+      "expect_stdout": "",
+      "scope": "exact nested invalid program from original witness"
+    },
+    {
+      "name": "test_text_pattern_binds_each_name_once_and_nothing_in_a_test",
+      "source": "let line = \"a-a\"\nif let f\"{same}-{same}\" = line {\n  print $same\n}\nif line is f\"{bound}-{_}\" {\n  print \"bound\"\n}\n",
+      "expect_rc": 2,
+      "expect_stdout": "",
+      "scope": "exact nested invalid program from original witness"
+    },
+    {
+      "name": "test_text_pattern_never_covers_a_match",
+      "source": "pure whole(line: Str) -> Str {\n  match line {\n    f\"{all}\" => all\n  }\n}\n\nprint ${whole(\"x\")}\n",
+      "expect_rc": 2,
+      "expect_stdout": "",
+      "scope": "exact nested invalid program from original witness"
+    }
+  ],
+  "original_probe_results": [
+    {
+      "name": "test_text_pattern_binds_each_hole_to_the_shortest_text",
+      "source_sha256": "c6755d92c34f9b72ca17c4ae0ba2fdae687dcfdee3324e9e37409d877dc56fa1",
+      "results": {
+        "reference": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:4:10\n    if let f\"{key}={value}\" = line {\n           ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /proc/self/fd/3:13:3\n    match line {\n    ^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_text_pattern_matches_the_whole_text",
+      "source_sha256": "06a0e74c7f078ebdba807f5677c6959287705099fc1585c9a127dd7f19bbe5f5",
+      "results": {
+        "reference": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:2:8\n  if let f\"{stem}.txt\" = name {\n         ^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet\n  /proc/self/fd/3:8:16\n  assert name is f\"{_}.txt\"\n                 ^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet\n  /proc/self/fd/3:9:19\n  assert ! (name is f\"{_}.tx\")\n                    ^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet\n  /proc/self/fd/3:10:19\n  assert ! (name is f\"b{_}\")\n                    ^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet\n  /proc/self/fd/3:11:19\n  assert ! (\"ab\" is f\"ab{_}ba\")\n                    ^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet\n  /proc/self/fd/3:12:18\n  assert \"abba\" is f\"ab{_}ba\"\n                   ^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet\n  /proc/self/fd/3:13:24\n  assert \"naïve café\" is f\"{_}ï{_} caf{_}\"\n                         ^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_typed_holes_convert_or_do_not_match",
+      "source_sha256": "0d5ca04bfe862bc9ee76f5771423be5da8aacf5bf1607c2908e0cb9323facc97",
+      "results": {
+        "reference": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /proc/self/fd/3:2:3\n    match line {\n    ^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_a_failed_conversion_moves_to_the_next_arm",
+      "source_sha256": "372255f03243c76ab00db1c69186a74decd432fdc5a19eba61c8f537c5f230bd",
+      "results": {
+        "reference": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /proc/self/fd/3:1:15\n  let outcome = match \"id=seven\" {\n                ^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_text_pattern_binds_in_while_let_and_guard_let",
+      "source_sha256": "07d6aea1f5a5788a0727ef10b59293adb978539a648b902040db9218ae3b71a0",
+      "results": {
+        "reference": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:3:13\n    while let f\"{head},{tail}\" = rest {\n              ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:13:22\n  let version = if let f\"v{major:d}.{minor:d}\" = found { major * 10 + minor } else { 0 }\n                       ^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_text_pattern_joins_alternatives_and_aliases",
+      "source_sha256": "7efa5881ff20b493e0fc00aeccbcf55eb3e460fc886e7d9e7ea3272ab4ebd04a",
+      "results": {
+        "reference": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unresolved-name]: unresolved name `key`\n  /proc/self/fd/3:2:7\n    (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n        ^^^ unresolved name\n\nerr[check.unresolved-name]: unresolved name `value`\n  /proc/self/fd/3:2:14\n    (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n               ^^^^^ unresolved name\n\nerr[check.unresolved-name]: unresolved name `key`\n  /proc/self/fd/3:2:27\n    (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n                            ^^^ unresolved name\n\nerr[check.unresolved-name]: unresolved name `value`\n  /proc/self/fd/3:2:33\n    (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n                                  ^^^^^ unresolved name\n\nerr[check.unresolved-name]: unresolved name `key`\n  /proc/self/fd/3:2:56\n    (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n                                                         ^^^ unresolved name\n\nerr[check.unresolved-name]: unresolved name `value`\n  /proc/self/fd/3:2:62\n    (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n                                                               ^^^^^ unresolved name\n"
+        }
+      }
+    },
+    {
+      "name": "test_literal_statement_match_preserves_selection_and_loop_transfers: pure assertions",
+      "source_sha256": "4b67f261e2301665c28d015c04f66d061f593a156b4c9abaea2ce89df7b013bc",
+      "results": {
+        "reference": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        },
+        "core": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "name": "test_text_pattern_rejects_what_it_cannot_compile",
+      "source_sha256": "bb04873f5172a2ff2efcc057b35c518cb427f920f58561bef6276a93bcad6b81",
+      "results": {
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.text-pattern]: two holes of a text pattern have no text between them\n  /proc/self/fd/3:2:16\n    if let f\"{a}{b}\" = line {\n                 ^ where the hole before this one ends is ambiguous\nnote: write the text that separates them, or match one hole and split it afterwards\n\nerr[check.text-pattern]: unsupported spec `>5` in a text pattern hole\n  /proc/self/fd/3:6:13\n    if let f\"{n:>5}\" = line {\n              ^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `05d` in a text pattern hole\n  /proc/self/fd/3:10:13\n    if let f\"{n:05d} {m:q}\" = line {\n              ^^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `q` in a text pattern hole\n  /proc/self/fd/3:10:21\n    if let f\"{n:05d} {m:q}\" = line {\n                      ^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: a text pattern matches a Str, but the value is Int\n  /proc/self/fd/3:14:10\n    if let f\"{n:d}\" = count {\n           ^^^^^^^^ this pattern matches text\n"
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:2:10\n    if let f\"{a}{b}\" = line {\n           ^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:6:10\n    if let f\"{n:>5}\" = line {\n           ^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:10:10\n    if let f\"{n:05d} {m:q}\" = line {\n           ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:14:10\n    if let f\"{n:d}\" = count {\n           ^^^^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_text_pattern_hole_is_a_name",
+      "source_sha256": "d74b602d73ade19ecf3895c11325192ce5620efd3375e1348f895eb6a82c0076",
+      "results": {
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.text-pattern-hole]: a text pattern hole is a name, optionally with a spec\n  /proc/self/fd/3:2:11\n  if let f\"{line.trim()}={value}\" = line {\n            ^^^^^^^^^^^ write `{name}`, `{_}`, or `{name:SPEC}`\nnote: a hole binds the text it matches; it does not evaluate an expression\n\nerr[parse.fmt-empty-interpolation]: empty interpolation in f-string\n  /proc/self/fd/3:5:10\n  if let f\"{}={value}\" = line {\n           ^^ expected an expression inside `{}`\nnote: literal braces are written `{{}}`\n"
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:2:8\n  if let f\"{line.trim()}={value}\" = line {\n         ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:5:8\n  if let f\"{}={value}\" = line {\n         ^^^^^^^^^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_text_pattern_binds_each_name_once_and_nothing_in_a_test",
+      "source_sha256": "fa371831c66a263b1fa4231f9f1e8e0c520605267be37563c76fab8fcf03456b",
+      "results": {
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /proc/self/fd/3:2:18\n  if let f\"{same}-{same}\" = line {\n                   ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  /proc/self/fd/3:3:9\n    print $same\n          ^^^^^ unresolved name\n\nerr[check.pattern-test-binding]: pattern tests cannot bind names; write the hole as `{_}`\n  /proc/self/fd/3:5:15\n  if line is f\"{bound}-{_}\" {\n                ^^^^^ pattern tests cannot bind names; write the hole as `{_}`\n"
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this text pattern is not supported by zxsh yet\n  /proc/self/fd/3:2:8\n  if let f\"{same}-{same}\" = line {\n         ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet\n  /proc/self/fd/3:5:12\n  if line is f\"{bound}-{_}\" {\n             ^^^^^^^^^^^^^^ unsupported\n"
+        }
+      }
+    },
+    {
+      "name": "test_text_pattern_never_covers_a_match",
+      "source_sha256": "2320d0264b8b4b444b390b82d154ba6c1b199bb0e3604ee46ed5e71c50202f42",
+      "results": {
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.match-value-exhaustive]: value-producing match must be exhaustive\n  /proc/self/fd/3:2:9\n    match line {\n          ^^^^ value-producing match must be exhaustive\nnote: end the match with `else => VALUE` for the values its arms leave out\n"
+        },
+        "core": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /proc/self/fd/3:2:3\n    match line {\n    ^^^^^ unsupported\n"
+        }
+      }
+    }
+  ],
+  "limits": "Leaf has no parser, checker, lowerer, IR, cache, evaluator, or tooling registration. The frozen original IDs remain unsupported in canonical native evidence. Eleven direct probes are not original zxsht IDs; literal statement probe omits real file-dependent assertion. No full app build, lint/format parity, native product or release claim."
+}
