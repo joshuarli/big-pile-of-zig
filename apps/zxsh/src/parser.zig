@@ -1014,6 +1014,7 @@ const Parser = struct {
     }
 
     const record_pattern_close = "`}` after record pattern";
+    const grouped_pattern_close = "expected `)` after grouped pattern";
 
     fn keepMatchPatternError(self: *Parser, first: usize, err: Error) Error!void {
         if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -1026,7 +1027,8 @@ const Parser = struct {
                 // A record element has committed to its pattern grammar. In
                 // particular, a named record rest is not a list rest binding.
                 (std.mem.eql(u8, item.code, "parse.expected-token") and
-                    std.mem.eql(u8, item.message, "expected " ++ record_pattern_close)) or
+                    (std.mem.eql(u8, item.message, "expected " ++ record_pattern_close) or
+                        std.mem.eql(u8, item.message, grouped_pattern_close))) or
                 (std.mem.eql(u8, item.code, "parse.expected-ident") and
                     std.mem.startsWith(u8, item.message, pattern_alias_name_expected))) return error.Reported;
         }
@@ -2736,8 +2738,31 @@ const Parser = struct {
             self.key_item = saved_item;
             self.explicit_item = saved_explicit;
         }
-        const pattern = try self.parsePostfix();
-        return pattern;
+        const grouped = self.tok.tag == .lparen;
+        const original_bracket_depth = self.bracket_depth;
+        const first_diagnostic = self.diags.items.items.len;
+        return self.parsePostfix() catch |err| {
+            // A comma at the closing delimiter of a written group cannot
+            // be another alternative. Keep the committed pattern diagnostic,
+            // rather than letting bounded match fallback erase it. No change
+            // to ordinary expression groups or constructor argument lists.
+            if (err == error.Reported and grouped and self.tok.tag == .comma and
+                self.diags.items.items.len == first_diagnostic + 1)
+            {
+                const finding = &self.diags.items.items[first_diagnostic];
+                if (std.mem.eql(u8, finding.code, "parse.expected-token") and
+                    std.mem.eql(u8, finding.message, "expected `)`") and
+                    finding.span.start == self.tok.span.start and finding.span.end == self.tok.span.end)
+                {
+                    finding.message = grouped_pattern_close;
+                    finding.label = grouped_pattern_close;
+                    // A failed inner expression may not have left its outer
+                    // grouping depth. This diagnostic now survives fallback.
+                    self.bracket_depth = original_bracket_depth;
+                }
+            }
+            return err;
+        };
     }
 
     /// Whether `| Err(Family.Variant` or `| Err(.Variant` follows, with the
@@ -2779,6 +2804,7 @@ const Parser = struct {
             if (self.tok.tag != .pipe) break;
             self.advance();
         }
+        if (self.tok.tag == .comma) return self.fail("parse.expected-token", grouped_pattern_close, self.tok.span, grouped_pattern_close);
         const close = (try self.expect(.rparen, "`)`")).span;
         if (patterns.items.len == 1) return patterns.items[0];
         return .{ .alternation = .{ .span = open.join(close), .patterns = try patterns.toOwnedSlice(self.arena) } };
@@ -7847,6 +7873,7 @@ const Parser = struct {
         self.bracket_depth += 1;
         defer self.bracket_depth = depth;
         var arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
+        var rejected_alias = false;
         while (true) {
             self.skipNewlines();
             if (self.tok.tag == .lbracket) {
@@ -7871,6 +7898,15 @@ const Parser = struct {
                 try arms.append(self.arena, .{ .pattern = null, .type_pattern = ty, .value = try self.newExpr(ty.span, .{ .boolean = true }) });
             } else {
                 const pattern = try self.parseUnary(.all);
+                // A simple written literal inside the grouped pattern test
+                // may have an invalid alias. Report each authored alias before
+                // discarding this rejected pattern; never publish its arms.
+                const simple = switch (pattern.kind) {
+                    .int, .string => true,
+                    .unary => |unary| unary.op == .neg and unary.operand.kind == .int,
+                    else => false,
+                };
+                if (simple and try self.reportPatternTestAlias(pattern.span)) rejected_alias = true;
                 const yes = try self.newExpr(pattern.span, .{ .boolean = true });
                 try arms.append(self.arena, .{ .pattern = pattern, .value = yes });
             }
@@ -7878,9 +7914,10 @@ const Parser = struct {
             if (self.tok.tag != .pipe) break;
             self.advance();
         }
-        if (arms.items.len < 2) return self.unsupported(open, "this grouped `is` pattern");
+        if (arms.items.len < 2 and !rejected_alias) return self.unsupported(open, "this grouped `is` pattern");
         self.bracket_depth = depth;
         const end = (try self.expect(.rparen, "`)`")).span;
+        if (rejected_alias) return error.Reported;
         try arms.append(self.arena, .{ .pattern = null, .wildcard = true, .value = try self.newExpr(end, .{ .boolean = false }) });
         return self.newExpr(subject.span.join(end), .{ .scalar_match = .{
             .subject = subject, .arms = try arms.toOwnedSlice(self.arena), .pattern_condition = true, .pattern_test = true,
@@ -9285,13 +9322,17 @@ const Parser = struct {
         return .{ .start = open + quotes, .end = span.end - quotes };
     }
 
-    fn rejectTextTestAlias(self: *Parser, span: Span) Error!void {
-        if (!self.isIdent("as")) return;
+    fn reportPatternTestAlias(self: *Parser, span: Span) Error!bool {
+        if (!self.isIdent("as")) return false;
         self.advance();
         const alias = try self.parsePatternAlias();
         const message = "pattern tests cannot contain aliases";
         try self.diags.add(.{ .code = "check.pattern-test-binding", .message = message, .span = span.join(alias.span), .label = message });
-        return error.Reported;
+        return true;
+    }
+
+    fn rejectTextTestAlias(self: *Parser, span: Span) Error!void {
+        if (try self.reportPatternTestAlias(span)) return error.Reported;
     }
 
     fn textPatternHoleError(self: *Parser, span: Span) Error {
@@ -10044,5 +10085,100 @@ test "structural alternatives continue only after a consumed pipe" {
         try std.testing.expect(pattern == .alternation);
         try std.testing.expectEqual(case.count, pattern.alternation.patterns.len);
         for (pattern.alternation.patterns) |alternative| try std.testing.expect(alternative == .list);
+    }
+}
+
+test "committed match groups report their written comma without unsupported fallback" {
+    const invalid = [_]struct { source: []const u8, column: u32 }{
+        .{ .source = "let result = match 1 { (1, 2) => 1 else => 0 }\n", .column = 26 },
+        .{ .source = "let result = match 1 { (1,) => 1 else => 0 }\n", .column = 26 },
+        .{ .source = "let result = match 1 { (value, other) => 1 else => 0 }\n", .column = 30 },
+        .{ .source = "let result = match [1] { ([1], [2]) => 1 else => 0 }\n", .column = 30 },
+        .{ .source = "let result = match 1 { ((1, 2)) => 1 else => 0 }\n", .column = 27 },
+    };
+    for (invalid) |case| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const source = try Source.init(arena, "grouped.xsh", case.source);
+        var diagnostics: diag.List = .{ .arena = arena };
+        _ = try parse(arena, source, &diagnostics);
+        try std.testing.expect(diagnostics.items.items.len != 0);
+        const finding = diagnostics.items.items[0];
+        try std.testing.expectEqualStrings("parse.expected-token", finding.code);
+        try std.testing.expectEqualStrings("expected `)` after grouped pattern", finding.message);
+        try std.testing.expectEqualStrings(finding.message, finding.label);
+        try std.testing.expectEqual(case.column - 1, finding.span.start);
+        try std.testing.expectEqual(case.column, finding.span.end);
+        for (diagnostics.items.items) |other| try std.testing.expect(!std.mem.eql(u8, other.code, "zxsh.unsupported"));
+    }
+    {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const text = "let rejected = match 1 { ((1, 2)) => 1 else => 0 }\nlet following = 3\n";
+        const source = try Source.init(state.allocator(), "grouped.xsh", text);
+        var diagnostics: diag.List = .{ .arena = state.allocator() };
+        const program = try parse(state.allocator(), source, &diagnostics);
+        try std.testing.expect(diagnostics.has());
+        try std.testing.expectEqual(@as(usize, 1), program.stmts.len);
+        try std.testing.expect(program.stmts[0].kind == .let);
+        try std.testing.expectEqualStrings("following", program.stmts[0].kind.let.name);
+    }
+    const valid = [_][]const u8{
+        "let result = match 1 { (1) => 1, else => 0 }\n",
+        "let result = match 1 { (1 | 2) => 1, else => 0 }\n",
+        "let result = match [1] { ([1] | [2]) => 1, else => 0 }\n",
+        "let result = match 1 { ((1 | 2)) => 1, else => 0 }\n",
+    };
+    for (valid) |text| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const source = try Source.init(state.allocator(), "grouped.xsh", text);
+        var diagnostics: diag.List = .{ .arena = state.allocator() };
+        _ = try parse(state.allocator(), source, &diagnostics);
+        try std.testing.expect(!diagnostics.has());
+    }
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const source = try Source.init(state.allocator(), "ordinary.xsh", "let result = (1, 2)\n");
+    var diagnostics: diag.List = .{ .arena = state.allocator() };
+    _ = try parse(state.allocator(), source, &diagnostics);
+    try std.testing.expect(diagnostics.has());
+    for (diagnostics.items.items) |finding| try std.testing.expect(!std.mem.eql(u8, finding.message, "expected `)` after grouped pattern"));
+}
+
+test "grouped scalar pattern tests reject every simple written alias" {
+    const cases = [_]struct { source: []const u8, starts: []const u32, ends: []const u32 }{
+        .{ .source = "let result = 1 is (1 as value | 2 as value)\n", .starts = &.{ 20, 33 }, .ends = &.{ 30, 43 } },
+        .{ .source = "let result = 1 is (1 as value)\n", .starts = &.{20}, .ends = &.{30} },
+        .{ .source = "let result = \"a\" is (\"a\" as word | \"b\" as word)\n", .starts = &.{ 22, 36 }, .ends = &.{ 33, 47 } },
+        .{ .source = "let result = -1 is (-1 as value | 1 as value)\n", .starts = &.{ 21, 35 }, .ends = &.{ 32, 45 } },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const source = try Source.init(state.allocator(), "grouped-test.xsh", case.source);
+        var diagnostics: diag.List = .{ .arena = state.allocator() };
+        _ = try parse(state.allocator(), source, &diagnostics);
+        try std.testing.expectEqual(case.starts.len, diagnostics.items.items.len);
+        for (diagnostics.items.items, case.starts, case.ends) |finding, start, end| {
+            try std.testing.expectEqualStrings("check.pattern-test-binding", finding.code);
+            try std.testing.expectEqualStrings("pattern tests cannot contain aliases", finding.message);
+            try std.testing.expectEqualStrings(finding.message, finding.label);
+            try std.testing.expectEqual(start - 1, finding.span.start);
+            try std.testing.expectEqual(end - 1, finding.span.end);
+        }
+    }
+    const valid = [_][]const u8{
+        "let result = 1 is (1 | 2)\n",
+        "let result = match 1 { (1 | 2) as value => value, else => 0 }\n",
+    };
+    for (valid) |text| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const source = try Source.init(state.allocator(), "grouped-test.xsh", text);
+        var diagnostics: diag.List = .{ .arena = state.allocator() };
+        _ = try parse(state.allocator(), source, &diagnostics);
+        try std.testing.expect(!diagnostics.has());
     }
 }
