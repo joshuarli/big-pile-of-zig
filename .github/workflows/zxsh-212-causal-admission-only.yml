@@ -1,0 +1,97 @@
+name: ZXSH 212 corrected status causal admission only
+# Inert until root review. No candidate execution, build or container.
+on:
+  push:
+    branches: [proof/zxsh-212-status-corrected-admission-only]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-212-status-corrected-admission-only
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: 6658d2f9d2384dc03c78796000cd37fecef5ead4
+  CANDIDATE_TREE: 1eed10b16dc15b8e25201d6faeea6d81782d58b1
+  PRODUCER_JOB: "163046187730"
+  PROOF: ${{ github.workspace }}/recovered-212-admission-only
+jobs:
+  admission-only:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Prepare explicit receipts before any admission work
+        run: |
+          mkdir -p "$PROOF/evidence"
+          uname -a > "$PROOF/evidence/executor-host"
+          hostname > "$PROOF/evidence/executor-hostname"
+          id > "$PROOF/evidence/executor-user"
+          printf '%s\n' "${RUNNER_NAME-UNSET}" > "$PROOF/evidence/executor-runner-name"
+          printf '%s\n' "${GITHUB_RUN_ID-UNSET}" > "$PROOF/evidence/executor-run-id"
+          printf '%s\n' "${GITHUB_RUN_ATTEMPT-UNSET}" > "$PROOF/evidence/executor-run-attempt"
+          printf '%s\n' "$GITHUB_SHA" > "$PROOF/evidence/driver-sha"
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(id -u)" -ne 0
+      - name: Bounded driver checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - name: Bounded exact candidate checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 4
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: ${{ env.CANDIDATE_REVISION }}
+          fetch-depth: 1
+      - name: Record exact official producer and current executor job identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$PRODUCER_JOB" | jq -e '{id,run_id,run_attempt,runner_name,runner_id,head_sha,status,conclusion,name}' > "$PROOF/evidence/official-producer-job.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" | jq -e '[.jobs[] | select(.name=="admission-only") | {id,run_id,run_attempt,runner_name,runner_id,head_sha,status,conclusion,name}]' > "$PROOF/evidence/official-executor-jobs.json"
+      - name: Admit exact source and fetch only original artifact inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C candidate hash-object scripts/zxsh-parity.py)" = 641e54d68cf55791d545672a4e52513582728fb6
+          test "$(git -C candidate hash-object apps/zxsh/src/worker_retirement.zig)" = 64726c3f47a712e94bd76a14f16cb6c04e98f5be
+          test "$(git -C candidate hash-object apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv)" = 591834f76a56640ff6cf6a6f50c30cb811718e71
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt)" = 311b2cde0a4e3335fe857589c47cc95063021231
+          test "$(git -C candidate hash-object apps/zxsh/compat/pins.json)" = dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = 9b31e991adc852bc40b78c335b1f4ce213c2d292
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/frontier.tsv)" = f1ae4534753a529210016d3caeb568a071dfe762
+          test "$(git -C candidate hash-object scripts/zxsh_endings/known.txt)" = bc2b7559622bea5cb458cf230a5502a572be0e19
+          test "$(git -C candidate hash-object apps/zxsh/src/tests.zig)" = f71d2cd4da40a581cd345c3a3eb4cf3e936cd1c9
+          test "$(git -C candidate hash-object apps/zxsh/src/eval.zig)" = 31cef9c1ce5cbe023ac479d03bfb00208d034064
+          test "$(git -C candidate hash-object apps/zxsh/src/parser.zig)" = 4f49a8f3da4ed861175e84e819897333b67009cf
+          test "$(git -C candidate hash-object apps/zxsh/src/cli.zig)" = 3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          test "$(git -C driver hash-object .github/proof/zxsh-212-corrected-producer.py)" = 25219adf45c5faa6fbbc2abbd935f1fe88c51746
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18214623916/zip" > "$RUNNER_TEMP/candidate.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18214973022/zip" > "$RUNNER_TEMP/producer-unit.zip"
+      - name: Replay exact named admission guards then install and compare bytes only
+        timeout-minutes: 5
+        run: |
+          bash driver/.github/proof/zxsh-212-causal-admission-only.sh "$PROOF" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/producer-unit.zip" "$PWD/driver/.github/proof/zxsh-212-corrected-producer.py"
+      - name: Retain exact admission-only result or first named refusal
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zxsh-212-status-corrected-admission-only
+          path: |
+            ${{ env.PROOF }}/evidence/
+            !${{ env.PROOF }}/evidence/products/
+            !${{ env.PROOF }}/evidence/products/**
+          if-no-files-found: error
