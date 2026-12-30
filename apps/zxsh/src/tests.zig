@@ -34060,31 +34060,25 @@ test "fused Result body list get mode is explicitly verified" {
     const result_at = try listGetTryIndex(result_body);
     try testing.expectEqual(ir.list_get_try_result_body, result_body.code[result_at].d);
 
-    const default_body = try prepared(arena, "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet _ = read()?\n");
-    for (default_body.code) |inst| {
-        if (inst.op == .list_get_try) try testing.expectEqual(ir.none, inst.d);
-    }
-    _ = try listGetTryIndex(default_body);
-
-    // The physical enclosing function can return Result while the default
-    // still belongs to a different logical callee. Its mode must stay unset.
+    // The initializer belongs to read's real frame, not the Result-valued
+    // enclosing caller. Each frame has its own independently verified fusion.
     const enclosing = try prepared(arena,
         "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\n" ++
             "proc outer(xs: List[Int]) -> Result[Int] {\n  let ordinary = xs.get(0)?\n  Ok(ordinary + read()?)\n}\n" ++
             "let _ = outer([7])?\n");
-    const outer = for (enclosing.functions) |function| {
-        if (std.mem.eql(u8, function.name, "outer")) break function;
-    } else return error.TestUnexpectedResult;
-    var modes: [2]u32 = undefined;
-    var count: usize = 0;
-    for (enclosing.code[outer.code.start..outer.code.end()]) |inst| {
-        if (inst.op != .list_get_try) continue;
-        try testing.expect(count < modes.len);
-        modes[count] = inst.d;
-        count += 1;
+    for ([_][]const u8{ "read", "outer" }) |name| {
+        const function = for (enclosing.functions) |candidate| {
+            if (std.mem.eql(u8, candidate.name, name)) break candidate;
+        } else return error.TestUnexpectedResult;
+        var count: usize = 0;
+        for (enclosing.code[function.code.start..function.code.end()]) |inst| {
+            if (inst.op != .list_get_try) continue;
+            count += 1;
+            try testing.expectEqual(ir.list_get_try_result_body, inst.d);
+        }
+        try testing.expectEqual(@as(usize, 1), count);
+        try testing.expectEqual(std.mem.eql(u8, name, "read"), function.hasRuntimeDefault(0));
     }
-    try testing.expectEqual(modes.len, count);
-    try testing.expectEqualSlices(u32, &.{ ir.list_get_try_result_body, ir.none }, &modes);
 
     const plain_body = try prepared(arena, "proc read(xs: List[Int]) -> Int { xs.get(0)? }\nlet _ = read([])\n");
     const plain_at = try listGetTryIndex(plain_body);
@@ -34216,4 +34210,170 @@ test "structural no-match terminal protects a value result's initialization" {
     try testing.expect(terminal + 1 < range.end());
     changed.code[terminal] = .{ .op = .jump, .a = @intCast(terminal + 1 - range.start) };
     try expectRejected(arena, changed.program(), "a slot is read before it is written");
+}
+
+test "runtime call defaults preserve omitted failure identity and supplied arguments" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const definition = "proc read(item: Int = [1].get(2)?) -> Result[Int, Error] { Ok(item) }\n";
+    const eager = try runCounted(arena, definition ++ "let _ = read()?\n", &.{});
+    try testing.expectEqual(@as(u8, 3), eager.status);
+    try testing.expectEqualStrings("", eager.stdout);
+    try testing.expectEqualStrings(
+        "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: zxsh\nat t.xsh:1:23-1:34\ncall path:\n  1. proc read at t.xsh:2:9-2:15\n",
+        eager.stderr,
+    );
+
+    const observed = try runCounted(arena,
+        definition ++ "let found = read()\nif let Err(problem) = found { print $problem.message } else { assert false }\n", &.{});
+    try testing.expectEqual(@as(u8, 0), observed.status);
+    try testing.expectEqualStrings("list index 2 is out of bounds\n", observed.stdout);
+    try testing.expectEqualStrings("", observed.stderr);
+
+    const supplied = try runCounted(arena, definition ++ "let value = read(item: 7)?\nprint $value\n", &.{});
+    try testing.expectEqual(@as(u8, 0), supplied.status);
+    try testing.expectEqualStrings("7\n", supplied.stdout);
+    try testing.expectEqualStrings("", supplied.stderr);
+
+    const explicit_null = try runCounted(arena,
+        "proc inspect(value: Int? = [1].get(2)?) -> Result[Bool] { Ok(value == null) }\nlet yes = inspect(value: null)?\nassert yes\n", &.{});
+    try testing.expectEqual(@as(u8, 0), explicit_null.status);
+    try testing.expectEqualStrings("", explicit_null.stdout);
+    try testing.expectEqualStrings("", explicit_null.stderr);
+}
+
+test "runtime call defaults reject forged omissions and prologue edges" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "proc read(required: Int, item: Int = [1].get(0)?) -> Result[Int] { Ok(required + item) }\nlet _ = read(8)?\n";
+    const p = try prepared(arena, source);
+    const target = for (p.functions, 0..) |function, index| {
+        if (std.mem.eql(u8, function.name, "read")) break @as(u32, @intCast(index));
+    } else return error.TestUnexpectedResult;
+    const f = p.functions[target];
+    try testing.expectEqualSlices(bool, &.{ false, true }, f.runtime_defaults);
+
+    const missing_required = try Mutable.init(arena, p);
+    const call = missing_required.find(0, .call);
+    try testing.expectEqual(ir.none, missing_required.extra[missing_required.code[call].c + 2]);
+    missing_required.extra[missing_required.code[call].c + 1] = ir.none;
+    try expectRejected(arena, missing_required.program(), "missing required call argument");
+
+    const wrong_parameter = try Mutable.init(arena, p);
+    const prologue = wrong_parameter.find(target, .stream_default);
+    wrong_parameter.code[prologue].a = 0;
+    try expectRejected(arena, wrong_parameter.program(), "bad call default prologue");
+
+    const missing_boundary = try Mutable.init(arena, p);
+    const boundary = missing_boundary.find(target, .call_defaults_ready);
+    missing_boundary.code[boundary] = .{ .op = .jump, .a = @intCast(boundary - f.code.start + 1) };
+    try expectRejected(arena, missing_boundary.program(), "bad call default prologue");
+
+    const backward = try Mutable.init(arena, p);
+    backward.code[boundary + 1] = .{ .op = .jump, .a = @intCast(prologue - f.code.start) };
+    try expectRejected(arena, backward.program(), "bad call default prologue");
+
+    const omitted_not_written = try Mutable.init(arena, p);
+    const last_initialization = boundary - 1;
+    try testing.expectEqual(ir.Op.copy, omitted_not_written.code[last_initialization].op);
+    try testing.expectEqual(@as(u32, 1), omitted_not_written.code[last_initialization].a);
+    omitted_not_written.code[last_initialization] = .{ .op = .jump, .a = @intCast(boundary - f.code.start) };
+    try expectRejected(arena, omitted_not_written.program(), "a slot is read before it is written on some path");
+}
+
+test "runtime call defaults unwind with allocation failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh",
+        "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet found = read()\nassert found is Err(_)\n", .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "runtime call defaults preflight lexical captures across call routes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { source: []const u8, status: u8, stdout: []const u8, stderr: []const u8 }{
+        .{
+            .source = "let _ = read()?\nlet later: Int = 7\nproc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item + later) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `later`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `later`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet later: Int = 7\nproc read(item: Int = [1].get(0)?) -> Result[Int] { Ok(item + later) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `later`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `later`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet seed = [1]\nlet later = 7\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item + later) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `later`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `later`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet aaa = [1]\nlet zzz = 7\nproc read(item: Int = aaa.get(2)?) -> Result[Int] { Ok(item + zzz) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `aaa`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `aaa`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet alpha = 2\nlet bravo = 7\nproc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item + bravo + alpha) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `alpha`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `alpha`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet alpha = [2]\nlet bravo = [7]\nproc read(first: Int = bravo.get(0)?, second: Int = alpha.get(0)?) -> Result[Int] { Ok(first + second) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `alpha`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `alpha`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read(item: effect())?\nlet seed = [1]\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\nproc effect() -> Int { print \"argument ran\"; 7 }\n",
+            .status = 3,
+            .stdout = "argument ran\n",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:1:9\n  let _ = read(item: effect())?\n          ^^^^^^^^^^^^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:1:9-1:29\n",
+        },
+        .{
+            .source = "let got = read()?\nprint $got\nlet seed = [1]\nproc read(item: Int = seed.get(0)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:1:11\n  let got = read()?\n            ^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:1:11-1:17\n",
+        },
+        .{
+            .source = "let got = read(item: 7)?\nprint $got\nlet seed = [1]\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:1:11\n  let got = read(item: 7)?\n            ^^^^^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:1:11-1:24\n",
+        },
+        .{
+            .source = "let handle: pure(item: Int) -> Result[Int] = read\nlet got = handle(7)?\nprint $got\nlet seed = [1]\npure read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:2:11\n  let got = handle(7)?\n            ^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:2:11-2:20\n",
+        },
+        .{
+            .source = "let handle: proc(item: Int) [error] -> Result[Int] = read\nlet got = handle(7)?\nprint $got\nlet seed = [1]\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:2:11\n  let got = handle(7)?\n            ^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:2:11-2:20\n",
+        },
+        .{
+            .source = "let seed = [10, 20]\nlet included = 1\npure read(item: Int = seed.get(0)?) -> Result[Int] { Ok(item + included) }\nlet handle: pure(item: Int) -> Result[Int] = read\nlet direct = read()?\nlet dynamic = handle(7)?\nprint $direct $dynamic\n",
+            .status = 0,
+            .stdout = "11 8\n",
+            .stderr = "",
+        },
+    };
+    for (cases) |case| {
+        const ran = try runCounted(arena, case.source, &.{});
+        try testing.expectEqual(case.status, ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings(case.stderr, ran.stderr);
+    }
 }

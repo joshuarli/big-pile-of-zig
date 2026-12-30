@@ -141,8 +141,11 @@ pub const Op = enum(u16) {
     /// a = 1 for a directory scope, 0 for other resource contexts.
     context_register,
     stream_open,
-    /// a = parameter slot, b = target when supplied, c = target when omitted.
+    /// Runtime default of a stream or an ordinary direct call. a = parameter
+    /// slot, b = target when supplied, c = target when omitted.
     stream_default,
+    /// The ordinary callee has completed every omitted parameter initializer.
+    call_defaults_ready,
     /// Starts reading a stream until its scope ends: a = the cursor to pull,
     /// b = the stream, c = StreamReader. A saved listing starts from its
     /// beginning each time.
@@ -761,6 +764,14 @@ pub const Range = struct {
 /// A `test` function is started only by the test runner, never by a call.
 pub const FuncKind = enum { entry, pure, proc, stream, @"test" };
 
+pub fn captureLessThan(names: []const []const u8, a: u32, b: u32) bool {
+    return switch (std.mem.order(u8, names[a], names[b])) {
+        .lt => true,
+        .eq => a < b,
+        .gt => false,
+    };
+}
+
 pub const Function = struct {
     name: []const u8,
     kind: FuncKind,
@@ -776,8 +787,8 @@ pub const Function = struct {
     /// How many of the last captures only an omitted argument's default reads.
     /// They may be uninitialized at the call; `load_global` checks them.
     late_captures: u32 = 0,
-    /// For streams with defaults, marks which parameter slots may be omitted.
-    stream_defaults: []const bool = &.{},
+    /// Marks parameters that a verified entry prologue initializes if omitted.
+    runtime_defaults: []const bool = &.{},
     /// The code, by its place in the function, that evaluates default arguments
     /// of functions with a plain return value. What fails there fails the call,
     /// and never becomes the Result of the function that holds the code.
@@ -797,7 +808,15 @@ pub const Function = struct {
     /// Whether an item that fails gives its `Err`, and the others go on.
     worker_settles: bool = false,
 
-    /// The captures that must be initialized when the function is called.
+    pub fn hasRuntimeDefault(self: Function, i: usize) bool {
+        return i < self.runtime_defaults.len and self.runtime_defaults[i];
+    }
+
+    pub fn hasCallDefaults(self: Function) bool {
+        return self.runtime_defaults.len != 0 and (self.kind == .pure or self.kind == .proc);
+    }
+
+    /// The captures that must be initialized before the body begins.
     pub fn requiredCaptures(self: Function, captures: []const u32) []const u32 {
         return captures[self.captures.start..][0 .. self.captures.len - self.late_captures];
     }
