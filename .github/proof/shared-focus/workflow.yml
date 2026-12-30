@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 160
     steps:
       - name: Bounded proof-driver checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           path: core-driver
@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/proof
       - name: Exact coordinator-reviewed proof checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           path: driver
@@ -38,7 +38,7 @@ jobs:
           sparse-checkout: |
             /.github/proof/shared-focus/
       - name: Exact previously archived process proof source
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           path: scratch-prior
@@ -48,7 +48,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: docs/evidence/raw/bpoz291-scratch-union-native-link-52668254119.zip
       - name: Exact previously qualified scratch green raw source receipt
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           path: scratch-green
@@ -59,7 +59,7 @@ jobs:
             /docs/evidence/raw/bpoz291-scratch-app-canonical-52673979806.zip
             /docs/evidence/bpoz291-scratch-app-canonical-52673979806.json
       - name: Exact prior scratch raw source validator
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           path: scratch-validator
@@ -68,7 +68,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: .github/proof/bpoz291-scratch-app-canonical/validate.py
       - name: Bounded exact candidate checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
         with:
           path: candidate
@@ -78,6 +78,11 @@ jobs:
       - name: Authenticate exact combined source and frozen controls
         timeout-minutes: 3
         run: |
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-next-shared-9ad59473
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          test "$(git -C driver diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/zxsh-next-shared-focused-proof.yml
+          test "$(git -C driver rev-parse HEAD:.github/workflows/zxsh-next-shared-focused-proof.yml)" = "$(git -C driver rev-parse HEAD:.github/proof/shared-focus/workflow.yml)"
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
           test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           test -z "$(git -C candidate status --porcelain --untracked-files=all)"
@@ -366,7 +371,7 @@ jobs:
           bash driver/.github/proof/shared-focus/prepare.sh prepare first "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$PWD/driver/.github/proof/shared-focus/app-build.zig"
       - name: Retain actual immutable graph-built product and source receipt
         if: always() && steps.prepare.outcome == 'success'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zxsh-next-shared-products-9ad59473
           path: |
@@ -398,7 +403,7 @@ jobs:
 
       - name: Retain raw linked unit for artifact-only replay
         if: always() && steps.raw_unit.outputs.raw_unit == 'true'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zxsh-next-shared-raw-unit-9ad59473
           path: /srv/bpoz-q/retained-shared-unit-raw
@@ -531,7 +536,7 @@ jobs:
 
       - name: Retain exact linked focused unit for artifact-only replay
         if: always() && steps.shared_units.outputs.unit_artifact == 'true'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zxsh-shared-focused-unit-9ad59473
           path: /srv/bpoz-q/retained-shared-unit
@@ -1246,7 +1251,7 @@ jobs:
           jq '{extensions:.extensions, diagnostic_partial:.diagnostic_partial, held:[.native_exact[]|select(.held)], verification_only:true,native_tests:true,production_release:false}' driver/.github/proof/shared-focus/selection.json > "$evidence/extensions-held.json"
           printf '%s\n' 'BPOZ342 experimental release hold remains. Native 86 attempted includes four exact known structural opens; diagnostic intended target82, strict full 51 remains red if unmet. Native 31 held (netfake30, nested scratch runtime) are unexecuted, not skipped/passed; no graph/version/runtime widening; no full Buildlib/Repomod or native inventory qualification.' 'native_tests=true enables account fixture path overrides, XSH_MODULES_DIR, XSH_UNIX_TTY_DIR/SEED_INIT_TTY_DIR, applet.test_host and XSH_INTERNAL_TEST_SIGNAL_HOOK_ARMING. Module loader/graph has no direct native_tests branch; graph replay uses a cleared environment, but this is not shipping qualification.' > "$evidence/scope.txt"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: zxsh-next-shared-focused-9ad59473
