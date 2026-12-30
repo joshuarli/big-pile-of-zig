@@ -1,0 +1,365 @@
+{
+  "already_exact_blobs": {
+    "apps/zxsh/parity/cases/bpoz212/cli-options.xsh": "351c3022d89597ab1a3ce5410488eb441e659fa0",
+    "apps/zxsh/parity/cases/bpoz212/cli-route.xsh": "153c68670487025127c48f6187d9a86e7de34106",
+    "apps/zxsh/parity/cases/command-question-words.xsh": "ae8360a627615e059cf2a768deaff6fc282dd396",
+    "apps/zxsh/parity/cases/status-equality.xsh": "a194d68dc00726f206d165556a9146d61fee5584",
+    "apps/zxsh/src/cli.zig": "3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f"
+  },
+  "ambiguous_hunks_resolution_notes": {
+    "eval1": "Current StatusRecord already has child ID, atomic counter, and child equality. Missing exec_target/exec_errno fields, comparison; preserve child semantics.",
+    "eval12": "Current statusRecord already initializes child; missing statusRecordWithExec helper.",
+    "eval6": "Current transferSlot already copies child; missing owned raw target duplicate/errdefer and exec metadata copy.",
+    "tests1": "routedCli helper and three named tests present once. Entire recovered appended block differs only two insignificant spaces following arena.print(. Do not append."
+  },
+  "dry_run": {
+    "eval": [
+      {
+        "anchor": "@@ -1932,7 +1932,31 @@ test \"result call chains release shared suffixes after branches\" {",
+        "category": "ambiguous/changed context",
+        "forward": false,
+        "hunk": 1,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -1941,7 +1965,6 @@ const SegmentHistory = union(enum) {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 2,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -1951,6 +1974,35 @@ const SegmentHistory = union(enum) {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 3,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -4488,6 +4540,7 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 4,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -4632,6 +4685,20 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 5,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -5101,7 +5168,12 @@ const Machine = struct {",
+        "category": "ambiguous/changed context",
+        "forward": false,
+        "hunk": 6,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -18862,7 +18934,7 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 7,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -20749,8 +20821,9 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 8,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -20760,11 +20833,27 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 9,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -29975,10 +30064,10 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 10,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -31785,7 +31874,7 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 11,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -31819,7 +31908,16 @@ const Machine = struct {",
+        "category": "ambiguous/changed context",
+        "forward": false,
+        "hunk": 12,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -32783,10 +32881,10 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 13,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -33557,12 +33655,14 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 14,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -33581,7 +33681,22 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 15,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -33733,7 +33848,11 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 16,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -33885,8 +34004,10 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 17,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -33905,7 +34026,7 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 18,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -34224,19 +34345,16 @@ const Machine = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 19,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -35954,7 +36072,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {",
+        "category": "already exact",
+        "forward": false,
+        "hunk": 20,
+        "reverse": true
+      }
+    ],
+    "parser": [
+      {
+        "anchor": "@@ -4875,7 +4875,10 @@ const Parser = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 1,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -4892,15 +4895,15 @@ const Parser = struct {",
+        "category": "already exact",
+        "forward": false,
+        "hunk": 2,
+        "reverse": true
+      },
+      {
+        "anchor": "@@ -5208,7 +5211,7 @@ const Parser = struct {",
+        "category": "already exact",
+        "forward": false,
+        "hunk": 3,
+        "reverse": true
+      },
+      {
+        "anchor": "@@ -5286,6 +5289,11 @@ const Parser = struct {",
+        "category": "already exact",
+        "forward": false,
+        "hunk": 4,
+        "reverse": true
+      },
+      {
+        "anchor": "@@ -5381,7 +5389,7 @@ const Parser = struct {",
+        "category": "already exact",
+        "forward": false,
+        "hunk": 5,
+        "reverse": true
+      },
+      {
+        "anchor": "@@ -7198,6 +7206,7 @@ const Parser = struct {",
+        "category": "exact unmerged preimage",
+        "forward": true,
+        "hunk": 6,
+        "reverse": false
+      },
+      {
+        "anchor": "@@ -9325,6 +9334,12 @@ fn qualifiedVariantFollows(start: lexer.Lexer) bool {",
+        "category": "already exact",
+        "forward": false,
+        "hunk": 7,
+        "reverse": true
+      }
+    ],
+    "tests": [
+      {
+        "anchor": "@@ -5807,6 +5807,69 @@ test \"grouped CLI help caps padding without truncating long commands\" {",
+        "category": "ambiguous/changed context",
+        "forward": false,
+        "hunk": 1,
+        "reverse": false
+      }
+    ]
+  },
+  "latest_main_transplant": {
+    "files": [
+      {
+        "changes": 1,
+        "filename": "apps/zxsh/parity/cases/bpoz212/cli-options.xsh",
+        "hunks": [
+          "@@ -0,0 +1 @@"
+        ],
+        "sha": "351c3022d89597ab1a3ce5410488eb441e659fa0",
+        "status": "added"
+      },
+      {
+        "changes": 2,
+        "filename": "apps/zxsh/parity/cases/bpoz212/cli-route.xsh",
+        "hunks": [
+          "@@ -0,0 +1,2 @@"
+        ],
+        "sha": "153c68670487025127c48f6187d9a86e7de34106",
+        "status": "added"
+      },
+      {
+        "changes": 16,
+        "filename": "apps/zxsh/parity/cases/command-question-words.xsh",
+        "hunks": [
+          "@@ -0,0 +1,16 @@"
+        ],
+        "sha": "ae8360a627615e059cf2a768deaff6fc282dd396",
+        "status": "added"
+      },
+      {
+        "changes": 17,
+        "filename": "apps/zxsh/parity/cases/status-equality.xsh",
+        "hunks": [
+          "@@ -0,0 +1,17 @@"
+        ],
+        "sha": "a194d68dc00726f206d165556a9146d61fee5584",
+        "status": "added"
+      },
+      {
+        "changes": 13,
+        "filename": "apps/zxsh/parity/selection.tsv",
+        "hunks": [
+          "@@ -6058,3 +6058,16 @@ local/tcp-listen\tlocal:cases/tcp-listen.xsh\t[]"
+        ],
+        "sha": "9b31e991adc852bc40b78c335b1f4ce213c2d292",
+        "status": "modified"
+      },
+      {
+        "changes": 47,
+        "filename": "apps/zxsh/src/cli.zig",
+        "hunks": [
+          "@@ -103,7 +103,10 @@ pub fn requestsDeclaredHelp(entries: []const ir.CliEntry, args: []const []const",
+          "@@ -120,6 +123,7 @@ pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []c",
+          "@@ -143,40 +147,43 @@ pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []c",
+          "@@ -358,13 +365,11 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:"
+        ],
+        "sha": "3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f",
+        "status": "modified"
+      },
+      {
+        "changes": 168,
+        "filename": "apps/zxsh/src/eval.zig",
+        "hunks": [
+          "@@ -1932,7 +1932,31 @@ test \"result call chains release shared suffixes after branches\" {",
+          "@@ -1941,7 +1965,6 @@ const SegmentHistory = union(enum) {",
+          "@@ -1951,6 +1974,35 @@ const SegmentHistory = union(enum) {",
+          "@@ -4488,6 +4540,7 @@ const Machine = struct {",
+          "@@ -4632,6 +4685,20 @@ const Machine = struct {",
+          "@@ -5101,7 +5168,12 @@ const Machine = struct {",
+          "@@ -18862,7 +18934,7 @@ const Machine = struct {",
+          "@@ -20749,8 +20821,9 @@ const Machine = struct {",
+          "@@ -20760,11 +20833,27 @@ const Machine = struct {",
+          "@@ -29975,10 +30064,10 @@ const Machine = struct {",
+          "@@ -31785,7 +31874,7 @@ const Machine = struct {",
+          "@@ -31819,7 +31908,16 @@ const Machine = struct {",
+          "@@ -32783,10 +32881,10 @@ const Machine = struct {",
+          "@@ -33557,12 +33655,14 @@ const Machine = struct {",
+          "@@ -33581,7 +33681,22 @@ const Machine = struct {",
+          "@@ -33733,7 +33848,11 @@ const Machine = struct {",
+          "@@ -33885,8 +34004,10 @@ const Machine = struct {",
+          "@@ -33905,7 +34026,7 @@ const Machine = struct {",
+          "@@ -34224,19 +34345,16 @@ const Machine = struct {",
+          "@@ -35954,7 +36072,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {"
+        ],
+        "sha": "31cef9c1ce5cbe023ac479d03bfb00208d034064",
+        "status": "modified"
+      },
+      {
+        "changes": 25,
+        "filename": "apps/zxsh/src/parser.zig",
+        "hunks": [
+          "@@ -4875,7 +4875,10 @@ const Parser = struct {",
+          "@@ -4892,15 +4895,15 @@ const Parser = struct {",
+          "@@ -5208,7 +5211,7 @@ const Parser = struct {",
+          "@@ -5286,6 +5289,11 @@ const Parser = struct {",
+          "@@ -5381,7 +5389,7 @@ const Parser = struct {",
+          "@@ -7198,6 +7206,7 @@ const Parser = struct {",
+          "@@ -9325,6 +9334,12 @@ fn qualifiedVariantFollows(start: lexer.Lexer) bool {"
+        ],
+        "sha": "4f49a8f3da4ed861175e84e819897333b67009cf",
+        "status": "modified"
+      },
+      {
+        "changes": 63,
+        "filename": "apps/zxsh/src/tests.zig",
+        "hunks": [
+          "@@ -5807,6 +5807,69 @@ test \"grouped CLI help caps padding without truncating long commands\" {"
+        ],
+        "sha": "da211b769353d1ca9711da21eddfe55687dd727c",
+        "status": "modified"
+      }
+    ],
+    "parents": [
+      "8b0ea4c62c5fdf7ce8bc4af2779e6ac18e2d10dc"
+    ],
+    "sha": "1fa7a08c381851da583562e9cb5d3182a685d908",
+    "tree": "59ab11d607f5138b21a30c9dd6681a3a6c3b70fb"
+  },
+  "recovered_base": "a1ef53b42c587501eae3e49b3c5339f82864cd2c",
+  "recovered_source": "21fb08eb848e0fc3548d9dfe408572c57c458b8e",
+  "recovered_tree": "7927e3bab817df875b81b21988c4e57bb06bc8f7",
+  "remaining_candidate_scope": "16 intact eval forward hunks, three partial eval hunks above and two intact parser forward hunks. 1 eval and 5 parser hunks already exact by reverse dry run. All source changes still held.",
+  "selection": {
+    "actual_current_rows": 6561,
+    "all_12_exact_once": [
+      "local/bpoz212-cli-dash\tlocal:cases/bpoz212/cli-options.xsh\t[\"--max-items=4\",\"--run-n=5\"]",
+      "local/bpoz212-cli-empty\tlocal:cases/bpoz212/cli-route.xsh\t[]",
+      "local/bpoz212-cli-fallback-arg\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\",\"--nosuch\"]",
+      "local/bpoz212-cli-fallback-word\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\"]",
+      "local/bpoz212-cli-help\tlocal:cases/bpoz212/cli-options.xsh\t[\"--help\"]",
+      "local/bpoz212-cli-short\tlocal:cases/bpoz212/cli-options.xsh\t[\"-n4\"]",
+      "local/bpoz212-cli-subcommand\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\",\"sync\"]",
+      "local/bpoz212-cli-subcommand-help\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\",\"--help\"]",
+      "local/bpoz212-cli-underscore\tlocal:cases/bpoz212/cli-options.xsh\t[\"--max_items=4\",\"--run_n=5\"]",
+      "local/bpoz212-cli-unknown\tlocal:cases/bpoz212/cli-options.xsh\t[\"--run=4\"]",
+      "local/command-question-words\tlocal:cases/command-question-words.xsh\t[]",
+      "local/status-equality\tlocal:cases/status-equality.xsh\t[]"
+    ],
+    "base_blob": "d8e851b466a394af8b30558ff8ab04bc20dddfb5",
+    "current_blob": "f4ea34aed0786063657e3522c9a5e2171b3c42b8",
+    "plan": "No selection append or replacement.",
+    "post_blob": "9b31e991adc852bc40b78c335b1f4ce213c2d292"
+  },
+  "source": "de4b2a8035932d519b433e373cb469d7e4da81b3",
+  "source_tree": "00eed358459614fc055d16e6aaab567c6bf8a741",
+  "status": "Held; no patch application or source mutation; full strict aggregate still requires admission and root review."
+}
