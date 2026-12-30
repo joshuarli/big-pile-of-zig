@@ -87,7 +87,7 @@ pub fn formatStepMessage(allocator: std.mem.Allocator, step: Step, errno_val: i3
         .gid_map => "write failed /proc/self/gid_map",
         .fork => "fork failed",
         .propagation => "cannot change root filesystem propagation",
-        .mount_proc => return std.fmt.allocPrint(allocator, "mount {s} failed: {s}", .{ mount_proc orelse "/proc", strerrorSlice(errno_val) }),
+        .mount_proc => return allocator.print("mount {s} failed: {s}", .{ mount_proc orelse "/proc", strerrorSlice(errno_val) }),
         .root_directory => "change directory by root file descriptor failed",
         .chroot => "chroot failed",
         .working_directory => "change directory by working directory file descriptor failed",
@@ -96,11 +96,11 @@ pub fn formatStepMessage(allocator: std.mem.Allocator, step: Step, errno_val: i3
         .setuid => "setuid() failed",
         .credentials => "cannot apply the child credentials",
     };
-    return std.fmt.allocPrint(allocator, "{s}: {s}", .{ what, strerrorSlice(errno_val) });
+    return allocator.print("{s}: {s}", .{ what, strerrorSlice(errno_val) });
 }
 
 pub fn formatOpenMessage(allocator: std.mem.Allocator, path: []const u8, errno_val: i32) error{OutOfMemory}![]u8 {
-    return std.fmt.allocPrint(allocator, "cannot open {s}: {s}", .{ path, strerrorSlice(errno_val) });
+    return allocator.print("cannot open {s}: {s}", .{ path, strerrorSlice(errno_val) });
 }
 
 extern "c" fn strerror(errnum: c_int) [*:0]const u8;
@@ -157,12 +157,12 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
     }
 
     const mount_proc_z: ?[:0]const u8 = if (plan.mount_proc) |path| blk: {
-        if (std.mem.indexOfScalar(u8, path, 0) != null) return .{ .nul_in_path = path };
+        if (std.mem.findScalar(u8, path, 0) != null) return .{ .nul_in_path = path };
         break :blk try scratch.dupeSentinel(u8, path, 0);
     } else null;
 
     const plan_cwd_z: ?[:0]const u8 = if (plan.plan_cwd) |path| blk: {
-        if (std.mem.indexOfScalar(u8, path, 0) != null) return .{ .nul_in_path = path };
+        if (std.mem.findScalar(u8, path, 0) != null) return .{ .nul_in_path = path };
         break :blk try scratch.dupeSentinel(u8, path, 0);
     } else null;
 
@@ -176,7 +176,7 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
     var env_list: std.ArrayList(?[*:0]const u8) = .empty;
     var env_it = plan.environ.iterator();
     while (env_it.next()) |entry| {
-        const line = try std.fmt.allocPrintSentinel(scratch, "{s}={s}", .{ entry.key_ptr.*, entry.value_ptr.* }, 0);
+        const line = try scratch.printSentinel("{s}={s}", .{ entry.key_ptr.*, entry.value_ptr.* }, 0);
         try env_list.append(scratch, line.ptr);
     }
     try env_list.append(scratch, null);
@@ -184,11 +184,11 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
     var uid_map_buf: [64]u8 = undefined;
     var gid_map_buf: [64]u8 = undefined;
     const uid_map: []const u8 = if (plan.map_root_user)
-        std.fmt.bufPrint(&uid_map_buf, "0 {d} 1\n", .{std.c.geteuid()}) catch unreachable
+        std.mem.print(&uid_map_buf, "0 {d} 1\n", .{std.c.geteuid()}) catch unreachable
     else
         "";
     const gid_map: []const u8 = if (plan.map_root_user)
-        std.fmt.bufPrint(&gid_map_buf, "0 {d} 1\n", .{std.c.getegid()}) catch unreachable
+        std.mem.print(&gid_map_buf, "0 {d} 1\n", .{std.c.getegid()}) catch unreachable
     else
         "";
 
@@ -278,7 +278,7 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
 }
 
 fn openReadonly(scratch: std.mem.Allocator, path: []const u8) union(enum) { fd: std.posix.fd_t, nul, errno: i32 } {
-    if (std.mem.indexOfScalar(u8, path, 0) != null) return .nul;
+    if (std.mem.findScalar(u8, path, 0) != null) return .nul;
     const path_z = scratch.dupeSentinel(u8, path, 0) catch return .{ .errno = @intFromEnum(std.posix.E.NOMEM) };
     const fd = std.c.open(path_z.ptr, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
     if (fd < 0) return .{ .errno = @intFromEnum(std.posix.errno(fd)) };
@@ -519,7 +519,7 @@ pub fn held(arena: std.mem.Allocator, only: ?i64) error{OutOfMemory}!union(enum)
             const process_facts = holder orelse break;
             try found.append(arena, .{
                 .inode = link.inode, .kind = link.kind, .count = 1, .pid = pid,
-                .path = try std.fmt.allocPrintSentinel(arena, "/proc/{d}/ns/{s}", .{ pid, link.kind }, 0),
+                .path = try arena.printSentinel("/proc/{d}/ns/{s}", .{ pid, link.kind }, 0),
                 .parent_pid = process_facts.parent, .uid = process_facts.uid, .command = process_facts.command,
             });
         }
@@ -557,7 +557,7 @@ fn links(pid: i64, storage: *[kind_names.len]Link) []const Link {
     var count: usize = 0;
     for (kind_names) |kind| {
         var path_buffer: [48]u8 = undefined;
-        const path = std.fmt.bufPrintSentinel(&path_buffer, "/proc/{d}/ns/{s}", .{ pid, kind }, 0) catch unreachable;
+        const path = std.mem.printSentinel(&path_buffer, "/proc/{d}/ns/{s}", .{ pid, kind }, 0) catch unreachable;
         var target: [64]u8 = undefined;
         const size = std.c.readlink(path, &target, target.len);
         if (size <= 0) continue;
@@ -569,7 +569,7 @@ fn links(pid: i64, storage: *[kind_names.len]Link) []const Link {
 }
 
 fn parseName(text: []const u8) ?Link {
-    const open = std.mem.indexOf(u8, text, ":[") orelse return null;
+    const open = std.mem.find(u8, text, ":[") orelse return null;
     if (!std.mem.endsWith(u8, text, "]") or text.len < open + 3) return null;
     return .{ .kind = text[0..open], .inode = std.fmt.parseInt(u64, text[open + 2 .. text.len - 1], 10) catch return null };
 }
@@ -582,12 +582,12 @@ const Holder = struct {
     fn read(arena: std.mem.Allocator, pid: i64) error{OutOfMemory}!?Holder {
         const stat = try procFile(arena, pid, "stat") orelse return null;
         // The name before it can hold spaces and parentheses.
-        const name_end = std.mem.lastIndexOfScalar(u8, stat, ')') orelse return null;
+        const name_end = std.mem.findScalarLast(u8, stat, ')') orelse return null;
         var fields = std.mem.tokenizeAny(u8, stat[name_end + 1 ..], " \n");
         _ = fields.next();
         const parent = std.fmt.parseInt(i64, fields.next() orelse return null, 10) catch return null;
         var path_buffer: [32]u8 = undefined;
-        const path = std.fmt.bufPrintSentinel(&path_buffer, "/proc/{d}", .{pid}, 0) catch unreachable;
+        const path = std.mem.printSentinel(&path_buffer, "/proc/{d}", .{pid}, 0) catch unreachable;
         var facts: std.os.linux.Statx = undefined;
         if (std.os.linux.errno(std.os.linux.statx(std.os.linux.AT.FDCWD, path, 0, .{ .UID = true }, &facts)) != .SUCCESS) return null;
         const words = try arena.dupe(u8, try procFile(arena, pid, "cmdline") orelse "");
@@ -595,14 +595,14 @@ const Holder = struct {
         const command = std.mem.trimEnd(u8, words, " ");
         return .{ .parent = parent, .uid = facts.uid, .command = if (command.len != 0) command else name: {
             const comm = try procFile(arena, pid, "comm") orelse return null;
-            break :name try std.fmt.allocPrint(arena, "[{s}]", .{std.mem.trimEnd(u8, comm, " \t\r\n")});
+            break :name try arena.print("[{s}]", .{std.mem.trimEnd(u8, comm, " \t\r\n")});
         } };
     }
 };
 
 fn procFile(arena: std.mem.Allocator, pid: i64, name: []const u8) error{OutOfMemory}!?[]u8 {
     var path_buffer: [48]u8 = undefined;
-    return readFile(arena, std.fmt.bufPrintSentinel(&path_buffer, "/proc/{d}/{s}", .{ pid, name }, 0) catch unreachable);
+    return readFile(arena, std.mem.printSentinel(&path_buffer, "/proc/{d}/{s}", .{ pid, name }, 0) catch unreachable);
 }
 
 fn readFile(arena: std.mem.Allocator, path: [:0]const u8) error{OutOfMemory}!?[]u8 {
@@ -676,7 +676,7 @@ fn boundFiles(arena: std.mem.Allocator) error{OutOfMemory}![]const Bound {
     var bound: std.ArrayList(Bound) = .empty;
     var lines = std.mem.splitScalar(u8, table, '\n');
     while (lines.next()) |line| {
-        const separator = std.mem.indexOf(u8, line, " - ") orelse continue;
+        const separator = std.mem.find(u8, line, " - ") orelse continue;
         if (!std.mem.startsWith(u8, line[separator + 3 ..], "nsfs ")) continue;
         var fields = std.mem.splitScalar(u8, line[0..separator], ' ');
         for (0..3) |_| _ = fields.next();
