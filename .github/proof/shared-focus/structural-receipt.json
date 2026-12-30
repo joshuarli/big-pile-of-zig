@@ -1,0 +1,2137 @@
+{
+  "classification": "source-only inert stage; native parser leaf only; no app qualification, pin, ratchet, live PR or CI activation",
+  "base": "c0b823fe589788f4416a5acd48d9196b293e6223",
+  "base_tree": "923dffd8c89ac39486a0fc190d4d922b2d1b264a",
+  "candidate": {
+    "diagnostic": {
+      "commit": "327f77c8f7f457bfcf084a00d4be35aebb016162",
+      "tree": "271786c792485de1dadd4e858f2ca4e8a9f5a34a",
+      "compare": [
+        {
+          "path": "apps/zxsh/src/check.zig",
+          "blob": "658ed9d7648c6db22e637d1b8749f0e91f421788",
+          "status": "modified",
+          "additions": 62,
+          "deletions": 8
+        },
+        {
+          "path": "apps/zxsh/src/parser.zig",
+          "blob": "5d5f566261fbfde46148eaa160b6a9c732f56454",
+          "status": "modified",
+          "additions": 71,
+          "deletions": 0
+        },
+        {
+          "path": "apps/zxsh/src/tests.zig",
+          "blob": "ed5125bc23f71df80334d0449b2d78924eba0a18",
+          "status": "modified",
+          "additions": 37,
+          "deletions": 0
+        }
+      ]
+    },
+    "structural_pipe": {
+      "commit": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+      "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+      "compare": [
+        {
+          "path": "apps/zxsh/src/parser.zig",
+          "blob": "4b8c15a0fa9b08328e032628857f61375d47afe1",
+          "status": "modified",
+          "additions": 31,
+          "deletions": 0
+        },
+        {
+          "path": "apps/zxsh/src/tests.zig",
+          "blob": "0832a15d88e319462d601ecb5d74517ea6cf91e4",
+          "status": "modified",
+          "additions": 17,
+          "deletions": 0
+        }
+      ]
+    }
+  },
+  "original_artifact": {
+    "run": 52686468565,
+    "artifact": 18214142009,
+    "sha256": "b80c0b3c5a5bee99fcbfc40a180a2491d20b306c20f5560dc03f5a9b52710014",
+    "member_count": 45,
+    "retained_mapper_sanitized_receipt": "baac51258",
+    "list_pattern_blob": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8",
+    "pattern_alias_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc"
+  },
+  "reference_controls": {
+    "sha256": "dba7ef4d1ed189904ee7f8c483d5d871dd06628addfb21e62195c109f4769b40",
+    "raw": {
+      "source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+      "reference_source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+      "native_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+      "operation": "stdin check only, no scripts execute",
+      "cases": {
+        "record/original_duplicate": {
+          "source": "let result = match {left: 1, right: 2} { {left: value, right: value} => value, else => 0 }\n",
+          "family": "record",
+          "sha256": "40196a7e42f2bd44f2b7eaecac8d9b18d50f26268cc1d61abcea3a969eb9da3a",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":63,\"end_line\":1,\"end_column\":68,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":63,\"end_line\":1,\"end_column\":68,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `value`\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":73,\"end_line\":1,\"end_column\":78,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":73,\"end_line\":1,\"end_column\":78,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 63,
+                "end_line": 1,
+                "end_column": 68,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 63,
+                    "end_line": 1,
+                    "end_column": 68,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.unresolved-name",
+                "severity": "error",
+                "message": "unresolved name `value`",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 73,
+                "end_line": 1,
+                "end_column": 78,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 73,
+                    "end_line": 1,
+                    "end_column": 78,
+                    "text": "unresolved name"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":56,\"end_line\":1,\"end_column\":68,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":56,\"end_line\":1,\"end_column\":68,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 56,
+                "end_line": 1,
+                "end_column": 68,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 56,
+                    "end_line": 1,
+                    "end_column": 68,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/nested_duplicate": {
+          "source": "let result = match {left: {inner: 1}, right: {inner: 2}} { {left: {inner: value}, right: {inner: value}} => value, else => 0 }\n",
+          "family": "record",
+          "sha256": "e2099a0bf70027904e1e3f03af627c12aa1a03c75ce91f3dae734bc60b5e0737",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":98,\"end_line\":1,\"end_column\":103,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":98,\"end_line\":1,\"end_column\":103,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `value`\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":109,\"end_line\":1,\"end_column\":114,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":109,\"end_line\":1,\"end_column\":114,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 98,
+                "end_line": 1,
+                "end_column": 103,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 98,
+                    "end_line": 1,
+                    "end_column": 103,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.unresolved-name",
+                "severity": "error",
+                "message": "unresolved name `value`",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 109,
+                "end_line": 1,
+                "end_column": 114,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 109,
+                    "end_line": 1,
+                    "end_column": 114,
+                    "text": "unresolved name"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":91,\"end_line\":1,\"end_column\":103,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":91,\"end_line\":1,\"end_column\":103,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 91,
+                "end_line": 1,
+                "end_column": 103,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 91,
+                    "end_line": 1,
+                    "end_column": 103,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/duplicate_unused": {
+          "source": "let result = match {left: 1, right: 2} { {left: value, right: value} => 1, else => 0 }\n",
+          "family": "record",
+          "sha256": "c08b1bcab4d4b6c9a0a1864de80493b5de77952e4a7506cb914ddab0e339b2b7",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":63,\"end_line\":1,\"end_column\":68,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":63,\"end_line\":1,\"end_column\":68,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 63,
+                "end_line": 1,
+                "end_column": 68,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 63,
+                    "end_line": 1,
+                    "end_column": 68,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":56,\"end_line\":1,\"end_column\":68,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":56,\"end_line\":1,\"end_column\":68,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.04s (thread time by stage: discover 0.04s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 56,
+                "end_line": 1,
+                "end_column": 68,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 56,
+                    "end_line": 1,
+                    "end_column": 68,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/shorthand_nested": {
+          "source": "let result = match {left: {same: 1}, right: {same: 2}} { {left: {same}, right: {same}} => same, else => 0 }\n",
+          "family": "record",
+          "sha256": "ae49ec2bb27be7dee67b7a8df68e340df308eaee6535d147fb74ae12ca6749eb",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":81,\"end_line\":1,\"end_column\":85,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":81,\"end_line\":1,\"end_column\":85,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `same`\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":91,\"end_line\":1,\"end_column\":95,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":91,\"end_line\":1,\"end_column\":95,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 81,
+                "end_line": 1,
+                "end_column": 85,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 81,
+                    "end_line": 1,
+                    "end_column": 85,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.unresolved-name",
+                "severity": "error",
+                "message": "unresolved name `same`",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 91,
+                "end_line": 1,
+                "end_column": 95,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 91,
+                    "end_line": 1,
+                    "end_column": 95,
+                    "text": "unresolved name"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":81,\"end_line\":1,\"end_column\":85,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":81,\"end_line\":1,\"end_column\":85,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 81,
+                "end_line": 1,
+                "end_column": 85,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 81,
+                    "end_line": 1,
+                    "end_column": 85,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/positive_distinct": {
+          "source": "let result = match {left: 1, right: 2} { {left: lhs, right: rhs} => lhs + rhs, else => 0 }\n",
+          "family": "record",
+          "sha256": "2ee1f260ef886d37c0906e27f719fab477d69af96d2bd35d9984f0a8f04a42d3",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "record/positive_nested_distinct": {
+          "source": "let result = match {left: {inner: 1}, right: {inner: 2}} { {left: {inner: x}, right: {inner: y}} => x+y, else => 0 }\n",
+          "family": "record",
+          "sha256": "2dd2fcf8433f512505dd8531d41fdd3d867361620b09d3bb07a94967b157016b",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "record/positive_repeated_discard": {
+          "source": "let result = match {left: 1, right: 2} { {left: _, right: _} => 1, else => 0 }\n",
+          "family": "record",
+          "sha256": "e5cae2c467b5746f656024d8c434f2389ceb686e199e849772af9e2883f840a9",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "record/let_duplicate": {
+          "source": "let {left: value, right: value} = {left: 1, right: 2}\n",
+          "family": "record",
+          "sha256": "76fe3294d01067cb85ab3bdef6023a3e32dc7bc6e7615149bd7b9ad9854bab47",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":31,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 19,
+                "end_line": 1,
+                "end_column": 31,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 19,
+                    "end_line": 1,
+                    "end_column": 31,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":31,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 19,
+                "end_line": 1,
+                "end_column": 31,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 19,
+                    "end_line": 1,
+                    "end_column": 31,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/iflet_duplicate": {
+          "source": "let result = if let {left: value, right: value} = {left: 1, right: 2} { value } else { 0 }\n",
+          "family": "record",
+          "sha256": "6700ad41f7268fabbe0ee696e29b57bf5ecf2b01df0039bc7d87a18d9a355b0d",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":42,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":42,\"end_line\":1,\"end_column\":47,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `value`\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":73,\"end_line\":1,\"end_column\":78,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":73,\"end_line\":1,\"end_column\":78,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 42,
+                "end_line": 1,
+                "end_column": 47,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 42,
+                    "end_line": 1,
+                    "end_column": 47,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.unresolved-name",
+                "severity": "error",
+                "message": "unresolved name `value`",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 73,
+                "end_line": 1,
+                "end_column": 78,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 73,
+                    "end_line": 1,
+                    "end_column": 78,
+                    "text": "unresolved name"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":47,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 35,
+                "end_line": 1,
+                "end_column": 47,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 35,
+                    "end_line": 1,
+                    "end_column": 47,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/outer_shadow_valid": {
+          "source": "let value = 9\nlet result = match {left: 1, right: 2} { {left: value, right: rhs} => value + rhs, else => 0 }\n",
+          "family": "record",
+          "sha256": "ea3c8ec54012306fde2af186cef07eb9db5b44a63228acf620a4f2c550fd28cf",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "record/outer_shadow_rejected": {
+          "source": "let value = 9\nlet result = match {left: 1, right: 2} { {left: value, right: value} => value, else => 0 }\n",
+          "family": "record",
+          "sha256": "41f416dcd486feca857d50f4ad1302de60bdb7c946f3ed8ee7c577677ad8dd37",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":63,\"end_line\":2,\"end_column\":68,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":63,\"end_line\":2,\"end_column\":68,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `value`\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":73,\"end_line\":2,\"end_column\":78,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":73,\"end_line\":2,\"end_column\":78,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 63,
+                "end_line": 2,
+                "end_column": 68,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 63,
+                    "end_line": 2,
+                    "end_column": 68,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.unresolved-name",
+                "severity": "error",
+                "message": "unresolved name `value`",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 73,
+                "end_line": 2,
+                "end_column": 78,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 73,
+                    "end_line": 2,
+                    "end_column": 78,
+                    "text": "unresolved name"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":56,\"end_line\":2,\"end_column\":68,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":56,\"end_line\":2,\"end_column\":68,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 56,
+                "end_line": 2,
+                "end_column": 68,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 56,
+                    "end_line": 2,
+                    "end_column": 68,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/unique_sibling": {
+          "source": "let result = match {left: 1, middle: 2, right: 3} { {left: value, middle: other, right: value} => other, else => 0 }\n",
+          "family": "record",
+          "sha256": "be014fb9baaffaca8e96d2af80550273569f2410ba51d228b98622947ffc6808",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":89,\"end_line\":1,\"end_column\":94,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":89,\"end_line\":1,\"end_column\":94,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 89,
+                "end_line": 1,
+                "end_column": 94,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 89,
+                    "end_line": 1,
+                    "end_column": 94,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":82,\"end_line\":1,\"end_column\":94,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":82,\"end_line\":1,\"end_column\":94,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 82,
+                "end_line": 1,
+                "end_column": 94,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 82,
+                    "end_line": 1,
+                    "end_column": 94,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "record/repeated_three": {
+          "source": "let result = match {left: 1, right: 2, other: 3} { {left: value, right: value, other: value} => value, else => 0 }\n",
+          "family": "record",
+          "sha256": "07f50576a906474faf675d030fcca1940f8b43f9bb5686c6de413773811fb107",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":73,\"end_line\":1,\"end_column\":78,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":73,\"end_line\":1,\"end_column\":78,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":87,\"end_line\":1,\"end_column\":92,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":87,\"end_line\":1,\"end_column\":92,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `value`\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":97,\"end_line\":1,\"end_column\":102,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":97,\"end_line\":1,\"end_column\":102,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 73,
+                "end_line": 1,
+                "end_column": 78,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 73,
+                    "end_line": 1,
+                    "end_column": 78,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.pattern-binding",
+                "severity": "error",
+                "message": "duplicate name in pattern",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 87,
+                "end_line": 1,
+                "end_column": 92,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 87,
+                    "end_line": 1,
+                    "end_column": 92,
+                    "text": "duplicate name in pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.unresolved-name",
+                "severity": "error",
+                "message": "unresolved name `value`",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 97,
+                "end_line": 1,
+                "end_column": 102,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 97,
+                    "end_line": 1,
+                    "end_column": 102,
+                    "text": "unresolved name"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":66,\"end_line\":1,\"end_column\":78,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":66,\"end_line\":1,\"end_column\":78,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.duplicate-name\",\"severity\":\"error\",\"message\":\"duplicate name in scope\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":80,\"end_line\":1,\"end_column\":92,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":80,\"end_line\":1,\"end_column\":92,\"text\":\"duplicate name in scope\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.08s (thread time by stage: discover 0.02s, load 0.02s, check 0.03s)\n",
+            "diagnostics": [
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 66,
+                "end_line": 1,
+                "end_column": 78,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 66,
+                    "end_line": 1,
+                    "end_column": 78,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "check.duplicate-name",
+                "severity": "error",
+                "message": "duplicate name in scope",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 80,
+                "end_line": 1,
+                "end_column": 92,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 80,
+                    "end_line": 1,
+                    "end_column": 92,
+                    "text": "duplicate name in scope"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "alias/original_ungrouped": {
+          "source": "let result = match 1 { 1 | 2 as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "b72b84a1ac2ad53a8fd52f0aff38f81c6c62906ce22e0e02d3d974b00dfbe830",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":28,\"end_line\":1,\"end_column\":41,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":28,\"end_line\":1,\"end_column\":41,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 28,
+                "end_line": 1,
+                "end_column": 41,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 28,
+                    "end_line": 1,
+                    "end_column": 41,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.01s, load 0.00s, check 0.01s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/three": {
+          "source": "let result = match 1 { 1 | 2 | 3 as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "c577a9cda98096e1616f5ca777d8c3111d719018b3964caff8ac0bf10a72a41d",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":45,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":45,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 32,
+                "end_line": 1,
+                "end_column": 45,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 32,
+                    "end_line": 1,
+                    "end_column": 45,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/group_last": {
+          "source": "let result = match 1 { 1 | (2 | 3) as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "00ea22778eb5a68abd259cc9c98120af111160d832ff66677e310889cc95e888",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":28,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":28,\"end_line\":1,\"end_column\":47,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 28,
+                "end_line": 1,
+                "end_column": 47,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 28,
+                    "end_line": 1,
+                    "end_column": 47,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/group_first": {
+          "source": "let result = match 1 { (1 | 2) | 3 as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "bc178c979f6fafa24377be45f636f98d91a4ee80c0540f25c0b7343fe54ffb65",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":34,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":34,\"end_line\":1,\"end_column\":47,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 34,
+                "end_line": 1,
+                "end_column": 47,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 34,
+                    "end_line": 1,
+                    "end_column": 47,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/negative_literal": {
+          "source": "let result = match -1 { -1 | 2 as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "e8fb342c3da80767206a9036de07f6a4b305955dd528d731f6cef2d780b224b3",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":43,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":43,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 30,
+                "end_line": 1,
+                "end_column": 43,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 30,
+                    "end_line": 1,
+                    "end_column": 43,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/float": {
+          "source": "let result = match 1.0 { 1.0 | 2.0 as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "187eefb586742147d74bba812ef3e79ab54f879c25ef434febc0ff53cdd6e47a",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":47,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 32,
+                "end_line": 1,
+                "end_column": 47,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 32,
+                    "end_line": 1,
+                    "end_column": 47,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/string": {
+          "source": "let result = match \"a\" { \"a\" | \"b\" as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "bed9ed064f1326b150d82db190ede632426e63c16a17ce2542329a4386968ba1",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":32,\"end_line\":1,\"end_column\":47,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 32,
+                "end_line": 1,
+                "end_column": 47,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 32,
+                    "end_line": 1,
+                    "end_column": 47,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/bytes": {
+          "source": "let result = match b\"a\" { b\"a\" | b\"b\" as original => 1, else => 0 }\n",
+          "family": "alias",
+          "sha256": "f19308bb8ff279c8e996dc8e4e43e7f1164e8a0a2cf00139346b02e89c7d0a7d",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":34,\"end_line\":1,\"end_column\":50,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":34,\"end_line\":1,\"end_column\":50,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 34,
+                "end_line": 1,
+                "end_column": 50,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 34,
+                    "end_line": 1,
+                    "end_column": 50,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/flat_list": {
+          "source": "let result = match [1] { [value] | [value] as original => value, else => 0 }\n",
+          "family": "alias",
+          "sha256": "d5c51ae7968e0623cc488fea8d581638c31c7dbec76af9f56d0e670907d14684",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":36,\"end_line\":1,\"end_column\":55,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":36,\"end_line\":1,\"end_column\":55,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.08s (thread time by stage: discover 0.00s, load 0.06s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 36,
+                "end_line": 1,
+                "end_column": 55,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 36,
+                    "end_line": 1,
+                    "end_column": 55,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/group_scalar": {
+          "source": "let result = match 1 { (1 | 2) as original => original, else => 0 }\n",
+          "family": "alias",
+          "sha256": "cbd2eca1d5317f5dfc529d9924923480fbfab5b40e5d173b2d634e55639ef228",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/group_list": {
+          "source": "let result = match [1] { ([value] | [value]) as original => value, else => 0 }\n",
+          "family": "alias",
+          "sha256": "aff292da9e215e4872d186f4700965b2488dbfdb1daa1ea02724c00e94f588b0",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/single": {
+          "source": "let result = match 1 { 1 as original => original, else => 0 }\n",
+          "family": "alias",
+          "sha256": "bef02522b602ab665bfd43b586880fa9a42901d29fa34ebb5833c26aafa37873",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "alias/group_nested": {
+          "source": "let result = match 1 { ((1 | 2)) as original => original, else => 0 }\n",
+          "family": "alias",
+          "sha256": "7abe7ad7e9bfac2a4e2739ca189e1a9d6908b333488637b2b1e4ec69b7da4230",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "pipe/flat": {
+          "source": "let result = match [7, 9] { [value, 1] | [1, value] | [value, 9] => value, else => 0 }\n",
+          "family": "pipe",
+          "sha256": "9d0572aaaf256c3fede3684f2155347018a5aaf40f90959a38a9f147028f734c",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "pipe/split": {
+          "source": "let result = match [7, 9] { [value, 1] |\n  [1, value] | # comment\n  [value, 9] => value, else => 0 }\n",
+          "family": "pipe",
+          "sha256": "6f147b967c3ac6b27cd2288047d1de35e82b67f64bf5aea9e2beeb1ebdc5215e",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.04s (thread time by stage: discover 0.02s, load 0.02s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "zxsh.unsupported",
+                "severity": "error",
+                "message": "`match` is not supported by zxsh yet",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 14,
+                "end_line": 1,
+                "end_column": 19,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 14,
+                    "end_line": 1,
+                    "end_column": 19,
+                    "text": "unsupported"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "pipe/grouped": {
+          "source": "let result = match [3, 4] { (\n[value, 1] |\n[1, value] |\n[3, value]\n) as original => value + original.len(), else => 0 }\n",
+          "family": "pipe",
+          "sha256": "933901f2db5c1b3b41b12fd92dcd54fa9402bb54796bb0ca91e80ee2fa3cce6e",
+          "rust": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.01s)\n",
+            "diagnostics": []
+          },
+          "native_preimage": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+            "diagnostics": []
+          }
+        },
+        "pipe/dangling": {
+          "source": "let result = match [7,9] { [value,1] |\n else => 0 }\n",
+          "family": "pipe",
+          "sha256": "2aaeb753cb31de60b89e875efee2bb4b0cdf54e3d0ec6dfafbfd7c3d984e0b2a",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"parse.expected-pattern\",\"severity\":\"error\",\"message\":\"expected pattern, found reserved word `else`\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":6,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":6,\"text\":\"`else` is reserved and cannot be used as a name; rename it, for example `else_value`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "parse.expected-pattern",
+                "severity": "error",
+                "message": "expected pattern, found reserved word `else`",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 2,
+                "end_line": 2,
+                "end_column": 6,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 2,
+                    "end_line": 2,
+                    "end_column": 6,
+                    "text": "`else` is reserved and cannot be used as a name; rename it, for example `else_value`"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "zxsh.unsupported",
+                "severity": "error",
+                "message": "`match` is not supported by zxsh yet",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 14,
+                "end_line": 1,
+                "end_column": 19,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 14,
+                    "end_line": 1,
+                    "end_column": 19,
+                    "text": "unsupported"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "pipe/before_pipe": {
+          "source": "let result = match [7,9] { [value,1]\n | [1,value] => value, else => 0 }\n",
+          "family": "pipe",
+          "sha256": "be194aeedb231ed71623e0858e8b5902fd225843d07a1f92b8e0d1c434d63c80",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":2,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":2,\"end_column\":1,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":2,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":2,\"end_column\":1,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-pattern\",\"severity\":\"error\",\"message\":\"expected pattern\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":3,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":3,\"text\":\"expected pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "parse.expected-token",
+                "severity": "error",
+                "message": "expected `=>` in match arm",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 37,
+                "end_line": 2,
+                "end_column": 1,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 37,
+                    "end_line": 2,
+                    "end_column": 1,
+                    "text": "expected `=>` in match arm"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "parse.expected-expression",
+                "severity": "error",
+                "message": "expected expression",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 37,
+                "end_line": 2,
+                "end_column": 1,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 37,
+                    "end_line": 2,
+                    "end_column": 1,
+                    "text": "expected expression"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "parse.expected-pattern",
+                "severity": "error",
+                "message": "expected pattern",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 2,
+                "end_line": 2,
+                "end_column": 3,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 2,
+                    "end_line": 2,
+                    "end_column": 3,
+                    "text": "expected pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "parse.expected-token",
+                "severity": "error",
+                "message": "expected `=>` in match arm",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 12,
+                "end_line": 2,
+                "end_column": 13,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 12,
+                    "end_line": 2,
+                    "end_column": 13,
+                    "text": "expected `=>` in match arm"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "parse.expected-expression",
+                "severity": "error",
+                "message": "expected expression",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 12,
+                "end_line": 2,
+                "end_column": 13,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 12,
+                    "end_line": 2,
+                    "end_column": 13,
+                    "text": "expected expression"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "zxsh.unsupported",
+                "severity": "error",
+                "message": "`match` is not supported by zxsh yet",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 14,
+                "end_line": 1,
+                "end_column": 19,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 14,
+                    "end_line": 1,
+                    "end_column": 19,
+                    "text": "unsupported"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "pipe/double": {
+          "source": "let result = match [7,9] { [value,1] |\n | [1,value] => value, else => 0 }\n",
+          "family": "pipe",
+          "sha256": "76c73f95d9fd1c9d3343843f12ce07f022f45e2b84d9ad628fdeab3f1899204f",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"parse.expected-pattern\",\"severity\":\"error\",\"message\":\"expected pattern\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":3,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":3,\"text\":\"expected pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":12,\"end_line\":2,\"end_column\":13,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "parse.expected-pattern",
+                "severity": "error",
+                "message": "expected pattern",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 2,
+                "end_line": 2,
+                "end_column": 3,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 2,
+                    "end_line": 2,
+                    "end_column": 3,
+                    "text": "expected pattern"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "parse.expected-token",
+                "severity": "error",
+                "message": "expected `=>` in match arm",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 12,
+                "end_line": 2,
+                "end_column": 13,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 12,
+                    "end_line": 2,
+                    "end_column": 13,
+                    "text": "expected `=>` in match arm"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              },
+              {
+                "code": "parse.expected-expression",
+                "severity": "error",
+                "message": "expected expression",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 12,
+                "end_line": 2,
+                "end_column": 13,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 12,
+                    "end_line": 2,
+                    "end_column": 13,
+                    "text": "expected expression"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "zxsh.unsupported",
+                "severity": "error",
+                "message": "`match` is not supported by zxsh yet",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 14,
+                "end_line": 1,
+                "end_column": 19,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 14,
+                    "end_line": 1,
+                    "end_column": 19,
+                    "text": "unsupported"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        },
+        "pipe/different_bindings": {
+          "source": "let result = match [7,9] { [value,1] |\n [1,other] => value, else => 0 }\n",
+          "family": "pipe",
+          "sha256": "1ebde8164b97514b504c45df7b82edcaa9af0e7e7da3dfc4bd7faac7d07df514",
+          "rust": {
+            "status": 2,
+            "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":11,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":11,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "check.pattern-alternative-binding",
+                "severity": "error",
+                "message": "pattern alternatives must bind the same names with identical resolved types",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 2,
+                "end_line": 2,
+                "end_column": 11,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 2,
+                    "start_column": 2,
+                    "end_line": 2,
+                    "end_column": 11,
+                    "text": "pattern alternatives must bind the same names with identical resolved types"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          },
+          "native_preimage": {
+            "status": 2,
+            "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":14,\"end_line\":1,\"end_column\":19,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+            "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+            "diagnostics": [
+              {
+                "code": "zxsh.unsupported",
+                "severity": "error",
+                "message": "`match` is not supported by zxsh yet",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 14,
+                "end_line": 1,
+                "end_column": 19,
+                "labels": [
+                  {
+                    "style": "primary",
+                    "file": "/dev/stdin",
+                    "start_line": 1,
+                    "start_column": 14,
+                    "end_line": 1,
+                    "end_column": 19,
+                    "text": "unsupported"
+                  }
+                ],
+                "notes": [],
+                "helps": [],
+                "fixes": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    "reference_only_existing_text_continuation": {
+      "sha256": "f0a299eb11496e0eee2111ec5c81054772dd02db14cd4e3c68fce7d89459c2c1",
+      "raw": [
+        {
+          "source": "let result = match \"a=b\" { f\"a={value}\" |\n f\"b={value}\" => value, else => \"\" }\n",
+          "sha256": "c22b8369882bbfc9e10984e0d7f3a6665fe25929a7993a7d5dbdb876aefbc8fc",
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        {
+          "source": "let result = match \"a=b\" { f\"a={first}\" |\n f\"b={second}\" => first, else => \"\" }\n",
+          "sha256": "c9e0ce3d64a1dd3e3da743b9b3dfbfe251ed9437291280776ad8e8cd57a2ea62",
+          "status": 2,
+          "stdout": "{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":15,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        {
+          "source": "let result = match \"a=b\" { f\"a={value}\"\n | f\"b={value}\" => value, else => \"\" }\n",
+          "sha256": "90ee970b12b83050a0b2543f0fdf9dd76da6f727f63da4a6631856eee789f8cc",
+          "status": 2,
+          "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":40,\"end_line\":2,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":40,\"end_line\":2,\"end_column\":1,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":40,\"end_line\":2,\"end_column\":1,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":40,\"end_line\":2,\"end_column\":1,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-pattern\",\"severity\":\"error\",\"message\":\"expected pattern\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":3,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":2,\"end_line\":2,\"end_column\":3,\"text\":\"expected pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      ]
+    }
+  },
+  "native_parser_leaf": {
+    "pinned_zig_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "pinned_abi": "x86_64-linux-musl",
+    "candidate_parser_blob": "4b8c15a0fa9b08328e032628857f61375d47afe1",
+    "binary_sha256": "c023463b66fd287b33cc9448c6c6389af687d399a4023aa30e413aebb3433594",
+    "binary_bytes": 29858620,
+    "binary_abi": "ELF static x86-64 no INTERP",
+    "argv_source_sha256": "cb2347a08e183bca98a2911f522a0c916222c549a2406a3643149bf3aa70cce4",
+    "argv_sanitized": [
+      "<toolchain>/zig-0.17.1-x86_64-unknown-linux-musl/bin/zig",
+      "test",
+      "--test-filter",
+      "an ungrouped simple alternative alias does not bind earlier alternatives",
+      "--test-filter",
+      "structural alternatives continue only after a consumed pipe",
+      "--cache-dir",
+      "<workspace>/bpoz291-structural-pattern-diagnostics/leaf/cache",
+      "--global-cache-dir",
+      "<workspace>/bpoz291-structural-pattern-diagnostics/leaf/global",
+      "--test-filter",
+      "grouped accept expressions retain authored options and command boundaries",
+      "--test-filter",
+      "unsupported generic schema arguments remain unsupported syntax",
+      "--test-filter",
+      "statement match arms may end at their block but value arms still need separators",
+      "--test-filter",
+      "removed repeat reports both exact migration notes and recovers a range tree",
+      "--test-filter",
+      "repeat migration trims only one enclosing count pair",
+      "--test-filter",
+      "removed repeat migration spans a raw multiline count token",
+      "-ODebug",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "--dep",
+      "regex",
+      "--dep",
+      "text",
+      "-Mroot=<workspace>/bpoz291-structural-pattern-diagnostics/leaf/src/parser.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "--dep",
+      "spectra",
+      "-Mregex=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/src/root.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "--dep",
+      "build_options=build_options0",
+      "-Mtext=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/text/src/root.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "--dep",
+      "aegis=aegis1",
+      "--dep",
+      "xenoglyph",
+      "--dep",
+      "ladar",
+      "--dep",
+      "kernels_teddy",
+      "--dep",
+      "kernels_x86_ssse3",
+      "--dep",
+      "kernels_x86_avx2",
+      "-Mspectra=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/spectra.zig",
+      "-Mbuild_options0=<workspace>/bpoz291-structural-pattern-diagnostics/leaf/src/text-options.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "-Maegis1=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/deps/aegis/src/root.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "--dep",
+      "aegis=aegis1",
+      "-Mxenoglyph=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/deps/xenoglyph/src/xenoglyph.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "--dep",
+      "aegis=aegis1",
+      "-Mladar=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/deps/ladar/src/cpu.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul",
+      "--dep",
+      "aegis=aegis1",
+      "-Mkernels_teddy=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/kernels/teddy.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux.5.10...7.2-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+pclmul+ssse3",
+      "--dep",
+      "kernels_teddy",
+      "-Mkernels_x86_ssse3=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/kernels/x86_ssse3.zig",
+      "-Osafe",
+      "-target",
+      "x86_64-linux.5.10...7.2-musl",
+      "-mcpu",
+      "x86_64_v3+adx+aes+avx2+pclmul",
+      "--dep",
+      "kernels_teddy",
+      "-Mkernels_x86_avx2=<workspace>/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/kernels/x86_avx2.zig"
+    ],
+    "source_manifest_sha256": "8ca17eb8aa9ec2acd38052f9243d8dca2cf2f4715098f49fdd50ecd07081ea1e",
+    "source_manifest": {
+      "base_source": "c0b823fe589788f4416a5acd48d9196b293e6223",
+      "base_manifest_sha256": "5d6eea4d65ac8d5074198ec34c3e62a7fe72fe54f4ab5801de10ac633a8250be",
+      "parser_sha256": "8691e90389f578b89b9796ab4986a0043d89b5806f08f026bf955d4c03b5d68b",
+      "source_postimages": [
+        {
+          "path": "archive_codec.zig",
+          "sha256": "11fa9b611353b1e74f3ca613809d2cc30e891936116e472879cc75922e346863"
+        },
+        {
+          "path": "archive_extract.zig",
+          "sha256": "61af2a24c241a5796af2a8674298cb4376aa32d0186eba97df50426b29f8aae1"
+        },
+        {
+          "path": "archive_list.zig",
+          "sha256": "3f46e4f37a251c2d8c2d201d3d6fd2d2d8170fb21f3f26c295e15c44c102e24e"
+        },
+        {
+          "path": "ast.zig",
+          "sha256": "483e25bee9a7e772e503a1ba2ca825d46e3231ef62f38923d143c5977db04ee5"
+        },
+        {
+          "path": "diag.zig",
+          "sha256": "4468a14405bf3ae6549daa436a244b0c676011f70ee5f37def5e4ceed1d2dfd6"
+        },
+        {
+          "path": "fs_root_contract.zig",
+          "sha256": "f29db3ff6a5844793903149a798232b900fab2be28b1fc257a048cae645f0335"
+        },
+        {
+          "path": "host.zig",
+          "sha256": "d73ba7e1f947203cf5e2069f1886cc3489d0c2079380b5a1670647e41ce5f349"
+        },
+        {
+          "path": "host_codec_sequence.zig",
+          "sha256": "f017431e37137c730ebb1e25f442052b7b1a1f323c541412fc363405e64d83a8"
+        },
+        {
+          "path": "host_http.zig",
+          "sha256": "ff5d30f2f66793388864cc950f0b7b9f53b9917d531dbc5760caa693308a91fe"
+        },
+        {
+          "path": "host_mime.zig",
+          "sha256": "2d9411a5d4a5c89123a46bac2388129c334cd4b9edfeef3e39c22d383e2f3ce1"
+        },
+        {
+          "path": "host_net.zig",
+          "sha256": "ace4ace6aba2ce5d468d6b1843fbad099330476152fc0d88cdc445a92db8f771"
+        },
+        {
+          "path": "host_ssh.zig",
+          "sha256": "eccdd2ac94efb4f0b3502a8da1b8807e211fe167884ddaeb717fd6c1142850b6"
+        },
+        {
+          "path": "host_stat.zig",
+          "sha256": "6119541cf8999e8cb5cca9684151d3656690122a7501602cae28d63f5ee31af1"
+        },
+        {
+          "path": "ir.zig",
+          "sha256": "701b0849737101308123dc53d1d2160e02788644389670f280dd793c6dbe03d6"
+        },
+        {
+          "path": "lexer.zig",
+          "sha256": "b78f81ed8a5b11d4397d422db2e1d295114d64249d3a83b5677717393ae9e488"
+        },
+        {
+          "path": "linux_net_constants.zig",
+          "sha256": "610a8ab468e939e0ad83b58172173e2384deee67693f9675062292574b366843"
+        },
+        {
+          "path": "parser.zig",
+          "sha256": "8691e90389f578b89b9796ab4986a0043d89b5806f08f026bf955d4c03b5d68b"
+        },
+        {
+          "path": "regex_literal.zig",
+          "sha256": "3fcb1ac2f40861c94d32b7faddd450533f6d19f6f5af0b64d1640c060f365902"
+        },
+        {
+          "path": "source.zig",
+          "sha256": "5872d7a2eece39795c8adf7195acbee8669a8f7fd3438b55d1a956cac78b470e"
+        },
+        {
+          "path": "text-options.zig",
+          "sha256": "a11b49ded0dee0ba54d34697736b3694e29949d3ce13b0347add407dfdbd1926"
+        },
+        {
+          "path": "types.zig",
+          "sha256": "1b10b2710824e6890d249f1393216ee85312ce1a33a5da5e1680f2099499dccf"
+        }
+      ]
+    },
+    "previous_exact_parser_union_receipt": "bf78be8311bbb46ddb5c5102528b559458be0eb7",
+    "status": 0,
+    "log_sha256": "f6c3ac62ac7711bda7fce4d259b7440e66297d7f7c2de954ef3f1f36d098ee3a",
+    "raw_log": "1/8 parser.test.removed repeat reports both exact migration notes and recovers a range tree...OK\n2/8 parser.test.repeat migration trims only one enclosing count pair...OK\n3/8 parser.test.removed repeat migration spans a raw multiline count token...OK\n4/8 parser.test.unsupported generic schema arguments remain unsupported syntax...OK\n5/8 parser.test.statement match arms may end at their block but value arms still need separators...OK\n6/8 parser.test.grouped accept expressions retain authored options and command boundaries...OK\n7/8 parser.test.an ungrouped simple alternative alias does not bind earlier alternatives...OK\n8/8 parser.test.structural alternatives continue only after a consumed pipe...OK\nAll 8 tests passed.\n"
+  },
+  "source_review": {
+    "record_pattern": "duplicate names checked recursively before publication, exact name span; diagnostic-only poison marker masks outer binding; unique siblings keep checked type; ordinary let unchanged; existing text masking mechanism solely renamed",
+    "alias": "only direct outer alternative with known capture-free literal or simple flat list; parsed diagnostic fail-closed, grouped/single and complex text/nominal patterns unchanged",
+    "pipe": "only after consumed direct structural pipe; no preceding newline or malformed separator relaxation",
+    "peer": "independent pattern source and exact numeric app diagnostic span review passed; app checker execution not run"
+  },
+  "pending": {
+    "original_native_ids": [
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe"
+    ],
+    "app_units": [
+      "record pattern duplicate captures keep only diagnostic scope",
+      "structural pipe continuation retains checked alternative bindings"
+    ],
+    "held": [
+      "open record List[Any] runtime contract and exhaustiveness; stream call subject checking before unsupported execution; grouped nominal error aliases; grouped typed alias alternatives; complex alternative aliases and mixed field diagnostics; app graph and original full native gate"
+    ]
+  }
+}

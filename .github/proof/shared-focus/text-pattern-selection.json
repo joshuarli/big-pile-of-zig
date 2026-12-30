@@ -1,0 +1,810 @@
+{
+  "schema": 1,
+  "text_source": "6787732fced727c883b889e1a6ace2e22cb9ef80",
+  "tree": "1209810ca8289311929542593c609182dc433d04",
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+    "fixture": "tests/xsh/string-patterns.xsh",
+    "fixture_blob": "7034c803828a29005ef4ed97af03de77f37f7a9c",
+    "fixture_sha256": "b37a0db16e1f5c728a34019b3f01b1720f7f448df1a84c6e83a053cd9e825e43"
+  },
+  "native_ids": [
+    "tests/xsh/string-patterns.xsh::test_a_failed_conversion_moves_to_the_next_arm",
+    "tests/xsh/string-patterns.xsh::test_lint_notes_text_taken_apart_by_position",
+    "tests/xsh/string-patterns.xsh::test_literal_statement_match_preserves_selection_and_loop_transfers",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_hole_to_the_shortest_text",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_name_once_and_nothing_in_a_test",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_binds_in_while_let_and_guard_let",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_formats_as_written",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_hole_is_a_name",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_joins_alternatives_and_aliases",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_matches_the_whole_text",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_never_covers_a_match",
+    "tests/xsh/string-patterns.xsh::test_text_pattern_rejects_what_it_cannot_compile",
+    "tests/xsh/string-patterns.xsh::test_typed_holes_convert_or_do_not_match"
+  ],
+  "paired_ids": [
+    "local/text-pattern-whole",
+    "local/text-pattern-erased",
+    "local/text-pattern-source-once",
+    "local/text-pattern-duplicate",
+    "local/text-pattern-non-string",
+    "local/text-pattern-discard-alias",
+    "local/text-pattern-reserved-hole",
+    "local/text-pattern-reserved-alias"
+  ],
+  "units": [
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text patterns execute frozen reference assertions",
+      "group": "text-pattern",
+      "compiled": "tests.test.text patterns execute frozen reference assertions"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text patterns preserve reference rejections",
+      "group": "text-pattern",
+      "compiled": "tests.test.text patterns preserve reference rejections"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text patterns keep dynamic and optional subjects, aliases and failed captures distinct",
+      "group": "text-pattern",
+      "compiled": "tests.test.text patterns keep dynamic and optional subjects, aliases and failed captures distinct"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern capture releases every partial allocation",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern capture releases every partial allocation"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern verifier rejects malformed encoded plans and wrong slots",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern verifier rejects malformed encoded plans and wrong slots"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern formatting preserves spellings and executable source",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern formatting preserves spellings and executable source"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text pattern lint notes exact binding positions only and never rewrites",
+      "group": "text-pattern",
+      "compiled": "tests.test.text pattern lint notes exact binding positions only and never rewrites"
+    },
+    {
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "name": "prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans",
+      "group": "text-pattern",
+      "compiled": "prepared_cache.test.prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "only matching spec letters are admitted",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.only matching spec letters are admitted"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "malformed pattern or subject and wrong output shape leave slots unchanged",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.malformed pattern or subject and wrong output shape leave slots unchanged"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "captures borrow the subject and do not need an allocator",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.captures borrow the subject and do not need an allocator"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "every pinned numeric text-hole oracle matches or refuses atomically",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.every pinned numeric text-hole oracle matches or refuses atomically"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern.zig",
+      "name": "every pinned structural text-pattern oracle matches or refuses atomically",
+      "group": "text-pattern",
+      "compiled": "text_pattern.test.every pinned structural text-pattern oracle matches or refuses atomically"
+    },
+    {
+      "source": "apps/zxsh/src/text_pattern_plan.zig",
+      "name": "encoded text plan admits only complete verified shapes",
+      "group": "text-pattern",
+      "compiled": "text_pattern_plan.test.encoded text plan admits only complete verified shapes"
+    },
+    {
+      "source": "apps/zxsh/src/tests.zig",
+      "name": "text duplicate recovery masks outer names and preserves unique captures without accepting",
+      "group": "text-pattern",
+      "compiled": "tests.test.text duplicate recovery masks outer names and preserves unique captures without accepting"
+    }
+  ],
+  "direct": [
+    {
+      "id": "original-01",
+      "label": "test_text_pattern_binds_each_hole_to_the_shortest_text",
+      "source": "type Setting = {key: Str, value: Str}\n\npure setting(line: Str) -> Setting? {\n  if let f\"{key}={value}\" = line {\n    return {key, value}\n  }\n\n  null\n}\n\n\npure describe(line: Str) -> Str {\n  match line {\n    f\"#define {name} {body}\" => f\"define {name} [{body}]\"\n    f\"#include <{header}>\" => f\"include {header}\"\n    f\"{{{inner}}}\" => f\"braced {inner}\"\n    f\"port {n:d}\" => f\"port {n + 1}\"\n    f\"mask {bits:x} {perm:o} {flags:b}\" => f\"mask {bits} {perm} {flags}\"\n    f\"load {one:f} {five:e} {fifteen:g}\" => f\"load {one + five + fifteen}\"\n    f\"{word:s}!\" => f\"shout {word}\"\n    \"exact\" => \"exact\"\n    else => \"other\"\n  }\n}\n\n\nassert setting(\"a=b=c\") == {key: \"a\", value: \"b=c\"}\nassert setting(\"PATH=/bin:/usr/bin\") == {key: \"PATH\", value: \"/bin:/usr/bin\"}\nassert setting(\"EMPTY=\") == {key: \"EMPTY\", value: \"\"}\nassert setting(\"=only\") == {key: \"\", value: \"only\"}\nassert setting(\"no separator\") == null\n\nassert describe(\"#define MAX 4 + 4\") == \"define MAX [4 + 4]\"\nassert describe(\"#include <stdio.h>\") == \"include stdio.h\"\nassert describe(\"{x}\") == \"braced x\"\nassert describe(\"exact\") == \"exact\"\nassert describe(\"exactly\") == \"other\"\nprint \"ok\"\n",
+      "sha256": "c6755d92c34f9b72ca17c4ae0ba2fdae687dcfdee3324e9e37409d877dc56fa1",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-02",
+      "label": "test_text_pattern_matches_the_whole_text",
+      "source": "let name = \"a.txt.txt\"\nif let f\"{stem}.txt\" = name {\n  assert stem == \"a.txt\"\n} else {\n  assert false, \"the suffix is the end of the text\"\n}\n\nassert name is f\"{_}.txt\"\nassert ! (name is f\"{_}.tx\")\nassert ! (name is f\"b{_}\")\nassert ! (\"ab\" is f\"ab{_}ba\")\nassert \"abba\" is f\"ab{_}ba\"\nassert \"naïve café\" is f\"{_}ï{_} caf{_}\"\nprint \"ok\"\n",
+      "sha256": "06a0e74c7f078ebdba807f5677c6959287705099fc1585c9a127dd7f19bbe5f5",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-03",
+      "label": "test_typed_holes_convert_or_do_not_match",
+      "source": "pure describe(line: Str) -> Str {\n  match line {\n    f\"#define {name} {body}\" => f\"define {name} [{body}]\"\n    f\"#include <{header}>\" => f\"include {header}\"\n    f\"{{{inner}}}\" => f\"braced {inner}\"\n    f\"port {n:d}\" => f\"port {n + 1}\"\n    f\"mask {bits:x} {perm:o} {flags:b}\" => f\"mask {bits} {perm} {flags}\"\n    f\"load {one:f} {five:e} {fifteen:g}\" => f\"load {one + five + fifteen}\"\n    f\"{word:s}!\" => f\"shout {word}\"\n    \"exact\" => \"exact\"\n    else => \"other\"\n  }\n}\n\n\nassert describe(\"port 8080\") == \"port 8081\"\nassert describe(\"port -007\") == \"port -6\"\nassert describe(\"port 80a\") == \"other\"\nassert describe(\"port \") == \"other\"\nassert describe(\"port 9223372036854775808\") == \"other\"\nassert describe(\"mask ff 0o17 -0b101\") == \"mask 255 15 -5\"\nassert describe(\"mask fg 17 1\") == \"other\"\nassert describe(\"load 0.5 1e1 -2\") == \"load 8.5\"\nassert describe(\"load 0.5 nan 2\") == \"other\"\nassert describe(\"hey!\") == \"shout hey\"\nprint \"ok\"\n",
+      "sha256": "0d5ca04bfe862bc9ee76f5771423be5da8aacf5bf1607c2908e0cb9323facc97",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-04",
+      "label": "test_a_failed_conversion_moves_to_the_next_arm",
+      "source": "let outcome = match \"id=seven\" {\n  f\"id={n:d}\" => f\"number {n}\",\n  f\"id={text}\" => f\"text {text}\",\n  else => \"none\",\n}\n\nassert outcome == \"text seven\"\nprint \"ok\"\n",
+      "sha256": "372255f03243c76ab00db1c69186a74decd432fdc5a19eba61c8f537c5f230bd",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-05",
+      "label": "test_text_pattern_binds_in_while_let_and_guard_let",
+      "source": "var rest = \"a,b,c\"\nlet seen = collect {\n  while let f\"{head},{tail}\" = rest {\n    yield head\n    rest = tail\n  }\n}\n\nassert seen == [\"a\", \"b\"]\nassert rest == \"c\"\n\nlet found: Str? = \"v1.2\"\nlet version = if let f\"v{major:d}.{minor:d}\" = found { major * 10 + minor } else { 0 }\n\nassert version == 12\nprint \"ok\"\n",
+      "sha256": "07d6aea1f5a5788a0727ef10b59293adb978539a648b902040db9218ae3b71a0",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-06",
+      "label": "test_text_pattern_joins_alternatives_and_aliases",
+      "source": "let label = match \"KEY: value\" {\n  (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n  \"\" => \"empty\",\n  else => \"none\",\n}\n\nassert label == \"KEY/value/KEY: value\"\nprint \"ok\"\n",
+      "sha256": "7efa5881ff20b493e0fc00aeccbcf55eb3e460fc886e7d9e7ea3272ab4ebd04a",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-07",
+      "label": "test_literal_statement_match_preserves_selection_and_loop_transfers: pure assertions",
+      "source": "pure literal_statement_label(line: Str) -> Str {\n  match line {\n    \"ready\" => \"ready\"\n    \"queued\" => \"queued\"\n    else => \"other\"\n  }\n}\n\n\npure literal_statement_flow(items: List[Str]) -> List[Str] {\n  collect {\n    for item in items {\n      match item {\n        \"skip\" => continue\n        \"stop\" => { yield item; break }\n        else => yield item\n      }\n      yield \"after\"\n    }\n  }\n}\n\n\nproc propagated_text_match(input: Result[Str]) [error] -> Result[Str] {\n  var label = \"unset\"\n  match input? {\n    \"ready\" => label = \"ready\"\n    else => label = \"other\"\n  }\n  Ok(label)\n}\n\n\nassert literal_statement_label(\"ready\") == \"ready\"\nassert literal_statement_label(\"other\") == \"other\"\nassert literal_statement_flow([\"skip\", \"seen\", \"stop\", \"late\"]) == [\"seen\", \"after\", \"stop\"]\nassert propagated_text_match(Ok(\"ready\")) == Ok(\"ready\")\nprint \"ok\"\n",
+      "sha256": "4b67f261e2301665c28d015c04f66d061f593a156b4c9abaea2ce89df7b013bc",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-08",
+      "label": "test_text_pattern_rejects_what_it_cannot_compile",
+      "source": "pure probe(line: Str, count: Int) -> Str {\n  if let f\"{a}{b}\" = line {\n    return a + b\n  }\n\n  if let f\"{n:>5}\" = line {\n    return n\n  }\n\n  if let f\"{n:05d} {m:q}\" = line {\n    return f\"{n}{m}\"\n  }\n\n  if let f\"{n:d}\" = count {\n    return f\"{n}\"\n  }\n\n  line\n}\n\nprint ${probe(\"x\", 1)}\n",
+      "sha256": "bb04873f5172a2ff2efcc057b35c518cb427f920f58561bef6276a93bcad6b81",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.text-pattern]: two holes of a text pattern have no text between them\n  <SOURCE>:2:16\n    if let f\"{a}{b}\" = line {\n                 ^ where the hole before this one ends is ambiguous\nnote: write the text that separates them, or match one hole and split it afterwards\n\nerr[check.text-pattern]: unsupported spec `>5` in a text pattern hole\n  <SOURCE>:6:13\n    if let f\"{n:>5}\" = line {\n              ^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `05d` in a text pattern hole\n  <SOURCE>:10:13\n    if let f\"{n:05d} {m:q}\" = line {\n              ^^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `q` in a text pattern hole\n  <SOURCE>:10:21\n    if let f\"{n:05d} {m:q}\" = line {\n                      ^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: a text pattern matches a Str, but the value is Int\n  <SOURCE>:14:10\n    if let f\"{n:d}\" = count {\n           ^^^^^^^^ this pattern matches text\n"
+      }
+    },
+    {
+      "id": "original-09",
+      "label": "test_text_pattern_hole_is_a_name",
+      "source": "let line = \"a=b\"\nif let f\"{line.trim()}={value}\" = line {\n  print $value\n}\nif let f\"{}={value}\" = line {\n  print $value\n}\n",
+      "sha256": "d74b602d73ade19ecf3895c11325192ce5620efd3375e1348f895eb6a82c0076",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.text-pattern-hole]: a text pattern hole is a name, optionally with a spec\n  <SOURCE>:2:11\n  if let f\"{line.trim()}={value}\" = line {\n            ^^^^^^^^^^^ write `{name}`, `{_}`, or `{name:SPEC}`\nnote: a hole binds the text it matches; it does not evaluate an expression\n\nerr[parse.fmt-empty-interpolation]: empty interpolation in f-string\n  <SOURCE>:5:10\n  if let f\"{}={value}\" = line {\n           ^^ expected an expression inside `{}`\nnote: literal braces are written `{{}}`\n"
+      }
+    },
+    {
+      "id": "original-10",
+      "label": "test_text_pattern_binds_each_name_once_and_nothing_in_a_test",
+      "source": "let line = \"a-a\"\nif let f\"{same}-{same}\" = line {\n  print $same\n}\nif line is f\"{bound}-{_}\" {\n  print \"bound\"\n}\n",
+      "sha256": "fa371831c66a263b1fa4231f9f1e8e0c520605267be37563c76fab8fcf03456b",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:18\n  if let f\"{same}-{same}\" = line {\n                   ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:3:9\n    print $same\n          ^^^^^ unresolved name\n\nerr[check.pattern-test-binding]: pattern tests cannot bind names; write the hole as `{_}`\n  <SOURCE>:5:15\n  if line is f\"{bound}-{_}\" {\n                ^^^^^ pattern tests cannot bind names; write the hole as `{_}`\n"
+      }
+    },
+    {
+      "id": "original-11",
+      "label": "test_text_pattern_never_covers_a_match",
+      "source": "pure whole(line: Str) -> Str {\n  match line {\n    f\"{all}\" => all\n  }\n}\n\nprint ${whole(\"x\")}\n",
+      "sha256": "2320d0264b8b4b444b390b82d154ba6c1b199bb0e3604ee46ed5e71c50202f42",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.match-value-exhaustive]: value-producing match must be exhaustive\n  <SOURCE>:2:9\n    match line {\n          ^^^^ value-producing match must be exhaustive\nnote: end the match with `else => VALUE` for the values its arms leave out\n"
+      }
+    },
+    {
+      "id": "additional-01",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"x\"\nif let f\"{n:}\" = line { print $n }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.text-pattern-hole]: a text pattern hole is a name, optionally with a spec\n  <SOURCE>:2:11\n  if let f\"{n:}\" = line { print $n }\n            ^^ write `{name}`, `{_}`, or `{name:SPEC}`\nnote: a hole binds the text it matches; it does not evaluate an expression\n"
+      },
+      "sha256": "910c32ea9ddc41697f8520ca0d4484cc7007b02ece3998715df7059e2c666cbe"
+    },
+    {
+      "id": "additional-02",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"x\"\nif let f\"{n: d}\" = line { print $n }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "sha256": "fc017b255083b3d78eb8ea47d59586717dd3ea47b872a7942c50d5da2a2e3a3c"
+    },
+    {
+      "id": "additional-03",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"$foo\"\nif let f\"$foo\" = line { print \"yes\" } else { print \"no\" }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "yes\n",
+        "stderr": ""
+      },
+      "sha256": "c2616c54d4c622e0d863daaf806026537a9893ac4b1838ce34bd9a3605d264cf"
+    },
+    {
+      "id": "additional-04",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"x\"\nassert line is f\"{_}\" as value\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-test-binding]: pattern tests cannot contain aliases\n  <SOURCE>:2:16\n  assert line is f\"{_}\" as value\n                 ^^^^^^^^^^^^^^^ pattern tests cannot contain aliases\n"
+      },
+      "sha256": "e88d07d47110f611d76509be0b68ea9c7cfa28b586ebd8ec47a1a63c3df714d5"
+    },
+    {
+      "id": "additional-06",
+      "label": "additional frozen b293 direct",
+      "source": "let line: Any? = \"x\"\nif let f\"{n}\" = line { print $n }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.text-pattern]: a text pattern matches a Str, but the value is Any?\n  <SOURCE>:2:8\n  if let f\"{n}\" = line { print $n }\n         ^^^^^^ this pattern matches text\n"
+      },
+      "sha256": "f50b94a654b4493d00848fa61458ad2b4ff3d3fdf6a11e214f6acde1c3803095"
+    },
+    {
+      "id": "additional-07",
+      "label": "additional frozen b293 direct",
+      "source": "let line: Str? = null\nif let f\"{n}\" = line { print $n } else { print \"no\" }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": ""
+      },
+      "sha256": "c545615813218845c834f2e7b1996800d424fbb3e4b26641252ed1b8db49626c"
+    },
+    {
+      "id": "additional-08",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"b=a\"\nlet result = match line { (f\"{a}: {b}\" | f\"{b}={a}\") as whole => f\"{a}/{b}/{whole}\", else => \"no\" }\nprint $result\n",
+      "expected": {
+        "status": 0,
+        "stdout": "a/b/b=a\n",
+        "stderr": ""
+      },
+      "sha256": "f0b9463a11f3c56865339d9ee43bfc602af6168199b229c390f3087014e4aef5"
+    },
+    {
+      "id": "additional-09",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{a:d}\" => \"yes\", else => \"no\" }\nprint $result\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-alternative-binding]: pattern alternatives must bind the same names with identical resolved types\n  <SOURCE>:2:36\n  let result = match line { f\"{a}\" | f\"{a:d}\" => \"yes\", else => \"no\" }\n                                     ^^^^^^^^ pattern alternatives must bind the same names with identical resolved types\n"
+      },
+      "sha256": "f2be5e44dc3dcd10e7642cd397575126a85b2502179ccdf52d30a94baa131849"
+    },
+    {
+      "id": "additional-10",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{b}\" => \"yes\", else => \"no\" }\nprint $result\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-alternative-binding]: pattern alternatives must bind the same names with identical resolved types\n  <SOURCE>:2:36\n  let result = match line { f\"{a}\" | f\"{b}\" => \"yes\", else => \"no\" }\n                                     ^^^^^^ pattern alternatives must bind the same names with identical resolved types\n"
+      },
+      "sha256": "c1a0e8c987c1f0b1d79e228a6f3b376e7903337d55fd4f3a18e3331e98c9b4c4"
+    },
+    {
+      "id": "additional-11",
+      "label": "additional frozen b293 direct",
+      "source": "let line: Str? = \"x\"\nlet result = match line { f\"{a}\" as all => all + a, else => \"no\" }\nprint $result\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.operator-type]: `+` is not defined for Str?\n  <SOURCE>:2:44\n  let result = match line { f\"{a}\" as all => all + a, else => \"no\" }\n                                             ^^^ this operand is Str?\nnote: handle `null` with `??` or a null test before using the value\n"
+      },
+      "sha256": "09d25515cb080bad6c3431fa82a59af9f0331bfea6abd5c604bc00e695306fc1"
+    },
+    {
+      "id": "additional-12",
+      "label": "additional frozen b293 direct",
+      "source": "let line = \"a=b\"\nlet result = match line { f\"{a}={b}\" as a => a, else => \"no\" }\nprint $result\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:41\n  let result = match line { f\"{a}={b}\" as a => a, else => \"no\" }\n                                          ^ duplicate name in pattern\n"
+      },
+      "sha256": "769814bbcf80c380564ec0478e2eb8fe8c969812e74601d1a85508ced913415e"
+    },
+    {
+      "id": "alias-spec-01",
+      "label": "alias-spec frozen b293 direct",
+      "source": "let line: Str? = \"x\"\nif let f\"{a}\" as all = line { print ${all + a} }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.operator-type]: `+` is not defined for Str?\n  <SOURCE>:2:39\n  if let f\"{a}\" as all = line { print ${all + a} }\n                                        ^^^ this operand is Str?\nnote: handle `null` with `??` or a null test before using the value\n"
+      },
+      "sha256": "e54688cc592279a7d39b4cc923455ffcf2a288b3f94bfdb2e45cfb15946ea43f"
+    },
+    {
+      "id": "alias-spec-02",
+      "label": "alias-spec frozen b293 direct",
+      "source": "let line: Any = \"x\"\nif let f\"{a}\" as all = line { print ${all + a} }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.dynamic-boundary]: unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\n  <SOURCE>:2:39\n  if let f\"{a}\" as all = line { print ${all + a} }\n                                        ^^^ unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\nhelp: validate the dynamic value as Str -> .require(Str)?\n"
+      },
+      "sha256": "3d9c808a86abbfeec87f917d522802bbdc8b094bdcffab368b631cbfa41649c7"
+    },
+    {
+      "id": "alias-spec-03",
+      "label": "alias-spec frozen b293 direct",
+      "source": "let line: Any = \"x\"\nlet result = match line { f\"{a}\" as all => all + a, else => \"no\" }\nprint $result\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.dynamic-boundary]: unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\n  <SOURCE>:2:44\n  let result = match line { f\"{a}\" as all => all + a, else => \"no\" }\n                                             ^^^ unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\nhelp: validate the dynamic value as Str -> .require(Str)?\n"
+      },
+      "sha256": "80d4b53ec2c1debccac917625f9c65cf776acfef40173b9b42b59418b54da7b1"
+    },
+    {
+      "id": "alias-spec-04",
+      "label": "alias-spec frozen b293 direct",
+      "source": "let line = \"12\"\nif let f\"{n: d}\" = line { print $n }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "12\n",
+        "stderr": ""
+      },
+      "sha256": "57c55d3ec946507e6dbe55a2f811f9e1a0170eda03fbfa1d42cb715ca5cc8800"
+    },
+    {
+      "id": "alias-spec-05",
+      "label": "alias-spec frozen b293 direct",
+      "source": "let line = \"12\"\nif let f\"{n: d  }\" = line { print $n }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "12\n",
+        "stderr": ""
+      },
+      "sha256": "cfd84b1ef5833c6b14140f54c75a9bdb3b469c46402d0de5bd1168dbaf212bc0"
+    },
+    {
+      "id": "alias-spec-06",
+      "label": "alias-spec frozen b293 direct",
+      "source": "let line = \"xyz\"\nif let f\"{a}{b}\" = line { print $a $b }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.text-pattern]: two holes of a text pattern have no text between them\n  <SOURCE>:2:14\n  if let f\"{a}{b}\" = line { print $a $b }\n               ^ where the hole before this one ends is ambiguous\nnote: write the text that separates them, or match one hole and split it afterwards\n"
+      },
+      "sha256": "e69a1c2127a4b49fae1baefe63c73522e9cbb00bd5087f84d15408e87cb54334"
+    },
+    {
+      "id": "alias-spec-07",
+      "label": "alias-spec frozen b293 direct",
+      "source": "let line = \"abc\"\nassert line is (f\"{_}\" | f\"x{_}\")\n",
+      "expected": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "sha256": "78479f645bd93eee40e67ba82def366e9142797e79a57edbf2d5f0998aa60b8a"
+    },
+    {
+      "id": "guard-01",
+      "label": "guard frozen b293 direct",
+      "source": "pure f(line: Str) -> Int {\n  guard let f\"x={n:d}\" = line else { return 0 }\n  n\n}\nassert f(\"x=7\")==7\nassert f(\"x=bad\")==0\nprint \"ok\"\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-ident]: expected binding name\n  <SOURCE>:2:13\n    guard let f\"x={n:d}\" = line else { return 0 }\n              ^^^^^^^^^^ expected binding name\n"
+      },
+      "sha256": "374b0e68a9299e6fb3b62562c0513b94f6eb9d9b03f1bf74671e7a80aa6dbd36"
+    },
+    {
+      "id": "guard-02",
+      "label": "guard frozen b293 direct",
+      "source": "let line: Any = \"7\"\nif let f\"{n:d}\" as alias = line { assert alias is Str; assert n==7 }\nprint \"ok\"\n",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      },
+      "sha256": "21a2daf05c4a220df0e159d9efeace6bab17f446392834989642530e1c0990a7"
+    },
+    {
+      "id": "guard-03",
+      "label": "guard frozen b293 direct",
+      "source": "let line = \"foo\"\nassert line is (f\"f{_}\" | f\"bar\")\nprint \"ok\"\n",
+      "expected": {
+        "status": 0,
+        "stdout": "ok\n",
+        "stderr": ""
+      },
+      "sha256": "58d2cf244db6e911023f4507304565749f546c93b6e40633d969211664f43597"
+    },
+    {
+      "id": "review-01",
+      "label": "review frozen b293 direct",
+      "source": "let line=\"abc\"\nif let f\"abc\" = line { print \"yes\" } else { print \"no\" }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "yes\n",
+        "stderr": ""
+      },
+      "sha256": "6d7b5ae89839484b71cc52ef2dca8720fe32f3a3eb04510da9b388f9e618a48a"
+    },
+    {
+      "id": "review-02",
+      "label": "review frozen b293 direct",
+      "source": "let line=\"abcd\"\nif let f\"abc\" = line { print \"yes\" } else { print \"no\" }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": ""
+      },
+      "sha256": "6596cad44a57af6f366c845af1b17171c0ef3cf380e6113633f7cf2b15cd65d5"
+    },
+    {
+      "id": "review-03",
+      "label": "review frozen b293 direct",
+      "source": "let line: Any=5\nif let f\"abc\" = line { print \"yes\" } else { print \"no\" }\n",
+      "expected": {
+        "status": 0,
+        "stdout": "no\n",
+        "stderr": ""
+      },
+      "sha256": "9cb5ab6fb0e9e9de5a3ebd7aed50e266c449e69e394792bfd73416143340d1ef"
+    },
+    {
+      "id": "review-05",
+      "label": "review frozen b293 direct",
+      "source": "let line: Union[Str, Int] = \"x\"\nif let f\"{n}\" = line { print $n }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.text-pattern]: a text pattern matches a Str, but the value is Union[Str, Int]\n  <SOURCE>:2:8\n  if let f\"{n}\" = line { print $n }\n         ^^^^^^ this pattern matches text\n"
+      },
+      "sha256": "218a7f717e14721718c9bf9ef647ae7a1558037dabca7bf1d9cbf8cdaa8dcfa8"
+    },
+    {
+      "id": "review-07",
+      "label": "review frozen b293 direct",
+      "source": "pure probe(value) { if let f\"{text}\" = value { text } else { \"no\" } }\nprint ${probe(\"yes\")}\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.text-pattern]: a text pattern matches a Str, but the value is <type needs an annotation>\n  <SOURCE>:1:28\n  pure probe(value) { if let f\"{text}\" = value { text } else { \"no\" } }\n                             ^^^^^^^^^ this pattern matches text\n"
+      },
+      "sha256": "e8f7c4732b07ca673549bb2fc7b69178d9264422ae75a72beccbfcf6aac986d2"
+    },
+    {
+      "id": "integrated-1",
+      "label": "text patterns keep dynamic and optional subjects, aliases and failed captures distinct",
+      "source": "let absent: Str? = null\nassert ! (absent is f\"{_}\")\nlet scalar: Any = 42\nassert ! (scalar is f\"{_}\")\nlet valid: Any = \"12\"\nassert valid is f\"{_:d}\"\nassert ! (\"12x\" is f\"{_:d}\")\nassert \"literal\" is f\"literal\"\nlet selected = match \"b=a\" { (f\"{a}: {b}\" | f\"{b}={a}\") as whole => f\"{a}/{b}/{whole}\", else => \"no\" }\nassert selected == \"a/b/b=a\"\nproc subject() [io] -> Str { print \"read\"; return \"x=7\" }\nlet key = \"outside\"\nif let f\"{key}={number:d}\" = subject() { assert key == \"x\"; assert number == 7 }\nassert key == \"outside\"\nif let f\"{key}={number:d}\" = \"wrong=oh\" { assert false }\nassert key == \"outside\"\nprint \"ok\"\n\n",
+      "expected": {
+        "status": 0,
+        "stdout": "read\nok\n",
+        "stderr": ""
+      },
+      "sha256": "00f73b3b82b21108b6c3af9d7f78723b13793d77019765b20038aeafffad16f8"
+    },
+    {
+      "id": "integrated-2",
+      "label": "text pattern capture releases every partial allocation",
+      "source": "let source = \"first=second:42\"\nlet result = if let f\"{a}={b}:{n:d}\" = source { f\"{a}/{b}/{n}\" } else { \"bad\" }\nassert result == \"first/second/42\"\nassert ! (\"bad=partial:no\" is f\"{_}={_}:{_:d}\")\n\n",
+      "expected": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "sha256": "0f4ffab6c9af3e95e69ea26e9b817deafe3f14f22322cf075719525fe0a34d6c"
+    },
+    {
+      "id": "duplicate-recovery-01",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let line=\"a-a:b\"\nif let f\"{same}-{same}:{other}\" = line { print $same $other }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:18\n  if let f\"{same}-{same}:{other}\" = line { print $same $other }\n                   ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:48\n  if let f\"{same}-{same}:{other}\" = line { print $same $other }\n                                                 ^^^^^ unresolved name\n"
+      },
+      "sha256": "24853224cd2ff80cbb2311958d05cf7c3d0969bc7a19cbb9416844f58e5906f7"
+    },
+    {
+      "id": "duplicate-recovery-02",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let line=\"a-a:b\"\nif let f\"{same}-{same}:{other}\" = line { print $other }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:18\n  if let f\"{same}-{same}:{other}\" = line { print $other }\n                   ^^^^ duplicate name in pattern\n"
+      },
+      "sha256": "2a6b4ac71c2975266870f1c4858264a86903975e998cae97ec1e0c6d0000fcee"
+    },
+    {
+      "id": "duplicate-recovery-03",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let same=\"outer\"\nlet line=\"a-a\"\nif let f\"{same}-{same}\" = line { print $same }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:3:18\n  if let f\"{same}-{same}\" = line { print $same }\n                   ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:3:40\n  if let f\"{same}-{same}\" = line { print $same }\n                                         ^^^^^ unresolved name\n"
+      },
+      "sha256": "45f6e1a704a025baaac3f4a536f3484e9ffa85302c81cb3aaddc9b9cd71076c3"
+    },
+    {
+      "id": "duplicate-recovery-04",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" => same, else => \"none\" }\nprint $r\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:30\n  let r=match line { f\"{same}-{same}\" => same, else => \"none\" }\n                               ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:40\n  let r=match line { f\"{same}-{same}\" => same, else => \"none\" }\n                                         ^^^^ unresolved name\n"
+      },
+      "sha256": "a593e98b3c956129ac22768dcca70d63bba657bd8976911d917807b5bb756ee2"
+    },
+    {
+      "id": "duplicate-recovery-05",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let line=\"a-a\"\nmatch line { f\"{same}-{same}\" => print $same, else => print \"none\" }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:24\n  match line { f\"{same}-{same}\" => print $same, else => print \"none\" }\n                         ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:40\n  match line { f\"{same}-{same}\" => print $same, else => print \"none\" }\n                                         ^^^^^ unresolved name\n"
+      },
+      "sha256": "4804ee28595ea009c80a8ba30fed2f0846f4a4e7775057968fefb9b1036a99a6"
+    },
+    {
+      "id": "duplicate-recovery-06",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "if let f\"{x}\" as x = \"one\" { print $x }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:1:18\n  if let f\"{x}\" as x = \"one\" { print $x }\n                   ^ duplicate name in pattern\n"
+      },
+      "sha256": "c554a2d3bfa0f470ed30bbd364774c3f1de8fc8053ff12d9bcc37fff148f6c57"
+    },
+    {
+      "id": "duplicate-recovery-07",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let line=\"abc\"\nif let f\"{a}{b}\" = line { print $a $b }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.text-pattern]: two holes of a text pattern have no text between them\n  <SOURCE>:2:14\n  if let f\"{a}{b}\" = line { print $a $b }\n               ^ where the hole before this one ends is ambiguous\nnote: write the text that separates them, or match one hole and split it afterwards\n"
+      },
+      "sha256": "de240dd650fd85c18294b65546a59d1b0c9f5e510c71d97dd747d189beb6a44f"
+    },
+    {
+      "id": "duplicate-recovery-08",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let line=\"abc\"\nif line is f\"{bound}\" { print $bound }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-test-binding]: pattern tests cannot bind names; write the hole as `{_}`\n  <SOURCE>:2:15\n  if line is f\"{bound}\" { print $bound }\n                ^^^^^ pattern tests cannot bind names; write the hole as `{_}`\n\nerr[check.unresolved-name]: unresolved name `bound`\n  <SOURCE>:2:31\n  if line is f\"{bound}\" { print $bound }\n                                ^^^^^^ unresolved name\n"
+      },
+      "sha256": "115974f5c97711a7051abcc8e6e0aa91b5189a7c38caedf9f82e56107b2ca21a"
+    },
+    {
+      "id": "duplicate-recovery-09",
+      "label": "frozen b293 duplicate and rejected binding diagnostic recovery",
+      "source": "let line=\"a-a\"\nif let f\"{same}-{same}\" = line { print $same; print $unknown }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:18\n  if let f\"{same}-{same}\" = line { print $same; print $unknown }\n                   ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:40\n  if let f\"{same}-{same}\" = line { print $same; print $unknown }\n                                         ^^^^^ unresolved name\n\nerr[check.unresolved-name]: unresolved name `unknown`\n  <SOURCE>:2:53\n  if let f\"{same}-{same}\" = line { print $same; print $unknown }\n                                                      ^^^^^^^^ unresolved name\n"
+      },
+      "sha256": "4b8823153024d566ae178fda66a6aa52dbded9fe45f9c52f8e75d01659ededa8"
+    },
+    {
+      "id": "duplicate-alt-01",
+      "label": "frozen b293 duplicate binding alias/alternation diagnostics",
+      "source": "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" | f\"{same}\" => same, else => \"none\" }\nprint $r\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:30\n  let r=match line { f\"{same}-{same}\" | f\"{same}\" => same, else => \"none\" }\n                               ^^^^ duplicate name in pattern\n"
+      },
+      "sha256": "42642cd3c707929d3d53fae2a93ef3ccdaca1707d146fa472db84668d769cc8b"
+    },
+    {
+      "id": "duplicate-alt-02",
+      "label": "frozen b293 duplicate binding alias/alternation diagnostics",
+      "source": "let line=\"a-a\"\nlet r=match line { f\"{same}\" | f\"{same}-{same}\" => same, else => \"none\" }\nprint $r\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:42\n  let r=match line { f\"{same}\" | f\"{same}-{same}\" => same, else => \"none\" }\n                                           ^^^^ duplicate name in pattern\n"
+      },
+      "sha256": "821883ccfb0433b9ab5a8df662e7def92e6be2194aac435493dc8cf32d0ef982"
+    },
+    {
+      "id": "duplicate-alt-04",
+      "label": "frozen b293 duplicate binding alias/alternation diagnostics",
+      "source": "let line=\"a-a\"\nif let f\"{same}-{same}\" as whole = line { print $same $whole }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:18\n  if let f\"{same}-{same}\" as whole = line { print $same $whole }\n                   ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:49\n  if let f\"{same}-{same}\" as whole = line { print $same $whole }\n                                                  ^^^^^ unresolved name\n"
+      },
+      "sha256": "0e604a1d4cbdb13e6e8a356dc6fcd82433cbdf8f42946f595963fe75ef4fa648"
+    },
+    {
+      "id": "duplicate-alias-01",
+      "label": "frozen b293 duplicate binding alias/alternation diagnostics",
+      "source": "if let f\"{x}-{x}\" as x = \"one-one\" { print $x }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:1:15\n  if let f\"{x}-{x}\" as x = \"one-one\" { print $x }\n                ^ duplicate name in pattern\n\nerr[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:1:22\n  if let f\"{x}-{x}\" as x = \"one-one\" { print $x }\n                       ^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `x`\n  <SOURCE>:1:44\n  if let f\"{x}-{x}\" as x = \"one-one\" { print $x }\n                                             ^^ unresolved name\n"
+      },
+      "sha256": "43bd807aacce77a6e27beb8a9014d1b90895fb9dcb42804ea44a57ddaa18efef"
+    },
+    {
+      "id": "duplicate-alias-02",
+      "label": "frozen b293 duplicate binding alias/alternation diagnostics",
+      "source": "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" as same => same, else => \"none\" }\nprint $r\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:30\n  let r=match line { f\"{same}-{same}\" as same => same, else => \"none\" }\n                               ^^^^ duplicate name in pattern\n\nerr[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:40\n  let r=match line { f\"{same}-{same}\" as same => same, else => \"none\" }\n                                         ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:48\n  let r=match line { f\"{same}-{same}\" as same => same, else => \"none\" }\n                                                 ^^^^ unresolved name\n"
+      },
+      "sha256": "664dba5be6fcd878c63933a4c278aa53fcdc3a3c403b576f933bcb70393dc3ec"
+    },
+    {
+      "id": "duplicate-alias-03",
+      "label": "frozen b293 duplicate binding alias/alternation diagnostics",
+      "source": "if let f\"{x}-{x}:{y}\" as y = \"one-one:two\" { print $x $y }\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:1:15\n  if let f\"{x}-{x}:{y}\" as y = \"one-one:two\" { print $x $y }\n                ^ duplicate name in pattern\n\nerr[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:1:26\n  if let f\"{x}-{x}:{y}\" as y = \"one-one:two\" { print $x $y }\n                           ^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `x`\n  <SOURCE>:1:52\n  if let f\"{x}-{x}:{y}\" as y = \"one-one:two\" { print $x $y }\n                                                     ^^ unresolved name\n"
+      },
+      "sha256": "d04fbe217f0925ee502d4281efdc11dcc67aa5b147f820e8dfd2d87007f6af7b"
+    }
+  ],
+  "holds": [
+    {
+      "id": "mixed-text-literal-alternation",
+      "label": "Frozen b293 accepts mixed literal/text alternatives; source tranche explicitly excludes heterogeneous alternatives",
+      "source": "let line = \"a\"\nlet v = match line { (f\"a\" | \"b\") => 1, else => 0 }\nprint $v\n",
+      "expected": {
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": ""
+      },
+      "sha256": "e11172badddc345b7b62d8331128232410ceffda647d5df3cffb1beb7c9e60d4"
+    },
+    {
+      "id": "duplicate-advanced-cascade",
+      "label": "Additional duplicate-expression arithmetic cascade from b293; not claimed exact in narrow recovery",
+      "source": "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\nprint $r\n",
+      "expected": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:30\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                               ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:49\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                  ^^^^ unresolved name\n\nerr[check.type-mismatch]: type mismatch\n  <SOURCE>:2:56\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                         ^^^^^ expected Int, found Str\n\nerr[check.type-mismatch]: type mismatch\n  <SOURCE>:2:71\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                                        ^^^^^^ expected Int, found Str\n"
+      },
+      "sha256": "ba514a51e752ddd4ae7b80ff23a05c26a4207a48a9122f600a77a50ea63a41fd"
+    }
+  ],
+  "lint": [
+    {
+      "id": "ordinary-split-prefix",
+      "source": "pure probe(line: Str) -> Str {\n  let parts = line.split(\"=\")\n  let key = parts[0]\n  let value = parts[1]\n  if line.starts_with(\"#define \") { return line.byte_slice(8, line.byte_len() - 8) }\n  key + value\n}\n",
+      "notes": 2,
+      "disposition": "required",
+      "sha256": "63f835fe38a7b41444aada7c72936397355f6cb64d9c54ce0869067cfc33d43a"
+    },
+    {
+      "id": "nested-unicode-prefix",
+      "source": "pure probe(text: Str) -> Str {\n  let parts = text.split(\":\")\n  if parts.len() > 1 { return parts[0] + parts[1] }\n  if text.starts_with(\"é\") { return text.byte_slice(2, text.byte_len() - 2) }\n  \"\"\n}\n",
+      "notes": 2,
+      "disposition": "required",
+      "sha256": "258215714be931783976f29c2d50154e781a902a3a0b9f275ccec62bf9ac7353"
+    },
+    {
+      "id": "shadow-split",
+      "source": "pure probe(text: Str) -> Str {\n  let parts = text.split(\":\")\n  let first = parts[0]\n  if first != \"\" { let parts = [\"x\",\"y\"]; return first + parts[1] }\n  first\n}\n",
+      "notes": 0,
+      "disposition": "required",
+      "sha256": "14e797c17336f9d95a1448d7637ce558f83b8b52f03e366da233cbede6362566"
+    },
+    {
+      "id": "shadow-prefix",
+      "source": "pure probe(text: Str) -> Str {\n  if text.starts_with(\"ab\") { let text = \"wxyz\"; return text.byte_slice(2, 2) }\n  \"\"\n}\n",
+      "notes": 0,
+      "disposition": "required",
+      "sha256": "5f0affaeddb56fdd7c529ae4f8f65178b869fbdad9812019b41e4d82a40a4ca7"
+    },
+    {
+      "id": "field-prefix",
+      "source": "pure probe(text: Str) -> Str {\n  let row = {text: \"wxyz\"}\n  if text.starts_with(\"ab\") { return row.text.byte_slice(2, 2) }\n  \"\"\n}\n",
+      "notes": 0,
+      "disposition": "required",
+      "sha256": "9e4af62bf4b8e716ca23e27ffc6991cc2570e370cfa697f87f08ad5bf8a58665"
+    },
+    {
+      "id": "reference-advice-cycles-names",
+      "source": "pure probe(text: Str) -> Str {\n  let parts = text.split(\":\")\n  parts[0] + parts[26]\n}\n",
+      "notes": 1,
+      "disposition": "advisory-hold",
+      "sha256": "0d1365c28bd8d7a72065aff245284fcf18ea1057c73bbafac26529458f8a4dac"
+    },
+    {
+      "id": "reference-advice-else-slice",
+      "source": "pure probe(text: Str) -> Str {\n  if text.starts_with(\"ab\") { return \"yes\" } else { return text.byte_slice(2, text.byte_len() - 2) }\n}\n",
+      "notes": 1,
+      "disposition": "advisory-hold",
+      "sha256": "f8845f47a4ffcf0fa7749b31ddadbc86794061a18132681fcec346ef341bf402"
+    },
+    {
+      "id": "large-suggestion-cap",
+      "source": "pure probe(text: Str) -> Str {\n  let parts = text.split(\":\")\n  parts[0] + parts[4096]\n}\n",
+      "notes": 1,
+      "disposition": "cap-hold",
+      "sha256": "8d89be7e5ba19696a01fe7cd2f58ab544b0ee81eee22e0a1cb3168e15cd94c67"
+    }
+  ],
+  "cache_row": "original-01"
+}
