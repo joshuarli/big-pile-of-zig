@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-301",
+  "status": "inert source-only duplicate-hole diagnostic recovery, actual pinned Rust oracle measured; candidate app not compiled or executed",
+  "source": "6787732fced727c883b889e1a6ace2e22cb9ef80",
+  "tree": "1209810ca8289311929542593c609182dc433d04",
+  "parent": "b7b410a6fcec03289c15ab34377e60dcdd6582f9",
+  "source_branch": "dot/zxsh-bpoz301-text-pattern-recovery-source",
+  "files": [
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "blob": "f27afb8369aad6ec51a3e564b49ba666fd6abcc0",
+      "sha256": "55d5feba3b1a0eeca27548c427b93a2e25f78375c647c2509a524e8d27722e8f",
+      "syntax_status": 0
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "blob": "c1bc4d2e3689a9251644e05bc1c803ae8a0413dc",
+      "sha256": "e81f66d39dc8d31d7d7239f6a291b4636fc0bd663edeb70836564aded58a8fda",
+      "syntax_status": 0
+    }
+  ],
+  "source_peer_review": {
+    "scope": "exact check f27afb83",
+    "findings": [
+      "duplicate-only path fail-closed: push/pop scope, reverse lookup masks outer binding, sentinel .name emits exact factored existing unresolved diagnostic before lowering",
+      "recovery stores no capture plan; .poison exits; valid aliases and alternatives unchanged",
+      "named pattern-test invalid condition may need body unresolved diagnostic; independently reviewed ordinary if checker which always runs checkBlockAssuming after void condition(), so this should still be emitted. Actual candidate test remains mandatory."
+    ]
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "actual_memfd_oracles": [
+      {
+        "cases": [
+          "let line=\"a-a:b\"\nif let f\"{same}-{same}:{other}\" = line { print $same $other }\n",
+          "let line=\"a-a:b\"\nif let f\"{same}-{same}:{other}\" = line { print $other }\n",
+          "let same=\"outer\"\nlet line=\"a-a\"\nif let f\"{same}-{same}\" = line { print $same }\n",
+          "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" => same, else => \"none\" }\nprint $r\n",
+          "let line=\"a-a\"\nmatch line { f\"{same}-{same}\" => print $same, else => print \"none\" }\n",
+          "if let f\"{x}\" as x = \"one\" { print $x }\n",
+          "let line=\"abc\"\nif let f\"{a}{b}\" = line { print $a $b }\n",
+          "let line=\"abc\"\nif line is f\"{bound}\" { print $bound }\n",
+          "let line=\"a-a\"\nif let f\"{same}-{same}\" = line { print $same; print $unknown }\n"
+        ],
+        "result": "{\"n\": 0, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:18\\n  if let f\\\"{same}-{same}:{other}\\\" = line { print $same $other }\\n                   ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:2:48\\n  if let f\\\"{same}-{same}:{other}\\\" = line { print $same $other }\\n                                                 ^^^^^ unresolved name\\n\"}\n{\"n\": 1, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:18\\n  if let f\\\"{same}-{same}:{other}\\\" = line { print $other }\\n                   ^^^^ duplicate name in pattern\\n\"}\n{\"n\": 2, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:3:18\\n  if let f\\\"{same}-{same}\\\" = line { print $same }\\n                   ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:3:40\\n  if let f\\\"{same}-{same}\\\" = line { print $same }\\n                                         ^^^^^ unresolved name\\n\"}\n{\"n\": 3, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:30\\n  let r=match line { f\\\"{same}-{same}\\\" => same, else => \\\"none\\\" }\\n                               ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:2:40\\n  let r=match line { f\\\"{same}-{same}\\\" => same, else => \\\"none\\\" }\\n                                         ^^^^ unresolved name\\n\"}\n{\"n\": 4, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:24\\n  match line { f\\\"{same}-{same}\\\" => print $same, else => print \\\"none\\\" }\\n                         ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:2:40\\n  match line { f\\\"{same}-{same}\\\" => print $same, else => print \\\"none\\\" }\\n                                         ^^^^^ unresolved name\\n\"}\n{\"n\": 5, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:1:18\\n  if let f\\\"{x}\\\" as x = \\\"one\\\" { print $x }\\n                   ^ duplicate name in pattern\\n\"}\n{\"n\": 6, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.text-pattern]: two holes of a text pattern have no text between them\\n  /proc/self/fd/3:2:14\\n  if let f\\\"{a}{b}\\\" = line { print $a $b }\\n               ^ where the hole before this one ends is ambiguous\\nnote: write the text that separates them, or match one hole and split it afterwards\\n\"}\n{\"n\": 7, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-test-binding]: pattern tests cannot bind names; write the hole as `{_}`\\n  /proc/self/fd/3:2:15\\n  if line is f\\\"{bound}\\\" { print $bound }\\n                ^^^^^ pattern tests cannot bind names; write the hole as `{_}`\\n\\nerr[check.unresolved-name]: unresolved name `bound`\\n  /proc/self/fd/3:2:31\\n  if line is f\\\"{bound}\\\" { print $bound }\\n                                ^^^^^^ unresolved name\\n\"}\n{\"n\": 8, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:18\\n  if let f\\\"{same}-{same}\\\" = line { print $same; print $unknown }\\n                   ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:2:40\\n  if let f\\\"{same}-{same}\\\" = line { print $same; print $unknown }\\n                                         ^^^^^ unresolved name\\n\\nerr[check.unresolved-name]: unresolved name `unknown`\\n  /proc/self/fd/3:2:53\\n  if let f\\\"{same}-{same}\\\" = line { print $same; print $unknown }\\n                                                      ^^^^^^^^ unresolved name\\n\"}\n"
+      },
+      {
+        "cases": [
+          "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" | f\"{same}\" => same, else => \"none\" }\nprint $r\n",
+          "let line=\"a-a\"\nlet r=match line { f\"{same}\" | f\"{same}-{same}\" => same, else => \"none\" }\nprint $r\n",
+          "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\nprint $r\n",
+          "let line=\"a-a\"\nif let f\"{same}-{same}\" as whole = line { print $same $whole }\n"
+        ],
+        "result": "{\"n\": 0, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:30\\n  let r=match line { f\\\"{same}-{same}\\\" | f\\\"{same}\\\" => same, else => \\\"none\\\" }\\n                               ^^^^ duplicate name in pattern\\n\"}\n{\"n\": 1, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:42\\n  let r=match line { f\\\"{same}\\\" | f\\\"{same}-{same}\\\" => same, else => \\\"none\\\" }\\n                                           ^^^^ duplicate name in pattern\\n\"}\n{\"n\": 2, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:30\\n  let r=match line { f\\\"{same}-{same}\\\" as whole => same + whole, else => \\\"none\\\" }\\n                               ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:2:49\\n  let r=match line { f\\\"{same}-{same}\\\" as whole => same + whole, else => \\\"none\\\" }\\n                                                  ^^^^ unresolved name\\n\\nerr[check.type-mismatch]: type mismatch\\n  /proc/self/fd/3:2:56\\n  let r=match line { f\\\"{same}-{same}\\\" as whole => same + whole, else => \\\"none\\\" }\\n                                                         ^^^^^ expected Int, found Str\\n\\nerr[check.type-mismatch]: type mismatch\\n  /proc/self/fd/3:2:71\\n  let r=match line { f\\\"{same}-{same}\\\" as whole => same + whole, else => \\\"none\\\" }\\n                                                                        ^^^^^^ expected Int, found Str\\n\"}\n{\"n\": 3, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:18\\n  if let f\\\"{same}-{same}\\\" as whole = line { print $same $whole }\\n                   ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:2:49\\n  if let f\\\"{same}-{same}\\\" as whole = line { print $same $whole }\\n                                                  ^^^^^ unresolved name\\n\"}\n"
+      },
+      {
+        "cases": [
+          "if let f\"{x}-{x}\" as x = \"one-one\" { print $x }\n",
+          "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" as same => same, else => \"none\" }\nprint $r\n",
+          "if let f\"{x}-{x}:{y}\" as y = \"one-one:two\" { print $x $y }\n"
+        ],
+        "result": "{\"n\": 0, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:1:15\\n  if let f\\\"{x}-{x}\\\" as x = \\\"one-one\\\" { print $x }\\n                ^ duplicate name in pattern\\n\\nerr[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:1:22\\n  if let f\\\"{x}-{x}\\\" as x = \\\"one-one\\\" { print $x }\\n                       ^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `x`\\n  /proc/self/fd/3:1:44\\n  if let f\\\"{x}-{x}\\\" as x = \\\"one-one\\\" { print $x }\\n                                             ^^ unresolved name\\n\"}\n{\"n\": 1, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:30\\n  let r=match line { f\\\"{same}-{same}\\\" as same => same, else => \\\"none\\\" }\\n                               ^^^^ duplicate name in pattern\\n\\nerr[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:40\\n  let r=match line { f\\\"{same}-{same}\\\" as same => same, else => \\\"none\\\" }\\n                                         ^^^^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `same`\\n  /proc/self/fd/3:2:48\\n  let r=match line { f\\\"{same}-{same}\\\" as same => same, else => \\\"none\\\" }\\n                                                 ^^^^ unresolved name\\n\"}\n{\"n\": 2, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:1:15\\n  if let f\\\"{x}-{x}:{y}\\\" as y = \\\"one-one:two\\\" { print $x $y }\\n                ^ duplicate name in pattern\\n\\nerr[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:1:26\\n  if let f\\\"{x}-{x}:{y}\\\" as y = \\\"one-one:two\\\" { print $x $y }\\n                           ^ duplicate name in pattern\\n\\nerr[check.unresolved-name]: unresolved name `x`\\n  /proc/self/fd/3:1:52\\n  if let f\\\"{x}-{x}:{y}\\\" as y = \\\"one-one:two\\\" { print $x $y }\\n                                                     ^^ unresolved name\\n\"}\n"
+      }
+    ]
+  },
+  "proof": {
+    "driver_blob": "2ce11e1b35736830e39f6fc25c84033ebb0502ad",
+    "manifest_blob": "28897b8517657f990f1d473803cf0ac92402ba07",
+    "manifest_sha256": "7f96d21f1aacaa4ad8857177c6fcd7e38bbd289021ccba5caec61367a6f8bdf3",
+    "plan": "e11ebd65b89873cdd8ac744d7bb8a48f47d7e391",
+    "reference_calibration_before": "{\"id\": \"original-01\", \"match\": true, \"actual\": null}\n{\"id\": \"original-02\", \"match\": true, \"actual\": null}\n{\"id\": \"original-03\", \"match\": true, \"actual\": null}\n{\"id\": \"original-04\", \"match\": true, \"actual\": null}\n{\"id\": \"original-05\", \"match\": true, \"actual\": null}\n{\"id\": \"original-06\", \"match\": true, \"actual\": null}\n{\"id\": \"original-07\", \"match\": true, \"actual\": null}\n{\"id\": \"original-08\", \"match\": true, \"actual\": null}\n{\"id\": \"original-09\", \"match\": true, \"actual\": null}\n{\"id\": \"original-10\", \"match\": true, \"actual\": null}\n{\"id\": \"original-11\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-01\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-02\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-03\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-04\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-06\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-07\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-08\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-09\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-10\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-11\", \"match\": true, \"actual\": null}\n{\"id\": \"additional-12\", \"match\": true, \"actual\": null}\n{\"id\": \"alias-spec-01\", \"match\": true, \"actual\": null}\n{\"id\": \"alias-spec-02\", \"match\": true, \"actual\": null}\n{\"id\": \"alias-spec-03\", \"match\": true, \"actual\": null}\n{\"id\": \"alias-spec-04\", \"match\": true, \"actual\": null}\n{\"id\": \"alias-spec-05\", \"match\": true, \"actual\": null}\n{\"id\": \"alias-spec-06\", \"match\": true, \"actual\": null}\n{\"id\": \"alias-spec-07\", \"match\": true, \"actual\": null}\n{\"id\": \"guard-01\", \"match\": true, \"actual\": null}\n{\"id\": \"guard-02\", \"match\": true, \"actual\": null}\n{\"id\": \"guard-03\", \"match\": true, \"actual\": null}\n{\"id\": \"review-01\", \"match\": true, \"actual\": null}\n{\"id\": \"review-02\", \"match\": true, \"actual\": null}\n{\"id\": \"review-03\", \"match\": true, \"actual\": null}\n{\"id\": \"review-05\", \"match\": true, \"actual\": null}\n{\"id\": \"review-07\", \"match\": true, \"actual\": null}\n{\"id\": \"integrated-1\", \"match\": true, \"actual\": null}\n{\"id\": \"integrated-2\", \"match\": true, \"actual\": null}\n",
+    "reference_calibration_after": "All 15 new required duplicate rows and both characterized holds matched exact b293 ordinary-file output; 54 required +2 holds total.",
+    "driver_check": "RC 0\nInert BPOZ-301 text-pattern focused product replay. No build, promotion, or pin update.\nInvoke only from the coordinator's admitted shared graph, with the frozen b293 products.\n\nusage: 3 CANDIDATE REFERENCE MANIFEST FIXTURE OUTPUT REVISION TREE ZXSH_SHA256 ZXSHT_SHA256 HELPER_SHA256 [OPTIONS]\n\narguments:\n  CANDIDATE  Path\n  REFERENCE  Path\n  MANIFEST  Path\n  FIXTURE  Path\n  OUTPUT  Path\n  REVISION  Str\n  TREE  Str\n  ZXSH_SHA256  Str\n  ZXSHT_SHA256  Str\n  HELPER_SHA256  Str\n\noptions:\n  -h, --help  show this help\n",
+    "scope": "original 13 native raw events each tool, 54 required direct and 2 characterized direct holds, 5 strict lint+3 quality/cap holds, 15 named units, 8 existing paired IDs"
+  },
+  "limits": [
+    "No actual candidate app build, candidate diagnostics, original13 native, unit alloc/cache/verifier/tooling nor direct product execution in this lane. Only exact source syntax validated; real graph mandatory.",
+    "Narrow recovery only for single duplicate-hole text patterns (including alias collision in same rejected pattern); general invalid-spec/shape/subject and alternative duplicate handling remain otherwise unchanged. Additional duplicate expression plus arithmetic type mismatch cascade is characterized hold, not accepted.",
+    "Known heterogeneous text/literal alternatives and lint cap/advice-quality holds retained. No product promotion, source main/ratchet alteration, CI activation, or independent shipment."
+  ]
+}
