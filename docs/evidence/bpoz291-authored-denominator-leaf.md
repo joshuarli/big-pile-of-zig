@@ -1,0 +1,23 @@
+# BPOZ-291 authored coverage denominator leaf — held integration
+
+Base source: `781550737e2086ba01a4cb55d1d56ea2b270770e` (tree `9407ff3a9ba23264cbc8702cc48478790bf074f7`). This isolated module is **not imported by production Coverage or the canonical tests root** and grants no new test coverage admission. The exact pinned reference receipt is in `bpoz291-scratch-denominator-contract.md` and the corresponding raw JSON/event files. The native Zig test is parser/metadata-only; it did not execute candidate scripts, qualify worker IR, or modify coverage observations.
+
+## Actual native proof
+
+Pinned Zig 0.17.1 Linux AMD64 SHA-256 `54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35`, target `x86_64-linux-musl`, CPU `x86_64_v3+adx+aes+pclmul`, Debug root and ReleaseSafe dependencies. Exact candidate parser `f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e`, AST `c8b2954033472893c62a25b631b40941dc2a22fd`, IR `50dcf4c5b0d742830d059b887e0928cc55c8d6ff`, source `060555f25856acf3a21b6f0733771bf4fb2c5168`, host `3cb73df342f0c5ea8aa32a0430a1290e211e859d`, lexer `674899b1daafe36252218310416eba2cee61c5e0` and diagnostics `d1a89b17aea21390ae1a8b36a95b02fd17cb5a22`. Exact two source files from Rust reference `b29303014216eda9e3ec3625f37d1b89d9003c34`: `tests/xsh/basic.xsh` blob `72b28f3cb6b1816b36d83bf02843ef17d7237e34`; `tests/xsh/tooling-test.xsh` blob `43a77977a930a5a3e3eca3c953a547d2acfbf1d8`.
+
+Actual standalone parser AST walk parsed both original files with zero diagnostics, 835 and 1,259 nodes. A naive branch walk matched 89 expected branch keys but added eleven non-authored rows: comprehension loops/filters, nested else-if links, a postfix guard, and the guarded-method synthetic propagation. The source module keeps exact authored metadata while excluding those particular known synthetic representations.
+
+The final actual native four tests all passed:
+- `denominator_probe.test.exact pinned denominator basic.xsh`: exact 210 executable line identities, 24 declarations, 35 full branch tuples and 74 arm labels.
+- `denominator_probe.test.exact pinned denominator tooling-test.xsh`: exact 268 executable line identities, 22 declarations, 54 full branch tuples and 108 arm labels.
+- `coverage_denominator.test.authored denominator keeps distinct same-line definitions and full branch keys`.
+- `coverage_denominator.test.authored denominator refuses unknown branches and wrong source identity`.
+
+Exact local module source SHA-256 `9feb27dea7536e1a2244f9e8dadb67371341f7dce3f73357f437cc4b7f4fdaa1`, proof root SHA-256 `0a9e879f052d728c6d38d2a18a0e266dbd455775e64358ace0a922c503fb5104`, actual native log SHA-256 `07e655a80a4cfc46fb5eda1d45f5bc27f935c8a6b7e0f6b81270d51180d5e56b`. The native proof root is retained inert at `.github/proof/scratch-denominator/denominator_probe.zig`: materialize it alongside the actual pinned parser/AST/source module files with the two exact pinned fixture blobs as `basic.xsh` and `tooling-test.xsh`; use the app's actual regex/text donor dependencies and filters `exact pinned denominator` and `authored denominator`. No substituted parser, source fixtures, or stubs.
+
+## Required before any production use
+
+This source demonstrates the exact frozen original metadata, not all language forms. The peer review explicitly holds broader admission until parser-authored terminator/trailing-comment/CRLF/semicolon controls and synthetic block/pipeline/collect handling are qualified. `extract(path,text,origin,nodes)` accepts a parser-owned AST: the caller must authenticate that AST against the ordered exact source snapshot and refuse mismatched same-length foreign ASTs; span bounds and source digest alone do not prove parser provenance. Unknown additional branches (including match) are refused, not silently treated as no branch. The branch key preserves start, end, line and kind rather than a start-only map. No observed counter comes from the static denominator.
+
+For the initial selected closed leaf, independent actual verifier acceptance and a semantic IR digest or worker re-admission of the same selected root/function ranges and code are mandatory; the worker must use full raw dispatch/bitmap collection with foreign-image rejection, not pre-filtered instrumentation. Require actual passed selected entry+assertion hits and reject any observed dispatch/counter outside the verified closure before mutating aggregate state. Authenticate complete discovered-source snapshots and report all unselected authored metadata. No generic JSON/child/branch enablement; existing strict paths unchanged. Hold original scratch coverage failure until this entire path is integrated and actual original fixture passes.
