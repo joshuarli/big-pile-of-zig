@@ -1,0 +1,155 @@
+{
+  "source": "826c0f43d1837a7fd255f62353f3bffc35d2ac11",
+  "tree": "386e44dce39226ab1a8ff79c53c0c1e40d0137df",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "toolchain_archive": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+  "compiler": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "source_blobs": {
+    "apps/zxsh/build.zig": "468e2404e827ccf3b65becdce75c5677fea2eb99",
+    "apps/zxsh/src/coverage_sites.zig": "d1e827c8970a2739356e33452508530ea7c9ac85",
+    "apps/zxsh/src/coverage_leaf_admission.zig": "e9c1f12850f8ff8ff7c3e7f6b35526f62ab0759d",
+    "apps/zxsh/src/lower.zig": "8812904204bcff04179e89626437b5da650cdd19",
+    "apps/zxsh/src/prepared_cache.zig": "6ef66c87bc213a5aa0adeb5b4b14fe507c1b0c76",
+    "apps/zxsh/src/zxsh.zig": "8a5d19045f604e5cd39692c8aae25a8972f1b528",
+    "apps/zxsh/src/verify.zig": "d8abea052c6eebe02fd0182c9e2525f09e66181b",
+    "apps/zxsh/src/loader.zig": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+    "apps/zxsh/src/parser.zig": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e",
+    "apps/zxsh/src/ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "apps/zxsh/src/ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "apps/zxsh/src/source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "toolchain/SHA256SUMS": "62b8b88311d7c82d1ae56aa4c5dd474def263622",
+    ".zig-version": "7cca7711a0ddd81316ff859b8424d417b3a60b0b",
+    "apps/zxsh/src/eval.zig": "efe679e3f3dc2c5d45b4026c82bb92e4edfe7348",
+    "apps/zxsh/src/main_xsht.zig": "a9abea13e0b5160ff15309dc622202cbeacc8fdd",
+    "apps/zxsh/src/coverage_selected_worker.zig": "1975b2ee62e96c8e734ca0d020b4d0d3970bd38b",
+    "apps/zxsh/src/coverage_denominator.zig": "2034cbee35aa6c7dbe28625440986c8ff1cf2f10",
+    "apps/zxsh/src/xsht_discovery.zig": "64dfb00fe0106861c8864c1931e32f8707b756a3",
+    "apps/zxsh/src/Coverage.zig": "0b727c2829e978765c6fd6d486ec137f66158a38",
+    "apps/zxsh/src/test_identity.zig": "f14568476042d764f955331620079f11e5f675b0",
+    "libs/rootfs/src/confine.zig": "8bd4f030a3dd8afa990bf78cd9e165e1bceafd29",
+    "libs/rootfs/src/Rooted.zig": "fa858004f45558280d0e8127c0fb3d4a1c88bacb",
+    "libs/process/src/descriptors.zig": "5d715932333489d789f181712484a610108461f8",
+    ".github/proof/scratch-denominator/selected_worker_probe.zig": "b1bffc7f9e63e247d4aa947a02b4a9f633ceaddc",
+    "docs/evidence/raw/bpoz291-b293-scratch-denominator.json": "f7d300da1900bdecaa5727302c14cdeee096b59c",
+    ".github/proof/scratch-denominator/validate_selected_product_raw.py": "7aa4df3dc76b51e5d22cf202e7cc0377a00bbfba"
+  },
+  "overlay_build_blob": "0721130c3ab4cdc5024fa971964d0c9694ae53b5",
+  "overlay_build_sha256": "10edf6fcc813fbf26314d4f0465f371625c7dd38cb06a980afec491da40f0a23",
+  "fixtures": {
+    "tests/xsh/basic.xsh": {
+      "blob": "72b28f3cb6b1816b36d83bf02843ef17d7237e34",
+      "sha256": "239e1491f47f6067cac43fb9638f3311d4bda48dec4c1a6b25c694f5b8eb061b",
+      "materialized": "apps/zxsh/src/basic.xsh"
+    },
+    "tests/xsh/tooling-test.xsh": {
+      "blob": "43a77977a930a5a3e3eca3c953a547d2acfbf1d8",
+      "sha256": "e0a1c35b272502b2468ca88a207e7fc19555290133ee0b4e2839429950ba7b2a",
+      "materialized": "apps/zxsh/src/tooling-test.xsh"
+    }
+  },
+  "filters": [
+    "actual selected worker independently discovers and executes original closed leaf over private socket",
+    "selected worker refuses stale or malformed independent assignment before execution",
+    "selected worker raw receipt rejects replay foreign missing outside child and budget",
+    "selected coverage roots must be disjoint from private scratch scopes",
+    "selected worker result rejects an over-budget normal verdict field",
+    "selected coverage refuses a shared procedure entry line",
+    "selected source parent directories must be owned and nonwritable by others"
+  ],
+  "named": [
+    "selected_worker_probe.test.actual selected worker independently discovers and executes original closed leaf over private socket",
+    "selected_worker_probe.test.selected worker refuses stale or malformed independent assignment before execution",
+    "selected_worker_probe.test.selected worker raw receipt rejects replay foreign missing outside child and budget",
+    "main_xsht.test.selected coverage roots must be disjoint from private scratch scopes",
+    "main_xsht.test.selected worker result rejects an over-budget normal verdict field",
+    "Coverage.test.selected coverage refuses a shared procedure entry line",
+    "coverage_selected_worker.test.selected source parent directories must be owned and nonwritable by others"
+  ],
+  "anonymous": [
+    "zxsh.test_0"
+  ],
+  "classification": "same-program selected closed-leaf external process-worker text-only product qualification; no shipping or general coverage claim",
+  "overlay_root_blob": "ffb587741e448b92adf493619472724b26cb464f",
+  "overlay_root_sha256": "9d549c5ec562299e4711e14208bcf606c5d9e7ac53432aaf897d6655aea9e8f5",
+  "overlay_probe_blob": "5d19d6a60d0ec1e8857865d1f2800145f7effc16",
+  "overlay_probe_sha256": "10f8917fcc49399f0be1b71528c1f3a1202c45547c807a45be0da44d116273cd",
+  "oracle_sha256": "c7e2401945e81224c96ed142d3ec85470fc1028ea962884abc191571ceb8c949",
+  "baseline": {
+    "artifact": 18212781263,
+    "run": 52679531269,
+    "workflow": "08b36ee8cc97c77429677f7a426a3ffab59e08b8",
+    "zip_size": 55176408,
+    "zip_sha256": "519d770536056e527efaac031487ee079364a729adfecd989cb56cbda4a0f2ac",
+    "source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+    "tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseSafe",
+    "native_tests": true,
+    "products": {
+      "zxsh": [
+        "ec23871d7b4af532b70097ec02b6f75656abce0a6f8505c9b3993235acb8aa65",
+        81057664
+      ],
+      "zxsht": [
+        "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+        97796416
+      ],
+      "xsh-test-helper": [
+        "7c7bc4c7be664c30f85498b3bca7ab40e3063296baf0ed97207381a57ff54240",
+        4733256
+      ]
+    }
+  },
+  "reference_artifact": {
+    "artifact": 17962940897,
+    "run": 52070968462,
+    "zip_size": 48601123,
+    "zip_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "target": "x86_64-unknown-linux-musl",
+    "profile": "verification",
+    "products": {
+      "xsh": [
+        "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        64915008
+      ],
+      "xsht": [
+        "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+        73826888
+      ],
+      "xsh-test-helper": [
+        "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+        1058368
+      ]
+    },
+    "canonical_receipt_blob": "b5f45051eeedbee20fa6068af67b32e9cb25efe5",
+    "canonical_inventory_blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+    "canonical_passing_blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae"
+  },
+  "fixture_image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+  "native_original": [
+    "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+    "tests/xsh/tooling-test.xsh::test_runner_cov_list_does_not_execute_tests"
+  ],
+  "counted_original": "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+  "counted_fixture": {
+    "blob": "3a6ddcb2bb7301846d753f47aa7503849cf73fcc",
+    "sha256": "f2700d2c2aca6826291d80e02d3fb18ab4c512cadcc5dbf0fbc0d544272ad92b"
+  },
+  "negative_cases": [
+    "missing",
+    "nonclosed",
+    "nested-child",
+    "api",
+    "json",
+    "list",
+    "same-line",
+    "config",
+    "import",
+    "scratch-inside-project",
+    "ordinary-static-text",
+    "ordinary-static-json"
+  ],
+  "counted_direct_blob": "bfe761ec4d4af7af854f20e44be53a89ceaad4c7",
+  "counted_direct_sha256": "f61f22e247089dc922ed868f47afdbccf809a71e1005aa7cadcd313c0dc1c0b9"
+}
