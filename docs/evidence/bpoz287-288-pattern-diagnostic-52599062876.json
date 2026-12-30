@@ -1,0 +1,487 @@
+{
+  "schema": 1,
+  "tickets": [
+    "BPOZ-287",
+    "BPOZ-288"
+  ],
+  "disposition": "ONE_ACTUAL_PARSER_DIAGNOSTIC_FAILURE_LOCALIZED_NO_ACCEPTANCE_CHANGE",
+  "original_diagnostic": {
+    "run": 52599062876,
+    "job": 162759921901,
+    "artifact": 18176959101,
+    "driver": "c1b5e06ba36f36d2807fb87948346fab9b1c9748",
+    "size": 25224,
+    "sha256": "60f00163d6787aab669d3a530c1f933a010386b7b1e41a27c1e996cf8535d7a8",
+    "all_crc_ok": true,
+    "member_count": 50,
+    "members": {
+      "anonymous.actual": {
+        "bytes": 69,
+        "sha256": "2040b08ed454b13649813412b24e1a675a858db9a4176a3919c7f93b9591b64b"
+      },
+      "anonymous.expected": {
+        "bytes": 69,
+        "sha256": "2040b08ed454b13649813412b24e1a675a858db9a4176a3919c7f93b9591b64b"
+      },
+      "argv.txt": {
+        "bytes": 216,
+        "sha256": "777f381e4f2366eb9785c35bfe478d80ad12dbfa3cb62b86c875bc9d971d82da"
+      },
+      "build-admission.status": {
+        "bytes": 63,
+        "sha256": "f77cba5587cd939c9b5111893aa1c467f1a69978878120aabf924a63fce10704"
+      },
+      "build-options.path": {
+        "bytes": 170,
+        "sha256": "c359a826da685d2328e714d0a27d016c14e522542212972ef20dd98defa37e6a"
+      },
+      "build-options.sha256": {
+        "bytes": 236,
+        "sha256": "75cb73f253a92db18cb584deccc9f391fa582d797221cf600e48a6f4b6e6467c"
+      },
+      "build-options.zig": {
+        "bytes": 123,
+        "sha256": "adc94c74defbaea3082bfbf9179305fe28ad21029efcbd9e159470f671fe744d"
+      },
+      "build.log": {
+        "bytes": 35732,
+        "sha256": "e0755c5ca7f70ccea394bd2a1c2b1a12e551dd7c29c21eea79982232c95c0e68"
+      },
+      "build.status": {
+        "bytes": 2,
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "candidate.actual": {
+        "bytes": 41,
+        "sha256": "fbbf69a3f0b203c68c88a62b050ac6ebfa17ad67eccefe6308ac554af307abca"
+      },
+      "candidate.expected": {
+        "bytes": 41,
+        "sha256": "fbbf69a3f0b203c68c88a62b050ac6ebfa17ad67eccefe6308ac554af307abca"
+      },
+      "compile-success.actual": {
+        "bytes": 63,
+        "sha256": "71ba980b0d9d387687bbd7fcd17c40b9c236f94a0490bad330f7cd0f505f1529"
+      },
+      "compiler.argv": {
+        "bytes": 10884,
+        "sha256": "ebd5aff1f88f01120b41c449cebdd4da6a71615bf02e1f1723db5b8011c761b3"
+      },
+      "compiler.sha256": {
+        "bytes": 225,
+        "sha256": "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+      },
+      "count.expected": {
+        "bytes": 54,
+        "sha256": "7871acb187e92433f4f959cd539d393679c4ca0a9c60d874543b8fa6abb0a722"
+      },
+      "diagnostic.status": {
+        "bytes": 44,
+        "sha256": "c5f2e380402524d744c77a6fd2d96e8d94209e4ad74f68215862738a277cc6ae"
+      },
+      "direct-command": {
+        "bytes": 317,
+        "sha256": "fa20799d80626eeb07b6886f1ff989acd74eeb24877c32a0be0e8e64bd13614c"
+      },
+      "direct-headers.actual": {
+        "bytes": 141,
+        "sha256": "06061f35c2acf58b22b7aadc2be20f5365546b4f987e873a0adaf490479cdefa"
+      },
+      "direct-ordinals.actual": {
+        "bytes": 6,
+        "sha256": "14c5e74c4b96ccef41cd94db73a9ec3348038ac094feca4fd897cecffa07cdae"
+      },
+      "direct-ordinals.expected": {
+        "bytes": 6,
+        "sha256": "14c5e74c4b96ccef41cd94db73a9ec3348038ac094feca4fd897cecffa07cdae"
+      },
+      "direct-tee.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "direct.log": {
+        "bytes": 13472,
+        "sha256": "b483c4d87176e5efaa6564a714d7b7e98dba18012ca1fb53e79915785f1d0a28"
+      },
+      "direct.status": {
+        "bytes": 2,
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "filters.actual": {
+        "bytes": 80,
+        "sha256": "3ef4b0d3cdf8354a3bb0b584d1d01db2589a6fdcd78d343ea3765b05bf413f00"
+      },
+      "filters.expected": {
+        "bytes": 80,
+        "sha256": "3ef4b0d3cdf8354a3bb0b584d1d01db2589a6fdcd78d343ea3765b05bf413f00"
+      },
+      "host.txt": {
+        "bytes": 30,
+        "sha256": "2bef7a7c597f04be60dc012a45dae1e9d45eaa046c13c507dad899eca50e029c"
+      },
+      "named.actual": {
+        "bytes": 119,
+        "sha256": "2676699a186d9c3d221b0e9dc162927b131e15ba42b574a0c290cc7c862f1221"
+      },
+      "named.expected": {
+        "bytes": 119,
+        "sha256": "2676699a186d9c3d221b0e9dc162927b131e15ba42b574a0c290cc7c862f1221"
+      },
+      "native.argv": {
+        "bytes": 342,
+        "sha256": "fb7f097450d137d4b58c89eed4759be241a1c57be1c8dd2b0c7b3d9daf930237"
+      },
+      "native.count.actual": {
+        "bytes": 74,
+        "sha256": "0108ec297c79bebe4d159c496f8196af0fca72b8fb8214032aeab0906b9fb9e2"
+      },
+      "preflight.log": {
+        "bytes": 894,
+        "sha256": "381af027a333069452cda50c4984b46ee931601808a3beed95a273ba767458f9"
+      },
+      "preflight.status": {
+        "bytes": 14,
+        "sha256": "46248efe0c13761a8c29bd00dad0d0b08c071ec39952a7038a2c620e0352e8cc"
+      },
+      "row-begins.actual": {
+        "bytes": 3746,
+        "sha256": "9d176f52e3f1c4e8b5261d09b36719e16030a906129f85041ce7ce54e49a4b6e"
+      },
+      "row-begins.expected": {
+        "bytes": 3746,
+        "sha256": "9d176f52e3f1c4e8b5261d09b36719e16030a906129f85041ce7ce54e49a4b6e"
+      },
+      "row-failures.actual": {
+        "bytes": 49,
+        "sha256": "9b5d24b0b9d18f19147994382ba056f31163714d903fe059c1807e9f3537cc15"
+      },
+      "row-ordinals.actual": {
+        "bytes": 72,
+        "sha256": "309d250da5f1b5c3059d4a4d9c9fc95c6e513763b2c1c0491b967e7f19cff3aa"
+      },
+      "row-ordinals.expected": {
+        "bytes": 72,
+        "sha256": "309d250da5f1b5c3059d4a4d9c9fc95c6e513763b2c1c0491b967e7f19cff3aa"
+      },
+      "row-results.actual": {
+        "bytes": 768,
+        "sha256": "f2d947c1a74b535c37c5437ce351d6f0d1d6ba6648f6abdd6b07c3a96d90b347"
+      },
+      "rows.expected": {
+        "bytes": 2835,
+        "sha256": "e3065c548cc3f66a41950cd2033abb2a0e6d09007d95666892bd750574f3a92f"
+      },
+      "source.actual": {
+        "bytes": 41,
+        "sha256": "8c123f5e8da4902fe25759099660011d85edbe553201b2879b8d14b2babe7ba3"
+      },
+      "source.expected": {
+        "bytes": 41,
+        "sha256": "8c123f5e8da4902fe25759099660011d85edbe553201b2879b8d14b2babe7ba3"
+      },
+      "source.expected.sha256": {
+        "bytes": 1238,
+        "sha256": "6760ce70f15059a1fef301f1c7001f2f7fb7d44b96a6308aa3c2f567527d2a51"
+      },
+      "source.sha256": {
+        "bytes": 1238,
+        "sha256": "6760ce70f15059a1fef301f1c7001f2f7fb7d44b96a6308aa3c2f567527d2a51"
+      },
+      "summary.actual": {
+        "bytes": 77,
+        "sha256": "836dc1fd0842e38897cd788d69ccecb71302369d1763d4c924a6b66088ec0f1f"
+      },
+      "tee.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "tree.actual": {
+        "bytes": 41,
+        "sha256": "dbd6b64221baf1cc816c1420a1c9b60cb9fd1c1be782897478f115308215b061"
+      },
+      "tree.expected": {
+        "bytes": 41,
+        "sha256": "dbd6b64221baf1cc816c1420a1c9b60cb9fd1c1be782897478f115308215b061"
+      },
+      "unit-binary.sha256": {
+        "bytes": 229,
+        "sha256": "03bc5a1a6f13fd35ca768f2d4dd8a69a4d97b8454fe8d175d3bb551fe4dce52f"
+      },
+      "unit.status": {
+        "bytes": 13,
+        "sha256": "bb6c232f2eb835e2d8c1c8012b8ea495f8ffbd4929e665bf6449b89931430c42"
+      },
+      "zig.version": {
+        "bytes": 7,
+        "sha256": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+      }
+    },
+    "actual": {
+      "build.status": "1\n",
+      "candidate.actual": "11112067367fe3aa23583dceb9c13282f40b0376\n",
+      "compiler.sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35  /home/runner/work/big-pile-of-zig/big-pile-of-zig/source/.work/toolchain/linux-x86_64-ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335/bin/zig\n",
+      "diagnostic.status": "26/27 pass, 1 fail; exact diagnostic replay\n",
+      "direct-headers.actual": "1/3 tests.test_0...OK\n2/3 tests.test.structural final arms and record rest obey complete match and capture contracts...\n3/3 zxsh.test_0...OK\n",
+      "direct.status": "1\n",
+      "row-failures.actual": "BPOZ_PATTERN_RESULT 20 FAIL TestUnexpectedResult\n",
+      "source.actual": "4fa3756a1c0f07a1f6255a6cf186cb86ee0e06d4\n",
+      "tree.actual": "883aa6bd85870b7d5c46d43780efa134ceac2c42\n",
+      "unit-binary.sha256": "00f41e20121c7476549ab5f38b287b0cc94944d3421fb103fd1e1e7df54b43d4  /home/runner/work/_temp/bpoz-pattern-diagnostic-zig-local/6e1bcb43d29b52e8fa04e9c10801c5f807f45ea68e8ef81640c5e184bed50c49/o/eb0429b7f467ae58b213cb032255fbed/test\n",
+      "unit.status": "not-admitted\n"
+    },
+    "actual_direct_row20": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  rejected.xsh:2:9\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n          ^^^^^ unsupported",
+    "ordered_rows_and_results_match_between_build_and_direct": true,
+    "original_rows": [
+      [
+        1,
+        "f010c48cb4b54b904b8c580433ad3ce732093b5c20bd503aeaea718221963074",
+        "0",
+        "none"
+      ],
+      [
+        2,
+        "a5e8796ac4dd6a5bfd7276977f198fec059105f3174d29b8de70cd46e9105e20",
+        "0",
+        "none"
+      ],
+      [
+        3,
+        "655471066bcc55bb1173f448e4a883b2a1dff29d5e3e96b7bd6e92de2d066dc7",
+        "0",
+        "none"
+      ],
+      [
+        4,
+        "7660c15ad43bbac7e7a71f9d932e057505b28fa5c8fd00d4de84d88624dbec9a",
+        "2",
+        "check.non-exhaustive-match"
+      ],
+      [
+        5,
+        "287210ee02d9716bedae6ddadea270359d1f731f4b596f4c0cf14d76e5b6dc04",
+        "2",
+        "check.non-exhaustive-match"
+      ],
+      [
+        6,
+        "f34ca349c6a368a7e93c3f9fc12be588647e9013a3513ddf96aa806214ae8df2",
+        "2",
+        "check.match-value-exhaustive"
+      ],
+      [
+        7,
+        "f1666f8cf3115cfcb06f7d49460d5f7042d5c645517ad70c2e350ff7650b00ff",
+        "0",
+        "none"
+      ],
+      [
+        8,
+        "9f8f5970ebe4923b4a194692896a60197bf196095b56ef7dff2623fd4b7011d8",
+        "3",
+        "none"
+      ],
+      [
+        9,
+        "45ba4a04d6f633656bf64c67f4533f7d5bda4cd280674a76bd11b4b595d6e127",
+        "2",
+        "check.pattern-binding"
+      ],
+      [
+        10,
+        "69742eb3eaf887ac286e0d58a948369a12b3b385cf1dab5bef937bbf3f1c85b9",
+        "2",
+        "check.pattern-binding"
+      ],
+      [
+        11,
+        "72e93f47e995358043effe397ac5be176dd22dc885ccdc5008f2d1e343d2ebab",
+        "2",
+        "check.pattern-binding"
+      ],
+      [
+        12,
+        "18f38a802237c8b5c26f57d7afa20426da0990b560a9ffd039facc8017132e26",
+        "2",
+        "check.pattern-binding"
+      ],
+      [
+        13,
+        "55ebbab5f272278dbf7198b47ad7457610adf397bc5a3ffd02bf498ed0aed98b",
+        "0",
+        "none"
+      ],
+      [
+        14,
+        "6dddee05dc4efd50ceca16a3cb81f98afe535b525df654135d3fdea0f546a2c4",
+        "0",
+        "none"
+      ],
+      [
+        15,
+        "075c922eadda34beab653a1cac7510a31eff3d8acc401817f71672863ccfa61d",
+        "0",
+        "none"
+      ],
+      [
+        16,
+        "c23c127eec91176aef563e35fd9a6c54127bf46129893bcf2fc74662b0f6f460",
+        "2",
+        "check.pattern-field"
+      ],
+      [
+        17,
+        "f575f57bc08505fce52b4004a8f5b1ca0b7d8933abbec18080c845c4852335aa",
+        "2",
+        "check.pattern-field"
+      ],
+      [
+        18,
+        "c8bba982189179222e7088691a69341eff4c35a4dbdb2f61819a14c9e38cdf1b",
+        "0",
+        "none"
+      ],
+      [
+        19,
+        "4a965ae9a8306dd1eb4463bdf6f7c738a52476b0789fb6a42b3b4ca061d64574",
+        "0",
+        "none"
+      ],
+      [
+        20,
+        "1565c54fe7ec89a3283cf03ce2c7742bbbd6cc882c7036761cd8ffff6d9b685b",
+        "2",
+        "parse.expected-token"
+      ],
+      [
+        21,
+        "597e8986df702f47d54fc0d806ea2db2156cc42f37c8582e90dcbe25f5891b88",
+        "0",
+        "none"
+      ],
+      [
+        22,
+        "a8152c4b944d6d850d9a5528ac85f47a4051bc382a9dc646ed23a6b71cd21475",
+        "0",
+        "none"
+      ],
+      [
+        23,
+        "cfb4678e8f7770bd489e40da8be89ee69c84c896eb6431b5c287ce031bafa104",
+        "2",
+        "check.pattern-alternative-binding"
+      ],
+      [
+        24,
+        "b2abe9f750e44da6a2de4ac0eccbcd1fb40a90386d499f1bd62d2d65b38290f2",
+        "0",
+        "none"
+      ],
+      [
+        25,
+        "bca7d519d9592af7075988eb676a0d1ec61f5fc20d9e520706c5088b292a791d",
+        "0",
+        "none"
+      ],
+      [
+        26,
+        "6e0ff8cf41d160eb7f38c59f31335d44037d9f3f492d34c905387f16f0369d04",
+        "2",
+        "check.pattern-binding"
+      ],
+      [
+        27,
+        "dfcac7a94ff6c5ae2ff058b0e11ef50a18be08e49d4006009d2448bb843953a6",
+        "2",
+        "check.pattern-binding"
+      ]
+    ]
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "binary_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "invocation": "owned pinned native x86-64 verification xsh /dev/stdin",
+    "actual": [
+      {
+        "label": "pinned-row-20",
+        "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..rest}] => n, else => 0 }\n",
+        "source_sha256": "1565c54fe7ec89a3283cf03ce2c7742bbbd6cc882c7036761cd8ffff6d9b685b",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `}` after record pattern\n  /dev/stdin:2:34\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                   ^^^^ expected `}` after record pattern\n\nerr[parse.expected-token]: expected `]` after list pattern\n  /dev/stdin:2:34\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                   ^^^^ expected `]` after list pattern\n\nerr[parse.expected-terminator]: expected statement terminator\n  /dev/stdin:2:39\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                        ^ expected statement terminator\n\nerr[parse.expected-expression]: expected expression\n  /dev/stdin:2:39\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                        ^ expected expression\n"
+      },
+      {
+        "label": "named-rest-statement",
+        "source": "let rows = [{left: 1, right: 2}]\nmatch rows { [{left: n,..rest}] => print n, else => print 0 }\n",
+        "source_sha256": "4c42c8b94449198d4809fd41fc7318d260f22d538ddc39f316b6c70bf449b2e5",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `}` after record pattern\n  /dev/stdin:2:26\n  match rows { [{left: n,..rest}] => print n, else => print 0 }\n                           ^^^^ expected `}` after record pattern\n\nerr[parse.expected-token]: expected `]` after list pattern\n  /dev/stdin:2:26\n  match rows { [{left: n,..rest}] => print n, else => print 0 }\n                           ^^^^ expected `]` after list pattern\n\nerr[parse.expected-expression]: expected expression\n  /dev/stdin:2:31\n  match rows { [{left: n,..rest}] => print n, else => print 0 }\n                                ^ expected expression\n"
+      },
+      {
+        "label": "named-rest-no-field",
+        "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{..rest}] => 1, else => 0 }\n",
+        "source_sha256": "dc0e8905de9e76265172c117a4c0bcb5d5768ce52096df8c935b7acc0483e3da",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `}` after record pattern\n  /dev/stdin:2:26\n  let a = match rows { [{..rest}] => 1, else => 0 }\n                           ^^^^ expected `}` after record pattern\n\nerr[parse.expected-token]: expected `]` after list pattern\n  /dev/stdin:2:26\n  let a = match rows { [{..rest}] => 1, else => 0 }\n                           ^^^^ expected `]` after list pattern\n\nerr[parse.expected-terminator]: expected statement terminator\n  /dev/stdin:2:31\n  let a = match rows { [{..rest}] => 1, else => 0 }\n                                ^ expected statement terminator\n\nerr[parse.expected-expression]: expected expression\n  /dev/stdin:2:31\n  let a = match rows { [{..rest}] => 1, else => 0 }\n                                ^ expected expression\n"
+      },
+      {
+        "label": "nested-named-rest",
+        "source": "let rows = [[{left: 1, right: 2}]]\nlet a = match rows { [[{left: n,..rest}]] => n, else => 0 }\n",
+        "source_sha256": "44ef943b9a8172c2fa35523853a6e3f6c95a3d3635681ea51bfb3e4a434042a8",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-token]: expected `}` after record pattern\n  /dev/stdin:2:35\n  let a = match rows { [[{left: n,..rest}]] => n, else => 0 }\n                                    ^^^^ expected `}` after record pattern\n\nerr[parse.expected-token]: expected `]` after list pattern\n  /dev/stdin:2:35\n  let a = match rows { [[{left: n,..rest}]] => n, else => 0 }\n                                    ^^^^ expected `]` after list pattern\n\nerr[parse.expected-terminator]: expected statement terminator\n  /dev/stdin:2:40\n  let a = match rows { [[{left: n,..rest}]] => n, else => 0 }\n                                         ^ expected statement terminator\n\nerr[parse.expected-expression]: expected expression\n  /dev/stdin:2:40\n  let a = match rows { [[{left: n,..rest}]] => n, else => 0 }\n                                         ^ expected expression\n"
+      },
+      {
+        "label": "bare-rest",
+        "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..}] => n, else => 0 }\nprint $a\n",
+        "source_sha256": "00ba7f4ff8c5665fd8b3c431f8da7085808ecd3375ffabab83d0b851df03f235",
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": ""
+      },
+      {
+        "label": "mid-bare-rest",
+        "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{.., left: n,..}] => n, else => 0 }\nprint $a\n",
+        "source_sha256": "54926de27d287e903b60f4e0ef4c5b86880aed14bab6402ec2dd1f2a7a7bfe00",
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": ""
+      },
+      {
+        "label": "named-list-tail",
+        "source": "let rows = [1, 2]\nlet a = match rows { [n,..rest] => n, else => 0 }\nprint $a\n",
+        "source_sha256": "cd8b6b2c56a732cfbc4f3ad32ce5bd6ae7b0fe459e9b1bc648b5046387e7afa2",
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": ""
+      }
+    ]
+  },
+  "cause": "parseListRecordPattern already calls expect for `}` after record pattern at the exact trailing identifier. parseBoundedResultValue and parseBoundedMatch speculative diagnostics preserve list rest/alias failures but did not preserve this specific record-pattern close failure. Restore erased the primary diagnostic and generic matching produced zxsh.unsupported. No incorrect success observed.",
+  "correction": {
+    "source": {
+      "c": "ff01dba7751db38882e0c48fcf89a7bbfa50391e",
+      "t": "31d08cd4f9a33d52566ab8ce2c870304a393f948"
+    },
+    "parser_git_blob": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e",
+    "parser_sha256": "283561c99e76af7e1c36c9229e57c1aad22a9c58cea4ddd52e6a599830dc511a",
+    "semantics": "Reuse the same close-grammar text to recognize only parse.expected-token / expected `}` after record pattern in match fallback. Both expression and statement paths preserve it. No change in recognized grammar, evaluator behavior, checker, verifier, or expected tests. First pinned Rust diagnostic aligns; no claim of complete multi-diagnostic recovery parity.",
+    "fmt": "Pinned Zig 0.17.1 parses both parser blobs; formatted pre/post edit lines exactly match unformatted diff; existing baseline formatting churn not introduced.",
+    "wrapper": {
+      "c": "e18b7f76dba0b615912fa839b9d863d6aaecf771",
+      "t": "641c10f965a748d192c43cf96ae616105206d966"
+    },
+    "driver": {
+      "c": "cd6109ab87b600bee817aa5553baabb444308b54",
+      "t": "9a0a4cbff45c0a5bcbd4295443b55d78ce6cf277",
+      "blob": "c9f93fd162dfb4caf05042d6a8d3b7b5539451e7"
+    },
+    "activation": {
+      "branch": "dot/run-bpoz287-288-record-pattern-fix-unit",
+      "actual_run": 52668287702
+    },
+    "scope": "17 named/anonymous native units with original 15 exact filters and 2 anonymous sources, including unchanged 27-case group and both verifier negatives, same emitted binary direct replay. Activation result pending. No shipping product or broader parity claim."
+  }
+}
