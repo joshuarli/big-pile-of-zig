@@ -95,5 +95,29 @@
     ],
     "runtime_delta": "receive commits cursor only after successful datagram allocation; recorded errno and oversized replies still consume",
     "unit_proof_ref": "proof/bpoz301-netfake-module-oom"
+  },
+  "truncated_prefix_successor": {
+    "state": "not_executed",
+    "source_sha256": "63dce9eec9eee2b4601ce01b8cb8192428ca2a38fd13478844be52822a3dbda7",
+    "source_blob": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+    "previous_seven_tests_preserved": true,
+    "added_named_test": "recorded truncated receive owns its exact visible prefix on allocation failure",
+    "frozen_literal_datagram_hex": "140000001c000200000000000000000005060708",
+    "limits": [
+      1,
+      8,
+      15,
+      16,
+      17,
+      19,
+      20,
+      21
+    ],
+    "invalid_limits": [
+      0,
+      67108865
+    ],
+    "runtime_delta": "allocate exactly min(full datagram size, receive limit), copy prefix of fixed stack header and payload, report original full size and MSG_TRUNC; commit cursor only after successful allocation",
+    "unit_proof_ref": "proof/bpoz301-netfake-module-oom-prefix"
   }
 }

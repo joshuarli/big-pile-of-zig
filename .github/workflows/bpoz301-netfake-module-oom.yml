@@ -2,7 +2,7 @@ name: BPOZ301 pure recorded netlink allocation controls
 # Unique proof ref is intentionally absent until exact source review.
 on:
   push:
-    branches: [proof/bpoz301-netfake-module-oom]
+    branches: [proof/bpoz301-netfake-module-oom-prefix]
 permissions:
   contents: read
 concurrency:
@@ -36,7 +36,7 @@ jobs:
           test "$(id -u)" != 0
           test -z "$(git status --porcelain)"
           printf '%s  %s\n' \
-            a28af7d476bde10655da9ac43a92f0d3962dc9de39284ad185457184ce49b813 apps/zxsh/src/test_netlink_fake.zig \
+            63dce9eec9eee2b4601ce01b8cb8192428ca2a38fd13478844be52822a3dbda7 apps/zxsh/src/test_netlink_fake.zig \
             e171023deeafd1923c000ea97aa5a44081f1cd0056690a778abe300972876d78 apps/zxsh/src/host_linux_net.zig \
             | sha256sum -c - | tee "$proof/source-admission.log"
           git rev-parse HEAD HEAD^{tree} > "$proof/driver-revision.txt"
@@ -46,7 +46,7 @@ jobs:
           docker image inspect --format '{{json .RepoDigests}}' "$FIXTURE" > "$proof/fixture-digests.json"
           jq -e --arg wanted "$FIXTURE" 'index($wanted) != null' "$proof/fixture-digests.json" >/dev/null
           docker image inspect --format '{{.Id}} {{.Architecture}} {{.RepoDigests}}' "$FIXTURE" > "$proof/fixture.txt"
-      - name: Compile and run only seven recorded in-memory tests
+      - name: Compile and run only eight recorded in-memory tests
         timeout-minutes: 8
         run: |
           proof="$RUNNER_TEMP/bpoz301-netfake"

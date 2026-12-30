@@ -273,14 +273,19 @@ pub const Fixture = struct {
                 return .{ .errno = 90 }; // Linux EMSGSIZE
             }
             const size = wire.header_len + payload.len;
-            const data = try allocator.alloc(u8, size);
-            wire.encodeHeader(data, @truncate(entry.uint("type") orelse 0), @truncate(entry.uint("flags") orelse 0), 0, 0, payload.len) catch unreachable;
-            @memcpy(data[wire.header_len..], payload);
+            const limit: usize = @intCast(max);
+            // The returned slice owns exactly its visible bytes, including
+            // when the caller requests only a prefix of the header.
+            var header: [wire.header_len]u8 = undefined;
+            wire.encodeHeader(&header, @truncate(entry.uint("type") orelse 0), @truncate(entry.uint("flags") orelse 0), 0, 0, payload.len) catch unreachable;
+            const data = try allocator.alloc(u8, @min(size, limit));
+            const header_bytes = @min(header.len, data.len);
+            @memcpy(data[0..header_bytes], header[0..header_bytes]);
+            if (data.len > header.len) @memcpy(data[header.len..], payload[0 .. data.len - header.len]);
             // Commit a successful observation only after its backing bytes
             // exist. A failed allocation cannot eat the caller's next event.
             socket.delivered += 1;
-            const limit: usize = @intCast(max);
-            return .{ .value = .{ .data = data[0..@min(data.len, limit)], .size = size, .flags = if (size > limit) 0x20 else 0 } };
+            return .{ .value = .{ .data = data, .size = size, .flags = if (size > limit) 0x20 else 0 } };
         }
         return .{ .errno = 11 }; // Linux EAGAIN
     }
@@ -299,7 +304,9 @@ pub const Request = struct { kind: u16, flags: u16, payload: []const u8, sequenc
 pub const Message = struct { kind: i64, flags: i64, payload: []const u8, sequence: u32, pid: u32 };
 pub const Acknowledgement = struct { errno: u32, sequence: u32, port_id: u32, request_type: u16 };
 pub const Received = struct {
+    /// Exactly the allocated prefix, freed using this slice's own length.
     data: []const u8,
+    /// Full datagram size before applying the caller's receive bound.
     size: usize,
     flags: i64,
     // The recorded kernel origin is netlink(0,0); ancillary rights are empty.
@@ -740,4 +747,52 @@ fn replayUnderAllocator(allocator: std.mem.Allocator) !void {
 
 test "recorded receive request and payload allocations retain cursor and ownership on failure" {
     try testing.checkAllAllocationFailures(testing.allocator, replayUnderAllocator, .{});
+}
+
+fn expectReceivedPrefix(received: Received, limit: usize) !void {
+    // Pinned recorded event: type 28, flags 2, 4 payload bytes. The message
+    // length in the wire header and result size remain 20 even if the header
+    // itself is truncated. The independently specified expected bytes also
+    // exercise every partial-header/payload copy boundary.
+    const datagram = "\x14\x00\x00\x00\x1c\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x05\x06\x07\x08";
+    try testing.expectEqual(@as(usize, 20), received.size);
+    try testing.expectEqualSlices(u8, datagram[0..@min(limit, datagram.len)], received.data);
+    try testing.expectEqual(@as(i64, if (limit < datagram.len) 0x20 else 0), received.flags);
+    try testing.expectEqual(@as(u32, 0), received.port);
+    try testing.expectEqual(@as(u32, 0), received.groups);
+    try testing.expectEqual(@as(u32, 0), received.rights_closed);
+}
+
+fn truncatedReceiveUnderAllocator(allocator: std.mem.Allocator) !void {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const fixture = try parseFixtureForTest(arena.allocator(), events);
+    for ([_]usize{ 1, 8, 15, 16, 17, 19, 20, 21 }) |limit| {
+        var socket = try Socket.init(testing.allocator, 16, 1048576);
+        defer socket.deinit(testing.allocator);
+        // Validation is non-consuming, including the lower and upper bounds.
+        try testing.expectEqualStrings("invalid-argument", (try fixture.receive(allocator, &socket, 0)).failure.kind);
+        try testing.expectEqualStrings("invalid-argument", (try fixture.receive(allocator, &socket, max_receive + 1)).failure.kind);
+        try testing.expectEqual(@as(usize, 0), socket.delivered);
+        const result = fixture.receive(allocator, &socket, @intCast(limit)) catch |err| {
+            try testing.expectEqual(@as(usize, 0), socket.delivered);
+            // The failed prefix allocation must not consume or alter the
+            // event. Retry that very receive with the independent arena.
+            const retry = (try fixture.receive(arena.allocator(), &socket, @intCast(limit))).value;
+            try expectReceivedPrefix(retry, limit);
+            try testing.expectEqual(@as(usize, 1), socket.delivered);
+            return err;
+        };
+        const received = result.value;
+        // Free the returned visible slice directly with the failing
+        // allocator. The underlying testing allocator rejects a wrong
+        // allocation length, rather than the arena hiding a lost tail.
+        defer allocator.free(received.data);
+        try expectReceivedPrefix(received, limit);
+        try testing.expectEqual(@as(usize, 1), socket.delivered);
+    }
+}
+
+test "recorded truncated receive owns its exact visible prefix on allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, truncatedReceiveUnderAllocator, .{});
 }
