@@ -3,7 +3,7 @@
 **Inert; no activation, result, release or ratchet promotion.** Exact source
 `6658d2f9d2384dc03c78796000cd37fecef5ead4`, tree `1eed10b16dc15b8e25201d6faeea6d81782d58b1`.
 Root and peer review required before creating sole unused trigger
-`proof/zxsh-b293-recovered-212-status-corrected-full`; one attempt only.
+`proof/zxsh-b293-recovered-212-status-corrected-runner-id-full`; one attempt only.
 No other workflow is invited to rebuild the comparison triplet.
 
 ## What was actually proved
@@ -31,11 +31,7 @@ plus two anonymous test roots); actual graph and verifier status0.
 Zig 0.17.1, x86_64-linux-musl, ReleaseSafe, native_tests=true. The actual
 unit binary SHA50211ac8912cf06e916f95c96e627ab87c4fad9a88dad526f612cad9919608dc,
 raw log SHAbee5a887fd3f9daf8112f71a50bce7723b1b5cbcd73102c55494cc6c92f1cf49.
-Producer host runnervmee2he, actual job runner identity to be fetched from the
-GitHub Jobs API; fail closed if its exact run/job/attempt/driver identity or
-distinct admitted executor cannot be established. The host's GitHub runner
-name was not available in the prior connector's job projection; no
-fabricated value is substituted. Local unauthenticated gh did not obtain it.
+Producer host runnervmee2he, exact official job runner ID1000078191/name GitHub Actions1000078191 was authenticated in both failed strict setup archives and the later causal admission-only run. No hostname-based physical independence inference.
 
 | Actual immutable ZIP | Bytes | SHA-256 |
 |---|---:|---|
@@ -106,3 +102,52 @@ and cross-executor producer job receipt matching. This is not a rerun
 of unchanged failure; it qualifies a new actual source/product whose
 corrected focused archive issue has been addressed, with earlier red evidence
 fully retained.
+
+## Causal correction of a provider identity admission defect
+
+The first corrected strict run52692173532, driver40322, had no behavior
+execution. Both independent jobs stopped during admission after original
+producer artifact receipts were written. Exact raw ZIPs18215064350
+SHA4642f87e275acce6458f692962f39ff47dd051cc5c23708206e6e53228f6b20a and
+18215703182 SHAf8eb564e2e5cddfa1b033893d7b49ce0bfd99ba47b2ea580e3629f330d905782,
+34 fully verified raw TAR members each; aggregate163072292801 failed missing
+native checkpoint. Earlier named actual focused test pass remains valid.
+
+Root-approved single causal admission-only run52693847266
+(job163076781326, driver4360a26d8146618beb54f31fc78f62bd0954ca38) reproduced
+the original **hostname guard** as exact first refusal1; all ten preceding
+named admission checks status0 including both exact producer ZIPs, source,
+reference triplet, runner-name and run-id inequalities. No install or
+candidate/native/archive execution. Its actual complete ZIP18217685188
+1,445,661 bytes SHA256
+15c124e07fde329b0999b86f8cd988e356ed95365de9f88e1dc77bd1dc7612e5,
+57 unique member names, CRC and digests independently verified. Named
+gate table SHA256 a5bd42d171af52aeff41bb9fc56f88bc073db47619bea4c2c745ba06120ca604,
+full decoded connector log42,991 bytes SHA256
+652d0dd168c1dcc7b14f72ae99b7e68aa5c2fbf3371b3b302f313c7f1f9d13c4.
+Actual provider job/runner ID163076781326/1000078503 and run52693847266,
+attempt1, env RUNNER_NAME exactly GitHub Actions 1000078503, differ
+producer163046187730/1000078191/run52684470541. Actual hostname and uname
+byte-identical across both provider contexts, hostname runnervmee2he,
+both uname SHA06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a.
+Provisioner Worker IDs distinct 9694500f-8d58-43a7-b27c-d4e392a6f9dc
+versus 5a35be6c-c75c-439e-9e28-9589828e2902. The earlier actual executor
+jobs runner1000078452 and1000078459 were also officially distinct.
+Shared hostname is therefore an invalid distinct provider-runner identity
+proxy; no physical host exclusivity or quiet timing assertion is made.
+
+This successor replaces **only** the hostname-inequality admission check
+with authenticated official exact current provider job/runner/run/attempt/
+driver identity and environment-name agreement. Both current runners must
+differ in official numeric job and runner IDs from producer and each
+other, exact same new run/attempt1/driver, named candidate-first/second,
+actual in-progress API status at admission, same exact producer receipts.
+All raw current/producer hostname and uname observations retained and
+bound to final aggregate, including equality if observed. Fresh logical
+executor identity is strengthened, not waived. All native/frontier/controls/
+paired/sweep/archive/consumer/ending gate commands and downstream
+acceptance predicates unchanged. No new source/build, BPOZ342 waiver,
+baseline/output change, or automatic retry. Nine isolated pure jq admission
+controls (one distinct positive, eight wrong ID/name/mode/run/head/attempt/
+status negatives) passed; these are guards only, not actual native tests.
+Peer/root review of exact successor required before unique activation.

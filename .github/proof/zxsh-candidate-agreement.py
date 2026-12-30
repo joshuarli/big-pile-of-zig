@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 import hashlib
 import json
+import os
 import sys
 import subprocess
 import re
@@ -177,7 +178,9 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     producer_ids = ("producer-artifact.id","producer-artifact.bytes","producer-artifact.sha256",
                     "producer-unit-artifact.id","producer-unit-artifact.bytes","producer-unit-artifact.sha256","producer-job.json")
     for name in ("product.json","products.sha256","product-abi.log","bpoz","fixture","host",
-                 "reference-receipt.json","reference.archive.sha256",*producer_members,*producer_ids):
+                 "reference-receipt.json","reference.archive.sha256",*producer_members,*producer_ids,
+                 "executor-job.json","executor-host","executor-hostname","executor-runner-name",
+                 "executor-run-id","executor-run-attempt","executor-driver","executor-admission.status"):
         require((early/name).read_bytes() == (run/name).read_bytes(), f"{run}: early product receipt differs: {name}")
     for name,(size,digest) in producer_members.items():
         value=early/name
@@ -211,9 +214,28 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
             job["conclusion"]=="success" and job["name"]=="unit" and
             isinstance(job["runner_id"],int) and job["runner_id"]>0 and
             re.fullmatch(r"GitHub Actions [0-9]+",job["runner_name"]),f'{run}: wrong actual producer job identity')
-    require(meta["run"]!=str(job["run_id"]) and meta["runner"]!=job["runner_name"] and
-            (early/"host").read_text().split()[1]!="runnervmee2he",
-            f'{run}: frozen producer is not an independent fresh executor')
+    current=read(early/"executor-job.json")
+    require(isinstance(current,list) and len(current)==1,f'{run}: missing exact executor job')
+    current=current[0]
+    require(current.keys()==job.keys() and job["runner_id"]==1000078191 and
+            job["runner_name"]=="GitHub Actions 1000078191" and
+            current["name"]=="candidate-"+mode and current["status"]=="in_progress" and current["conclusion"] is None and
+            isinstance(current["id"],int) and current["id"]>0 and current["id"]!=job["id"] and
+            isinstance(current["runner_id"],int) and current["runner_id"]>0 and current["runner_id"]!=job["runner_id"] and
+            current["runner_name"]==meta["runner"] and current["runner_name"]!=job["runner_name"] and
+            current["run_id"]==int(meta["run"])==int(os.environ["GITHUB_RUN_ID"]) and current["run_id"]!=job["run_id"] and
+            current["run_attempt"]==int(meta["attempt"])==int(os.environ["GITHUB_RUN_ATTEMPT"])==1 and
+            current["head_sha"]==os.environ["GITHUB_SHA"],
+            f'{run}: wrong actual executor provenance')
+    for name,value in (("executor-runner-name",current["runner_name"]),("executor-run-id",str(current["run_id"])),
+                       ("executor-run-attempt",str(current["run_attempt"])),("executor-driver",current["head_sha"])):
+        require((early/name).read_text().strip()==value,f'{run}: actual executor environment differs: {name}')
+    require((early/"executor-admission.status").read_text()=="true\n" and
+            (early/"executor-host").read_bytes()==(early/"host").read_bytes() and
+            (early/"executor-hostname").read_text().strip()==(early/"executor-host").read_text().split()[1],
+            f'{run}: executor host/environment receipt differs')
+    # Hostname may be reused across distinct official jobs and runners
+    # (causal artifact18217685188); it is retained, not an identity proxy.
     require((early/'producer-products.sha256').read_bytes() == (run/'products.sha256').read_bytes(),
             f'{run}: restored product differs from original graph build')
     names = ('zxsh', 'zxsht', 'xsh-test-helper')
@@ -334,6 +356,11 @@ a_meta,a_bins = products(first,first_products,expected_revision,expected_tree,"f
 b_meta,b_bins = products(second,second_products,expected_revision,expected_tree,"second",second_status)
 require((first_products/"producer-job.json").read_bytes()==(second_products/"producer-job.json").read_bytes(),
         "independent executors disagree on exact producer job identity")
+first_job=read(first_products/"executor-job.json")[0]
+second_job=read(second_products/"executor-job.json")[0]
+require(first_job["id"]!=second_job["id"] and first_job["runner_id"]!=second_job["runner_id"] and
+        first_job["run_id"]==second_job["run_id"] and first_job["run_attempt"]==second_job["run_attempt"] and
+        first_job["head_sha"]==second_job["head_sha"],"executor job/runner independence or run identity differs")
 require(a_bins == b_bins and (a_meta["runner"] != b_meta["runner"]) and
         (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent execution provenance or frozen product mismatch")
 compat = root / "apps" / "zxsh" / "compat"

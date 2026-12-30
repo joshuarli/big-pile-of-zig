@@ -12,7 +12,7 @@ done
 phase=$1
 mode=$2
 case "$phase" in
-    prepare) test "$#" -eq 8; source=$3; archive=$4; candidate_archive=$5; unit_archive=$6; producer_job=$7; producer_admission=$8 ;;
+    prepare) test "$#" -eq 9; source=$3; archive=$4; candidate_archive=$5; unit_archive=$6; producer_job=$7; producer_admission=$8; executor_job=$9 ;;
     native|remaining|cleanup) test "$#" -eq 2 ;;
     *) exit 2 ;;
 esac
@@ -55,6 +55,14 @@ printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 sudo install -d -o "$(id -u)" "$root"
 mv "$source" "$root/bpoz"
 mkdir -p "$root"/{evidence,tools,home}
+# Preserve the actual current executor identity even if later preparation refuses.
+cp "$executor_job" "$root/evidence/executor-job.json"
+uname -a >"$root/evidence/executor-host"
+hostname >"$root/evidence/executor-hostname"
+printf '%s\n' "${RUNNER_NAME-UNSET}" >"$root/evidence/executor-runner-name"
+printf '%s\n' "${GITHUB_RUN_ID-UNSET}" >"$root/evidence/executor-run-id"
+printf '%s\n' "${GITHUB_RUN_ATTEMPT-UNSET}" >"$root/evidence/executor-run-attempt"
+printf '%s\n' "${GITHUB_SHA-UNSET}" >"$root/evidence/executor-driver"
 cd "$root/bpoz"
 revision=$(git rev-parse HEAD)
 test "$revision" = 6658d2f9d2384dc03c78796000cd37fecef5ead4
@@ -90,9 +98,32 @@ cp "$(dirname "$reference")/tests.tsv" "$root/evidence/reference-tests.tsv"
 # Admit both original focused artifacts and exact GitHub producer job;
 # no candidate build or invented old producer schema.
 python3 -I -B "$producer_admission" "$candidate_archive" "$unit_archive" "$producer_job" "$root"
+# Causal admission-only run52693847266 artifact18217685188 (ZIP
+# 15c124e07fde329b0999b86f8cd988e356ed95365de9f88e1dc77bd1dc7612e5)
+# proved hostname/uname is byte-identical across distinct official runner
+# identities. Preserve both host snapshots; use stronger provider job/runner
+# identity and actual process-environment agreement, not hostname inequality.
 test "$(jq -er .runner_name "$root/evidence/producer-job.json")" != "${RUNNER_NAME:?}"
 test "${GITHUB_RUN_ID:?}" != 52684470541
-test "$(hostname)" != runnervmee2he
+test "${GITHUB_RUN_ATTEMPT:?}" = 1
+jq -e --slurpfile producer "$root/evidence/producer-job.json" \
+    --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+    --arg driver "${GITHUB_SHA:?}" --arg runner "$RUNNER_NAME" --arg mode "$mode" '
+    length==1 and .[0].name==("candidate-"+$mode) and
+    .[0].run_id==($run|tonumber) and .[0].run_attempt==($attempt|tonumber) and
+    .[0].head_sha==$driver and .[0].status=="in_progress" and .[0].conclusion==null and
+    (.[0].id|type)=="number" and .[0].id>0 and
+    (.[0].runner_id|type)=="number" and .[0].runner_id>0 and
+    .[0].runner_name==$runner and .[0].runner_name!= $producer[0].runner_name and
+    .[0].id!=$producer[0].id and .[0].runner_id!=$producer[0].runner_id and
+    .[0].run_id!=$producer[0].run_id and $producer[0].runner_id==1000078191 and
+    $producer[0].runner_name=="GitHub Actions 1000078191"
+    ' "$root/evidence/executor-job.json" >"$root/evidence/executor-admission.status"
+test "$(cat "$root/evidence/executor-hostname")" = "$(hostname)"
+test "$(cat "$root/evidence/executor-runner-name")" = "$RUNNER_NAME"
+test "$(cat "$root/evidence/executor-run-id")" = "$GITHUB_RUN_ID"
+test "$(cat "$root/evidence/executor-run-attempt")" = "$GITHUB_RUN_ATTEMPT"
+test "$(cat "$root/evidence/executor-driver")" = "$GITHUB_SHA"
 mkdir -p zig-out/bin
 for name in zxsh zxsht xsh-test-helper; do
     install -m 755 "$root/evidence/products/$name" "zig-out/bin/$name"
@@ -161,6 +192,7 @@ done
 docker exec "$fixture" test -e /ready
 docker inspect --format '{{.Id}} {{.Config.Image}} {{.Image}} {{.HostConfig.SecurityOpt}}' "$fixture" >"$root/evidence/fixture"
 uname -a >"$root/evidence/host"
+cmp "$root/evidence/host" "$root/evidence/executor-host"
 printf '%s\n' "$revision" >"$root/evidence/bpoz"
 sudo chown -R 1000:1000 "$root"
 else

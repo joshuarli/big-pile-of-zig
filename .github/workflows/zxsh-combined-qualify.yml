@@ -4,12 +4,12 @@ name: ZXSH b293 isolated recovered compatibility qualification
 # The canonical pin, comparator, protections and owner dispositions do not move.
 on:
   push:
-    branches: [proof/zxsh-b293-recovered-212-status-corrected-full]
+    branches: [proof/zxsh-b293-recovered-212-status-corrected-runner-id-full]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-b293-recovered-212-status-corrected-full
+  group: zxsh-b293-recovered-212-status-corrected-runner-id-full
   cancel-in-progress: false
 defaults:
   run:
@@ -20,7 +20,7 @@ env:
   PRODUCER_JOB: "163046187730"
 jobs:
   candidate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-recovered-212-status-corrected-full'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-recovered-212-status-corrected-runner-id-full'
     name: candidate-${{ matrix.run }}
     runs-on: ubuntu-26.04
     timeout-minutes: 240
@@ -67,6 +67,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18214623916/zip" > "$RUNNER_TEMP/candidate.zip"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18214973022/zip" > "$RUNNER_TEMP/producer-unit.zip"
           gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$PRODUCER_JOB" | jq -e '{id,run_id,run_attempt,runner_name,runner_id,head_sha,status,conclusion,name}' > "$RUNNER_TEMP/producer-job.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" | jq -e --arg name "candidate-$RUN" '[.jobs[] | select(.name==$name) | {id,run_id,run_attempt,runner_name,runner_id,head_sha,status,conclusion,name}]' > "$RUNNER_TEMP/executor-job.json"
       - name: Authenticate and restore the exact graph-built candidate
         id: prepare
         env:
@@ -90,7 +91,7 @@ jobs:
           test "$(git -C candidate hash-object apps/zxsh/src/cli.zig)" = 3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git -C driver status --porcelain --untracked-files=all)"
-          bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/producer-unit.zip" "$RUNNER_TEMP/producer-job.json" "$PWD/driver/.github/proof/zxsh-212-corrected-producer.py"
+          bash driver/.github/proof/zxsh-candidate.sh prepare "$RUN" "$PWD/candidate" "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/producer-unit.zip" "$RUNNER_TEMP/producer-job.json" "$PWD/driver/.github/proof/zxsh-212-corrected-producer.py" "$RUNNER_TEMP/executor-job.json"
       - name: Retain admitted exact triplet and independent execution provenance
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -106,6 +107,7 @@ jobs:
             /srv/bpoz-q/evidence/reference-receipt.json
             /srv/bpoz-q/evidence/reference.archive.sha256
             /srv/bpoz-q/evidence/producer-*
+            /srv/bpoz-q/evidence/executor-*
           if-no-files-found: error
       - name: Verify the named curl fixture on the admitted native image
         id: curl-fixture
@@ -172,7 +174,7 @@ jobs:
 
   candidate-agreement:
     needs: candidate
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-recovered-212-status-corrected-full' }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-recovered-212-status-corrected-runner-id-full' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
