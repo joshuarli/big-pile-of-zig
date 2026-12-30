@@ -1,0 +1,93 @@
+{
+  "status": "PURE_MAPPER_CONTROL_AND_ACTUAL_RAW_IDENTITY_REPLAY_ONLY",
+  "capture_controls": [
+    47,
+    0
+  ],
+  "nested_replay_controls": [
+    14,
+    0
+  ],
+  "actual_raw_rows": [
+    {
+      "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+      "run_id": "1766-1798606407324028689",
+      "runner_pid": 1766,
+      "raw_capture_path": "xsh-run-80ce88652cbabd90de16e4587f75e1bc/xsh-test-1766-1798606407324028689-0-test_module_load_reuses_a_cached_module_program/zxsh-invocations.json",
+      "raw_capture_sha256": "995450726fa7e6e8139090408702f49752f07343e7d4d21e57fe6c6ec289c3a2",
+      "old_mapper_rejected": true,
+      "new_mapper_bound_exact": true,
+      "raw_only_verdict": "passed",
+      "reference_replayed": false
+    },
+    {
+      "id": "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+      "run_id": "1783-1798606407382605636",
+      "runner_pid": 1783,
+      "raw_capture_path": "xsh-run-9e84a9fa97bc57ab914d3f231829eaa9/xsh-test-1783-1798606407382605636-0-test_module_load_build_failures_stay_catchable_with_a_warm_cache/zxsh-invocations.json",
+      "raw_capture_sha256": "b11da86338c5b7323b9bedc7b9779e1b81e5deaed47c7c814a42a1ceda5aec3a",
+      "old_mapper_rejected": true,
+      "new_mapper_bound_exact": true,
+      "raw_only_verdict": "passed",
+      "reference_replayed": false
+    },
+    {
+      "id": "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests",
+      "run_id": "1798-1798606407436038180",
+      "runner_pid": 1798,
+      "raw_capture_path": "xsh-run-32e1aeb2281c1d75833b62bf2d070bd8/xsh-test-1798-1798606407436038180-0-test_loaded_module_declarations_still_run_as_native_tests/zxsh-invocations.json",
+      "raw_capture_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "old_mapper_rejected": true,
+      "new_mapper_bound_exact": true,
+      "raw_only_verdict": "passed",
+      "reference_replayed": false
+    },
+    {
+      "id": "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export",
+      "run_id": "1815-1798606407509710002",
+      "runner_pid": 1815,
+      "raw_capture_path": "xsh-run-4c3f04b5be016b0b0df6dd0556e52976/xsh-test-1815-1798606407509710002-0-test_stream_producer_delegates_to_a_loaded_module_export/zxsh-invocations.json",
+      "raw_capture_sha256": "95383f2361934e1992f47873657d149c671e86de8ece2cfd4698790b8ba34075",
+      "old_mapper_rejected": true,
+      "new_mapper_bound_exact": true,
+      "raw_only_verdict": "unsupported",
+      "reference_replayed": false
+    },
+    {
+      "id": "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace",
+      "run_id": "1824-1798606407543452498",
+      "runner_pid": 1824,
+      "raw_capture_path": "xsh-run-56fba5468130559f1795606ff4c31a50/xsh-test-1824-1798606407543452498-0-test_private_error_families_do_not_enter_the_importer_namespace/zxsh-invocations.json",
+      "raw_capture_sha256": "95383f2361934e1992f47873657d149c671e86de8ece2cfd4698790b8ba34075",
+      "old_mapper_rejected": true,
+      "new_mapper_bound_exact": true,
+      "raw_only_verdict": "unsupported",
+      "reference_replayed": false
+    },
+    {
+      "id": "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name",
+      "run_id": "1835-1798606407576715677",
+      "runner_pid": 1835,
+      "raw_capture_path": "xsh-run-619e3b1d7e97c0333a763e7168b9784f/xsh-test-1835-1798606407576715677-0-test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name/zxsh-invocations.json",
+      "raw_capture_sha256": "95383f2361934e1992f47873657d149c671e86de8ece2cfd4698790b8ba34075",
+      "old_mapper_rejected": true,
+      "new_mapper_bound_exact": true,
+      "raw_only_verdict": "unsupported",
+      "reference_replayed": false
+    },
+    {
+      "id": "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports",
+      "run_id": "1844-1798606407642315958",
+      "runner_pid": 1844,
+      "raw_capture_path": "xsh-run-45e829f7023b6652d0f05755bd6412f3/xsh-test-1844-1798606407642315958-0-test_module_load_reuses_checked_imports/zxsh-invocations.json",
+      "raw_capture_sha256": "f7285c1ebe643404c7aec30d29baeee941c1c18eb4ef24ee2970dd7aa95fb9c7",
+      "old_mapper_rejected": true,
+      "new_mapper_bound_exact": true,
+      "raw_only_verdict": "passed",
+      "reference_replayed": false
+    }
+  ],
+  "artifact_sha256": "bc437b5bb6759b2e5256385e65fca7ab7fd562a4214d2ce16150f91cbd4a90d6",
+  "proposed_blob": "95010751685347df23dd0a6e31da2ad152a44d7c",
+  "note": "Constructed fresh ordinary directories from exact retained paths and raw invocation bytes solely to test mapper. Not a candidate rebuild or original test execution; nested source files absent and reference not replayed."
+}
