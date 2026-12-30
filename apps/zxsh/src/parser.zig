@@ -3854,6 +3854,7 @@ const Parser = struct {
             _ = try self.expect(.rparen, "`)`");
             break :blk if (matches_failure) .err else .ok;
         } else if (self.tok.tag == .fstring) blk: {
+            if (kind == .guard) return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
             var pattern_text = try self.parseTextPattern();
             name_span = pattern_text.span;
             if (self.isIdent("as")) {

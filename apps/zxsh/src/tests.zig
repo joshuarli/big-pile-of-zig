@@ -34450,6 +34450,7 @@ test "text patterns keep dynamic and optional subjects, aliases and failed captu
     try expectDiagnostic(arena, "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{a:d}\" => \"yes\", else => \"no\" }\n", "check.pattern-alternative-binding");
     try expectDiagnostic(arena, "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{b}\" => \"yes\", else => \"no\" }\n", "check.pattern-alternative-binding");
     try expectDiagnostic(arena, "let line: Str? = \"x\"\nlet result = match line { f\"{a}\" as all => all + a, else => \"no\" }\n", "check.operator-type");
+    try expectDiagnostic(arena, "pure f(line: Str) -> Int {\n  guard let f\"x={n:d}\" = line else { return 0 }\n  n\n}\n", "parse.expected-ident");
 }
 
 test "text pattern capture releases every partial allocation" {
