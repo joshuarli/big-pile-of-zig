@@ -146,3 +146,34 @@ API-child coverage claim.
 
 Full shipping native_tests=false, fleet consumers, existing experimental
 release hold and independent workstreams remain outside the focused graph.
+
+### Host / fixture ownership separation
+
+The native fixture uses uid:gid 1000:1000; the Actions runner may be a
+different identity (the previous run reported uid1001). Preparation
+intentionally restores only evidence to the Actions owner and leaves
+/srv/bpoz-q owned by the fixture. The proof checks both identities before
+running the focused gates. Every host log, argv, status, selector and
+artifact destination remains under the host-owned evidence directory.
+Host-created work roots below /srv/bpoz-q are explicitly installed for
+the host owner; only private per-arm native work is handed to uid1000.
+Native events are written in each arm's own work directory, not a host
+receipt, then its ownership is reclaimed after the original process
+and any required coverage/list repetitions have exited. The unchanged
+counted native test's private 0700 retained scratch is read only after
+reclaim, without changing its pre-execution modes or TMPDIR.
+
+The two Rust-orchestrated XSH direct drivers each require an absent
+result child and create it mode0700 themselves. Their parents are
+separate private uid1000 work directories, while host logs stay
+host-owned. After exit, ownership is reclaimed only for that work
+subtree, and its actual result tree (regular files and directories
+only) is copied with its original modes to the receipt destination.
+There is no copy from an absent result, no symlink traversal, and a
+missing/malformed result remains a failed gate. Existing native
+checker/applet/runtime output roots are likewise reclaimed only after
+their container commands finish. Read-only current reference products
+stay host-owned and executable by the fixture. No blanket ownership
+or permission change to evidence is performed by any focused gate,
+and no test body, selection, oracle, assertion, or acceptance rule
+is changed.
