@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-288",
+  "disposition": "SOURCE_ONLY_HELD_LINKED_PRODUCT",
+  "base": {
+    "commit": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+    "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d",
+    "check": "4c9e3b5374e04f790bb7bd6c1e8bb8ff156dd8c4",
+    "lower": "cacac54a378d85052568cbdfafe42c4004f08f9b",
+    "tests": "addc92aea5d064bad8341165b493564f5fcd0065"
+  },
+  "candidate": {
+    "sha": "7020cc425c4cfe945e999bff99dee2d2080432f5",
+    "tree": "06dff2ed8b44b80d4a37aa6e04df0765e1417038",
+    "check": "3b20b1176dbb087bec6875044c2bcfe553097e50",
+    "lower": "35d6a62fbe293de095b8254b2958aac062a2e20f",
+    "tests": "940e40fa3fb1adb004dcc269e3743e01ac2defb8"
+  },
+  "previous_actual": {
+    "original_id": "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+    "original_fixture_blob": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8",
+    "run": 52698452904,
+    "receipt_artifact": 18219580313,
+    "receipt_sha256": "97e1e172c0593084a9aefd1f6bec7acd0afb345692edbde3ef443472e6e35517",
+    "raw_invocations_sha256": "dda3134ea7fccd9657072a0f3d3e4cbd0939e4117dc9747618020d660bf9a5eb",
+    "list_stdout_sha256": "4cce827b8639f8505942809efaa2c89a5d5fadd81cf364cd6b6da5b9ad0551d1",
+    "list_events_sha256": "c01eef0259ddfc33173719ec5386b387a7e099b19ac29f0f87946d2a25295984",
+    "selected_list_ids": 11,
+    "passed": 9,
+    "other_unsupported_id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings",
+    "this_outcome": "failed native event; mapper unsupported, not passing",
+    "reason": "an open record in a list pattern is not supported by zxsh yet",
+    "phase": "checker early refusal on fieldless record in List[Any]; not parser or runtime"
+  },
+  "reference": {
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "checker_source_blob": "1c46c7321f1f55831b9022f3c331d468e881162a",
+    "runtime_record_test_blob": "cecdbeb94d42d5af1cc81dee9aae89c09ecddce7",
+    "actual_oracle_rows": 40,
+    "primary_oracle_sha256": "9002d4950f5bed355d356fe5d50e827a297e35b3852c72c688f2023d42106a88",
+    "alias_oracle_sha256": "46ac1d675f8c297636c40feeb088a5e8ed9c2309b594ff1b0d7c43b8052c3a4b",
+    "semantics": "record tag only for empty record patterns, no map/list/other scalar match; dynamic aliases retain Any; no exhaustive nonempty length coverage, even closed record element."
+  },
+  "source_contract": {
+    "checker": "collectPatternElement record Any + field count0 only; alias retains Any, no projected fields; existing duplicate validation preserved",
+    "lower": "elementPatternCondition record actual Any only emits existing is_type(erased_record); verified type input; no field projection/Any require; existing static path untouched",
+    "coverage": "ListMatchCoverage record pattern remains non-covering",
+    "held": [
+      "List[Record] erased static fieldless",
+      "Any record nonzero field projections",
+      "other unsupported stream subject case",
+      "all other previously held structural and private-proc scopes",
+      "additional malformed alias parser diagnostic cascades"
+    ]
+  },
+  "validation": {
+    "ast": {
+      "status": 0,
+      "files": 3,
+      "tool_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35"
+    },
+    "actual_reference_only": 40,
+    "appended_runtime_cases": 26,
+    "appended_strict_diagnostic_cases": 10,
+    "appended_held_source_refusal_controls": 2,
+    "appended_malformed_primary_refusal_controls": 2,
+    "appended_named_tests": [
+      "fieldless dynamic record list patterns preserve exact reference selection and aliases",
+      "fieldless dynamic record list patterns retain conservative exhaustiveness and exact refusals",
+      "fieldless dynamic record list pattern scope never permits projected open fields",
+      "fieldless dynamic record predicate uses verified Any tag without material field projection"
+    ],
+    "peer": "Independent source scope and oracle cross-check passed: 40 source digests,26 exact reference runtime results,10 exact all diagnostic rows with byte spans and note. No linked candidate execution."
+  },
+  "next_gate": "Fresh proposal needs exact linked four tests and original retained unsupported native ID against pinned reference, strict original5 reference cases and zero protected losses. Keep original List[Any] failure and all known holds; no current graph, ratchet, release or closure."
+}

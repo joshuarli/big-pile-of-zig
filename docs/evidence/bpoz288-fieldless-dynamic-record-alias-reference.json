@@ -1,0 +1,267 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "cases": [
+    {
+      "id": "explicit-rest",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nprint ${values is [{..}, ..]}\n",
+      "sha256": "a6ac8c2df1434211d4e68491d08092871cbd9b01af49c34cf6fcf58891298b76",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "duplicate-alias-second",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [same, {} as same] => 1, else => 0 }\nprint $selected\n",
+      "sha256": "ebcd799691da9f4a2f33f3944b02edae16efc5388a45adbb5fd29b1f1f1be954",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":44,\"end_line\":3,\"end_column\":48,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":44,\"end_line\":3,\"end_column\":48,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.pattern-binding",
+            "severity": "error",
+            "message": "duplicate name in pattern",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 44,
+            "end_line": 3,
+            "end_column": 48,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 44,
+                "end_line": 3,
+                "end_column": 48,
+                "text": "duplicate name in pattern"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "alias-reserved",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as else, ..] => 1, else => 0 }\n",
+      "sha256": "03cbab620f249c3d1aa10fc016a72ba5c50f52e0f24d08992933ac6dd47cb709",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"parse.expected-ident\",\"severity\":\"error\",\"message\":\"expected a name after pattern alias `as`, found reserved word `else`\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":38,\"end_line\":3,\"end_column\":42,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":38,\"end_line\":3,\"end_column\":42,\"text\":\"`else` is reserved and cannot be used as a name; rename it, for example `else_value`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-pattern\",\"severity\":\"error\",\"message\":\"expected pattern\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":44,\"end_line\":3,\"end_column\":45,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":44,\"end_line\":3,\"end_column\":45,\"text\":\"expected pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "parse.expected-ident",
+            "severity": "error",
+            "message": "expected a name after pattern alias `as`, found reserved word `else`",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 38,
+            "end_line": 3,
+            "end_column": 42,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 38,
+                "end_line": 3,
+                "end_column": 42,
+                "text": "`else` is reserved and cannot be used as a name; rename it, for example `else_value`"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          },
+          {
+            "code": "parse.expected-pattern",
+            "severity": "error",
+            "message": "expected pattern",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 44,
+            "end_line": 3,
+            "end_column": 45,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 44,
+                "end_line": 3,
+                "end_column": 45,
+                "text": "expected pattern"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "alias-discard",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as _, ..] => 1, else => 0 }\n",
+      "sha256": "ed6127c45b46db71fcb21307d60236adc9f0705a59cfd4db6bb16e6343ece10f",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"parse.pattern-alias-name\",\"severity\":\"error\",\"message\":\"pattern alias requires a non-discard name\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":38,\"end_line\":3,\"end_column\":39,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":38,\"end_line\":3,\"end_column\":39,\"text\":\"choose a binding name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-pattern\",\"severity\":\"error\",\"message\":\"expected pattern\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":41,\"end_line\":3,\"end_column\":42,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":41,\"end_line\":3,\"end_column\":42,\"text\":\"expected pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "parse.pattern-alias-name",
+            "severity": "error",
+            "message": "pattern alias requires a non-discard name",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 38,
+            "end_line": 3,
+            "end_column": 39,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 38,
+                "end_line": 3,
+                "end_column": 39,
+                "text": "choose a binding name"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          },
+          {
+            "code": "parse.expected-pattern",
+            "severity": "error",
+            "message": "expected pattern",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 41,
+            "end_line": 3,
+            "end_column": 42,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 41,
+                "end_line": 3,
+                "end_column": 42,
+                "text": "expected pattern"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "alias-late-false",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet mixed: List[Any] = [row, 9]\nlet selected = match mixed { [{} as same, {}] => same is Record, [_, n is Int] => n == 9, else => false }\nprint $selected\n",
+      "sha256": "f7d4f08d7281c3264ebc319b394dfdc1eadc72561eb354a752d3abafe4e87d32",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "nested-fieldless",
+      "source": "type Entry = {value: Any}\nlet row: Any = {x:7}\nlet values: List[Entry] = [{value:row}]\nprint ${values is [{value: {}}]}\n",
+      "sha256": "9df65eb5f68bac5b0ab8e40f699d78ad13868875e49462ddae83c172446fafb0",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "alias-alternative",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { ([{} as whole, _] | [_, {} as whole]) => whole is Record, else => false }\nprint $selected\n",
+      "sha256": "69f97eb04602261982e73338508dfb515cd16f8bfbff02d128099f10977424fc",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "alias-duplicate-two",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as same, {} as same] => 1, else => 0 }\n",
+      "sha256": "5249af7a57430bd24a4751a526e7a16feba513ae80873d05f3b3dd5d12aae5ba",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":50,\"end_line\":3,\"end_column\":54,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":50,\"end_line\":3,\"end_column\":54,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.pattern-binding",
+            "severity": "error",
+            "message": "duplicate name in pattern",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 50,
+            "end_line": 3,
+            "end_column": 54,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 50,
+                "end_line": 3,
+                "end_column": 54,
+                "text": "duplicate name in pattern"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    }
+  ]
+}

@@ -1,0 +1,792 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "source_6ff": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "cases": [
+    {
+      "id": "original-complete",
+      "source": "pure selected(values: List[Int]) -> Int { match values { [] => 0, [_, ..] => 1 } }\n",
+      "sha256": "f1f4156fcfeae73a0a7b36261945bf675f1b1d3ecca6b628cd273abb7857c2a6",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-tail",
+      "source": "pure selected(values: List[Int]) -> Int { match values { [..tail] => tail.len() } }\n",
+      "sha256": "6f482fa154b928198b403afcb5a6c30d0b7d91e824f31cd1101270ee82de052b",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "original-empty-only",
+      "source": "pure selected(values: List[Int]) -> Int { match values { [] => 0 } }\n",
+      "sha256": "dab6ba5be64b9bae7a9f359fb176c4119dbe6ae9e2c8a17f0d45be4735b5582c",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.non-exhaustive-match\",\"severity\":\"error\",\"message\":\"list match requires a catchall or complete length partition\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"text\":\"list match requires a catchall or complete length partition\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.match-value-exhaustive\",\"severity\":\"error\",\"message\":\"value-producing match must be exhaustive\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"text\":\"value-producing match must be exhaustive\"}],\"notes\":[\"end the match with `else => VALUE` for the values its arms leave out\"],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.non-exhaustive-match",
+            "severity": "error",
+            "message": "list match requires a catchall or complete length partition",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 49,
+            "end_line": 1,
+            "end_column": 55,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 49,
+                "end_line": 1,
+                "end_column": 55,
+                "text": "list match requires a catchall or complete length partition"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          },
+          {
+            "code": "check.match-value-exhaustive",
+            "severity": "error",
+            "message": "value-producing match must be exhaustive",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 49,
+            "end_line": 1,
+            "end_column": 55,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 49,
+                "end_line": 1,
+                "end_column": 55,
+                "text": "value-producing match must be exhaustive"
+              }
+            ],
+            "notes": [
+              "end the match with `else => VALUE` for the values its arms leave out"
+            ],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "original-literal-first",
+      "source": "pure selected(values: List[Int]) -> Int { match values { [] => 0, [7, ..] => 1 } }\n",
+      "sha256": "e3dadfdbace6ee44dbe88e775ef70d2d14935328955706516bdaac838ecaba3d",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.non-exhaustive-match\",\"severity\":\"error\",\"message\":\"list match requires a catchall or complete length partition\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"text\":\"list match requires a catchall or complete length partition\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.match-value-exhaustive\",\"severity\":\"error\",\"message\":\"value-producing match must be exhaustive\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"text\":\"value-producing match must be exhaustive\"}],\"notes\":[\"end the match with `else => VALUE` for the values its arms leave out\"],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.non-exhaustive-match",
+            "severity": "error",
+            "message": "list match requires a catchall or complete length partition",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 49,
+            "end_line": 1,
+            "end_column": 55,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 49,
+                "end_line": 1,
+                "end_column": 55,
+                "text": "list match requires a catchall or complete length partition"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          },
+          {
+            "code": "check.match-value-exhaustive",
+            "severity": "error",
+            "message": "value-producing match must be exhaustive",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 49,
+            "end_line": 1,
+            "end_column": 55,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 49,
+                "end_line": 1,
+                "end_column": 55,
+                "text": "value-producing match must be exhaustive"
+              }
+            ],
+            "notes": [
+              "end the match with `else => VALUE` for the values its arms leave out"
+            ],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "original-dynamic-record-exhaustive",
+      "source": "pure selected(values: List[Any]) -> Int { match values { [] => 0, [{}, ..] => 1 } }\n",
+      "sha256": "d384fdc69217dedd967824b0cd3322bbb6830837fc6eb9ae90006ccd575d5c4c",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.non-exhaustive-match\",\"severity\":\"error\",\"message\":\"list match requires a catchall or complete length partition\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"text\":\"list match requires a catchall or complete length partition\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.match-value-exhaustive\",\"severity\":\"error\",\"message\":\"value-producing match must be exhaustive\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":49,\"end_line\":1,\"end_column\":55,\"text\":\"value-producing match must be exhaustive\"}],\"notes\":[\"end the match with `else => VALUE` for the values its arms leave out\"],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.non-exhaustive-match",
+            "severity": "error",
+            "message": "list match requires a catchall or complete length partition",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 49,
+            "end_line": 1,
+            "end_column": 55,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 49,
+                "end_line": 1,
+                "end_column": 55,
+                "text": "list match requires a catchall or complete length partition"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          },
+          {
+            "code": "check.match-value-exhaustive",
+            "severity": "error",
+            "message": "value-producing match must be exhaustive",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 49,
+            "end_line": 1,
+            "end_column": 55,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 49,
+                "end_line": 1,
+                "end_column": 55,
+                "text": "value-producing match must be exhaustive"
+              }
+            ],
+            "notes": [
+              "end the match with `else => VALUE` for the values its arms leave out"
+            ],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "closed-record-exhaustive",
+      "source": "type Entry = {x: Int}\npure selected(values: List[Entry]) -> Int { match values { [] => 0, [{}, ..] => 1 } }\n",
+      "sha256": "ae02dd3113ab5cb5040f8e6206c8fd5d33c8650fd796f9382a274a58379786e9",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.non-exhaustive-match\",\"severity\":\"error\",\"message\":\"list match requires a catchall or complete length partition\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":57,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":57,\"text\":\"list match requires a catchall or complete length partition\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.match-value-exhaustive\",\"severity\":\"error\",\"message\":\"value-producing match must be exhaustive\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":57,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":57,\"text\":\"value-producing match must be exhaustive\"}],\"notes\":[\"end the match with `else => VALUE` for the values its arms leave out\"],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.non-exhaustive-match",
+            "severity": "error",
+            "message": "list match requires a catchall or complete length partition",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 51,
+            "end_line": 2,
+            "end_column": 57,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 51,
+                "end_line": 2,
+                "end_column": 57,
+                "text": "list match requires a catchall or complete length partition"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          },
+          {
+            "code": "check.match-value-exhaustive",
+            "severity": "error",
+            "message": "value-producing match must be exhaustive",
+            "file": "/dev/stdin",
+            "start_line": 2,
+            "start_column": 51,
+            "end_line": 2,
+            "end_column": 57,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 2,
+                "start_column": 51,
+                "end_line": 2,
+                "end_column": 57,
+                "text": "value-producing match must be exhaustive"
+              }
+            ],
+            "notes": [
+              "end the match with `else => VALUE` for the values its arms leave out"
+            ],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "nonrecord-element",
+      "source": "pure selected(values: List[Int]) -> Int { match values { [{}] => 1, else => 0 } }\n",
+      "sha256": "365cf410c1abad55896b2fefc4ade85db85161d9fa5849796e4c110dc2695046",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.pattern-type\",\"severity\":\"error\",\"message\":\"record patterns require a record-like value\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":59,\"end_line\":1,\"end_column\":61,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":59,\"end_line\":1,\"end_column\":61,\"text\":\"record patterns require a record-like value\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.pattern-type",
+            "severity": "error",
+            "message": "record patterns require a record-like value",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 59,
+            "end_line": 1,
+            "end_column": 61,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 59,
+                "end_line": 1,
+                "end_column": 61,
+                "text": "record patterns require a record-like value"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "static-erased-record",
+      "source": "pure selected(values: List[Record]) -> Int { match values { [{}] => 1, else => 0 } }\n",
+      "sha256": "6f4ff32130c482a4536b1f081f3f921081546105f587132020d35ab72e48dca2",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "with-field-held",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nlet selected = match values { [{x: value}] => value.require(Int)?, else => 0 }\nprint $selected\n",
+      "sha256": "f5447173457b2de74e5734a591a1f07b144169f17e686759e545e61f4394a69a",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "7\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "alias-type",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nlet selected = if let [{} as whole] = values { let typed: Any = whole; typed is Record } else { false }\nprint $selected\n",
+      "sha256": "1ff99264298262e529c7c66f753b91eee94bd9ea97f52626940beee15849d790",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "alias-typed-record",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nlet selected = if let [{} as whole] = values { let typed: Record = whole; true } else { false }\nprint $selected\n",
+      "sha256": "8df0d24245fc520998ca37c4551c075de0f48118fdd8097f67f3f460997f4aeb",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.dynamic-boundary\",\"severity\":\"error\",\"message\":\"unchecked Any cannot establish Record; validate with `.require(Type)` or use a checked type pattern\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":68,\"end_line\":3,\"end_column\":73,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":68,\"end_line\":3,\"end_column\":73,\"text\":\"unchecked Any cannot establish Record; validate with `.require(Type)` or use a checked type pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.dynamic-boundary",
+            "severity": "error",
+            "message": "unchecked Any cannot establish Record; validate with `.require(Type)` or use a checked type pattern",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 68,
+            "end_line": 3,
+            "end_column": 73,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 68,
+                "end_line": 3,
+                "end_column": 73,
+                "text": "unchecked Any cannot establish Record; validate with `.require(Type)` or use a checked type pattern"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "alias-nonbinding-test",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nprint ${values is [{} as whole]}\n",
+      "sha256": "c82c56a0bbb9ac1f82367a8ccac093516f4eb717328d2e63b21683c510b772ee",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":20,\"end_line\":3,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":20,\"end_line\":3,\"end_column\":31,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+        "diagnostics": [
+          {
+            "code": "check.pattern-test-binding",
+            "severity": "error",
+            "message": "pattern tests cannot contain aliases",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 20,
+            "end_line": 3,
+            "end_column": 31,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 20,
+                "end_line": 3,
+                "end_column": 31,
+                "text": "pattern tests cannot contain aliases"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "duplicate-alias",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as same, same] => 1, else => 0 }\nprint $selected\n",
+      "sha256": "0610318d988eef28d10bdde255b3fcac130aee573497e822e369855a9490b59a",
+      "check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":44,\"end_line\":3,\"end_column\":48,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":44,\"end_line\":3,\"end_column\":48,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s)\n",
+        "diagnostics": [
+          {
+            "code": "check.pattern-binding",
+            "severity": "error",
+            "message": "duplicate name in pattern",
+            "file": "/dev/stdin",
+            "start_line": 3,
+            "start_column": 44,
+            "end_line": 3,
+            "end_column": 48,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 3,
+                "start_column": 44,
+                "end_line": 3,
+                "end_column": 48,
+                "text": "duplicate name in pattern"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        ]
+      },
+      "run": null
+    },
+    {
+      "id": "alias-tail",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = if let [{} as whole, ..rest] = values { assert whole is Record; rest.len() } else { -1 }\nprint $selected\n",
+      "sha256": "e8e6db197e41ee08af4a6e13e61a3194c4b77c68358472b4298c519ca2dc4f4b",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.01s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "guarded-fallback",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{}, ..] if false => 1, [{}, ..] => 2, else => 0 }\nprint $selected\n",
+      "sha256": "a001842f5d61dca486473a6ea4fa5fbe05822bb590d7105d330e4eed1e3283e1",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "2\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "dynamic-list-subject",
+      "source": "let row: Any = {x: 7}\nlet values: Any = [row]\nprint ${values is [{}]}\n",
+      "sha256": "33e9c9484e7211711cd973c234aa92098f9d0f3a267b03de7364a96ed0d16b40",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "scalar-subject",
+      "source": "let row: Any = {x: 7}\nlet values: Any = row\nprint ${values is [{}]}\n",
+      "sha256": "3d1c8bef3176b0afa4dfde0b71ba6da63297e5fd630e9806c600195f9044a43a",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "false\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "empty-list",
+      "source": "let values: List[Any] = []\nprint ${values is [{}]}\n",
+      "sha256": "b0fadb67daf1109e7e880a65b98423c65349fae482b75aa4e678de2a3dd9f3eb",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "false\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "alternatives",
+      "source": "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nprint ${values is ([{}] | [7])}\n",
+      "sha256": "97fb02c9d6919e99a610c9f8fae4231c74fecc45c3ee8bf86c0c63b1d789db3e",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "record",
+      "source": "let row: Any = {x: 1}\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "9afaa05f0dc16b21d4f3c7a86c3160d4a9c5677207c53bd8f58d1e3da21a5a3d",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "1\ntrue\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "empty-record",
+      "source": "let row: Any = {}\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "19a4c4bcb774b2f68cc2bda139c7a8113fd944cd3be06cce1349fbb73aef9ef5",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "1\ntrue\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "json-object",
+      "source": "let row = json.decode(\"{\\\"x\\\":1}\")?\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "b269805ec2a2c0d85fc042d50c66bb5f968f080bfa183ebc140f22b973febf99",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "1\ntrue\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "json-empty",
+      "source": "let row = json.decode(\"{}\")?\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "4c367ba4a8fc5b4a845cc7a8e50335590eecbaf907a15a5eab9b22f055b83ffd",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "1\ntrue\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "map-str",
+      "source": "let mapped: Map[Int] = {x: 1}\nlet row: Any = mapped\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "373d9c616b93b4d98a3cd83849a02f9e0fce247f81c64d74922d56767b178503",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "map-int",
+      "source": "let mapped: Map[Int, Int] = {[1]: 1}\nlet row: Any = mapped\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "306050a7b16f0f7a9bb5e1f5cb0f3da14da387a07d762638959cce957cf5cfa1",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "scalar",
+      "source": "let row: Any = 9\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "1d88d36854b0036c38aab92967e1659b321402034d912af726944578aaaf6551",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "null",
+      "source": "let row: Any = null\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "cd4ebccebcbc5f4d5f922410d7f08f81b57bc39d5eb00b25554c347dd400a304",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "list",
+      "source": "let row: Any = [1]\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "997a7bda602bbf22da1e38b056c5bd8bba4a18968b07266f298191bcb4d702ae",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "str",
+      "source": "let row: Any = \"x\"\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "6adf759f7ce2eb97c03b45ea31e731ab3f07ce2f3aa313f46683e62347f57b54",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "bytes",
+      "source": "let row: Any = b\"x\"\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "28c680f9c6d5a24d2d8650001db8934ab405d92033949e4a65f3a824c0a5bb83",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "bool",
+      "source": "let row: Any = true\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "708237979a14087b78d931b828d94455283d4cc1ba5340237c18c0208a11d5ef",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "result",
+      "source": "let row: Any = Ok(3)\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n",
+      "sha256": "35e22418df089f3f477f365c4bd5c68ea61dbd248c1e0fb8f4b9db1cc67de552",
+      "check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+        "diagnostics": []
+      },
+      "run": {
+        "status": 0,
+        "stdout": "0\nfalse\n",
+        "stderr": ""
+      }
+    }
+  ]
+}
