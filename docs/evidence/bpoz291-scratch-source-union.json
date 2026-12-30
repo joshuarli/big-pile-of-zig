@@ -1,0 +1,198 @@
+{
+  "base": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "kind": "inert-source-union-only",
+  "overlap_hunks": [
+    {
+      "ours-original": {
+        "contextless_postimage_sha256": "7fe7750b0db39e45049fc62a687225949b5ce2e1bcb5dc3cfb084a333951c2cc",
+        "hunks": 26
+      },
+      "ours-preserved": {
+        "contextless_postimage_sha256": "7fe7750b0db39e45049fc62a687225949b5ce2e1bcb5dc3cfb084a333951c2cc",
+        "hunks": 26
+      },
+      "scratch-original": {
+        "contextless_postimage_sha256": "6897f671e42d5197f4c2a64cce7523e8db7551be9722654b44bfded0ed044c51",
+        "hunks": 6
+      },
+      "scratch-transplant": {
+        "contextless_postimage_sha256": "6897f671e42d5197f4c2a64cce7523e8db7551be9722654b44bfded0ed044c51",
+        "hunks": 6
+      },
+      "source": "eval"
+    },
+    {
+      "ours-original": {
+        "contextless_postimage_sha256": "983528aecaf59023b0f10e9db411ba4db2e3ef4a40934bad2f05ee1da3cce68a",
+        "hunks": 1
+      },
+      "ours-preserved": {
+        "contextless_postimage_sha256": "983528aecaf59023b0f10e9db411ba4db2e3ef4a40934bad2f05ee1da3cce68a",
+        "hunks": 1
+      },
+      "scratch-original": {
+        "contextless_postimage_sha256": "b0f384dc88bdd1bd7f66c71a6835418ed65269b341dc231fa623842c8f0a9a8f",
+        "hunks": 18
+      },
+      "scratch-transplant": {
+        "contextless_postimage_sha256": "b0f384dc88bdd1bd7f66c71a6835418ed65269b341dc231fa623842c8f0a9a8f",
+        "hunks": 18
+      },
+      "source": "main"
+    },
+    {
+      "ours-original": {
+        "contextless_postimage_sha256": "fd2b914ca19a37ef77c37f0ef8d33ac76cad2d5e31a700a5aea8f0645ab99c9d",
+        "hunks": 1
+      },
+      "ours-preserved": {
+        "contextless_postimage_sha256": "fd2b914ca19a37ef77c37f0ef8d33ac76cad2d5e31a700a5aea8f0645ab99c9d",
+        "hunks": 1
+      },
+      "scratch-original": {
+        "contextless_postimage_sha256": "35ec3a8c87f8355a8d8f640cd95212ece83eb74e8ad30f2b636451280eb7007f",
+        "hunks": 11
+      },
+      "scratch-transplant": {
+        "contextless_postimage_sha256": "35ec3a8c87f8355a8d8f640cd95212ece83eb74e8ad30f2b636451280eb7007f",
+        "hunks": 11
+      },
+      "source": "discovery"
+    }
+  ],
+  "paths": [
+    {
+      "base": "802756ea170d000abc2d8865d8b61e1e57733b4d",
+      "merged": "468e2404e827ccf3b65becdce75c5677fea2eb99",
+      "path": "apps/zxsh/build.zig",
+      "prior": "802756ea170d000abc2d8865d8b61e1e57733b4d",
+      "scratch": "468e2404e827ccf3b65becdce75c5677fea2eb99"
+    },
+    {
+      "base": "0d847a803900f9575d6f312b89fdc6c98243bd55",
+      "merged": "6589853edfdcff999b240e6153706667b60de1f2",
+      "path": "apps/zxsh/src/Coverage.zig",
+      "prior": "0d847a803900f9575d6f312b89fdc6c98243bd55",
+      "scratch": "6589853edfdcff999b240e6153706667b60de1f2"
+    },
+    {
+      "base": "daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8",
+      "merged": "bb0c5be79dd9ea2135b58899580e76357e1d4192",
+      "path": "apps/zxsh/src/eval.zig",
+      "prior": "9b4846e476dd37b31c714ba27da761b68103fcb2",
+      "scratch": "8a9282123a624125ef76476ee575d9274abf405b"
+    },
+    {
+      "base": "6ec762f27170899f6f4663784afe1a0c3c03eb69",
+      "merged": "d1d869206976b5b22d75ac8b77bc0605998dcd09",
+      "path": "apps/zxsh/src/main_xsht.zig",
+      "prior": "ec9a8bb9885afff429302c78e9009f9fe0a97223",
+      "scratch": "f393d4053d005a1222eb54f36f5a88ad202f74b2"
+    },
+    {
+      "base": null,
+      "merged": "044550dd976c12f126f2d971b6d503bb182abbab",
+      "path": "apps/zxsh/src/runner_scratch.zig",
+      "prior": null,
+      "scratch": "044550dd976c12f126f2d971b6d503bb182abbab"
+    },
+    {
+      "base": null,
+      "merged": "9c81f632c3e7adf56398ebeb4bb34f4a81884a98",
+      "path": "apps/zxsh/src/scratch_unit_tests.zig",
+      "prior": null,
+      "scratch": "9c81f632c3e7adf56398ebeb4bb34f4a81884a98"
+    },
+    {
+      "base": "12876cc07ad8e9bd98e6a3c95d8dd22c21498bdf",
+      "merged": "7b21e927bd1b8f2ddea854296f2a0613d3785369",
+      "path": "apps/zxsh/src/xsht_discovery.zig",
+      "prior": "27b83d5f31cd9db43b62171e07da4fab09ffad0f",
+      "scratch": "516d77a84440a45e04eb18253cfc3c5b0e36c49e"
+    },
+    {
+      "base": null,
+      "merged": "17fe56982576805235588dda821b1bd5474f3215",
+      "path": "apps/zxsh/src/xsht_test_options.zig",
+      "prior": null,
+      "scratch": "17fe56982576805235588dda821b1bd5474f3215"
+    },
+    {
+      "base": "0055d8c82039694296572304c024d8f2cf629fee",
+      "merged": "a7bfd7219c270d3dacbafd38cc6deceede794c1a",
+      "path": "libs/process/build.zig",
+      "prior": "0055d8c82039694296572304c024d8f2cf629fee",
+      "scratch": "a7bfd7219c270d3dacbafd38cc6deceede794c1a"
+    },
+    {
+      "base": "3a7693f3f12c9f0d04164e7515cf80967ce72d16",
+      "merged": "074f172e0c0c58cb7b7da0fc0ba18ebd2d0ce953",
+      "path": "libs/process/src/post_fork.zig",
+      "prior": "3a7693f3f12c9f0d04164e7515cf80967ce72d16",
+      "scratch": "074f172e0c0c58cb7b7da0fc0ba18ebd2d0ce953"
+    },
+    {
+      "base": "8430ecba4286842b06ea085f130ea8daf3040529",
+      "merged": "482821cf79caad977da931161384ea600734066c",
+      "path": "libs/process/src/root.zig",
+      "prior": "8430ecba4286842b06ea085f130ea8daf3040529",
+      "scratch": "482821cf79caad977da931161384ea600734066c"
+    },
+    {
+      "base": "1e25a453f69898abbbe481bba9fca8f8620f8125",
+      "merged": "4af3e81593c5600d47051f09ed10db55f5639b5d",
+      "path": "libs/process/tests/post_fork.zig",
+      "prior": "1e25a453f69898abbbe481bba9fca8f8620f8125",
+      "scratch": "4af3e81593c5600d47051f09ed10db55f5639b5d"
+    },
+    {
+      "base": null,
+      "merged": "d2ef40eddaa38f8e71bb6bf7523b4736bc6efd5d",
+      "path": "libs/walk/src/owned_directory.zig",
+      "prior": null,
+      "scratch": "d2ef40eddaa38f8e71bb6bf7523b4736bc6efd5d"
+    },
+    {
+      "base": "b13d58455dd3398890df83e8725342111461d3c2",
+      "merged": "f20fdcdb4b0a200bdadb7654d1e5e47fd0641ef6",
+      "path": "libs/walk/src/xsh.zig",
+      "prior": "b13d58455dd3398890df83e8725342111461d3c2",
+      "scratch": "f20fdcdb4b0a200bdadb7654d1e5e47fd0641ef6"
+    },
+    {
+      "base": "7942049f9be42218a253aeff0f71f8aa2a2439fc",
+      "merged": "2cbef3de8544d7bb4e70fd16e67c099cd1128cf2",
+      "path": "apps/zxsh/src/tests.zig",
+      "prior": "d5854b6c406782e0a0469c1fd1449f979fffee7a",
+      "scratch": "7942049f9be42218a253aeff0f71f8aa2a2439fc"
+    }
+  ],
+  "prior": "028973d763c05b53a3cc087e5b1e359cf1b1b10e",
+  "process_closure_prior_unchanged": {
+    "build.zig": "b3d0d4174c04cb990fc21e5ee6aae0909b62e806",
+    "build.zig.zon": "be802a8b2fc3606a29b6229b90b7545fed3948e3",
+    "libs/stdx": "6c75ba3ccf62d8bd1f461f129c3608a4a75e25bc",
+    "libs/sys": "726898065d564f6d98c1e5a914e55a254d52c617"
+  },
+  "proof_binding": {
+    "app_anonymous_pass": 1,
+    "app_named_pass": 9,
+    "app_run": 52673979806,
+    "artifact": 18209246936,
+    "retained_process_named_pass": 2,
+    "scope": "Independent standalone actual units on scratch source, not this combined source or product.",
+    "zip_sha256": "78337220120a9a4760c8f4e0d97d7b8739d3b1a19c59789b17f3a1305f933784"
+  },
+  "proof_status": "combined not executed; pin/ratchet/selection unchanged, no held #212 missing hunks integrated; AST check merged overlaps and registered tests passed; normalized formatter delta exact imports only",
+  "retained_process_tree": "d8850efa204e4a7cfb7189223028acbbccc54dea",
+  "scratch_source": "87a28a262f7546a639f9c258a8e5ea91960b3247",
+  "test_registration": [
+    "    _ = @import(\"runner_scratch.zig\");",
+    "    _ = @import(\"xsht_test_options.zig\");",
+    "    _ = @import(\"xsht_discovery.zig\");",
+    "    _ = @import(\"main_xsht.zig\");",
+    "    _ = @import(\"Coverage.zig\");"
+  ],
+  "union": "b1491f823babb990bca1e709799f56871f3aa160",
+  "union_tree": "88c6021ada04e2f6211f501af8a93adfe304dc70"
+}
