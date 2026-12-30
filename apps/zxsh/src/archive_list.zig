@@ -441,7 +441,7 @@ pub const Listing = struct {
         while (it.next()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             if (std.mem.eql(u8, part, "..")) return self.failText(.Unsafe, name, "member name contains \x60..\x60", .{});
-            if (std.mem.indexOfScalar(u8, part, 0) != null) return self.failText(.Unsafe, name, "member name contains a NUL byte", .{});
+            if (std.mem.findScalar(u8, part, 0) != null) return self.failText(.Unsafe, name, "member name contains a NUL byte", .{});
             try parts.append(arena, part);
         }
         return parts.items;
@@ -812,7 +812,7 @@ pub const Listing = struct {
     }
 
     fn untilNul(bytes: []const u8) []const u8 {
-        return bytes[0 .. std.mem.indexOfScalar(u8, bytes, 0) orelse bytes.len];
+        return bytes[0 .. std.mem.findScalar(u8, bytes, 0) orelse bytes.len];
     }
 
     fn parsePax(self: *Listing, body: []const u8) Error!Pax {
@@ -821,11 +821,11 @@ pub const Listing = struct {
         while (lines.next()) |line| {
             if (line.len == 0) break;
             const malformed = "pax header: malformed pax extension";
-            const space = std.mem.indexOfScalar(u8, line, ' ') orelse return self.failText(.Io, null, malformed, .{});
+            const space = std.mem.findScalar(u8, line, ' ') orelse return self.failText(.Io, null, malformed, .{});
             const reported = std.fmt.parseInt(usize, line[0..space], 10) catch return self.failText(.Io, null, malformed, .{});
             if (line[0] == '+' or line.len + 1 != reported) return self.failText(.Io, null, malformed, .{});
             const record = line[space + 1 ..];
-            const equals = std.mem.indexOfScalar(u8, record, '=') orelse return self.failText(.Io, null, malformed, .{});
+            const equals = std.mem.findScalar(u8, record, '=') orelse return self.failText(.Io, null, malformed, .{});
             const key = record[0..equals];
             const value = record[equals + 1 ..];
             if (!std.unicode.utf8ValidateSlice(key)) continue;
@@ -840,7 +840,7 @@ pub const Listing = struct {
             } else if (std.mem.eql(u8, key, "gid")) {
                 pax.gid = try self.paxUnsigned(value, "gid");
             } else if (std.mem.eql(u8, key, "mtime")) {
-                const whole = value[0 .. std.mem.indexOfScalar(u8, value, '.') orelse value.len];
+                const whole = value[0 .. std.mem.findScalar(u8, value, '.') orelse value.len];
                 if (!std.unicode.utf8ValidateSlice(value)) return self.failText(.Corrupt, null, "pax mtime is not a number", .{});
                 pax.mtime = std.fmt.parseInt(i64, whole, 10) catch return self.failText(.Corrupt, null, "pax mtime is not a number", .{});
             } else if (std.mem.startsWith(u8, key, "GNU.sparse.")) {
@@ -860,7 +860,7 @@ pub const Listing = struct {
     }
 
     fn paxUnsigned(self: *Listing, value: []const u8, what: []const u8) Error!u64 {
-        const digits = std.mem.indexOfAny(u8, value, "_-") == null;
+        const digits = std.mem.findAny(u8, value, "_-") == null;
         return (if (digits) std.fmt.parseInt(u64, value, 10) else error.InvalidCharacter) catch self.failText(.Corrupt, null, "pax {s} is not a number", .{what});
     }
 
@@ -908,7 +908,7 @@ pub const Listing = struct {
 
     fn headerPath(self: *Listing, header: *const [block]u8) Error![]const u8 {
         self.name.clearRetainingCapacity();
-        if (isUstar(header) and (header[345] != 0 or std.mem.indexOfScalar(u8, header[0..100], '\\') != null)) {
+        if (isUstar(header) and (header[345] != 0 or std.mem.findScalar(u8, header[0..100], '\\') != null)) {
             const prefix = untilNul(header[345..500]);
             if (prefix.len != 0) {
                 try self.name.appendSlice(self.gpa, prefix);
@@ -1035,7 +1035,7 @@ pub const Listing = struct {
         try self.name.resize(self.gpa, @intCast(name_size));
         try self.readExact(self.name.items, "a cpio name");
         const name = self.name.items[0 .. self.name.items.len - 1];
-        if (self.name.items[self.name.items.len - 1] != 0 or std.mem.indexOfScalar(u8, name, 0) != null) return self.failOffset(.Corrupt, header_offset, "cpio name is not NUL terminated", .{});
+        if (self.name.items[self.name.items.len - 1] != 0 or std.mem.findScalar(u8, name, 0) != null) return self.failOffset(.Corrupt, header_offset, "cpio name is not NUL terminated", .{});
         try self.discard(align4(cpio_header + name_size) - (cpio_header + name_size));
         if (std.mem.eql(u8, name, "TRAILER!!!")) {
             self.ended = true;
@@ -1304,16 +1304,16 @@ pub fn testTar(members: []const struct { []const u8, u8, []const u8 }, trailer: 
     for (members) |member| {
         var header: [block]u8 = @splat(0);
         @memcpy(header[0..member[0].len], member[0]);
-        _ = try std.fmt.bufPrint(header[100..108], "{o:0>7}", .{0o644});
-        _ = try std.fmt.bufPrint(header[124..136], "{o:0>11}", .{member[2].len});
-        _ = try std.fmt.bufPrint(header[136..148], "{o:0>11}", .{0});
+        _ = try std.mem.print(header[100..108], "{o:0>7}", .{0o644});
+        _ = try std.mem.print(header[124..136], "{o:0>11}", .{member[2].len});
+        _ = try std.mem.print(header[136..148], "{o:0>11}", .{0});
         header[156] = member[1];
         @memcpy(header[257..263], "ustar\x00");
         @memcpy(header[263..265], "00");
         @memset(header[148..156], ' ');
         var sum: u32 = 0;
         for (header) |byte| sum += byte;
-        _ = try std.fmt.bufPrint(header[148..156], "{o:0>7}\x00", .{sum});
+        _ = try std.mem.print(header[148..156], "{o:0>7}\x00", .{sum});
         try out.appendSlice(gpa, &header);
         try out.appendSlice(gpa, member[2]);
         try out.appendNTimes(gpa, 0, @intCast(Listing.tarPadding(member[2].len)));

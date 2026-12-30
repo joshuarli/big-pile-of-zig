@@ -137,7 +137,7 @@ const Walk = struct {
             if (part.len == 0 or !(std.ascii.isAlphabetic(part[0]) or part[0] == '_')) return;
             for (part) |byte| if (!std.ascii.isAlphanumeric(byte) and byte != '_') return;
         }
-        self.use(text[0 .. std.mem.indexOfScalar(u8, text, '.') orelse text.len]);
+        self.use(text[0 .. std.mem.findScalar(u8, text, '.') orelse text.len]);
     }
 
     /// The place of a name that the reader took out of the text.
@@ -192,7 +192,7 @@ const Walk = struct {
                     }
                     const end = if (param.default) |default| default.span.end else if (param.annotation) |ty| ty.span.end else null;
                     var span_of = self.place(param.name, end);
-                    if (param.rest) span_of.start = std.mem.lastIndexOf(u8, self.source[0..span_of.start], "...") orelse span_of.start;
+                    if (param.rest) span_of.start = std.mem.findLast(u8, self.source[0..span_of.start], "...") orelse span_of.start;
                     try self.define(param.name, span_of);
                 }
                 for (function.body.params) |name| try self.define(name, self.place(name, null));
@@ -354,7 +354,7 @@ const Walk = struct {
                 try self.define(alias.name, self.place(alias.name, null));
             },
             // A dotted name is a variant of an error family.
-            .name => |name| if (!self.variants.contains(name) and std.mem.indexOfScalar(u8, name, '.') == null) try self.define(name, item.span),
+            .name => |name| if (!self.variants.contains(name) and std.mem.findScalar(u8, name, '.') == null) try self.define(name, item.span),
             .type => |binding| if (binding.binding) |name| try self.define(name, item.span),
             .record => |record| for (record.fields) |field| try self.pattern(field.pattern),
             .variant => |variant| for (variant.fields) |field| try self.pattern(field.pattern),
@@ -381,14 +381,14 @@ const Walk = struct {
     fn textHoles(self: *Walk, span: Span) Error!void {
         const text = self.source[span.start..span.end];
         var index: usize = 0;
-        while (std.mem.indexOfScalarPos(u8, text, index, '{')) |open| {
+        while (std.mem.findScalarPos(u8, text, index, '{')) |open| {
             if (open + 1 < text.len and text[open + 1] == '{') {
                 index = open + 2;
                 continue;
             }
-            const close = std.mem.indexOfScalarPos(u8, text, open, '}') orelse return;
+            const close = std.mem.findScalarPos(u8, text, open, '}') orelse return;
             const hole = text[open + 1 .. close];
-            const name = hole[0 .. std.mem.indexOfAny(u8, hole, ": ") orelse hole.len];
+            const name = hole[0 .. std.mem.findAny(u8, hole, ": ") orelse hole.len];
             if (name.len != 0) try self.define(name, .{ .start = @intCast(span.start + open), .end = @intCast(span.start + close + 1) });
             index = close + 1;
         }

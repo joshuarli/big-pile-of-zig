@@ -23,7 +23,7 @@ fn undeclared(source: Source, finding: diag.Diagnostic) ?Undeclared {
         if (finding.span.start >= file.start and finding.span.end <= file.end) break index;
     } else return null;
     const text = source.text[finding.span.start..source.files[file].end];
-    const dot = std.mem.indexOfScalar(u8, text, '.') orelse return null;
+    const dot = std.mem.findScalar(u8, text, '.') orelse return null;
     const namespace = text[0..dot];
     if (if (unresolved) !std.mem.eql(u8, source.slice(finding.span), namespace) else word(namespace).len != namespace.len) return null;
     const member = word(text[dot + 1 ..]);
@@ -44,12 +44,12 @@ pub fn note(arena: std.mem.Allocator, source: Source, diagnostics: []diag.Diagno
         } else for (diagnostics) |other| {
             if (!std.mem.eql(u8, other.code, "check.unknown-module") or source.fileAt(other.span.start).start != source.files[name.file].start) continue;
             const written = std.mem.trimEnd(u8, source.slice(other.span), " \t\r\n");
-            const start = if (std.mem.lastIndexOfAny(u8, written, " .")) |at| at + 1 else 0;
+            const start = if (std.mem.findLastAny(u8, written, " .")) |at| at + 1 else 0;
             if (std.mem.eql(u8, written[start..], name.namespace)) break true;
         } else false;
         if (known) continue;
         try noted.append(arena, name);
-        finding.note = try std.fmt.allocPrint(arena, "nothing in this file is named `{s}`; if it is a module, add `use {s}`", .{ name.namespace, name.namespace });
+        finding.note = try arena.print("nothing in this file is named `{s}`; if it is a module, add `use {s}`", .{ name.namespace, name.namespace });
     }
 }
 
@@ -75,12 +75,12 @@ pub fn offer(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, module_path:
         const at, const on_import = firstCode(loaded.source.text[loaded.source.files[name.file].start..loaded.source.files[name.file].end]);
         const start = loaded.source.files[name.file].start + at;
         const found = &offered[index];
-        const line = try std.fmt.allocPrint(arena, "use {s}\n{s}", .{ name.namespace, if (on_import) "" else "\n" });
+        const line = try arena.print("use {s}\n{s}", .{ name.namespace, if (on_import) "" else "\n" });
         found.code = "check.missing-import";
-        found.message = try std.fmt.allocPrint(arena, "module `{s}` is not imported", .{name.namespace});
+        found.message = try arena.print("module `{s}` is not imported", .{name.namespace});
         found.note = null;
         found.additional_notes = &.{};
-        found.help = try std.fmt.allocPrint(arena, "add `use {s}` at the top of the file -> {s}", .{ name.namespace, line });
+        found.help = try arena.print("add `use {s}` at the top of the file -> {s}", .{ name.namespace, line });
         found.fix_edit = .{ .span = .{ .start = start, .end = start }, .replacement = line, .exact = true };
     }
     return if (offered.len == 0) diagnostics else offered;
@@ -91,7 +91,7 @@ pub fn offer(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, module_path:
 fn exports(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, module_path: ?[]const u8, loaded: loader.Loaded, name: Undeclared) error{ OutOfMemory, SourceTooLarge }![]const []const u8 {
     const importer = loaded.parsed[name.file].program orelse return &.{};
     for (importer.stmts) |statement| if (declares(statement, name.namespace)) return &.{};
-    const entry = try std.fmt.allocPrint(arena, "use {s}\n", .{name.namespace});
+    const entry = try arena.print("use {s}\n", .{name.namespace});
     const candidate = switch (try loader.load(arena, io, cwd, loaded.files[name.file].import_path, entry, module_path)) {
         .loaded => |found| found,
         .project_error => return &.{},
