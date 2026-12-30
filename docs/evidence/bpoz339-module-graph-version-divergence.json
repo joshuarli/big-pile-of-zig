@@ -1,0 +1,193 @@
+{
+  "source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+  "raw_reference": {
+    "git_blob": "f4301575c24b5b5718d8cf04af909b6edaa488d9",
+    "sha256": "c506553e23d61b946b758d2d496b64a344ad8b508b253b4e3e54cd9ccc05a557",
+    "rows": 8,
+    "scope": "ordinary private regular source files, pinned Rust b293 and current1e; no candidate rebuild"
+  },
+  "actual_current_graph25_cycle": {
+    "name": "cycle",
+    "policy": "exact parity except build revision",
+    "oracle_match": true,
+    "match": true,
+    "expected": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[parse.module-cycle]: cyclic module import\n  <FIXTURE>/b.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\nnote: `<FIXTURE>/a.xsh` imports `<FIXTURE>/b.xsh` imports `<FIXTURE>/a.xsh`\n"
+    },
+    "rust": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[parse.module-cycle]: cyclic module import\n  <FIXTURE>/b.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\nnote: `<FIXTURE>/a.xsh` imports `<FIXTURE>/b.xsh` imports `<FIXTURE>/a.xsh`\n"
+    },
+    "candidate": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "xsht module-graph: err[parse.module-cycle]: cyclic module import\n  <FIXTURE>/b.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\nnote: `<FIXTURE>/a.xsh` imports `<FIXTURE>/b.xsh` imports `<FIXTURE>/a.xsh`\n"
+    }
+  },
+  "direct21": {
+    "total": 21,
+    "strict_exact": 9,
+    "negative_expected": 12,
+    "negative_refused": 12,
+    "mismatches": [
+      {
+        "id": "both-empty",
+        "reference_status": 0,
+        "candidate_status": 2,
+        "reference_diagnostic": "",
+        "candidate_diagnostic": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet"
+      },
+      {
+        "id": "extra-field",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet"
+      },
+      {
+        "id": "independent-typed-record",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[check.type-mismatch]: type mismatch"
+      },
+      {
+        "id": "left-empty-field",
+        "reference_status": 0,
+        "candidate_status": 2,
+        "reference_diagnostic": "",
+        "candidate_diagnostic": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet"
+      },
+      {
+        "id": "material-bounded",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[check.type-mismatch]: type mismatch"
+      },
+      {
+        "id": "material-optional",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[check.type-mismatch]: type mismatch"
+      },
+      {
+        "id": "nonempty-material",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[check.type-mismatch]: type mismatch"
+      },
+      {
+        "id": "nonliteral",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[check.type-mismatch]: type mismatch"
+      },
+      {
+        "id": "wrong-field-extra",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet"
+      },
+      {
+        "id": "wrong-field",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[zxsh.unsupported]: `==` on an inferred type is not supported by zxsh yet"
+      },
+      {
+        "id": "wrong-leaf-list",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[check.type-mismatch]: type mismatch"
+      },
+      {
+        "id": "wrong-material",
+        "reference_status": 2,
+        "candidate_status": 2,
+        "reference_diagnostic": "err[check.type-mismatch]: type mismatch",
+        "candidate_diagnostic": "err[check.type-mismatch]: type mismatch"
+      }
+    ]
+  },
+  "version_disposition": {
+    "self": "both references status2 check.unknown-module; not a graph cycle-note case",
+    "two_three": "b293 status2 parse.module-cycle without note; current1e same diagnostic + ordered note",
+    "acyclic": "both status0, stdout a newline; stderr empty",
+    "graph_scope": "Current1e graph25 exact cycle note passes; original graph9 fixture combines graph-report current parity and ordinary runtime newer diagnostic. First graph assertions pass, ordinary runtime note assertion fails. Existing candidate matches canonical b293 version; do not alter it solely to pass later oracle.",
+    "external_scope": "Original graph9 external-link test still explicit root safety hold: outside bytes are refused before reading; expected current path requires imported-file name learned by reading outside entry. No waiver or broadened authority.",
+    "canonical_gate": {
+      "paired": "local/modules-cycle; original case blob9bdfed9e42ead2314b8223424721bfbe8a4453b8",
+      "inventory_cycle_ids": 5,
+      "protected": [
+        "tests/xsh/stdlib/embedded_sealing.xsh::module_dependencies_resolve_and_cycles_are_diagnosed",
+        "tests/xsh/stdlib/module.xsh::test_module_load_import_cycles_report_each_edge",
+        "tests/xsh/stdlib/module.xsh::test_module_load_initializer_cycle"
+      ],
+      "diagnostic_comparator": "Default structure mode ignores note/help/labels; not justification to change b293-compatible ordinary diagnostic. Existing direct scoped proof uses exact bytes and canonical/native gates unchanged."
+    },
+    "supplemental": "Existing graph25 `cycle` command is already an exact scoped current graph control; if next current graph-specific fixture needed, isolate graph-only cycle note assertion and b293 ordinary runtime comparison as additional controls, never replace/modify original graph9 case or treat it passed."
+  },
+  "disposition": "HOLD_VERSION_DIFFERENCE / HOLD_ROOT_SAFETY / direct21 strict disagreements preserved. No source fix or gate change, no promotion.",
+  "full_graph9_candidate": {
+    "complete": true,
+    "outcomes": {
+      "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused": "passed",
+      "tests/module-graph.xsh::a_link_out_of_the_root_is_refused": "failed",
+      "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module": "passed",
+      "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members": "failed",
+      "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries": "passed",
+      "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports": "passed",
+      "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer": "passed",
+      "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules": "passed",
+      "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search": "passed"
+    },
+    "selected": [
+      "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+      "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+      "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+      "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+      "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+      "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+      "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+      "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+      "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search"
+    ],
+    "status": 1
+  },
+  "full_graph9_current_rust": {
+    "complete": true,
+    "outcomes": {
+      "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused": "passed",
+      "tests/module-graph.xsh::a_link_out_of_the_root_is_refused": "passed",
+      "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module": "passed",
+      "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members": "passed",
+      "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries": "passed",
+      "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports": "passed",
+      "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer": "passed",
+      "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules": "passed",
+      "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search": "passed"
+    },
+    "selected": [
+      "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+      "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+      "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+      "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+      "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+      "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+      "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+      "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+      "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search"
+    ],
+    "status": 0
+  }
+}

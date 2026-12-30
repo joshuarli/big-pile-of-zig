@@ -1,0 +1,160 @@
+{
+  "arms": {
+    "b293": {
+      "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+    },
+    "current": {
+      "sha256": "d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65"
+    }
+  },
+  "rows": {
+    "self": {
+      "files": {
+        "main.xsh": {
+          "sha256": "4d26487363e42068ff8db0ffadefde3acf0a5982720d75adff58f3c5b6283a7d",
+          "text": "use a\nprint a.value()\n"
+        },
+        "a.xsh": {
+          "sha256": "5619d700b8f3f3e8b0ab5f71715057c0779e8e5779fffdf1cab3b5a04c42fa41",
+          "text": "##! A module of the fixture.\nuse a\n## The value.\nexport pure value() -> Str { \"a\" }\n"
+        }
+      },
+      "arms": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unknown-module]: only standard modules can be imported\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh:2:1\n  use a\n  ^^^^^ unknown module\n  use a\n  ----- module search tried \n\nerr[check.unknown-module]: only standard modules can be imported\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh:2:1\n  use a\n  ^^^^^ unknown module\n  use a\n  ----- module search tried \n",
+          "chain_expected": "`/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh`",
+          "chain_match": false
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unknown-module]: only standard modules can be imported\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh:2:1\n  use a\n  ^^^^^ unknown module\n  use a\n  ----- module search tried \n\nerr[check.unknown-module]: only standard modules can be imported\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh:2:1\n  use a\n  ^^^^^ unknown module\n  use a\n  ----- module search tried \n",
+          "chain_expected": "`/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/self/a.xsh`",
+          "chain_match": false
+        }
+      },
+      "cycle": [
+        "a.xsh",
+        "a.xsh"
+      ],
+      "closing": "a.xsh"
+    },
+    "two": {
+      "files": {
+        "main.xsh": {
+          "sha256": "4d26487363e42068ff8db0ffadefde3acf0a5982720d75adff58f3c5b6283a7d",
+          "text": "use a\nprint a.value()\n"
+        },
+        "a.xsh": {
+          "sha256": "074c05c2aaf84f75b402cf6b90837ccbc74962e873ce0b043123d417e34bb8d3",
+          "text": "##! A module of the fixture.\nuse b\n## The value.\nexport pure value() -> Str { \"a\" }\n"
+        },
+        "b.xsh": {
+          "sha256": "03f1c5318c8f881d1bcac6940e141d439b4cbf651ab9db127bbe35d327b72c90",
+          "text": "##! A module of the fixture.\nuse a\n## The value.\nexport pure value() -> Str { \"b\" }\n"
+        }
+      },
+      "arms": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.module-cycle]: cyclic module import\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/b.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\n",
+          "chain_expected": "`/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/b.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/a.xsh`",
+          "chain_match": false
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.module-cycle]: cyclic module import\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/b.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\nnote: `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/b.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/a.xsh`\n",
+          "chain_expected": "`/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/b.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/two/a.xsh`",
+          "chain_match": true
+        }
+      },
+      "cycle": [
+        "a.xsh",
+        "b.xsh",
+        "a.xsh"
+      ],
+      "closing": "b.xsh"
+    },
+    "three": {
+      "files": {
+        "main.xsh": {
+          "sha256": "4d26487363e42068ff8db0ffadefde3acf0a5982720d75adff58f3c5b6283a7d",
+          "text": "use a\nprint a.value()\n"
+        },
+        "a.xsh": {
+          "sha256": "074c05c2aaf84f75b402cf6b90837ccbc74962e873ce0b043123d417e34bb8d3",
+          "text": "##! A module of the fixture.\nuse b\n## The value.\nexport pure value() -> Str { \"a\" }\n"
+        },
+        "b.xsh": {
+          "sha256": "52739e41582cb0bc67dd9cb27e7397a1ecdb55a93c5b4acf44ba09068e6e446a",
+          "text": "##! A module of the fixture.\nuse c\n## The value.\nexport pure value() -> Str { \"b\" }\n"
+        },
+        "c.xsh": {
+          "sha256": "543769d06402e0d6729cde1bb471e79afb651dd56ad87cec7ce898d49d4c0698",
+          "text": "##! A module of the fixture.\nuse a\n## The value.\nexport pure value() -> Str { \"c\" }\n"
+        }
+      },
+      "arms": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.module-cycle]: cyclic module import\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/c.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\n",
+          "chain_expected": "`/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/b.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/c.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/a.xsh`",
+          "chain_match": false
+        },
+        "current": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.module-cycle]: cyclic module import\n  /workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/c.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\nnote: `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/b.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/c.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/a.xsh`\n",
+          "chain_expected": "`/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/a.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/b.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/c.xsh` imports `/workspace/scratch/6e35abd95a32/bpoz339-cycle-oracle-complete.jxgb7agz/three/a.xsh`",
+          "chain_match": true
+        }
+      },
+      "cycle": [
+        "a.xsh",
+        "b.xsh",
+        "c.xsh",
+        "a.xsh"
+      ],
+      "closing": "c.xsh"
+    },
+    "acyclic": {
+      "files": {
+        "main.xsh": {
+          "sha256": "4d26487363e42068ff8db0ffadefde3acf0a5982720d75adff58f3c5b6283a7d",
+          "text": "use a\nprint a.value()\n"
+        },
+        "a.xsh": {
+          "sha256": "074c05c2aaf84f75b402cf6b90837ccbc74962e873ce0b043123d417e34bb8d3",
+          "text": "##! A module of the fixture.\nuse b\n## The value.\nexport pure value() -> Str { \"a\" }\n"
+        },
+        "b.xsh": {
+          "sha256": "2bd41f60cbe39a9855c9ccf7891b3cbb8aa6105eb69e3b60ae8cb5ac8a7b1f4e",
+          "text": "##! A module of the fixture.\n\n## The value.\nexport pure value() -> Str { \"b\" }\n"
+        }
+      },
+      "arms": {
+        "b293": {
+          "status": 0,
+          "stdout": "a\n",
+          "stderr": "",
+          "chain_expected": null,
+          "chain_match": null
+        },
+        "current": {
+          "status": 0,
+          "stdout": "a\n",
+          "stderr": "",
+          "chain_expected": null,
+          "chain_match": null
+        }
+      },
+      "cycle": null,
+      "closing": null
+    }
+  }
+}
