@@ -1,6 +1,6 @@
 # Exact experimental Zig 0.18 provider/configurer proof
 
-This is inert until the coordinator explicitly creates `proof/zig18-pinned-provider-configurer` at the reviewed driver commit. No PR, merge, package matrix, release, production pin or benchmark is authorized. The driver uses exact candidate 898d18a2/tree b3a0dc27, and fresh stable baseline 8b0ea4c6/tree 92e24cda.
+This is inert until the coordinator explicitly creates `proof/zig18-pinned-provider-configurer-cmode` at the reviewed driver commit. No PR, merge, package matrix, release, production pin or benchmark is authorized. The driver uses exact candidate 898d18a2/tree b3a0dc27, and fresh stable baseline 8b0ea4c6/tree 92e24cda.
 
 It runs on native disposable Linux AMD64 with the already used, exact native OCI image (no remote daemon, no emulation, nonroot, cap-free, private PID namespace, no network). All toolchain and source archives are SHA-256 pinned, the old Zig signature verification is identified by its original run, and the new development compiler independently computes both donor package content identities from local admitted archives. Separate empty stable/dev caches do not use GitHub cache or mutable external state. No actual external provider library is accepted on faith: the representative C provider is compiled from the committed fixture under each real compiler and target, and its real pkg-config metadata is generated against that isolated static archive.
 
@@ -19,3 +19,19 @@ The exact development archive was downloaded again and authenticated before insp
 The first driver would calculate hashes but not seed the required local package root. This successor instead creates two independent disposable seed projects, invokes the real compiler with `fetch --pkg-dir /work/cache/pkg-dev --save-exact=<name> <local admitted archive>`, retains the real compiler's status/stdout/stderr and resulting scratch manifest, extracts and compares the **actual generated** hash, and requires the corresponding package directory/build files. It checks exact translate-c manifest and wrapper SHA-256 plus its nested Aro hash and records the admitted package file hashes. All later dev builds inherit the same explicit `ZIG_LOCAL_PKG_DIR`; stable has a separate explicit empty package root and checks both its global cache and package root for unwanted donor directories. Scratch seed manifests are never consumed by project source. The workflow, fixture, original package ABI acceptance and activation ref are unchanged; the correction changes only package staging behavior before qualification.
 
 The native OCI index, AMD64 image manifest and last APK DB layer were independently authenticated; that layer records pkgconf 2.5.1-r0 (/usr/bin/pkg-config), binutils 2.45.1-r1 (nm/readelf) and laputa-coreutils 9.11-r0 (timeout). Tool presence remains checked in the actual job. No CI was activated while preparing this correction; actual dev save/lookup remains to be proven in the sealed native job.
+## Narrow synthetic provider C mode correction
+
+Hosted run 52675143876 admitted both real donor package hashes and the exact local package cache (see independent raw archive receipt at b1ed57ad). Stable baseline discovery was 56 unique IDs. Both integrated stable translation and the actual development host translate-c executable/generated wrapper succeeded. Both bare static libraries compiled. Both fast static consumer executable links then failed on the same synthetic C provider object references to `__ubsan_handle_type_mismatch_v1` and `__ubsan_handle_add_overflow`. No native execution, archive-symbol check, cross/export or candidate inventory was reached.
+
+An actual local compile-only probe used the exact committed provider.c/header, pinned stable compiler ELF54e29a48… and exact development compiler ELF1e972ead… (archive SHA261029d…), x86_64-linux-musl target. All six compiles returned 0; native nm observed:
+
+| Compiler | C flags | Object SHA-256 | Undefined symbols |
+| --- | --- | --- | --- |
+| stable | default | 731a19f0eeffd81a26d841da7432adf363a35f99e9b43e05aaa3348f2ad2b119 | stack_chk_fail, ubsan add_overflow, ubsan type_mismatch_v1 |
+| stable | -O2 | 0ddad470e4e4e450e68d3d72cac13c475f9d9628e7806da172ecbaf0e4a7a3e6 | none |
+| stable | -O2 -fno-sanitize=undefined | 0ddad470e4e4e450e68d3d72cac13c475f9d9628e7806da172ecbaf0e4a7a3e6 | none |
+| development | default | 7ebc6db714fd4bc298a448ffdf9e92accd22e2c838afc11924ca6256b84daacf | stack_chk_fail, ubsan add_overflow, ubsan type_mismatch_v1 |
+| development | -O2 | 331a1c52158443a23c161a562366a70e0ac749b22768efaff15df063dca386af | none |
+| development | -O2 -fno-sanitize=undefined | 331a1c52158443a23c161a562366a70e0ac749b22768efaff15df063dca386af | none |
+
+Therefore only `-O2` is added to the synthetic provider C compile, in both native and cross target branches. No explicit sanitizer removal, real provider hardening, C ABI source, linker policy, timing cap, acceptance or product gate changes. The driver now retains actual prelink undefined-symbol list, ELF header and object hash, and refuses residual UBSan references before linking. Full native execution, archive-symbol/static checks, cross compile-only, actual export and exact package inventory are still mandatory. One unique inert activation branch `proof/zig18-pinned-provider-configurer-cmode` may only be created after the coordinator reviews the exact successor. The old run remains terminal HOLD and will not be retried.

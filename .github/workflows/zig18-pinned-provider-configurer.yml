@@ -3,13 +3,13 @@ name: Zig 0.18 pinned provider and configurer proof
 # Inert on review refs. Root may activate once by creating the exact proof ref.
 on:
   push:
-    branches: [proof/zig18-pinned-provider-configurer]
+    branches: [proof/zig18-pinned-provider-configurer-cmode]
 
 permissions:
   contents: read
 
 concurrency:
-  group: zig18-pinned-provider-configurer
+  group: zig18-pinned-provider-configurer-cmode
   cancel-in-progress: false
 
 defaults:
@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p receipt inputs work
           printf 'HOLD\n' > receipt/disposition
-          test "$GITHUB_REF" = refs/heads/proof/zig18-pinned-provider-configurer
+          test "$GITHUB_REF" = refs/heads/proof/zig18-pinned-provider-configurer-cmode
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
           test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
@@ -120,7 +120,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: zig18-pinned-provider-configurer-proof
+          name: zig18-pinned-provider-configurer-cmode-proof
           path: receipt/
           retention-days: 14
           include-hidden-files: true

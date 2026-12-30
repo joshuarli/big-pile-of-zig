@@ -106,13 +106,25 @@ Cflags: -I\${includedir}
 EOF
     pkg-config --modversion proof_provider
     pkg-config --cflags --libs proof_provider
+    # Match the synthetic provider C object's release mode to the fast
+    # Zig consumers. Local controls on both pinned compilers proved -O2
+    # alone removes the default debug UBSan runtime references.
     if [ "$target" = native ]; then
-        "$zig" cc -Iprovider/include -c provider/provider.c -o provider/provider.o
-        "$zig" ar rcs provider/lib/libproof_provider.a provider/provider.o
+        "$zig" cc -O2 -Iprovider/include -c provider/provider.c -o provider/provider.o
+    else
+        "$zig" cc -O2 -target "$target" -Iprovider/include -c provider/provider.c -o provider/provider.o
+    fi
+    nm -u provider/provider.o >"$receipt/$arm-$target-provider-undefined.txt"
+    if grep -q '__ubsan_' "$receipt/$arm-$target-provider-undefined.txt"; then
+        echo 'synthetic release provider still has unresolved UBSan runtime symbols'
+        exit 1
+    fi
+    readelf -h provider/provider.o >"$receipt/$arm-$target-provider-object.elf"
+    sha256sum provider/provider.o >"$receipt/$arm-$target-provider-object.sha256"
+    "$zig" ar rcs provider/lib/libproof_provider.a provider/provider.o
+    if [ "$target" = native ]; then
         "$zig" build -Doptimize=fast --summary all
     else
-        "$zig" cc -target "$target" -Iprovider/include -c provider/provider.c -o provider/provider.o
-        "$zig" ar rcs provider/lib/libproof_provider.a provider/provider.o
         "$zig" build "-Dtarget=$target" -Doptimize=fast --summary all
     fi
     out="$receipt/$arm-$target-products"
