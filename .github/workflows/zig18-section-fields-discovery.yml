@@ -1,0 +1,141 @@
+name: Zig 0.18 section fields discovery-only proof
+
+# Inert until the exact review commit is approved and this unique ref created.
+on:
+  push:
+    branches: [proof/zig18-section-fields-discovery]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zig18-section-fields-discovery
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  CANDIDATE: 2383eb07c55aec5ca6147e9af610e09a091b951f
+  CANDIDATE_TREE: bedba1c21e9f4f4155994c06b7c0a87ac9ea4a90
+  PREVIOUS_SOURCE: ba4ddb5f02884d35f35d7cf3ce1c09923f7efce8
+  PREVIOUS_TREE: c66d4bbca7f14184d7c68d4828ec6813871ff0b0
+  ENCODING_SOURCE: 754b4ca2af2cda8dbcdab51804a6cce9082c151a
+  ENCODING_TREE: 8c2b37d06a3f2b4053921ea546f14adcab5f0a58
+  PROVIDER_SOURCE: 898d18a2ad74be39c0372e2a4928562a5d9a0a58
+  PROVIDER_TREE: b3a0dc27bbff72f4d00635f33e2de2987ea9f044
+  FIXTURE_IMAGE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+  LC_ALL: C
+
+jobs:
+  discovery:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof/zig18-section-fields
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 2383eb07c55aec5ca6147e9af610e09a091b951f
+          fetch-depth: 4
+          persist-credentials: false
+          path: candidate
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/toolchain/zig-0.17.1-aarch64-apple-darwin.tar.xz
+            !/toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz
+
+      - name: Authenticate exact section fields and prior discovery and provider evidence
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p receipt inputs work
+          printf 'HOLD\n' > receipt/disposition
+          test "$GITHUB_REF" = refs/heads/proof/zig18-section-fields-discovery
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          test "$(git -C candidate rev-parse 'HEAD^')" = "$PREVIOUS_SOURCE"
+          test "$(git -C candidate rev-parse "$PREVIOUS_SOURCE^{tree}")" = "$PREVIOUS_TREE"
+          test "$(git -C candidate rev-parse "$PREVIOUS_SOURCE^")" = "$ENCODING_SOURCE"
+          test "$(git -C candidate rev-parse "$ENCODING_SOURCE^{tree}")" = "$ENCODING_TREE"
+          test "$(git -C candidate rev-parse "$ENCODING_SOURCE^")" = "$PROVIDER_SOURCE"
+          test "$(git -C candidate rev-parse "$PROVIDER_SOURCE^{tree}")" = "$PROVIDER_TREE"
+          test -z "$(git -C candidate status --porcelain)"
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(id -u)" -ne 0
+          git -C candidate diff --name-only "$PREVIOUS_SOURCE" "$CANDIDATE" >receipt/source-paths.txt
+          printf '%s\n' libs/utf/build.zig >receipt/expected-source-paths.txt
+          cmp receipt/expected-source-paths.txt receipt/source-paths.txt
+          git -C candidate diff "$PREVIOUS_SOURCE" "$CANDIDATE" >receipt/source.diff
+          test "$(git -C candidate rev-parse "$PREVIOUS_SOURCE:libs/utf/build.zig")" = 77d65ddbc67cdf1d474f6bebd51027cfac7044a2
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/utf/build.zig")" = abb3ecb114dfc9a1c642243c121a6819808c0f24
+          test "$(git -C candidate rev-parse "$CANDIDATE:build/qualification_receipt.zig")" = 43fad0ff32898b82ef59ae1190ab2b0857731d69
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/fastmem/build.zig")" = cb79fda2053ce133128c98fb4a6fd4b734be0da2
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/uring/build.zig")" = 1ad4e70d8be511beb0d4bf864fa6893371ad47d4
+          test "$(git -C candidate rev-parse "$CANDIDATE:tools/ziglint/build.zig")" = 7e14457bf06bac1ae1b3007321dd77165ac84075
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/encoding/gen/layouts/japanese_paged.zig")" = c07d02dfe6fc29747c002a91c79f2a89826aef4a
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/encoding/gen/layouts/runs.zig")" = 58aa9980ac91499b04dbe2498c8ffb59ec08157b
+          printf 'driver=%s\ncandidate=%s\ncandidate_tree=%s\nprevious_source=%s\nprevious_tree=%s\nencoding_source=%s\nencoding_tree=%s\nprovider_source=%s\nprovider_tree=%s\n' "$GITHUB_SHA" "$CANDIDATE" "$CANDIDATE_TREE" "$PREVIOUS_SOURCE" "$PREVIOUS_TREE" "$ENCODING_SOURCE" "$ENCODING_TREE" "$PROVIDER_SOURCE" "$PROVIDER_TREE" >receipt/source.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18208889680/zip" >inputs/prior-provider.zip
+          python3 -I -B driver/.github/proof/zig18-section-fields/check_prior.py inputs/prior-provider.zip driver/.github/proof/zig18-section-fields/expected.steps inputs/expected.steps | tee receipt/prior-provider-admission.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18210618989/zip" >inputs/prior-discovery.zip
+          python3 -I -B driver/.github/proof/zig18-section-fields/check_previous_discovery.py inputs/prior-discovery.zip inputs/expected.steps | tee receipt/prior-discovery-admission.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18213505278/zip" >inputs/prior-package-api-discovery.zip
+          python3 -I -B driver/.github/proof/zig18-section-fields/check_previous_package_api.py inputs/prior-package-api-discovery.zip inputs/expected.steps | tee receipt/prior-package-api-admission.txt
+          fetch() {
+            local file=$1 bytes=$2 sha=$3 url=$4
+            curl --proto '=https' -fsSL --max-time 90 -o "inputs/$file" "$url"
+            test "$(wc -c <"inputs/$file")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$file" >>inputs/SHA256SUMS
+          }
+          fetch dev.tar.xz 57622228 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab 'https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz'
+          fetch translate-c.tar.gz 160674 d4e9c91a43c664cae1fafebe98b787a3d588cd510b5fe763ce3c47bb9da12055 'https://codeberg.org/ziglang/translate-c/archive/97e75c54c6a70c7edd0f80ed138c7501f7e6bfdb.tar.gz'
+          fetch aro.tar.gz 985945 52846b9446b81326f71c055db28a97c6cdd0ed0e5b97d27c319c8f6cb014f4c4 'https://codeberg.org/ziglang/arocc/archive/fdc1952d75806512b1230095b37129f21903876c.tar.gz'
+          printf '%s  %s\n' 09770d785e66c831456e17d200209031a90b3a87a75062ac409db211a6e917bb prior-provider.zip e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca expected.steps 142231c7dba284332a8fa38345ee3cd6c0e22a04218d95ea047a7cf4860dfc3e prior-discovery.zip 735082c438728385f48edbf0d154c35fdeb6aec48ea4866754a42e8664409002 prior-package-api-discovery.zip >>inputs/SHA256SUMS
+          (cd inputs && sha256sum -c SHA256SUMS) | tee receipt/input-admission.txt
+          cp inputs/SHA256SUMS receipt/
+          printf '%s  %s\n' ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335 candidate/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c - | tee receipt/stable-admission.txt
+          docker context inspect --format '{{(index .Endpoints "docker").Host}}' >receipt/docker.endpoint
+          grep -q '^unix://' receipt/docker.endpoint
+          case "${DOCKER_HOST:-}" in ''|unix://*) ;; *) exit 1 ;; esac
+          docker info --format '{{.OSType}}/{{.Architecture}}' >receipt/docker.arch
+          grep -Ex 'linux/(x86_64|amd64)' receipt/docker.arch
+          docker pull --platform linux/amd64 "$FIXTURE_IMAGE"
+          docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}{{range .RepoDigests}} {{.}}{{end}}' "$FIXTURE_IMAGE" >receipt/image.txt
+          grep -q '^linux/amd64 sha256:' receipt/image.txt
+          tr ' ' '\n' <receipt/image.txt | grep -Fx "$FIXTURE_IMAGE"
+
+      - name: Run only exact stable and dev package discovery
+        timeout-minutes: 10
+        run: |
+          status=0
+          docker run --rm --init --pull=never --platform linux/amd64 --network none \
+            --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges \
+            --mount "type=bind,source=$PWD/driver,target=/driver,readonly" \
+            --mount "type=bind,source=$PWD/inputs,target=/inputs,readonly" \
+            --mount "type=bind,source=$PWD/candidate,target=/candidate" \
+            --mount "type=bind,source=$PWD/work,target=/work" \
+            --mount "type=bind,source=$PWD/receipt,target=/receipt" \
+            --workdir /work "$FIXTURE_IMAGE" sh /driver/.github/proof/zig18-section-fields/run \
+            >receipt/driver.log 2>&1 || status=$?
+          printf '%s\n' "$status" >receipt/container.exit
+          cat receipt/driver.log
+          test "$status" -eq 0
+          test "$(cat receipt/driver.exit)" = 0
+          test "$(cat receipt/disposition)" = DISCOVERY_PASS_ONLY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zig18-section-fields-discovery
+          path: receipt/
+          retention-days: 14
+          include-hidden-files: true
