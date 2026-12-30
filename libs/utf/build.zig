@@ -150,7 +150,11 @@ fn addDispatch(
             }),
             .use_llvm = true,
         });
-        tables.link_data_sections = true;
+        if (comptime @hasField(std.Build.Step.Compile, "data_sections")) {
+            tables.data_sections = true;
+        } else {
+            tables.link_data_sections = true;
+        }
         mod.addObject(tables);
     }
     for (tiers) |t| {
@@ -183,8 +187,13 @@ fn addDispatch(
         });
         // The object exports every wired function; in sections of their
         // own, the linker keeps only those the program's calls reach.
-        obj.link_function_sections = true;
-        obj.link_data_sections = true;
+        if (comptime @hasField(std.Build.Step.Compile, "data_sections")) {
+            obj.function_sections = true;
+            obj.data_sections = true;
+        } else {
+            obj.link_function_sections = true;
+            obj.link_data_sections = true;
+        }
         const tool = pools orelse {
             mod.addObject(obj);
             continue;
