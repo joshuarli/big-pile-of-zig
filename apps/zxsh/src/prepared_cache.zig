@@ -983,6 +983,23 @@ const Writer = struct {
     }
 };
 
+/// Independent selected-coverage identity of the complete indexed program.
+/// The caller must run the actual verifier first. Reuse the exact same
+/// canonical, bounded IR writer as the prepared cache; never hash pointers,
+/// code length alone, or a source-site subset. This domain does not change
+/// the on-disk cache format and is not called by ordinary cache paths.
+pub fn coverageProgramDigest(allocator: std.mem.Allocator, program: ir.Program) error{ OutOfMemory, TooLarge }![Hash.digest_length]u8 {
+    var writer: Writer = .{ .allocator = allocator };
+    defer writer.deinit();
+    try writer.writeBytes("zxsht.coverage.verified-program.v1\x00");
+    try writer.writeAny(u32, format_version);
+    try writer.writeString(target_tag);
+    try writer.writeAny(ir.Program, program);
+    var digest: [Hash.digest_length]u8 = undefined;
+    Hash.hash(writer.out.items, &digest, .{});
+    return digest;
+}
+
 pub fn encodeEntry(
     allocator: std.mem.Allocator,
     key: Key,
@@ -1337,6 +1354,88 @@ pub fn prepareModuleCached(
         }
     }
     return prepared;
+}
+
+test "coverage program digest binds code operands full tables and function ranges" {
+    const testing = std.testing;
+    const allocator = testing.allocator;
+    const code = [_]ir.Inst{
+        .{ .op = .halt, .a = ir.none },
+        .{ .op = .const_int, .a = 0, .b = 0, .span = 0 },
+        .{ .op = .ret, .a = ir.none, .b = ir.body_end },
+    };
+    const functions = [_]ir.Function{
+        .{ .name = "<script>", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 0 }, .code = .{ .start = 0, .len = 1 } },
+        .{ .name = "test_leaf", .kind = .@"test", .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 1 }, .code = .{ .start = 1, .len = 2 } },
+    };
+    const original: ir.Program = .{
+        .types = &.{.scalar},
+        .functions = &functions,
+        .code = &code,
+        .slot_types = &.{.int},
+        .global_types = &.{},
+        .global_names = &.{},
+        .ints = &.{1},
+        .strings = &.{ "payload", "payload" },
+        .extra = &.{0},
+        .captures = &.{},
+        .spans = &.{.{ .start = 4, .end = 5 }},
+        .assertions = &.{},
+    };
+    const exact = try coverageProgramDigest(allocator, original);
+    try testing.expectEqual(exact, try coverageProgramDigest(allocator, original));
+    var copy = original;
+    var code_copy = code;
+    var functions_copy = functions;
+    copy.code = &code_copy;
+    copy.functions = &functions_copy;
+    try testing.expectEqual(exact, try coverageProgramDigest(allocator, copy));
+    code_copy[1].op = .const_bool;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    code_copy = code;
+    code_copy[1].checkpoint = true;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    code_copy = code;
+    code_copy[1].a += 1;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    code_copy = code;
+    code_copy[1].b += 1;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    code_copy = code;
+    code_copy[1].c += 1;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    code_copy = code;
+    code_copy[1].d = 1;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    code_copy = code;
+    code_copy[1].span = ir.none;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    code_copy = code;
+    functions_copy[1].name = "test_else";
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    functions_copy = functions;
+    functions_copy[1].code.start += 1;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    functions_copy = functions;
+    functions_copy[1].code.len -= 1;
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    functions_copy = functions;
+    copy.ints = &.{2};
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    copy.ints = original.ints;
+    copy.strings = &.{ "payload", "otherxx" };
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    copy.strings = original.strings;
+    copy.slot_types = &.{.bool};
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    copy.slot_types = original.slot_types;
+    copy.spans = &.{.{ .start = 4, .end = 6 }};
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    copy.spans = original.spans;
+    copy.extra = &.{1};
+    try testing.expect(!std.mem.eql(u8, &exact, &(try coverageProgramDigest(allocator, copy))));
+    // The canonical writer used by the ordinary cache is still the exact IR
+    // serializer; test only the distinct identity domain and mutation effects.
 }
 
 test "prepared_cache is opt-in by default" {
