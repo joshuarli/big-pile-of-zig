@@ -558,7 +558,7 @@ pub const Discovery = struct {
             const graph = try zxsh.loader.load(scratch.allocator(), self.io, self.cwd, path, text, env.get("XSH_MODULE_PATH"));
             if (graph == .loaded) for (graph.loaded.order) |id| {
                 const file = graph.loaded.files[id];
-                if (id == 0 or file.embedded != null or files.contains(file.absolute)) continue;
+                if (id == 0 or file.embedded != null or file.library != null or files.contains(file.absolute)) continue;
                 try files.put(self.arena, try self.arena.dupe(u8, file.absolute), try self.arena.dupe(u8, file.import_path));
             };
             try files.put(self.arena, key, path);

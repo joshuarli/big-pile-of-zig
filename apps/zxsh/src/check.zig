@@ -2096,6 +2096,9 @@ const Checker = struct {
     /// The optional that an `else if` gives its value to.
     nullable_join: ?Type = null,
     equality_variant: ?struct { id: u32, side: TargetVariant.Side } = null,
+    /// Closed peers of fresh empty lists nested inside a structural equality
+    /// operand. Only these exact literal nodes get contextual item types.
+    equality_empty_lists: ?*const std.AutoHashMapUnmanaged(u32, Type) = null,
     module_statements: []const *const ast.Stmt = &.{},
     module_uint_keys: std.ArrayList(Span) = .empty,
     statement_index: usize = 0,
@@ -19293,7 +19296,8 @@ const Checker = struct {
             self.list_expected = null;
             return listed;
         }
-        const expected = self.list_expected orelse try self.inferClosedPureList(items);
+        const empty_peer = if (items.len == 0) if (self.equality_empty_lists) |context| context.get(e.id) else null else null;
+        const expected = self.list_expected orelse empty_peer orelse try self.inferClosedPureList(items);
         self.list_expected = null;
         const surrounding = self.literalContext(e);
         if (items.len == 0) {
@@ -26696,6 +26700,42 @@ const Checker = struct {
         return true;
     }
 
+    /// Walk only literal list/record structure. A material expression is
+    /// still inferred on its own, even if it has a matching peer field.
+    fn equalityRecordEmptyLists(self: *Checker, expression: *const ast.Expr, shape: Type, inside_record: bool, depth: usize, out: *std.AutoHashMapUnmanaged(u32, Type)) error{OutOfMemory}!void {
+        if (depth > types.max_type_depth or self.facts.table.isOpen(shape)) return;
+        const child = unparen(expression);
+        const view = self.facts.table.view();
+        const desc = view.desc(shape);
+        switch (child.kind) {
+            .list => |items| {
+                if (desc != .list and desc != .nonempty) return;
+                if (inside_record and items.len == 0 and desc == .list) {
+                    try out.put(self.arena, child.id, shape);
+                }
+                const item = self.itemOf(shape);
+                for (items) |element| {
+                    const value = unparen(element);
+                    if (value.kind == .spread) {
+                        try self.equalityRecordEmptyLists(value.kind.spread, shape, inside_record, depth + 1, out);
+                    } else try self.equalityRecordEmptyLists(value, item, inside_record, depth + 1, out);
+                }
+            },
+            .record => |fields| {
+                if (desc != .record or view.nominal(shape) != null or fields.len != desc.record.len) return;
+                for (fields, 0..) |field, i| {
+                    if (view.field(shape, field.name) == null) return;
+                    for (fields[0..i]) |earlier| if (std.mem.eql(u8, earlier.name, field.name)) return;
+                }
+                for (fields) |field| {
+                    const index = view.field(shape, field.name).?;
+                    try self.equalityRecordEmptyLists(field.value, desc.record[index].ty, true, depth + 1, out);
+                }
+            },
+            else => {},
+        }
+    }
+
     fn notePrivateEmptyEqualityRead(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
         var value = expression;
         while (true) {
@@ -26998,6 +27038,18 @@ const Checker = struct {
         var rhs = rhs: {
             try self.pushScope();
             defer self.popScope();
+            // A typed left list supplies only missing element types of
+            // nested fresh empty literals, never the material record fields.
+            var empty_lists: std.AutoHashMapUnmanaged(u32, Type) = .empty;
+            const previous_empty_lists = self.equality_empty_lists;
+            defer {
+                self.equality_empty_lists = previous_empty_lists;
+                empty_lists.deinit(self.arena);
+            }
+            if (equality and right_first == null and self.isList(lhs) and !self.facts.table.isOpen(lhs)) {
+                try self.equalityRecordEmptyLists(b.rhs, lhs, false, 0, &empty_lists);
+                if (empty_lists.count() != 0) self.equality_empty_lists = &empty_lists;
+            }
             if (b.op == .fallback and b.rhs.kind == .block) if (b.rhs.kind.block.fallback_binding) |binding| {
                 if (lhs == .poison) {
                     const findings = self.diags.items.items[left_diagnostics..];

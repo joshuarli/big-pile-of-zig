@@ -1242,7 +1242,7 @@ pub fn describe(
         const file = loaded.files[import.file];
         var digest: [Hash.digest_length]u8 = undefined;
         Hash.hash(file.text, &digest, .{});
-        manifest_list.append(arena, .{ .path = import.path, .canonical = file.absolute, .size = file.text.len, .digest = digest }) catch return null;
+        manifest_list.append(arena, .{ .path = import.path, .canonical = import.canonical orelse file.absolute, .size = file.text.len, .digest = digest }) catch return null;
     }
 
     // Deduplicate probed absent paths to keep the manifest compact.
