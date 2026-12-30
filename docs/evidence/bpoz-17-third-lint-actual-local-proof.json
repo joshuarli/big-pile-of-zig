@@ -1,0 +1,859 @@
+{
+  "schema": 1,
+  "status": "ACTUAL_LOCAL_FULL_RULE_LINT_PASS_NATIVE_PRODUCT_HELD",
+  "carrier": "8d7129772282e167efe2ae3c9268d5d461d970e2",
+  "carrier_tree": "b242a4f87cdeaf16491c62a608cd44fa9a8ef505",
+  "candidate": "311eb3078f7ba751867498fd71979577592f921e",
+  "candidate_tree": "5a28e89515e94ecda24ca921075d726e685833d4",
+  "scope": "Whole repository checked out (no sparse exclusions); exact full app src subtree (144 tracked files including non-Zig), actual linter 121 files. Both preimages/candidate trees and each source file Git blob validated. One checkout and native linter reused across both arms.",
+  "full_repository_tree_inventory": {
+    "carrier": {
+      "entries": 20656,
+      "sha256": "801d871c98f899a8ce4b3fc1f3753d800ff90c5ef50be8878c048d3aafd404b9"
+    },
+    "candidate": {
+      "entries": 20656,
+      "sha256": "82af4a3f567baccd95e709b5e9e0ca3bbea2fbda364faeeb6670e53c134c6f02"
+    }
+  },
+  "linter": {
+    "previous_artifact": 18174666287,
+    "artifact_bytes": 459953,
+    "artifact_sha256": "66e79be15e3222ae81d808bf726a8b5aa74a53350afb878d11404f46b994e242",
+    "zip_crc_all": 32,
+    "elf_sha256": "1e885050ab75de3b0d5408de6a4392e3d3673260a07bfeda1a85427997e74530",
+    "elf_bytes": 1003096,
+    "version": "0.9.0",
+    "native": "ELF64 x86_64 ET_EXEC, no INTERP or NEEDED",
+    "argument_vector": [
+      "--zig-lib-path",
+      "<exact pinned std lib>",
+      "--verbose",
+      "src"
+    ],
+    "cwd": "apps/zxsh",
+    "no_rules_excluded": true
+  },
+  "toolchain": {
+    "archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+    "binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "whole_extracted_payload_manifest_sha256": "aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051",
+    "payload_manifest_entries": 19529
+  },
+  "arms": {
+    "baseline": {
+      "status": 1,
+      "finding_count": 2234,
+      "rule_counts": {
+        "Z009": 1,
+        "Z011": 2094,
+        "Z012": 8,
+        "Z013": 4,
+        "Z016": 2,
+        "Z026": 3,
+        "Z030": 1,
+        "Z036": 60,
+        "Z037": 9,
+        "Z039": 52
+      },
+      "raw_log": {
+        "bytes": 219046,
+        "sha256": "9010875b26b32c7a7a6f8309c5ab60fa48028039d5ff6c4c6d8f4d942c2ad312",
+        "gzip_base64": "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"
+      },
+      "complete_scope_count": 144,
+      "linter_reported_files": 121,
+      "actual_scope_paths_git_blob_sha1": [
+        "ff8f5c8e971ec6929805b474c831090ccee85cf2  src/CheckedStdout.zig",
+        "638de6409b87842a7578fabcd4c9c81e1f90dc4a  src/Coverage.zig",
+        "fb10e37f55b1dce462786ef20d0caf0040328289  src/Tcp.zig",
+        "4083f278635db2e63a0a4ad45f9671e14bad36ea  src/archive_codec.zig",
+        "8abea7b0174c41cbc97a1bafc143f6b19c8838c0  src/archive_create.zig",
+        "82a0e5c02ecae8010a878f83160fe4fa6d3941fb  src/archive_extract.zig",
+        "82d7981c3b16400c02c7604ce2597c285d67601d  src/archive_list.zig",
+        "d02466868c6cd583533455c98a1efe6ecf7434ce  src/ast.zig",
+        "cb1a695b85c0f79c4dcf53f26428e91354e2b789  src/base_encoding.zig",
+        "f4331249ea957d21dbbf5cb6ad88a4dab7eadfd8  src/check.zig",
+        "f329fb3d37c1dff305cc21a40d895a5f4250e64c  src/check_resource.zig",
+        "2541d9118df496b799662b9c3f77c04a0c182685  src/cli.zig",
+        "72d966a7f200837192bb3290941de6aa70cb7f7f  src/cli_form.zig",
+        "2076ee8032475e9fe84cb2d38840517da3453a5b  src/cli_main.zig",
+        "0df8b66a22c57e516f6735cd65120502968f37b9  src/cli_projection.zig",
+        "77d2394eca267d81c07a1c790445418bb583152b  src/cli_schema.zig",
+        "40b6862abe4f8e64d2eaf966eb1724f63c3b285f  src/cli_stdout.zig",
+        "2ce00fbc930e5098ba8534eebde557aad8481c7a  src/close_matches.zig",
+        "be4f800c30bff8d025eeff58b5220e097b35b1b8  src/command_program.zig",
+        "87eb3dde1814ebbe998fe19bb82f0adc21def9f7  src/compression.zig",
+        "d1a89b17aea21390ae1a8b36a95b02fd17cb5a22  src/diag.zig",
+        "22db2168450b118ac38a13b0fc209689aad1bfd4  src/eval.zig",
+        "56abd72125e5b373fc718aca3cd6e78ba6d7b473  src/fs_root_contract.zig",
+        "0dc59a86c8064b598d2db2a22ebd3df6dd412e9f  src/glob_literal.zig",
+        "a5f864552828dd835074d496cbee518f99926056  src/handler_tools.zig",
+        "3cb73df342f0c5ea8aa32a0430a1290e211e859d  src/host.zig",
+        "60b2032c98b223d9dfa9e2d7baae672c8053d8c1  src/host_accounts.zig",
+        "40e09be6c321a4f11afa7adbf5aefe0d603cede0  src/host_bytes.zig",
+        "fc82c4b6aec91cd3d0121e19ca68bf3a5c8b6529  src/host_codec_sequence.zig",
+        "ef73245b6ddd53577a1e496d5083f26f42a702d1  src/host_cpu.zig",
+        "7872336cd7cca72672e605c9d4576509c598fd26  src/host_csv.zig",
+        "061a4502db8d0f298bb466fbf8fcd2462b463a18  src/host_dns.zig",
+        "e67191b2c91f89810e0f29c2ab9b780b40dc4d8f  src/host_elf.zig",
+        "aba15d2dd6be60ba6fc97b48e911e4795f67df4d  src/host_http.zig",
+        "072e5f71590450616ebaeb7f15c173b6faf41a3a  src/host_identity.zig",
+        "14c415c34a19b591c291d953b23a5e6d2f3906cf  src/host_linux_dump.zig",
+        "1bc5274084438583d6d2d0fce8b2e8e71b857bd1  src/host_linux_modinfo.zig",
+        "44b7e34c35e2233e128b919803d5b7c2ef7737fc  src/host_linux_net.zig",
+        "d4b206a551a2086a2bf49e788650f28658a3ee90  src/host_linux_privileges.zig",
+        "db2f915296d9a826e708ea7aa5586496ed1e9dc1  src/host_math.zig",
+        "1ab5c8487e7a35f4d25d1421870f0280fc54c7ee  src/host_mime.zig",
+        "53e51943a594fd66c5306f96a1ada67de4e2bde0  src/host_mount.zig",
+        "ae5abe1c28308341343fcec566f90b74359ee495  src/host_namespace.zig",
+        "82ef9957bc5e4edb665f2e8ba15704579201991e  src/host_net.zig",
+        "eaaf949ce656f75dca5cd5eec557a1023a6271c3  src/host_partitions.zig",
+        "f7f36d85b9156aa214ecc32cfcf1306bcbb76e87  src/host_process.zig",
+        "8d8d9d69d41bfa03dacf716c5980c25e21be2d59  src/host_process_control.zig",
+        "7637d5286aad128eb7295cbab00cf8de7a34f155  src/host_scalar.zig",
+        "17a6634338e0e413267e8fd144f97d7b7df6d690  src/host_shlex.zig",
+        "7558801ae7828715b29321510cc427a443d597a4  src/host_ssh.zig",
+        "0f3feb8e8ff639133828954f12c0163b5ae6ba3b  src/host_stat.zig",
+        "8d164fabb4de20cba9490d3323e85395390f028e  src/host_system.zig",
+        "b621a67c03a5ce1c7825ec7c3a9031ef6fd02171  src/host_terminal.zig",
+        "34fd8ba5dd7dc9c6c87770f7f1153cfb75103906  src/host_tree.zig",
+        "28e42cf7afc9192ae50ac35e0ef566a1cfa668ec  src/host_tui.zig",
+        "475bab048721361c5751bb94db931200003e2658  src/host_user_dirs.zig",
+        "5685511a5d78a8163be9eefd35f0c65334f761f3  src/infer.zig",
+        "d9291f818e9e2ae2e08e9eb478828042a70813b0  src/ir.zig",
+        "038bf1e1458a2072c89ae2a1989a51417e926e7b  src/json_schema.zig",
+        "674899b1daafe36252218310416eba2cee61c5e0  src/lexer.zig",
+        "2fc60e9f2fa8e63fd9e6685f2f719fdf4120f7df  src/lint_cases.txt",
+        "4b69d0939911d72d6e553c4b8e64fa27f023341b  src/linux_net_constants.zig",
+        "ee8d457e680d1aab64bd70fc59908468b54c85d7  src/linux_storage_candidates.zig",
+        "586cf3fa9800fa39591e379b8624d15df79820b0  src/loader.zig",
+        "65212b11f63c165c96d4bf8209ec7c1148a84a62  src/lower.zig",
+        "a4128ce491ce19aecc6bf444a0e42c083ec065c7  src/main.zig",
+        "e369b50265dfad13d8c7983723a3b5771747fc80  src/main_xsht.zig",
+        "b185a7be81e260d41643b5e821bbf535345beb7a  src/missing_import.zig",
+        "6c6f180b6dca67ebaeaa91d33647234e72f248c5  src/net_job.zig",
+        "0c81eb03fc73d1e7afbc4cf9aa0351410f85f4a4  src/net_transport.zig",
+        "60b987fe04e90ceb45644563ea10081085380baa  src/origin_layout.zig",
+        "5803a2820b28eb02479657cee1fa6e563159470d  src/parser.zig",
+        "a441537adf31df3f2f0d73932a1a931458c7b8fe  src/prep_profile.zig",
+        "8d27429c342dbef21dfa8667897df90ff0683fe1  src/prepared_cache.zig",
+        "9b84c6e032e6ebc6a55a32c9a546280cf38c473b  src/regex_literal.zig",
+        "7b62fdeaf207137f8618541bceefc648adf3c018  src/request_head.zig",
+        "4f3e9c76c867337ac52b73937ed5037f8a582566  src/script_lists.zig",
+        "060555f25856acf3a21b6f0733771bf4fb2c5168  src/source.zig",
+        "f8cde2413b4b6cf25c6fac99746555d739a708d6  src/sqlite_adapter.zig",
+        "c2c57f24ed9b2f06c41c6b3227dbf93404e92490  src/ssh_client.zig",
+        "0afa3a4671f52025006b6f1f7cb2e08fa60dc562  src/ssh_exec.zig",
+        "edfc9aae90af9018dd3d40e3374d5fd8b48726ab  src/stdlib/sqlite.xsh",
+        "cfa82cc09bf2af0ec08c7798bf879f939ad5d475  src/stdlib/template.xsh",
+        "505573a74f951b381cb625ed8beb317cbeb84360  src/syntax_inspect.zig",
+        "eaa6799bef675595e756967f130b0dcac5974cb0  src/table.zig",
+        "cd4c6027545485abef0574cb1c17181f03cb9f69  src/temp_root.zig",
+        "7ac688cd211a58e6b9a579886c73de91056db992  src/test_cli_timeout.zig",
+        "fd8f8639ef32df73654f3a0a38e4282dbcc48eba  src/test_heap.zig",
+        "9924ccfc5b7c623edf38e883ff6c37fa4083c1c4  src/test_helper.zig",
+        "3c37be47bf70ddc11e731e157e3daf8a34d55c3d  src/test_linux_fake.zig",
+        "039515cd383bc0638c6175c590587778ff19a946  src/test_linux_storage.zig",
+        "633d03d4df4bf6306cabd88f65bb46499f48796c  src/test_mock.zig",
+        "3daf9a7ae6bed97edb9f48c96c9f7a4db50f749c  src/test_select.zig",
+        "abd073057f95bf241fc26f26150308815ae9f7cf  src/test_unix_fake.zig",
+        "dea969549635f5d17d44a8e94dd05a4a0aa651c4  src/tests.zig",
+        "aac4cf945d010874412728ecf6315ec88b0edff6  src/textdiff.zig",
+        "3c0a3dbd8af8b3bb9e9d7121c6e15e1ae8dfca20  src/types.zig",
+        "e69282e381bc07152cc7598f21f3162e4bbb1f22  src/unicode_width/LICENSE",
+        "cd3fa20fd3f9baf454701257b5e95495ac51258d  src/unicode_width/README.md",
+        "b287d38c50d2e75c0c7b24bf109f6281241d64ec  src/unicode_width/ranges.zig",
+        "8aa8b49d356aa1f89657bf68daa3da5490cb98f5  src/unicode_width/width.bin",
+        "f32b9b218f77ee027e139d2fcc47e73d9b03ad36  src/unicode_width/width.zig",
+        "fc906ff2c5593d6f5aa598425b3097ffbf6e3ef2  src/verify.zig",
+        "64726c3f47a712e94bd76a14f16cb6c04e98f5be  src/worker_retirement.zig",
+        "0504abf01ed61da2ce589aeb707c91d123cd386d  src/xsh_modules.txt",
+        "aeb773928dbdf1ecf30d9cdb9e6721833becc1e4  src/xsh_names.txt",
+        "cac0fd092331eb8e586db00b1fc0856a12c3f6e1  src/xsht_annotate.zig",
+        "7ac77a5a18040212277c97cd610bee548defaf5f  src/xsht_api.zig",
+        "196d2ee751b42485c183885b81f5fe2082ed4256  src/xsht_arms.zig",
+        "846e276f82885988bb52fdb84ce748f0ce79cc14  src/xsht_ast.zig",
+        "bebe2d0f8260e7d9e7e08601d034de4c9c279a5f  src/xsht_collect.zig",
+        "f63d3d0e1756b2c897dbed12782fc9cb9fb8843e  src/xsht_conditional.zig",
+        "ca1c85d51f1e8384ffc24ccf8f589864e1686b41  src/xsht_discovery.zig",
+        "be56cba18fefd6db54b10f7eb31ae236f8ea3792  src/xsht_exports.zig",
+        "67711ee909bd064b5979818c9873fffb3d789da9  src/xsht_fix.zig",
+        "444859406e499a60504f38d39aea4cbad863a46a  src/xsht_format.zig",
+        "411fb2c4259d61e53617558d220fbe87f0698706  src/xsht_grep.zig",
+        "46fd1b8e417945778d264ee3d6405fbda2015e4c  src/xsht_grouping.zig",
+        "8c6c576fcea9cdd2a0068eae4c79d7c1adadb7b9  src/xsht_guide.zig",
+        "591c980a68ae9752703bef98e563d41131214e61  src/xsht_highlight.zig",
+        "77ad638e594cb9c15c8716854257aca09a3e1ac5  src/xsht_layout.zig",
+        "8dd24b1274e0e25c285e078b27bae8375d99965c  src/xsht_lint.zig",
+        "34be635bd0670dc167a3af92a8c5f6b69b7b578b  src/xsht_proof.zig",
+        "f05f69736521ed634f0bfc2becbb3a2a4b471728  src/xsht_reference.zig",
+        "34f087ae6d87f24e39a5c53e3dae091b3db760c0  src/xsht_reference/api-intro.json",
+        "4e47497e38a57f6fef2cd9907d752ac305a03fb3  src/xsht_reference/api-intro.txt",
+        "6308bc53545a67ff20d7d7cebe7be52be99ff5d0  src/xsht_reference/api-summary.json",
+        "2bf521f5a88c6280f89b15add20d8a36f9591999  src/xsht_reference/api-summary.txt",
+        "086b9d7d98c75e5586b2ceeeaf9e7dd8bc8623b1  src/xsht_reference/api.jsonl",
+        "ed219256b401b9985de3e840f2f2e3f9b019d7ef  src/xsht_reference/api.md",
+        "7868229efbde6e2e49c7a3bc4821220a22a57e1b  src/xsht_reference/grammar.json",
+        "4c287f8528ac433ea2acd9850b960f17a5a9969c  src/xsht_reference/guide/agent-context.md",
+        "f0e5b498f01082c5119cabd6a7e188b34c2ed4c7  src/xsht_reference/guide/python-porting-cases.md",
+        "0a248867287f53591b21c5cb630ed4aea528997b  src/xsht_reference/guide/python-porting-guide.md",
+        "15cfc7c3b3bd31de8cab2fb50ead8d60fb2beb56  src/xsht_reference/guide/shell-porting-guide.md",
+        "54bb4f584b33fe9dc68d760a32e977e39bcbccf7  src/xsht_reference/guide/typescript-porting-guide.md",
+        "41c4bf755c8f2b6df1a4e9ba28d5eebfa9294fb5  src/xsht_reference/help.txt",
+        "288873987ac86ef3d1768b34e2836e7aeb30f2d2  src/xsht_reference/lint.jsonl",
+        "71a0a2722efbb3cc1b450c25ffddf0f5ff5b4c1b  src/xsht_reference/xsh-help.txt",
+        "eac3bb355cbcf3edd489d6aa8d0955f2176e7c6e  src/xsht_scopes.zig",
+        "6933def99bcf4891130b6a0e70fabe0da669b91f  src/xsht_syntax.zig",
+        "15edce8c56420b7959a788737008f5ab4d9af440  src/xsht_trace.zig",
+        "ea6a58a930d22a11f4952f538ef0b97d197b9ef6  src/xsht_wait_until.zig",
+        "14d6bf9f7ca77ea192cbdf8ac152d7ea375e7eb5  src/zxsh.zig"
+      ],
+      "scope_inventory_sha256": "881a80792e81fce5bca821b6da04eabcbf980e42c693adcbf3329174f04876dc",
+      "expected_blob_inventory_sha256": "36c8c007946df868d06d7cee7184c5ae21cfb7cf79a0023959b887ec338fb9b1"
+    },
+    "candidate": {
+      "status": 1,
+      "finding_count": 2121,
+      "rule_counts": {
+        "Z009": 1,
+        "Z011": 1981,
+        "Z012": 8,
+        "Z013": 4,
+        "Z016": 2,
+        "Z026": 3,
+        "Z030": 1,
+        "Z036": 60,
+        "Z037": 9,
+        "Z039": 52
+      },
+      "raw_log": {
+        "bytes": 207365,
+        "sha256": "1eeaec3194f01468f9141727ffe39ea04fa5b56fa0c40d910bbd01e2b0ca52ad",
+        "gzip_base64": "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"
+      },
+      "complete_scope_count": 144,
+      "linter_reported_files": 121,
+      "actual_scope_paths_git_blob_sha1": [
+        "ff8f5c8e971ec6929805b474c831090ccee85cf2  src/CheckedStdout.zig",
+        "638de6409b87842a7578fabcd4c9c81e1f90dc4a  src/Coverage.zig",
+        "fb10e37f55b1dce462786ef20d0caf0040328289  src/Tcp.zig",
+        "4083f278635db2e63a0a4ad45f9671e14bad36ea  src/archive_codec.zig",
+        "8abea7b0174c41cbc97a1bafc143f6b19c8838c0  src/archive_create.zig",
+        "82a0e5c02ecae8010a878f83160fe4fa6d3941fb  src/archive_extract.zig",
+        "45cdba913ee2abce3cdc07f5ba53c71dc4606f2c  src/archive_list.zig",
+        "d02466868c6cd583533455c98a1efe6ecf7434ce  src/ast.zig",
+        "cb1a695b85c0f79c4dcf53f26428e91354e2b789  src/base_encoding.zig",
+        "f4331249ea957d21dbbf5cb6ad88a4dab7eadfd8  src/check.zig",
+        "f329fb3d37c1dff305cc21a40d895a5f4250e64c  src/check_resource.zig",
+        "2541d9118df496b799662b9c3f77c04a0c182685  src/cli.zig",
+        "3c9551b1e4cf30dde28e1a9a283c36fd42b787d3  src/cli_form.zig",
+        "2076ee8032475e9fe84cb2d38840517da3453a5b  src/cli_main.zig",
+        "9901127725c2c2143ed713f150ba698d958c5d29  src/cli_projection.zig",
+        "9b1eac5cbeee9deaf25174b756fa701cbd47055b  src/cli_schema.zig",
+        "40b6862abe4f8e64d2eaf966eb1724f63c3b285f  src/cli_stdout.zig",
+        "2ce00fbc930e5098ba8534eebde557aad8481c7a  src/close_matches.zig",
+        "be4f800c30bff8d025eeff58b5220e097b35b1b8  src/command_program.zig",
+        "87eb3dde1814ebbe998fe19bb82f0adc21def9f7  src/compression.zig",
+        "f9591932d355ece14400c29bf4ada2fed1ae4e93  src/diag.zig",
+        "22db2168450b118ac38a13b0fc209689aad1bfd4  src/eval.zig",
+        "56abd72125e5b373fc718aca3cd6e78ba6d7b473  src/fs_root_contract.zig",
+        "0dc59a86c8064b598d2db2a22ebd3df6dd412e9f  src/glob_literal.zig",
+        "a5f864552828dd835074d496cbee518f99926056  src/handler_tools.zig",
+        "3cb73df342f0c5ea8aa32a0430a1290e211e859d  src/host.zig",
+        "60b2032c98b223d9dfa9e2d7baae672c8053d8c1  src/host_accounts.zig",
+        "40e09be6c321a4f11afa7adbf5aefe0d603cede0  src/host_bytes.zig",
+        "fc82c4b6aec91cd3d0121e19ca68bf3a5c8b6529  src/host_codec_sequence.zig",
+        "ef73245b6ddd53577a1e496d5083f26f42a702d1  src/host_cpu.zig",
+        "7872336cd7cca72672e605c9d4576509c598fd26  src/host_csv.zig",
+        "061a4502db8d0f298bb466fbf8fcd2462b463a18  src/host_dns.zig",
+        "e67191b2c91f89810e0f29c2ab9b780b40dc4d8f  src/host_elf.zig",
+        "aba15d2dd6be60ba6fc97b48e911e4795f67df4d  src/host_http.zig",
+        "072e5f71590450616ebaeb7f15c173b6faf41a3a  src/host_identity.zig",
+        "14c415c34a19b591c291d953b23a5e6d2f3906cf  src/host_linux_dump.zig",
+        "1bc5274084438583d6d2d0fce8b2e8e71b857bd1  src/host_linux_modinfo.zig",
+        "44b7e34c35e2233e128b919803d5b7c2ef7737fc  src/host_linux_net.zig",
+        "d4b206a551a2086a2bf49e788650f28658a3ee90  src/host_linux_privileges.zig",
+        "db2f915296d9a826e708ea7aa5586496ed1e9dc1  src/host_math.zig",
+        "1ab5c8487e7a35f4d25d1421870f0280fc54c7ee  src/host_mime.zig",
+        "53e51943a594fd66c5306f96a1ada67de4e2bde0  src/host_mount.zig",
+        "ae5abe1c28308341343fcec566f90b74359ee495  src/host_namespace.zig",
+        "82ef9957bc5e4edb665f2e8ba15704579201991e  src/host_net.zig",
+        "eaaf949ce656f75dca5cd5eec557a1023a6271c3  src/host_partitions.zig",
+        "f7f36d85b9156aa214ecc32cfcf1306bcbb76e87  src/host_process.zig",
+        "8d8d9d69d41bfa03dacf716c5980c25e21be2d59  src/host_process_control.zig",
+        "7637d5286aad128eb7295cbab00cf8de7a34f155  src/host_scalar.zig",
+        "17a6634338e0e413267e8fd144f97d7b7df6d690  src/host_shlex.zig",
+        "7558801ae7828715b29321510cc427a443d597a4  src/host_ssh.zig",
+        "0f3feb8e8ff639133828954f12c0163b5ae6ba3b  src/host_stat.zig",
+        "8d164fabb4de20cba9490d3323e85395390f028e  src/host_system.zig",
+        "b621a67c03a5ce1c7825ec7c3a9031ef6fd02171  src/host_terminal.zig",
+        "34fd8ba5dd7dc9c6c87770f7f1153cfb75103906  src/host_tree.zig",
+        "28e42cf7afc9192ae50ac35e0ef566a1cfa668ec  src/host_tui.zig",
+        "475bab048721361c5751bb94db931200003e2658  src/host_user_dirs.zig",
+        "5685511a5d78a8163be9eefd35f0c65334f761f3  src/infer.zig",
+        "d9291f818e9e2ae2e08e9eb478828042a70813b0  src/ir.zig",
+        "038bf1e1458a2072c89ae2a1989a51417e926e7b  src/json_schema.zig",
+        "674899b1daafe36252218310416eba2cee61c5e0  src/lexer.zig",
+        "2fc60e9f2fa8e63fd9e6685f2f719fdf4120f7df  src/lint_cases.txt",
+        "4b69d0939911d72d6e553c4b8e64fa27f023341b  src/linux_net_constants.zig",
+        "ee8d457e680d1aab64bd70fc59908468b54c85d7  src/linux_storage_candidates.zig",
+        "586cf3fa9800fa39591e379b8624d15df79820b0  src/loader.zig",
+        "65212b11f63c165c96d4bf8209ec7c1148a84a62  src/lower.zig",
+        "a4128ce491ce19aecc6bf444a0e42c083ec065c7  src/main.zig",
+        "e369b50265dfad13d8c7983723a3b5771747fc80  src/main_xsht.zig",
+        "28b87226185745c3378d8ff32505e9397550a1ca  src/missing_import.zig",
+        "6c6f180b6dca67ebaeaa91d33647234e72f248c5  src/net_job.zig",
+        "0c81eb03fc73d1e7afbc4cf9aa0351410f85f4a4  src/net_transport.zig",
+        "60b987fe04e90ceb45644563ea10081085380baa  src/origin_layout.zig",
+        "5803a2820b28eb02479657cee1fa6e563159470d  src/parser.zig",
+        "a441537adf31df3f2f0d73932a1a931458c7b8fe  src/prep_profile.zig",
+        "8d27429c342dbef21dfa8667897df90ff0683fe1  src/prepared_cache.zig",
+        "9b84c6e032e6ebc6a55a32c9a546280cf38c473b  src/regex_literal.zig",
+        "7b62fdeaf207137f8618541bceefc648adf3c018  src/request_head.zig",
+        "c3e1f5c2b9436910bc5317624a5f6689443e8853  src/script_lists.zig",
+        "060555f25856acf3a21b6f0733771bf4fb2c5168  src/source.zig",
+        "f8cde2413b4b6cf25c6fac99746555d739a708d6  src/sqlite_adapter.zig",
+        "c2c57f24ed9b2f06c41c6b3227dbf93404e92490  src/ssh_client.zig",
+        "0afa3a4671f52025006b6f1f7cb2e08fa60dc562  src/ssh_exec.zig",
+        "edfc9aae90af9018dd3d40e3374d5fd8b48726ab  src/stdlib/sqlite.xsh",
+        "cfa82cc09bf2af0ec08c7798bf879f939ad5d475  src/stdlib/template.xsh",
+        "505573a74f951b381cb625ed8beb317cbeb84360  src/syntax_inspect.zig",
+        "eaa6799bef675595e756967f130b0dcac5974cb0  src/table.zig",
+        "cd4c6027545485abef0574cb1c17181f03cb9f69  src/temp_root.zig",
+        "7ac688cd211a58e6b9a579886c73de91056db992  src/test_cli_timeout.zig",
+        "fd8f8639ef32df73654f3a0a38e4282dbcc48eba  src/test_heap.zig",
+        "9924ccfc5b7c623edf38e883ff6c37fa4083c1c4  src/test_helper.zig",
+        "3c37be47bf70ddc11e731e157e3daf8a34d55c3d  src/test_linux_fake.zig",
+        "039515cd383bc0638c6175c590587778ff19a946  src/test_linux_storage.zig",
+        "633d03d4df4bf6306cabd88f65bb46499f48796c  src/test_mock.zig",
+        "3daf9a7ae6bed97edb9f48c96c9f7a4db50f749c  src/test_select.zig",
+        "abd073057f95bf241fc26f26150308815ae9f7cf  src/test_unix_fake.zig",
+        "dea969549635f5d17d44a8e94dd05a4a0aa651c4  src/tests.zig",
+        "aac4cf945d010874412728ecf6315ec88b0edff6  src/textdiff.zig",
+        "3c0a3dbd8af8b3bb9e9d7121c6e15e1ae8dfca20  src/types.zig",
+        "e69282e381bc07152cc7598f21f3162e4bbb1f22  src/unicode_width/LICENSE",
+        "cd3fa20fd3f9baf454701257b5e95495ac51258d  src/unicode_width/README.md",
+        "b287d38c50d2e75c0c7b24bf109f6281241d64ec  src/unicode_width/ranges.zig",
+        "8aa8b49d356aa1f89657bf68daa3da5490cb98f5  src/unicode_width/width.bin",
+        "f32b9b218f77ee027e139d2fcc47e73d9b03ad36  src/unicode_width/width.zig",
+        "fc906ff2c5593d6f5aa598425b3097ffbf6e3ef2  src/verify.zig",
+        "64726c3f47a712e94bd76a14f16cb6c04e98f5be  src/worker_retirement.zig",
+        "0504abf01ed61da2ce589aeb707c91d123cd386d  src/xsh_modules.txt",
+        "aeb773928dbdf1ecf30d9cdb9e6721833becc1e4  src/xsh_names.txt",
+        "d016ac24327a7d3167458616c4317ef1284413a2  src/xsht_annotate.zig",
+        "a8b54f6394bf162eada9069300583e13550099ec  src/xsht_api.zig",
+        "6e882b2483456e92aff6c62d55987ace6fcf5281  src/xsht_arms.zig",
+        "846e276f82885988bb52fdb84ce748f0ce79cc14  src/xsht_ast.zig",
+        "7db73043949fa0bed4403db509780c9574bd5d82  src/xsht_collect.zig",
+        "ce27450e3b600014255dd50a0f1476fb3e1640ba  src/xsht_conditional.zig",
+        "ca1c85d51f1e8384ffc24ccf8f589864e1686b41  src/xsht_discovery.zig",
+        "0d605d0f821ae29e993a703b7ec56a8b55087cb6  src/xsht_exports.zig",
+        "67711ee909bd064b5979818c9873fffb3d789da9  src/xsht_fix.zig",
+        "ee301baebf8b7ae9a459d7497aa5d4ca887deb87  src/xsht_format.zig",
+        "411fb2c4259d61e53617558d220fbe87f0698706  src/xsht_grep.zig",
+        "1529876d5252b9517cecd76aeab9b2f0f4b29063  src/xsht_grouping.zig",
+        "89734e5c5ed45fd94acd25115613d49ed84c980f  src/xsht_guide.zig",
+        "50eb427a963ead81b460e2dc735ef82fa4202b4d  src/xsht_highlight.zig",
+        "77ad638e594cb9c15c8716854257aca09a3e1ac5  src/xsht_layout.zig",
+        "8dd24b1274e0e25c285e078b27bae8375d99965c  src/xsht_lint.zig",
+        "34be635bd0670dc167a3af92a8c5f6b69b7b578b  src/xsht_proof.zig",
+        "f05f69736521ed634f0bfc2becbb3a2a4b471728  src/xsht_reference.zig",
+        "34f087ae6d87f24e39a5c53e3dae091b3db760c0  src/xsht_reference/api-intro.json",
+        "4e47497e38a57f6fef2cd9907d752ac305a03fb3  src/xsht_reference/api-intro.txt",
+        "6308bc53545a67ff20d7d7cebe7be52be99ff5d0  src/xsht_reference/api-summary.json",
+        "2bf521f5a88c6280f89b15add20d8a36f9591999  src/xsht_reference/api-summary.txt",
+        "086b9d7d98c75e5586b2ceeeaf9e7dd8bc8623b1  src/xsht_reference/api.jsonl",
+        "ed219256b401b9985de3e840f2f2e3f9b019d7ef  src/xsht_reference/api.md",
+        "7868229efbde6e2e49c7a3bc4821220a22a57e1b  src/xsht_reference/grammar.json",
+        "4c287f8528ac433ea2acd9850b960f17a5a9969c  src/xsht_reference/guide/agent-context.md",
+        "f0e5b498f01082c5119cabd6a7e188b34c2ed4c7  src/xsht_reference/guide/python-porting-cases.md",
+        "0a248867287f53591b21c5cb630ed4aea528997b  src/xsht_reference/guide/python-porting-guide.md",
+        "15cfc7c3b3bd31de8cab2fb50ead8d60fb2beb56  src/xsht_reference/guide/shell-porting-guide.md",
+        "54bb4f584b33fe9dc68d760a32e977e39bcbccf7  src/xsht_reference/guide/typescript-porting-guide.md",
+        "41c4bf755c8f2b6df1a4e9ba28d5eebfa9294fb5  src/xsht_reference/help.txt",
+        "288873987ac86ef3d1768b34e2836e7aeb30f2d2  src/xsht_reference/lint.jsonl",
+        "71a0a2722efbb3cc1b450c25ffddf0f5ff5b4c1b  src/xsht_reference/xsh-help.txt",
+        "fa869b7c2fde71076d8ceb263132ef09e3dff9b2  src/xsht_scopes.zig",
+        "6933def99bcf4891130b6a0e70fabe0da669b91f  src/xsht_syntax.zig",
+        "15edce8c56420b7959a788737008f5ab4d9af440  src/xsht_trace.zig",
+        "2379b112fba57a476ebfa2af4500ee9f5f53ba92  src/xsht_wait_until.zig",
+        "14d6bf9f7ca77ea192cbdf8ac152d7ea375e7eb5  src/zxsh.zig"
+      ],
+      "scope_inventory_sha256": "881a80792e81fce5bca821b6da04eabcbf980e42c693adcbf3329174f04876dc",
+      "expected_blob_inventory_sha256": "48f2a57d345728ed5ca7ff4b66caeaf630b9b357c0424ac11da0a2a727100d3a"
+    }
+  },
+  "exact_raw_delta": {
+    "comparison": "Counter of all complete emitted raw finding lines beginning Z+digits+:, no path/line/message normalization, parse every finding, timing/rule-summary banners are not findings",
+    "removed_count": 113,
+    "added_count": 0,
+    "removed_rows": [
+      [
+        "Z011: src/archive_list.zig:1038: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:1307: 'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:1308: 'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:1309: 'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:1316: 'bufPrint' is deprecated: Deprecated in favor of `mem.print`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:444: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:815: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:824: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:828: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:843: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:863: 'indexOfAny' is deprecated: Deprecated in favor of `findAny`.",
+        1
+      ],
+      [
+        "Z011: src/archive_list.zig:911: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_form.zig:12: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_projection.zig:82: 'indexOf' is deprecated: Deprecated in favor of `find`.",
+        1
+      ],
+      [
+        "Z011: src/cli_projection.zig:83: 'indexOf' is deprecated: Deprecated in favor of `find`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1034: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1103: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1131: 'indexOf' is deprecated: Deprecated in favor of `find`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1132: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1181: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1266: 'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1336: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1440: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1441: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1454: 'indexOf' is deprecated: Deprecated in favor of `find`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:1457: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:243: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:333: 'indexOf' is deprecated: Deprecated in favor of `find`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:337: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:470: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:487: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:653: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:761: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:845: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:847: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:864: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:883: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:884: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:885: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/cli_schema.zig:909: 'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+        1
+      ],
+      [
+        "Z011: src/diag.zig:59: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/diag.zig:69: 'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+        1
+      ],
+      [
+        "Z011: src/diag.zig:70: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/diag.zig:72: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/missing_import.zig:26: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/missing_import.zig:47: 'lastIndexOfAny' is deprecated: Deprecated in favor of `findLastAny`.",
+        1
+      ],
+      [
+        "Z011: src/missing_import.zig:52: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/missing_import.zig:78: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/missing_import.zig:80: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/missing_import.zig:83: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/missing_import.zig:94: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/script_lists.zig:47: 'AutoArrayHashMapUnmanaged' is deprecated: Deprecated; use `array_hash_map.Auto`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_annotate.zig:103: 'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_annotate.zig:112: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_annotate.zig:71: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_annotate.zig:85: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_annotate.zig:94: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_api.zig:103: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_api.zig:110: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_api.zig:112: 'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_api.zig:118: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_api.zig:240: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_arms.zig:57: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_collect.zig:110: 'indexOf' is deprecated: Deprecated in favor of `find`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_collect.zig:149: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_collect.zig:356: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_collect.zig:394: 'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_collect.zig:402: 'indexOfPos' is deprecated: Deprecated in favor of `findPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:102: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:115: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:125: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:130: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:143: 'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:83: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:85: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:86: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_conditional.zig:96: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_exports.zig:261: 'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_exports.zig:278: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_exports.zig:283: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_exports.zig:286: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_exports.zig:403: 'path' is deprecated: Deprecated, use `std.Io.Dir.path`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_exports.zig:52: 'ArrayListUnmanaged' is deprecated: Deprecated; use `ArrayList`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:141: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:154: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:266: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:26: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:274: 'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:275: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:287: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:295: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:301: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:306: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:316: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_format.zig:677: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_grouping.zig:391: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_grouping.zig:61: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_guide.zig:16: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_highlight.zig:124: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_highlight.zig:133: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_highlight.zig:59: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_scopes.zig:140: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_scopes.zig:195: 'lastIndexOf' is deprecated: Deprecated in favor of `find`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_scopes.zig:357: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_scopes.zig:384: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_scopes.zig:389: 'indexOfScalarPos' is deprecated: Deprecated in favor of `findScalarPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_scopes.zig:391: 'indexOfAny' is deprecated: Deprecated in favor of `findAny`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_wait_until.zig:213: 'indexOfNone' is deprecated: Deprecated in favor of `findNone`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_wait_until.zig:219: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_wait_until.zig:223: 'lastIndexOfScalar' is deprecated: Deprecated in favor of `findScalarLast`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_wait_until.zig:226: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_wait_until.zig:242: 'indexOfPos' is deprecated: Deprecated in favor of `findPos`.",
+        1
+      ],
+      [
+        "Z011: src/xsht_wait_until.zig:47: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.",
+        1
+      ]
+    ],
+    "added_rows": [],
+    "removed_rule_counts": {
+      "Z011": 113
+    },
+    "removed_locations": "Independently matched all 113 changed full-pre/post source lines with identical file and line number."
+  },
+  "historical_normalization_crosscheck": {
+    "method": "previous receipt's Counter(path, rule, full message), drops only line number",
+    "removed": 113,
+    "added": 0
+  },
+  "local_driver_status": 0,
+  "earlier_local_gate": "First transport admission typo refused before lint; then relative inventory path refused before lint. Corrected local driver only; no source/pin/linter changes and no CI retry.",
+  "disposition": "Actual lint proof only. No native application test, full matrix, debt exemption or carrier/main/PR change; carrier merge pending."
+}
