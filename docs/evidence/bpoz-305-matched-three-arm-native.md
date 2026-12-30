@@ -80,3 +80,9 @@ identity and exact fixed schedule are uploaded always. No binaries
 rearchived because the exact immutable original products remain
 authoritative. This driver changes neither the canonical ratchet nor
 the BPOZ-342 experimental release hold.
+
+## Actual first run: HOLD_HOST before any timing
+
+Run [52671620457](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52671620457) activated the exact reviewed driver `f1493960289cb7e87e10b13dcf5dfadd7fd80e03` once. All three prior products and 51 archived B/C correctness controls were admitted, plus 7 synthetic analyzer and 9 host-admission controls. The no-rebuild experiment correctly refused before warm-up: the selected CPU 0 was 199/199 idle ticks (100%), but its visible SMT sibling CPU 1 was only 167/199 idle ticks (83.9196%, below the predeclared 90%). Sibling counts are 2 user, 167 idle, 30 iowait; no steal or cgroup throttling. The interval is 2,000,783,795 ns and physical exclusivity is not established. The independent raw delta calculation agrees exactly.
+
+Artifact 18207882564 is 17,900 bytes, SHA-256 `292464cda3c3e5b6465f2d925755e957233caf387b23d5f5ed0c0ebc2f9e8b9f`, with 31 unique checked members and passing ZIP CRCs. The raw host gate, original admitted archive records, fixture, manifest, controller exit 2, and refusal are retained. Companion JSON records every member's SHA and size plus the unchanged raw idle counters. There are **zero warmups, zero timed samples, zero completed pairs, and no speedup or regression result**. HOLD remains in place. Do not retry or change the threshold on this shared host; no runtime source, reference, release, or ratchet changes.

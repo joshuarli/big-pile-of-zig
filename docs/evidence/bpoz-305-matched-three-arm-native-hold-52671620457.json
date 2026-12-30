@@ -1,0 +1,369 @@
+{
+  "archive_sha256": "292464cda3c3e5b6465f2d925755e957233caf387b23d5f5ed0c0ebc2f9e8b9f",
+  "archive_members": {
+    "A-original-SHA256SUMS": {
+      "bytes": 150,
+      "sha256": "b7fc1a746f574ee30b3cd8c14bef6197cef2164f503035833144bcb41f718f05"
+    },
+    "A-original-build.log": {
+      "bytes": 1450,
+      "sha256": "9f38133bb9724e13faa7fd3f4c988394e75357d5940b37c6c34839573a1d4976"
+    },
+    "A-original-archive.json": {
+      "bytes": 564,
+      "sha256": "25f5a4284998fd9ad4b706a3f79ce6faf93a0c8a3aafc8709aa6324266d47c24"
+    },
+    "admitted-products.json": {
+      "bytes": 32037,
+      "sha256": "2b944eb9680a2b65825d7669d110460ded084125c3ba8fa1d7e15170672e2a4b"
+    },
+    "analyzer-controls.log": {
+      "bytes": 81,
+      "sha256": "7ed33c189fd5f34b59df99ff448d7ba0c72b19f4299864551034a4d910ae4a21"
+    },
+    "controller.log": {
+      "bytes": 64,
+      "sha256": "b4a4348b9c14eb4a8d1e38c2d8c95e4593796d21287f21111ea9918c92b3c5b3"
+    },
+    "controller.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "correctness.json": {
+      "bytes": 6568,
+      "sha256": "28725137c43bb8b2b8c855a48ada1bdb625153e105205986f4c79efa5143e163"
+    },
+    "cpuinfo": {
+      "bytes": 5832,
+      "sha256": "595adbb6ad7fdac282f3baecf71052d848218985fb4461877d082b881233fbae"
+    },
+    "downloads.sha256": {
+      "bytes": 524,
+      "sha256": "59b359263ae9b6e2fb36c0e06e5379ebe05ba9b8447c92dd80c03e397b6e19bc"
+    },
+    "driver-revision": {
+      "bytes": 82,
+      "sha256": "9a7a2915e9ff9c0c3e82799ce2b23e647818bc782d223cc577071b3d4586198b"
+    },
+    "fixture": {
+      "bytes": 178,
+      "sha256": "b452d463d6c0236ac123fa5a089f3f62c3b0b1c327902dd9e89b16ffb2e27435"
+    },
+    "fixture-digests.json": {
+      "bytes": 102,
+      "sha256": "8e7fe77f95d171cc3ba0535521e6ae335d77e57e8eb1d118f0c84d8769035f8e"
+    },
+    "idle-before-warm.json": {
+      "bytes": 2600,
+      "sha256": "b7f6e1b92c98eaf24c48360902ce3bc1989a2149dd5578fccb6d07dfe10bb81a"
+    },
+    "lock.json": {
+      "bytes": 8337,
+      "sha256": "1a2c94cc533c4f3dce29390f30f710ed4b752216d4461f15d886b726f6518972"
+    },
+    "previous-correctness.json": {
+      "bytes": 6199,
+      "sha256": "48aa9f445b58bf807e47e79c98dc191d485418021959fcf5150af4d3df7b8d58"
+    },
+    "prior-byte-at-262144-baseline.json": {
+      "bytes": 440,
+      "sha256": "ad06a80d9326c3a3ea31048055e91d3f86fbce032aad4bf59171584b59e3c254"
+    },
+    "prior-byte-at-262144-opt.json": {
+      "bytes": 435,
+      "sha256": "532ab41e24407cef3a36cd5b60019df3b7b3251cbcbb9179d3fa4d90d34fe027"
+    },
+    "prior-byte-iter-262144-baseline.json": {
+      "bytes": 442,
+      "sha256": "c995102bd2f7ece14d6a1a8ea3e6bde09b1499d4a415793aa96260fb278ea063"
+    },
+    "prior-byte-iter-262144-opt.json": {
+      "bytes": 437,
+      "sha256": "b4c4434e099450ad9178035262ef055b35f8ab2448274945de95152ecd996e2c"
+    },
+    "prior-range-sum-262144-baseline.json": {
+      "bytes": 442,
+      "sha256": "72dc67bf72d7a44ef9913ffe728e03459146a8b46517094a1a23349326b62ee2"
+    },
+    "prior-range-sum-262144-opt.json": {
+      "bytes": 437,
+      "sha256": "2ab31b0ad50d39cdeb228aa473ea6c008ecd747936c720a799ea4b91dc387191"
+    },
+    "proc-stat-initial": {
+      "bytes": 1282,
+      "sha256": "0ba45db37a14a17127fc6b838ab182b2798c97f7574ab2b8de1fc58d0ab9d04c"
+    },
+    "result.json": {
+      "bytes": 170,
+      "sha256": "8a216839ac54823f6499681ab49404001d91311790fe0c564d8d738cce08c5f8"
+    },
+    "runner-host.txt": {
+      "bytes": 352,
+      "sha256": "4b379fc18fd1f850a72729c7bbd297663f3d060061d12f6fa9c74e00cb61326f"
+    },
+    "runner-loadavg-post": {
+      "bytes": 26,
+      "sha256": "ee58a57b89dc706226d6f6e00725cb3239cfb5a3104340922c288a9f1cc31328"
+    },
+    "runner-proc-stat-post": {
+      "bytes": 1283,
+      "sha256": "848f2ef92be84652ba08f410cb63087b3cf81147d6a9c9ea1fa2187eee919657"
+    },
+    "runner-proc-stat-pre": {
+      "bytes": 1250,
+      "sha256": "2ecd7238b0daad40ce75e680ec1c225a7d9a7dac50713cc3474ec373c4f9c68c"
+    },
+    "self.cgroup": {
+      "bytes": 5,
+      "sha256": "e57fd7b21104f091de366ace1464596378a498b0a5e63f1b21147a8998c20107"
+    },
+    "self.status": {
+      "bytes": 1470,
+      "sha256": "4768d254a5dedb31a3232386e6cb6b04c9ea12f51f02cc201f75e7ac26764bd5"
+    },
+    "topology.json": {
+      "bytes": 4203,
+      "sha256": "c476e1543cccc5cb21016bc9452539af05a97e529c10bb1bec7faa90e200b499"
+    }
+  },
+  "raw_idle": {
+    "after": {
+      "affinity": [
+        0
+      ],
+      "controller_cpu_ns": 7291623966,
+      "counters": {
+        "0": [
+          1126,
+          0,
+          907,
+          4495,
+          1468,
+          0,
+          42,
+          0,
+          0,
+          0
+        ],
+        "1": [
+          1210,
+          0,
+          927,
+          4083,
+          1798,
+          0,
+          22,
+          0,
+          0,
+          0
+        ]
+      },
+      "cpu_pressure": "some avg10=1.37 avg60=4.44 avg300=1.71 total=6271124\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+      "cpu_stat": {
+        "burst_usec": 0,
+        "core_sched.force_idle_usec": 0,
+        "nice_usec": 0,
+        "nr_bursts": 0,
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "system_usec": 2131539,
+        "throttled_usec": 0,
+        "usage_usec": 7515377,
+        "user_usec": 5383837
+      },
+      "frequency_khz": null,
+      "governor": null,
+      "loadavg": "2.74 0.97 0.35 1/302 26",
+      "monotonic_ns": 82971669817
+    },
+    "before": {
+      "affinity": [
+        0
+      ],
+      "controller_cpu_ns": 7290895813,
+      "counters": {
+        "0": [
+          1126,
+          0,
+          907,
+          4296,
+          1468,
+          0,
+          42,
+          0,
+          0,
+          0
+        ],
+        "1": [
+          1208,
+          0,
+          927,
+          3916,
+          1768,
+          0,
+          22,
+          0,
+          0,
+          0
+        ]
+      },
+      "cpu_pressure": "some avg10=1.68 avg60=4.59 avg300=1.72 total=6270343\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+      "cpu_stat": {
+        "burst_usec": 0,
+        "core_sched.force_idle_usec": 0,
+        "nice_usec": 0,
+        "nr_bursts": 0,
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "system_usec": 2130536,
+        "throttled_usec": 0,
+        "usage_usec": 7514366,
+        "user_usec": 5383829
+      },
+      "frequency_khz": null,
+      "governor": null,
+      "loadavg": "2.74 0.97 0.35 1/303 26",
+      "monotonic_ns": 80970886022
+    },
+    "gate": {
+      "admitted": false,
+      "controller_cpu_ns": 728153,
+      "cpus": {
+        "0": {
+          "busy_ns": 0,
+          "idle_fraction": 1,
+          "steal_ticks": 0,
+          "ticks": [
+            0,
+            0,
+            0,
+            199,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "1": {
+          "busy_ns": 20000000,
+          "idle_fraction": 0.8391959798994975,
+          "steal_ticks": 0,
+          "ticks": [
+            2,
+            0,
+            0,
+            167,
+            30,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "elapsed_ns": 2000783795,
+      "reasons": [
+        "idle below 90% CPU 1"
+      ]
+    }
+  },
+  "recomputed_idle": {
+    "0": {
+      "delta": [
+        0,
+        0,
+        0,
+        199,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "idle_fraction": 1,
+      "total": 199
+    },
+    "1": {
+      "delta": [
+        2,
+        0,
+        0,
+        167,
+        30,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "idle_fraction": 0.8391959798994975,
+      "total": 199
+    }
+  },
+  "result": {
+    "completed_pairs": 0,
+    "detail": "idle admission before-warm: ['idle below 90% CPU 1']",
+    "disposition": "HOLD_HOST",
+    "physical_exclusivity": "not established"
+  },
+  "driver_source_tree": [
+    "f1493960289cb7e87e10b13dcf5dfadd7fd80e03",
+    "abb5a70a01867ee11c5103f8a554dbb965884906"
+  ],
+  "fixture": "sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f amd64 [oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f]\n",
+  "downloads_sha256": [
+    "443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901  /home/runner/work/_temp/bpoz305-matched/download/18150893484.zip",
+    "4788c6dac9e925694055174326b58d24ec062b8a0c3869263e2ee70dad77e2f6  /home/runner/work/_temp/bpoz305-matched/download/18156387644.zip",
+    "d76fc6477df6fc6ff8f5aef1c8b7df363e8f9e9659ea7dfd56d27fadddc08da9  /home/runner/work/_temp/bpoz305-matched/download/18158917484.zip",
+    "c0a2f0e6ec83029ab7a904b82dc59fcf52dd09afde339cc44a7eef412d16957d  /home/runner/work/_temp/bpoz305-matched/download/18160036316.zip"
+  ],
+  "admitted_arms": {
+    "A": {
+      "keys": [
+        "elf",
+        "record",
+        "version"
+      ],
+      "manifest": null,
+      "archive": null,
+      "zip": null
+    },
+    "B": {
+      "keys": [
+        "elf",
+        "record",
+        "version"
+      ],
+      "manifest": null,
+      "archive": null,
+      "zip": null
+    },
+    "C": {
+      "keys": [
+        "elf",
+        "record",
+        "version"
+      ],
+      "manifest": null,
+      "archive": null,
+      "zip": null
+    }
+  },
+  "run_id": 52671620457,
+  "artifact_id": 18207882564,
+  "artifact_bytes": 17900,
+  "archive_crc_valid": true,
+  "raw_members_unique": true,
+  "activated_once": true,
+  "workload_executed": false,
+  "qualification": "NOT RUN; HOLD_HOST; no retry",
+  "prior_correctness_and_controls": {
+    "archived_B_C_controls": 51,
+    "synthetic_analyzer": 7,
+    "synthetic_host_admission": 9
+  }
+}
