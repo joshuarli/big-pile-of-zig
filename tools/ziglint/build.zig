@@ -134,12 +134,13 @@ fn addPathInputs(b: *std.Build, run: *std.Build.Step.Run, lazy_path: std.Build.L
     };
 
     const io = src.owner.graph.io;
-    const stat = src.owner.root.statFile(io, src.sub_path) catch return;
+    const owner_root = if (comptime @hasDecl(std.Build, "root")) src.owner.root() else src.owner.root;
+    const stat = owner_root.statFile(io, src.sub_path) catch return;
     if (stat.kind == .directory) {
         // The walk below reads the tree during configuration, so the dependency
         // is declared: without this, `--cache-poison=disallowed` rejects it.
         b.dependOnDirectoryContents(lazy_path);
-        var dir = src.owner.root.openDir(io, src.sub_path, .{ .iterate = true }) catch return;
+        var dir = owner_root.openDir(io, src.sub_path, .{ .iterate = true }) catch return;
         defer dir.close(io);
         var walker = dir.walk(b.allocator) catch return;
         defer walker.deinit();

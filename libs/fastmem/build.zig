@@ -1,7 +1,9 @@
 const std = @import("std");
 
 fn developmentMode(b: *std.Build) !bool {
-    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+    if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
+    const build_root = if (comptime @hasDecl(std.Build, "root")) b.root() else b.root;
+    build_root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
     };
@@ -180,7 +182,11 @@ const Fastmem = struct {
 /// The build root path. Zig 0.17 stores it as a `Cache.Path`, whose
 /// `root_dir.path` is null when the build runs in its own directory.
 fn buildRootPath(b: *Build) []const u8 {
-    return b.root.root_dir.path orelse ".";
+    if (comptime @hasDecl(Build, "root")) {
+        return b.root().toString(b.allocator) catch @panic("OOM");
+    } else {
+        return b.root.root_dir.path orelse ".";
+    }
 }
 
 /// A hex id that is unique per package instance in a build graph. The x86
@@ -194,7 +200,8 @@ fn instanceId(b: *Build) []const u8 {
     var hasher: std.hash.Wyhash = .init(0);
     hasher.update(buildRootPath(b));
     var names: std.ArrayList([]const u8) = .empty;
-    var it = b.user_input_options.iterator();
+    const user_options = if (comptime @hasField(Build, "package")) &b.package.user_input_options else &b.user_input_options;
+    var it = user_options.iterator();
     while (it.next()) |entry| names.append(b.allocator, entry.key_ptr.*) catch @panic("OOM");
     mem.sortUnstable([]const u8, names.items, {}, struct {
         fn less(_: void, lhs: []const u8, rhs: []const u8) bool {
@@ -204,7 +211,7 @@ fn instanceId(b: *Build) []const u8 {
     for (names.items) |name| {
         hasher.update(name);
         hasher.update("=");
-        const value = b.user_input_options.get(name).?;
+        const value = user_options.get(name).?;
         switch (value) {
             .scalar => |scalar| hasher.update(scalar),
             .list => |list| for (list.items) |item| {

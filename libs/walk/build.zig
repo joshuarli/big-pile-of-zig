@@ -2,7 +2,9 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 fn developmentMode(b: *std.Build) !bool {
-    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+    if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
+    const build_root = if (comptime @hasDecl(std.Build, "root")) b.root() else b.root;
+    build_root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
     };

@@ -1,7 +1,9 @@
 const std = @import("std");
 
 fn developmentMode(b: *std.Build) !bool {
-    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+    if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
+    const build_root = if (comptime @hasDecl(std.Build, "root")) b.root() else b.root;
+    build_root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
     };
@@ -49,10 +51,11 @@ pub fn cryptoLibsFor(b: *Build, backend: crypto_libs.Backend) crypto_libs.Librar
 /// instructions the host does not implement. `-Dtarget` and `-Dcpu` stay the
 /// caller's choice.
 fn assertNativeTarget(b: *Build, target: Build.ResolvedTarget) void {
-    const user_selected = b.user_input_options.get("target") != null or
-        b.user_input_options.get("cpu") != null or
-        b.user_input_options.get("ofmt") != null or
-        b.user_input_options.get("dynamic-linker") != null;
+    const user_options = if (comptime @hasField(std.Build, "package")) &b.package.user_input_options else &b.user_input_options;
+    const user_selected = user_options.get("target") != null or
+        user_options.get("cpu") != null or
+        user_options.get("ofmt") != null or
+        user_options.get("dynamic-linker") != null;
     if (!user_selected and !target.query.isNative()) {
         panic(
             "default build target is not native ({s}); pass -Dtarget/-Dcpu " ++

@@ -1,0 +1,652 @@
+{
+  "schema": 1,
+  "scope": "source-only Zig 0.18 experimental configurer compatibility cohort; no compiler pin, provider, translation, package surface or timing change",
+  "base": "8b0ea4c62c5fdf7ce8bc4af2779e6ac18e2d10dc",
+  "base_tree": "92e24cdae309599efb97ffc586c293ab87b9b688",
+  "historical_package_discovery": {
+    "source": "6bc8b237eb804377dd265c615458fc0d9cc365f8",
+    "run": 52436868100,
+    "artifact": 18110005777,
+    "zip_sha256": "79bd1c98d0fb0f6e75c8f367d4cb31bca48c6f819ec0effb85110857f8d23601",
+    "durable_ref": "e271748edc687731c4091c62f12424ca93b4b73d",
+    "stable_steps": 56,
+    "candidate_scored_packages": 0,
+    "actual_diagnostics": 57,
+    "diagnostic_files": 52,
+    "outcome": "help status0 hides config failure; fail-closed gate refused; not a passing discovery or qualification"
+  },
+  "exact_toolchains": {
+    "stable": "0.17.1",
+    "stable_native_exe_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "development": "0.18.0-dev.2026+93ba569b8",
+    "development_x86_archive_sha256": "261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab",
+    "audited_dev_build_zig_sha256": "d5567007fd912f2e28785891d5d3d77041a9181ae54c3c5b1f9eb49a1c9da707",
+    "audited_dev_package_zig_sha256": "afdcc0ace34a4bf64cc50dc2d24b7978dc8481d1fa246287158f5cebfb508664",
+    "audited_dev_cache_path_zig_sha256": "53d17dacc5a71c40117163602b52d802a022b88a8e0b11dc2d20dfb06d920d0d"
+  },
+  "current_census": {
+    "top_level_package_build_files": 56,
+    "development_marker_probes": 48,
+    "current_package_step_inventory": "unexecuted, do not reuse historical denominator as current"
+  },
+  "source_blobs": [
+    {
+      "path": "build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "3f4d3894291d8952da396f4eed5ce6ee284ee3d4338428d5209c48e0c7159983",
+      "after_sha256": "2dfa17ccde7051b5f112e30252dd5fe052383ba4010262c1eadb2b9a3fe7fa9b",
+      "after_blob": "9f1c445e4e8962fbc244ef92c3b15255e68ede9f",
+      "before_blob": "b3d0d4174c04cb990fc21e5ee6aae0909b62e806",
+      "changes": [
+        "unmanaged-map-uses-original-allocator",
+        "default-install-check-unchanged",
+        "dependency-step-module-context-dual-api"
+      ]
+    },
+    {
+      "path": "libs/aho-corasick/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "1870feac799c4346610d12f54c12378f9462541427da3b6a376072e93b448af6",
+      "after_sha256": "99c67f3bf5a6ef9e13ed4e44c28491f6cfd683fe66be6f0a997a8f1423b288c9",
+      "after_blob": "ebc92d8c7b718f1457c366f22844981c3cf4a025",
+      "before_blob": "5e8f30bb161a9ed179200f17826186a8b8441cea",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/archive/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "d042ffcee4f05c53d2a528db0c04df9bb1ba00a12fed4f489ace96915c8c6e97",
+      "after_sha256": "1184c2b0b95a215efdbb1d2ac6fd56c713c9f9c2fedee546d647a7b222cbac8e",
+      "after_blob": "bdcf0e98e397e640790c331a7fdeff9264ccc627",
+      "before_blob": "e8b07ae306d68596f59197d727727976deedcb65",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/bencode/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "399062113ea2e7462c808f106b4c30121fc97dcddb129807770406aee2a6d806",
+      "after_sha256": "6085ccae855277a985cc1bdfb9199b93c6aef5d79cbb4985f24dd49ccf4a71a0",
+      "after_blob": "6cb29b3b354a1198777b37cacee734c131d79138",
+      "before_blob": "4cc78360c1914a157c0e0554ee4baabd0e22bf90",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/cli/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "b2912d1c71ab457ea49fa1cc1eba20ab5542a8fb6ce65eadb0cbb383ab0ed242",
+      "after_sha256": "972c5023ad021b93e1f898d2e9b63a41bffc509d74b06ef9693c0c9ecfbc2a85",
+      "after_blob": "cf728e7b2b3c9f23e2b37fcbb0140a479efea7d0",
+      "before_blob": "6e354686dcdafc246eb1b090e8da6e28ac4ed225",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/compress/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "3547e03dfda8bd9cc703a9ac3a198c9c6c5308d16be7a3184d197a139e84cd21",
+      "after_sha256": "b5e759cbda25a49402c1a084b009101cfccb04b6ddc880bcbb39a1d3791d665f",
+      "after_blob": "fd511fee5b19b60bc8693f9fe5fb8af94a07def8",
+      "before_blob": "97e10b8f2c274b28dbf9c6d80e81e1ea5676d4d4",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/cpio/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "4090255451d7bc8e56f8d3e7ab554ce8e98ec3f27eaf27f3f8dde15f98b9f988",
+      "after_sha256": "b775bbc49ec716d90dedd588590439325ae3743b8ba182350ce5fa836cd54df0",
+      "after_blob": "7a99608effdf28d6650dab5e3c9f139c4e394f7b",
+      "before_blob": "f0517b50682454c7065ff6b0385d752fdd8d6d08",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/crypto/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "0ef3488b8879d9a33ca5b426550e47a56cccbd01955633ca91ffc649132643c3",
+      "after_sha256": "372ec4834c32f3b9dbdc06bc0e6413380ca5355cd5f810ad8e152267dc531f9b",
+      "after_blob": "d1d3fecc9deb54b4ce36ebf0dbe5696fe2e08b41",
+      "before_blob": "5ff9b21ffebcdc2c8e8c7ce02d0e288b441a81c9",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/csv/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "e3a63d1051eee5f825ac71996d5c47b4e1f527d565168fa9f464bc8bb91169c8",
+      "after_sha256": "5031a8c9c0e9597a94a0c0be77933040ac2edc3e9b9ef1e7b3bb505aa732d848",
+      "after_blob": "f036ff445feb1bd3804dfaf54ff277148fbb7003",
+      "before_blob": "8577d1e4df2325fb8c06eca425fa308e9cec7650",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/datetime/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "08726b922c3bc974adbe509af779ae5bd9e51dbfc1b02746f0725de74d17b30a",
+      "after_sha256": "e2fc91b67af2a2af7e0d0805260e2f9ddc0521ca58a4c380441bdbe9ca577c7f",
+      "after_blob": "7a5a7fff8b559af96ea9a9c54be9f4421f8bed02",
+      "before_blob": "29b456a5efa5fc4e9dd6e1e9a3108641d3922e33",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/digest/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "8bd17f517d0cd1581c7fec34a7f35bdceb453ca0bb6166eefa6f2a5fc7e6a227",
+      "after_sha256": "435b257aa220197614a4f4dfd591e29ed6f7ce5dee4c77e51e3f8414b5dbdc61",
+      "after_blob": "d492f6fbd5863bc9f00ef034328735eaf264b5bb",
+      "before_blob": "b8272ec7ae0ceb3b083edea98e13558f055eefc5",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/dirs/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "a90aaa418f102d5d7009994d7bdf86ea413bbfcd6049cd8340bc0f3227de6941",
+      "after_sha256": "9aaf6400074ea15a2e3c3a1f710e4f9f3eb1dd1c59fc214d40d4fbc36273bbbe",
+      "after_blob": "4659e0839c7db8f950075ede69b90e71881fcde5",
+      "before_blob": "26f88aa324cb06f852eb8c674ef2751520cd50e2",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/encoding/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "2283ed0d8d76c3fc1af89231d7f3f279c42c01a79e5ff12269da59a387e2a1f7",
+      "after_sha256": "9844dc0c2f3779fbf4759093d63cdbfc505005d24487dd6d5b701134b58819b2",
+      "after_blob": "46eef54adcdabce32f4f3d68a7a5b35e609d324b",
+      "before_blob": "c3b5924a8b123291ef8cb0ae99f8da31d22c5138",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/extract/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "533015be53d0ca861d9d147ef51e23080f3d4014ffc056e80d9642954c4bd448",
+      "after_sha256": "3fb9038ef2cae901884974145df42ba21b3072522d84818220d7c8a184c59059",
+      "after_blob": "9bba600e2bcaccaeaba7a9ee7d83d90ced0d058a",
+      "before_blob": "2ef99c66df4fde9fcfb52b150df56d792be5d5a5",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/fastmem/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "77fd63c7692083b4aee1893f4a716faa4be9d9c41215ea00ed8fe5ad8021ca9a",
+      "after_sha256": "3175900e04030e7fb448acccb18a2d7f4b8828008f632055edb9c030a1006a50",
+      "after_blob": "d5aea524e556cb7be4541bae81a0642bc3127d65",
+      "before_blob": "f2d774851f78f89027aeb8630322a11c26c697ed",
+      "changes": [
+        "development-marker-tracked-on-new-configurer",
+        "dispatch-symbol-salt-uses-complete-dev-root-and-same-options"
+      ]
+    },
+    {
+      "path": "libs/grpc/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "dc441bf2bce0582112b2212f53f6cfbd20ab705576d55e32b61547b9323fd958",
+      "after_sha256": "7a370fe77b08dfacd43d5b1a0dd36019abc47717b1f9f56f35f92c430817802d",
+      "after_blob": "148a4080b0368b090601bdaf7d2664f143e2b81a",
+      "before_blob": "1549dcdde714700e954c70a3fbfa6d6e56c9c4d1",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/html/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "ee0e3983acad864b0ac0b38f7c3079b7f620d47e6eb7c2296e540b7d8837999a",
+      "after_sha256": "178f34c4538d382f6a9228bca3a305f3c21185ff51702c946fd253915653f8e9",
+      "after_blob": "3b0ae4b981030b643ced4055ed7d0499f7999a9b",
+      "before_blob": "ae82b2f9a54481b6f3522cf5ba9afea55cb0c8a0",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/http/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "c0123decaef74b27564c9e96110bb3c886949f1e18d715db4252335a760230d4",
+      "after_sha256": "05af1920cc2ee3b8dc04b5474083cb8309c98631c12c54f8f6ed07c9b0a53351",
+      "after_blob": "7970676e5fb4043e1f24c3c5317db2ec10c8674c",
+      "before_blob": "63ee0dc5cc9c4719c7871b8cae3f56fd557a1229",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/image/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "43464b0f591f9fca07219c9f45dd3b7a2439b940ad130c98fdd0faddc1112d98",
+      "after_sha256": "f931a77e8b45859fd25e0875df925968d015b77e9f9f2bbae96bd06044d5f7d1",
+      "after_blob": "3e83a62d9ec21b8b2f8e2b40d66b5636bb797572",
+      "before_blob": "41d5d2cf5d8d2bcca0c2c25b51829006360c59f2",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/ini/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "7847a33de469c60a100a0fcf1f624fcda7296e74813b6435fc48fb1bba10917f",
+      "after_sha256": "34ee35c9e94b753bb4c90e3d8cfb4ed27d744b742974506a47d63ebbfcccd1cd",
+      "after_blob": "8c9ec34f77957fdc80334d49373309086ab37f9c",
+      "before_blob": "2f96121ca5de5dba22b4fc273eacc9c3ed6bf11f",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/json/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "a5bd786cb310bc0b326c1ab84f81332646e8fbbc274b398cdfebf2fb39faf297",
+      "after_sha256": "e8ed2d2b1caf53d035edf689de98f4a277665ba4a4eb64d5ec93c088f106205c",
+      "after_blob": "1031109c6a908a9dfd06faedaa2ae29a62cd7ede",
+      "before_blob": "df08c644a33089d8e742a250ca1ff903e5ba6ca6",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/json5/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "94bf91f9bfc44211b9c0348afa4ee91d84ff1fffa8d57f838bb2f228f384acee",
+      "after_sha256": "0d974380e31f9b1f6588ab09618b798202a46dd66f7076b7cbe5606270cab94b",
+      "after_blob": "1a16cecc9e6733a2499989988aa60db01eea9b0e",
+      "before_blob": "e3959100c80e9698759b8d30cc51e37cd8a384ec",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/metrics/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "9d6bb1cd9b5cfcaf0cd7b016d394de222180344b398589cdc20c3e83c776dbc2",
+      "after_sha256": "55e2e0a495b08dafca88f8f0c31ee44e88ba9d03e67be5fffafd0bd2bebf828a",
+      "after_blob": "6959bf395c3b98b10c7dd58feae9610e75e11b84",
+      "before_blob": "d83833d604c024352f2adf093107b524821227cd",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/net/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "5469731e5c93f773554959bcf53bc9154c4cf525e844416cb456a3efcca3e7a0",
+      "after_sha256": "1da06af8bdda684bf23abf60694d628ddce573280cbf25409688d1293b25a964",
+      "after_blob": "3618de4cd473b479488dc24852f5c54e4164251d",
+      "before_blob": "f0f344484b72a6e36275ef76af3e1aecbfe3e627",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/patch/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "2bacd2014de3eb75a202cafcfdfe3d0bc0552502290bb51ffd3f1af2c7eae1e6",
+      "after_sha256": "3cae809b9b94bca7a44a069e0444243fa6e9eaa011055882f1ab2b43199972dd",
+      "after_blob": "c5c3c88ed4648782a08bd56df616a18b631afe2b",
+      "before_blob": "1548e7a83576c15b6cb092853d4d9ec1e3e52c4a",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/pg/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "e2b06ebd86c906e52e7c3c88c204bdac55790f1c8b8ce088e8b77a5cb716d5b9",
+      "after_sha256": "a7b1b17fd27ec3fc625aebd5a329b17f6e6c158137a3abb3b88d356419806a5a",
+      "after_blob": "a2f81533a79dbb108898582e43ee939299ed4f3d",
+      "before_blob": "89b661c9159ed372909afb9547d6da4eea04f570",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/posix-regex/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "2f05946df4c5241896d3a01b3bb4389903b90afa9561a16995db933b0ca38b5e",
+      "after_sha256": "c089117ca5e4e2013893908392e86a76ef8c01f2ce07e60d7439d7334a0eb5e1",
+      "after_blob": "e947fa8342e6071712ccf90f29c669d2d9f77f9e",
+      "before_blob": "14b0b57b8571a8cce5a2d0f94e5e5929cd2f0f29",
+      "changes": [
+        "development-marker-tracked-on-new-configurer",
+        "same-vendored-shim-absolute-root"
+      ]
+    },
+    {
+      "path": "libs/process/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "12b579e6105c4aed859689705ff6a5fc82994bf7dd36259ede2942c25ab941f2",
+      "after_sha256": "6d1d9db125e210d54c4fadbbc359955e5613901aaaa5b8437b6e157dca5b07bd",
+      "after_blob": "d101e23d3a4227755c4a6f828989b7a1187cde0c",
+      "before_blob": "0055d8c82039694296572304c024d8f2cf629fee",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/protobuf/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "edfebce7682131659459aaa6d031ee0c03c2be6916e5dee6dfecc3a985402c4f",
+      "after_sha256": "701ec1f9362fd1ebffe25dd67cb7ed562a94145f4147e911d491f5160901c7bb",
+      "after_blob": "2c789abf4c40dfc38323b5997524aa2211de8d99",
+      "before_blob": "580826affd5c1927b747995dbf56e1570922c32c",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/quic/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "287dabb606b046205f0cfaa03d577d482c3f22b7495edca56c08effb463ea638",
+      "after_sha256": "564ab6bd4113de78cb382a2de014148f4d48ba08679a52e59933dba70efc49e6",
+      "after_blob": "2c50a67a52b1ff2f2ac95ca5fde74c30bdb64f19",
+      "before_blob": "08bfea41f1082cb0f10cd9e235c6c3ef5a23468e",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/regex/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "0c1266da80e43c58281369e6d0391e6b64f815dc79568f7c07c955c9bcfc7e3d",
+      "after_sha256": "cff1fd7c2c684a4d9b926e965a4bc9362c988f36d24fb44664be73d57f092fe1",
+      "after_blob": "bd7b398f1407d4b9e521d96dfe8cb5b1b0a1bb8b",
+      "before_blob": "d1fbeb85fb6fddbad5d1435f76a563d52e2c40be",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/rootfs/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "2951bdfd660a794e6cb11846b2af28fcddd2bc95670ec9ef2a491fe666d6015a",
+      "after_sha256": "9deb203104cf8302d856ed44e94303db6210bcdb3b81730bf716f2c01c6789ee",
+      "after_blob": "550a15f49bc31797c81a644a995e9b02042e6ee8",
+      "before_blob": "dce91dffd1ba7e94e754b7caca5de275b72be068",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/shakedown/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "3c4181f58ee56914b94ca9cef795bd8e15e5c2f5ed6871d97905758b62ecee00",
+      "after_sha256": "aec02da49aa4750572821fbef66a7c49506b358bdd5ebbad027bfdf956aa4e0d",
+      "after_blob": "892f6bf910e8658260a55652bd6d3a4e84acb1e5",
+      "before_blob": "22cbca4faaa4eb3a6e4058fc9478357d6222299b",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/sigv4/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "1d78176f5b9d6dc5c93fe4ec50862062f34efa4c666e248e65d8ba36fba5b166",
+      "after_sha256": "8deb93a7e929def1f8a3999f93f965444f13d6d6052ea306e870f54089d2ebf8",
+      "after_blob": "be9803ab27552a000e8d379638e6f2a91d8b1908",
+      "before_blob": "55c93b889100c1487b9bd25f30b5cb1e36dbe3ea",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/sqlite/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "ab367f3994b09d5b390388535b60b3b841613e332f093d3c142da51290706ea1",
+      "after_sha256": "45dd1123362bacf31addb9a381deb3d1e475b40507aa441c23a31d7ac07c761c",
+      "after_blob": "34f457b79f0c21984c033c2a171bfd5dacec9a06",
+      "before_blob": "4b08daf44be4a2cbe288baea76b1767f6f184e22",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/ssh/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "ca05c66004186a6d61000310c5de86832630f6ad2ef868c06320106462cea72e",
+      "after_sha256": "53f1cca595e71393a415e9d110c0ab67d7d22ea2a1c9e6fee16b697e909645de",
+      "after_blob": "e10038e7dae52c178e340f6322d6b74834031ce7",
+      "before_blob": "3cd1dae06d9b410df9c2aaa704664af83d0ff5d8",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/stdx/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "665bb1ee02747a7a04258694ada6227b511e8b7e42c9c4c17b5fb77081e003eb",
+      "after_sha256": "3c3e11e14f0df40f0f53d922e859efa06ca29151eb0a35aa1d1b17fcf4e4e635",
+      "after_blob": "138b208aa9353f49c4a26290c2841a7e372b0a3d",
+      "before_blob": "58e722519e7c14b2f62edf4d5892878ab4a78be7",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/sys/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "ead9b63fd828b1aa2131ac53ce0647d7215eac15551ba874868cbb2a33d8062b",
+      "after_sha256": "ff430044b23e71921a5351677b7521dfcfb3baad9f0936d8986d6c8df382b343",
+      "after_blob": "9bde4568aba8fb8f08185be011aab1b6c3dbd200",
+      "before_blob": "f4f896c4b75f7ed101c95270a0f8c0d7787c74d8",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/testingx/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "34446c6b94c8dd5b6a40298905409ceef3488f0940190f528cba948b3b8e4763",
+      "after_sha256": "a4e963363f4a7472b76f938c5714b7503171fb73a71d86d20ebbdfe90f246ec6",
+      "after_blob": "0911c0ee3e2509efe6854ae5ef1903841ea59895",
+      "before_blob": "abf02397ee9d24ae1d374c34ee675f5a1bb854e2",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/text/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "d400213e79e5af9c3e39ec5e71ad9b538ed22f1538df74ccc0a309779fdec0f9",
+      "after_sha256": "7244fc92acb5bf3b590a9433d3b95d9902beeaa3296a54e10287956d172d57d0",
+      "after_blob": "03d89f0170fd7c0ae2c213296362096ce77cee28",
+      "before_blob": "1403388714c86739a3e3fba641d9c43cb46821de",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/tls/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "a4e8a8613fb86657305b2a811566dccbfdfca514ec61b86e6452491008ecea6e",
+      "after_sha256": "2ff8a5268ca8575abdcab55801302264165d21965a824fbacd7083e35f708b22",
+      "after_blob": "0177bf61aa9df35333530e934d4ed22c382f80a3",
+      "before_blob": "157a5376209e25efb97cc51064fe8cb8b281c45c",
+      "changes": [
+        "development-marker-tracked-on-new-configurer",
+        "native-cross-header-policy-reads-same-target-options"
+      ]
+    },
+    {
+      "path": "libs/toml/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "91fe8376490039b4a659f42fae65d7186c2da2f133ad99c0b22a45a808b6fa0f",
+      "after_sha256": "9645cbd44dada173ec279cdb7d7f0c09a6cb577b8a703b19b6f960a3aac800d9",
+      "after_blob": "3414553421910e9a7178cf21c322143c808aeadb",
+      "before_blob": "b16b8e07cf89cddd6b534b55fd42064c817ffe71",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/tracy/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "d241c83d1c79d2b01a11acd3bd005da804722ed138493ae2a0219dc3d00e75fe",
+      "after_sha256": "69fbf1cc0f50d1617924d164808989cf2ce0b927a836ec11e04e666a42c4dd2e",
+      "after_blob": "a997718af313e877710fc137af7ab59999179f57",
+      "before_blob": "8f703bac5af2a08574f4f7c948753ec15683c7fd",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/trust/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "d5621552fc3998e9425c2162b729a8adc2a76794b32224d6868d8150f0d7f7c7",
+      "after_sha256": "6722579bf60f4272ddbad2c469d2cb9bc3932d6abb1b5a6bdc2e70a7ee9ebc54",
+      "after_blob": "293a91859f13efa4a49054205006446cc82f7335",
+      "before_blob": "b09d11eeb57bae5a0754e4ebc97f5c5421c2b975",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/tui/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "a7f2391a85663747654d8903bd6b3163936a1a4facf18fa5c77afc8f61691fa5",
+      "after_sha256": "91c1c6824e7a2fefd0da2f9c14f97f0645e5af3fced88ea0dfe7f9afd7a50df6",
+      "after_blob": "a63a6571390aaa521c68746857d302cac6e971c8",
+      "before_blob": "81dab698ce7c9d7e1d09efad03c2942d440ab735",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/uring/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "4ef5e1529fa2f1027b05d1a0da9a0380e9da17b6815874c0883dc6260e07af49",
+      "after_sha256": "c3189b7e83ed53d0d9cbe75660e542a68165156d9d6025723631503d310f95e9",
+      "after_blob": "03db9588ad3842017416760b896299aee121110f",
+      "before_blob": "9ad9be8c360df1bd943dc27be2ad0c3bcbdee2b8",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/utf/build.zig",
+      "fmt_exact_before": false,
+      "fmt_exact_after": false,
+      "before_sha256": "d5a8dec32ef048d542a41a77b874dfe22e4085b7207a5a93ab1041d52a716336",
+      "after_sha256": "8415e3f6c533477608a89c574d8c1752ef267b1ed443673631b932cf78022ce7",
+      "after_blob": "1b74a9ce43236a6a362d6163e2d47edd89ed714c",
+      "before_blob": "90ce7e019fa56399f811e9ed9bfbce80cb7f0076",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/walk/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "cbaf52166e4e82e1432dc0c2e6bca4e2b1f0057e9712fc511516c620c69c7c84",
+      "after_sha256": "a5a5e267e90960ba58394901b4936fe8eef2003200411d881a9d03c0db01405a",
+      "after_blob": "024d43543d9178c78169bb9b493243e5a0d3b763",
+      "before_blob": "87b1b1124db5ac80111515b4cc608885cda20590",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "libs/websocket/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "25cd409489c4af88d6d3dbf95d6f365ebde0946ae53b62b4ecd76eaa5d3f1275",
+      "after_sha256": "a58adbdd82b0627c6dc5fb7124473ea73219fb703228399db4c029849103395c",
+      "after_blob": "13957d154b7223d9b241510f8ba08270d191cf41",
+      "before_blob": "935f8ac8a41ea3e9306280415d3b677b4139f873",
+      "changes": [
+        "development-marker-tracked-on-new-configurer"
+      ]
+    },
+    {
+      "path": "tools/ziglint/build.zig",
+      "fmt_exact_before": true,
+      "fmt_exact_after": true,
+      "before_sha256": "893e0a2cc81697fd8dfc5304927a05b078edb33d7573999eae356dda8004c242",
+      "after_sha256": "ff174db8b75fa9c7718a2e77ec5a5c68e57af654264dd034106ebafe4bc59856",
+      "after_blob": "43fa1d2de57f6d79a465d7bf873799a61e9ec7e6",
+      "before_blob": "5bd0113c4a46c905abe1ad08cd3847d9078fc02b",
+      "changes": [
+        "lint-uses-actual-source-owner-root-existing-cache-dependencies"
+      ]
+    }
+  ],
+  "validation": {
+    "actual_stable_formatter_syntax": "50 of 50 candidate files parsed with pinned 0.17.1 Zig fmt --stdin; no new baseline formatter variance, same 15 files already differ from formatted output",
+    "stable_actual_package_checks": "not executed",
+    "dev_actual_configuration": "not executed",
+    "dev_packages_scored": 0,
+    "run_or_ci_activated": false
+  },
+  "explicit_holds": [
+    "Upstream official external translate-c/Aro graph still needed for 10 genuine translation calls; existing 0.17.1 built-in translation and headers/providers unchanged.",
+    "No assumption that dev syntax checks imply real configurer semantics; the complete migration needs independent marker transition and standalone export controls.",
+    "No existing package-list predicate relaxation. Exact stable/development inventories must be nonempty, unique, identical and actually configured before tests.",
+    "Historical float receipts are fixture-specific and not rerun. No production pin, package merge, promotion or end-to-end performance claim."
+  ]
+}

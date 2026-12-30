@@ -21,7 +21,9 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
-    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+    if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
+    const build_root = if (comptime @hasDecl(std.Build, "root")) b.root() else b.root;
+    build_root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return,
         else => return err,
     };

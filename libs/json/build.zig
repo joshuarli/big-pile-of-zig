@@ -1,7 +1,9 @@
 const std = @import("std");
 
 fn developmentMode(b: *std.Build) bool {
-    b.root.access(b.graph.io, ".development", .{}) catch return false;
+    if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
+    const build_root = if (comptime @hasDecl(std.Build, "root")) b.root() else b.root;
+    build_root.access(b.graph.io, ".development", .{}) catch return false;
     return true;
 }
 

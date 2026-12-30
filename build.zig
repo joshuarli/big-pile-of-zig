@@ -19,7 +19,7 @@ const Context = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     crypto: CryptoBackend,
-    dependencies: std.StringHashMap(*std.Build.Dependency),
+    dependencies: std.StringHashMapUnmanaged(*std.Build.Dependency),
 };
 
 /// An absent revision is not passed on, so such builds stay one dependency.
@@ -61,7 +61,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .crypto = crypto,
-        .dependencies = std.StringHashMap(*std.Build.Dependency).init(b.allocator),
+        .dependencies = .empty,
     };
 
     const check = b.step("check", "Fast offline gate: format, module boundaries, toolchain pin");
@@ -295,7 +295,7 @@ pub fn build(b: *std.Build) void {
             continue;
         }
         const dep = openDependency(&ctx, pkg);
-        ctx.dependencies.put(pkg.name, dep) catch @panic("OOM");
+        ctx.dependencies.put(b.allocator, pkg.name, dep) catch @panic("OOM");
 
         var package_unit_step: ?*std.Build.Step = null;
         if (std.mem.eql(u8, pkg.name, "http")) {
@@ -566,7 +566,8 @@ pub fn build(b: *std.Build) void {
     verify.dependOn(&verify_run.step);
 
     qualification_receipt.add(b);
-    b.default_step.dependOn(check);
+    // This build keeps the default install step: add the check, do not replace it.
+    b.getInstallStep().dependOn(check);
 }
 
 fn addSweep(b: *std.Build, command: []const []const u8, zxsh: std.Build.LazyPath, zxsht: std.Build.LazyPath) *std.Build.Step {
@@ -639,7 +640,8 @@ fn openDependency(ctx: *Context, pkg: catalog.Package) *std.Build.Dependency {
 }
 
 fn depStep(dep: *std.Build.Dependency, name: []const u8) ?*std.Build.Step {
-    const top = dep.builder.top_level_steps.get(name) orelse return null;
+    const package_context = if (comptime @hasField(std.Build.Dependency, "package")) dep.package else dep.builder;
+    const top = package_context.top_level_steps.get(name) orelse return null;
     return &top.step;
 }
 
@@ -794,7 +796,8 @@ fn addLintRun(b: *std.Build, ctx: *const Context, exe: *std.Build.Step.Compile) 
 }
 
 fn addLintImports(run: *std.Build.Step.Run, dependency: *std.Build.Dependency) void {
-    for (dependency.builder.modules.values()) |module| {
+    const package_context = if (comptime @hasField(std.Build.Dependency, "package")) dependency.package else dependency.builder;
+    for (package_context.modules.values()) |module| {
         const source = module.root_source_file orelse continue;
         if (source != .src_path) continue;
         for (module.import_table.keys(), module.import_table.values()) |name, imported| {

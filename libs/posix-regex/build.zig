@@ -1,7 +1,9 @@
 const std = @import("std");
 
 fn developmentMode(b: *std.Build) bool {
-    b.root.access(b.graph.io, ".development", .{}) catch return false;
+    if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
+    const build_root = if (comptime @hasDecl(std.Build, "root")) b.root() else b.root;
+    build_root.access(b.graph.io, ".development", .{}) catch return false;
     return true;
 }
 
@@ -18,12 +20,13 @@ pub fn build(b: *std.Build) !void {
     const musl = b.path("vendor/musl-regex");
     mod.addIncludePath(musl);
     mod.addIncludePath(b.path("include"));
+    const build_root = if (comptime @hasDecl(std.Build, "root")) b.root() else b.root;
     const flags = [_][]const u8{
         "-std=c11",
         "-O2",
         "-nostdinc",
         "-include",
-        try b.root.joinString(b.allocator, "vendor/musl-regex/shim.h"),
+        try build_root.joinString(b.allocator, "vendor/musl-regex/shim.h"),
         // Zig's fuzzer can't read the coverage that Clang records, so a fuzz
         // build follows the Zig code alone. Other builds record none.
         "-fno-sanitize-coverage=edge,inline-8bit-counters,trace-cmp,trace-pc-guard,pc-table",
