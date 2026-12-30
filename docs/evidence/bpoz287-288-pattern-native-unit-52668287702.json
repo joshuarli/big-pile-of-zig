@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "scope": "Pinned native unit filter cohort only, never shipping product or full parity",
+  "source": {
+    "c": "ff01dba7751db38882e0c48fcf89a7bbfa50391e",
+    "t": "31d08cd4f9a33d52566ab8ce2c870304a393f948"
+  },
+  "proof_wrapper": {
+    "c": "e18b7f76dba0b615912fa839b9d863d6aaecf771",
+    "t": "641c10f965a748d192c43cf96ae616105206d966"
+  },
+  "driver": {
+    "c": "cd6109ab87b600bee817aa5553baabb444308b54",
+    "t": "9a0a4cbff45c0a5bcbd4295443b55d78ce6cf277",
+    "blob": "c9f93fd162dfb4caf05042d6a8d3b7b5539451e7"
+  },
+  "job": 162993046665,
+  "run": 52668287702,
+  "artifact": {
+    "id": 18207495847,
+    "size": 20118,
+    "sha256": "c0decc1f989e16aab13138529e4840d451af2389b577da53324cffc73c3d0f4a",
+    "all_45_member_crc": true,
+    "members": {
+      "anonymous.actual": {
+        "bytes": 69,
+        "sha256": "2040b08ed454b13649813412b24e1a675a858db9a4176a3919c7f93b9591b64b"
+      },
+      "anonymous.expected": {
+        "bytes": 69,
+        "sha256": "2040b08ed454b13649813412b24e1a675a858db9a4176a3919c7f93b9591b64b"
+      },
+      "build-admission.status": {
+        "bytes": 54,
+        "sha256": "7a5eb402369157f41e313c420868dfd38dd66e5911a2639f240f7a88c76dad61"
+      },
+      "argv.txt": {
+        "bytes": 212,
+        "sha256": "db88a1158e4f16b0e80c6a7292fa8a35c1fefff2f2331f2600b1bcf1bba4c952"
+      },
+      "build-options.path": {
+        "bytes": 159,
+        "sha256": "888fb10a8112a9f582ec4277072164df391cc9fa3e5a0cc2e34e943713d947db"
+      },
+      "build-options.sha256": {
+        "bytes": 225,
+        "sha256": "d2bd741da9c7f82019d5194f4ed24eed794b6982655541f75cd79a3e84ebab6f"
+      },
+      "build-options.zig": {
+        "bytes": 123,
+        "sha256": "1250ea1733003be2af1acefda0c8fb2843cda1f5029624780b470e54ea3f4d6f"
+      },
+      "build.log": {
+        "bytes": 20475,
+        "sha256": "9d9ac699cf7871372ca4c4adfc4dcc57d16c5a59c2424f36715c03463282dadf"
+      },
+      "build.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "candidate.actual": {
+        "bytes": 41,
+        "sha256": "7c5e1ff7deb8de0285a9d572c3c7da99cd537028e35311f6f688c15824b6d51a"
+      },
+      "candidate.expected": {
+        "bytes": 41,
+        "sha256": "7c5e1ff7deb8de0285a9d572c3c7da99cd537028e35311f6f688c15824b6d51a"
+      },
+      "compiler.argv": {
+        "bytes": 11813,
+        "sha256": "28c980c10b432b91a853a338e8a80c31332ea491775303084f865bbeb2ee6897"
+      },
+      "compiler.sha256": {
+        "bytes": 225,
+        "sha256": "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+      },
+      "count.expected": {
+        "bytes": 56,
+        "sha256": "7455ea37db04d2a84caa5a1f6e7721ab9e77117303b93ea6ca815955170ee814"
+      },
+      "direct-command": {
+        "bytes": 295,
+        "sha256": "bf8f5eb5779202417753ad9d90e6a19950face88d0b131194e265dd619fdb34a"
+      },
+      "direct-names.actual": {
+        "bytes": 1160,
+        "sha256": "05d48965844f72783af2ae63b5dcad332ada2cefa79ac53c59e5a1d39b95eb58"
+      },
+      "direct-names.actual.sorted": {
+        "bytes": 1160,
+        "sha256": "09b16d2d4540d00ec7d627b6afb10e6ec4993b604d35f80c6ccbc3228bc6c381"
+      },
+      "direct-names.expected": {
+        "bytes": 1160,
+        "sha256": "1441d4cae5b1193eb2c779ae33f8d74bee6a0a3788e62afa96fc3a2aa8ba7bb9"
+      },
+      "direct-names.expected.sorted": {
+        "bytes": 1160,
+        "sha256": "09b16d2d4540d00ec7d627b6afb10e6ec4993b604d35f80c6ccbc3228bc6c381"
+      },
+      "direct-ordinals.actual": {
+        "bytes": 42,
+        "sha256": "f10d397ddb778aa47efbe9dca382412e69884a16a3a28693c2e1bd981a5767ee"
+      },
+      "direct-ordinals.expected": {
+        "bytes": 42,
+        "sha256": "f10d397ddb778aa47efbe9dca382412e69884a16a3a28693c2e1bd981a5767ee"
+      },
+      "direct-outcomes.actual": {
+        "bytes": 1338,
+        "sha256": "ce1901fd1a7a76b6c88c2821c6e88da9b62a0c1c256298914036e1e4af68be0a"
+      },
+      "direct-tee.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "direct.log": {
+        "bytes": 1359,
+        "sha256": "42d806f865e1ae057734f4ffca42f9302d94f6a3fcab9f95506c8a1e95e4cc55"
+      },
+      "direct.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "filters.actual": {
+        "bytes": 950,
+        "sha256": "c3fff00697ba2e300f49a398b9cbaf31326a2df6dfff7e17b4c2f7560a595dea"
+      },
+      "filters.expected": {
+        "bytes": 950,
+        "sha256": "c3fff00697ba2e300f49a398b9cbaf31326a2df6dfff7e17b4c2f7560a595dea"
+      },
+      "host.txt": {
+        "bytes": 30,
+        "sha256": "2bef7a7c597f04be60dc012a45dae1e9d45eaa046c13c507dad899eca50e029c"
+      },
+      "named.actual": {
+        "bytes": 1547,
+        "sha256": "537454eeafc45f4aceb8f7d9a20f551116da730796289d4d8f3fefa1c616fc19"
+      },
+      "named.expected": {
+        "bytes": 1547,
+        "sha256": "537454eeafc45f4aceb8f7d9a20f551116da730796289d4d8f3fefa1c616fc19"
+      },
+      "native.argv": {
+        "bytes": 320,
+        "sha256": "6f756b0d1ea204fe0cb61c89bf84d24bfa02a8f1bc5224600df620be3581f608"
+      },
+      "native.count.actual": {
+        "bytes": 47,
+        "sha256": "ebf52935aaea9bb62601fe9dcd3ac088e70300637ae32e077cb98c022a13a11e"
+      },
+      "preflight.log": {
+        "bytes": 894,
+        "sha256": "66f329b3b76ccf690db1886e7ba4180a50c1f14c85ac9905bd1a4160614ca686"
+      },
+      "preflight.status": {
+        "bytes": 14,
+        "sha256": "46248efe0c13761a8c29bd00dad0d0b08c071ec39952a7038a2c620e0352e8cc"
+      },
+      "source.actual": {
+        "bytes": 41,
+        "sha256": "7a106eb27d25cc5d79e5dbfea1b70e08df3f4ca1022901b72bec6b0fe0839556"
+      },
+      "source.expected": {
+        "bytes": 41,
+        "sha256": "7a106eb27d25cc5d79e5dbfea1b70e08df3f4ca1022901b72bec6b0fe0839556"
+      },
+      "source.expected.sha256": {
+        "bytes": 1238,
+        "sha256": "6aa774cbaeca990578e531a6bdb08c85cbb884b7eebce2ed7c2916946061f4e0"
+      },
+      "source.sha256": {
+        "bytes": 1238,
+        "sha256": "6aa774cbaeca990578e531a6bdb08c85cbb884b7eebce2ed7c2916946061f4e0"
+      },
+      "summary.actual": {
+        "bytes": 57,
+        "sha256": "f074aedb333f0791dfe9fcb112cb95f13668e5fb3026a9570be9008f6583f1df"
+      },
+      "tee.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "tree.actual": {
+        "bytes": 41,
+        "sha256": "da4222ee26f3f8c8288eed7b9ee96e60b8f2c6b3c6b057cf7a600e42285eee97"
+      },
+      "tree.expected": {
+        "bytes": 41,
+        "sha256": "da4222ee26f3f8c8288eed7b9ee96e60b8f2c6b3c6b057cf7a600e42285eee97"
+      },
+      "unit-binary.sha256": {
+        "bytes": 218,
+        "sha256": "18bddf4bed3ce658246570019e43d9521611d4282ed0766865a87e10f06794db"
+      },
+      "unit.status": {
+        "bytes": 93,
+        "sha256": "9218ab9733ca5af5c8942e3258fb090b5c3d1902201d2c13f53ef44103aede9f"
+      },
+      "zig.version": {
+        "bytes": 7,
+        "sha256": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+      }
+    }
+  },
+  "actual": {
+    "status": "success",
+    "build_steps": "16/16",
+    "exact_native_pass": 17,
+    "exact_native_skip": 0,
+    "exact_native_fail": 0,
+    "direct_same_emitted_binary_pass": 17,
+    "test_binary_sha256_from_log": "583b8e1e918b07382b8e77fd84401eed3c0472d329d1dcf4a22ed427ca28ebea",
+    "binary_archive_available": false,
+    "names": [
+      "tests.test.list match reachability counts only unguarded length coverage",
+      "tests.test.grep preserves order and shape in grouped pattern tests",
+      "tests.test_0",
+      "tests.test.a list pattern's element may have several values",
+      "tests.test.nested list record patterns and alternatives publish only matched values",
+      "tests.test.pattern tests do not introduce bindings",
+      "tests.test.guarded wildcard match remains subject to exhaustiveness",
+      "tests.test.alternative enum patterns bind the same payload name",
+      "tests.test.pattern tests reject alternation and misplaced list rests with Rust's codes",
+      "tests.test.list patterns around codec error variants remain unsupported",
+      "tests.test.closed and dynamic list pattern aliases and typed predicates preserve matches",
+      "tests.test.structural final arms and record rest obey complete match and capture contracts",
+      "tests.test.verifier rejects forged dynamic list and typed element projections",
+      "tests.test.structural no-match terminal protects a value result's initialization",
+      "zxsh.test_0",
+      "xsht_grep_match.test.list pattern aliases are not silently matched as plain syntax",
+      "xsht_grep_match.test.unsupported structured list elements cannot be equal by tag alone"
+    ],
+    "zxsh_options": "pub const native_tests: bool = false;\npub const source_revision: ?[]const u8 = \"ff01dba7751db38882e0c48fcf89a7bbfa50391e\";\n",
+    "contains_all_27_original_rust_cases": true,
+    "passes_both_verifier_guard_tests": true,
+    "originally_failed_row_now_passes_unchanged_group": true
+  },
+  "method": "Independently verified archive size, SHA-256, 45 member CRCs/individual digests, source/wrapper/compiler/exact selection identities, actual named outcomes and same executable runner path/seed/arguments, no test_paths. Original red diagnosis preserved in parent, no rebuilt product or case claims.",
+  "prior_red": "888f84fe60a1250d7ba8bdad9fd0c6378ef40ad3",
+  "pending": "31 paired additions and exact original two native suites / 23 ids, protected canonical ratchet before promotion"
+}
