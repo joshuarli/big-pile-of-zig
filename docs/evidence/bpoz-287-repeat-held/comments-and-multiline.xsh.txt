@@ -1,0 +1,4 @@
+repeat (1) times { # comment after head
+}
+repeat (1 # ) within comment
+) times {}
