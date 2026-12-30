@@ -4,14 +4,14 @@ name: BPOZ-342 serialized native ending diagnosis
 # retry. The coordinator reviews the proof ref before creating it once.
 on:
   push:
-    branches: [proof/bpoz342-serialized-native-ending]
+    branches: [proof/bpoz342-serialized-native-ending-cleanup]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: bpoz342-serialized-native-ending
+  group: bpoz342-serialized-native-ending-cleanup
   cancel-in-progress: false
 
 defaults:
@@ -66,7 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$GITHUB_REF" = refs/heads/proof/bpoz342-serialized-native-ending
+          test "$GITHUB_REF" = refs/heads/proof/bpoz342-serialized-native-ending-cleanup
           test "$(uname -sm)" = 'Linux x86_64'
           test "$(id -u)" -ne 0
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
@@ -167,7 +167,11 @@ jobs:
           mapfile -t receipts < <(find . -maxdepth 1 -name 'bpoz342-results-*.tar.gz' -type f)
           test "${#receipts[@]}" -eq 1
           sha256sum -c "${receipts[0]}.sha256"
-          tar -xOzf "${receipts[0]}" evidence/summary.json || true
+          if tar -tzf "${receipts[0]}" | grep -Fx evidence/summary.json >/dev/null; then
+            tar -xOzf "${receipts[0]}" evidence/summary.json
+          elif tar -tzf "${receipts[0]}" | grep -Fx evidence/failure.json >/dev/null; then
+            tar -xOzf "${receipts[0]}" evidence/failure.json
+          fi
           test "$result" -ne 0
           # A no-failure diagnostic is inconclusive, not a passed gate.
           exit "$result"

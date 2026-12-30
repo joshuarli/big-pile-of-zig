@@ -1,0 +1,343 @@
+{
+  "schema": 1,
+  "task": "BPOZ-342",
+  "state": "HOLD_DRIVER_PRIVATE_CASE_DIRECTORY_CLEANUP",
+  "prior_driver": "b10a983d73413d89cb4fc485ffa8943e681f2f10",
+  "run": 52668748725,
+  "job": 162994568399,
+  "results": {
+    "artifact": 18207121048,
+    "zip_bytes": 13047,
+    "zip_sha256": "a9c8a46be89bb311df59e9d0fcacbad0dc733a0041d369e1abb5a189815b4ef7",
+    "inner_tar_bytes": 12520,
+    "inner_tar_sha256": "93a58e81b462a209a3f67a1b794d529e6f5800822e9cfda6fd55466663ed201e",
+    "all_crc_clean": true,
+    "member_hashes": {
+      "admission.log": "904b76fcb1d4849442df4bcf215146491f92e09346f3525a843b03383dc16ef5",
+      "fixture.image": "5b610dc7a2d4c014b6bbe5098109dbfdd0be55ea08c6cb3f74d31470a2129d75",
+      "environment.json": "34dda031b060b88e61712c2887de29d3ba67d3120fa38024b918a24459db661c",
+      "run.log": "51fc1ada759589f043791eaf3ddc2bd2af14f9813c07ebe03d0bc8e254f43f3a",
+      "failure.json": "16bf6c2a4190330ea38f08903504447dfe3d5cae1fcf2f79c0fa6b9f7fb50802",
+      "quiet-admission.json": "11b8ec83dcb87d25d909f57be38e8497900ee6fb7d99b615ec4e1d774d4d483f",
+      "child-affinity-control.json": "9a79cb9786358b0c8a87f40393acfa4ebe395e4bae10cc1631b0971bf1cb9f87",
+      "fd-control-validation.json": "e720816cfa6fdd3496f4c2601463ab6c616d690b5aae19f6f9b399ae042bf167"
+    },
+    "raw_rows": [
+      {
+        "arm": "acf",
+        "drain": {
+          "first": [],
+          "remaining": []
+        },
+        "exit_observed_monotonic_ns": 129589509870,
+        "launch_monotonic_ns": 129384092991,
+        "launch_thread_affinity": [
+          0
+        ],
+        "model_match": false,
+        "ordinal": 0,
+        "pid": 14,
+        "status": 3,
+        "stderr": "cleanup error [abort] at script.xsh:4:3: script aborted with status 0\nerr: canceled: process work was canceled by signal 15\nexecutable: /bundle/bin/acf\nat script.xsh:10:3-10:52\n",
+        "stderr_hex": "636c65616e7570206572726f72205b61626f72745d206174207363726970742e7873683a343a333a207363726970742061626f7274656420776974682073746174757320300a6572723a2063616e63656c65643a2070726f6365737320776f726b207761732063616e63656c6564206279207369676e616c2031350a65786563757461626c653a202f62756e646c652f62696e2f6163660a6174207363726970742e7873683a31303a332d31303a35320a",
+        "stdout": "s2\nge\ng\n",
+        "stdout_hex": "73320a67650a670a",
+        "trace": null,
+        "wrong_success": false
+      },
+      {
+        "arm": "f95",
+        "drain": {
+          "first": [],
+          "remaining": []
+        },
+        "exit_observed_monotonic_ns": 129795994852,
+        "launch_monotonic_ns": 129590466752,
+        "launch_thread_affinity": [
+          0
+        ],
+        "model_match": false,
+        "ordinal": 0,
+        "pid": 18,
+        "status": 3,
+        "stderr": "cleanup error [abort] at script.xsh:4:3: script aborted with status 0\nerr: canceled: process work was canceled by signal 15\nexecutable: /bundle/bin/f95\nat script.xsh:10:3-10:52\n",
+        "stderr_hex": "636c65616e7570206572726f72205b61626f72745d206174207363726970742e7873683a343a333a207363726970742061626f7274656420776974682073746174757320300a6572723a2063616e63656c65643a2070726f6365737320776f726b207761732063616e63656c6564206279207369676e616c2031350a65786563757461626c653a202f62756e646c652f62696e2f6639350a6174207363726970742e7873683a31303a332d31303a35320a",
+        "stdout": "s2\nge\ng\n",
+        "stdout_hex": "73320a67650a670a",
+        "trace": null,
+        "wrong_success": false
+      },
+      {
+        "arm": "rust",
+        "drain": {
+          "first": [],
+          "remaining": []
+        },
+        "exit_observed_monotonic_ns": 130053429757,
+        "launch_monotonic_ns": 129796883369,
+        "launch_thread_affinity": [
+          0
+        ],
+        "model_match": false,
+        "ordinal": 0,
+        "pid": 22,
+        "status": 3,
+        "stderr": "cleanup error [abort] at script.xsh:4:3: script aborted with status 0\nerr: canceled: process work was canceled by signal 15\nexecutable: /bundle/bin/rust\nat script.xsh:10:3-10:52\n",
+        "stderr_hex": "636c65616e7570206572726f72205b61626f72745d206174207363726970742e7873683a343a333a207363726970742061626f7274656420776974682073746174757320300a6572723a2063616e63656c65643a2070726f6365737320776f726b207761732063616e63656c6564206279207369676e616c2031350a65786563757461626c653a202f62756e646c652f62696e2f727573740a6174207363726970742e7873683a31303a332d31303a35320a",
+        "stdout": "s2\nge\ng\n",
+        "stdout_hex": "73320a67650a670a",
+        "trace": null,
+        "wrong_success": false
+      }
+    ],
+    "raw_scheduler": [
+      {
+        "cpu": {
+          "0": [
+            1804,
+            0,
+            739,
+            8348,
+            1693,
+            0,
+            105,
+            0
+          ],
+          "1": [
+            2479,
+            5,
+            747,
+            8126,
+            1293,
+            0,
+            69,
+            0
+          ],
+          "2": [
+            2273,
+            0,
+            782,
+            8208,
+            1357,
+            0,
+            52,
+            0
+          ],
+          "3": [
+            1862,
+            0,
+            762,
+            8803,
+            1183,
+            0,
+            63,
+            0
+          ]
+        },
+        "cpu_cgroup": {
+          "burst_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nice_usec": 0,
+          "nr_bursts": 0,
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "system_usec": 102430,
+          "throttled_usec": 0,
+          "usage_usec": 578429,
+          "user_usec": 475999
+        },
+        "cpu_pressure": "some avg10=2.67 avg60=4.67 avg300=1.75 total=6579313\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+        "loadavg": "2.02 0.74 0.27 1/289 8",
+        "monitor_affinity": [
+          3
+        ],
+        "monotonic_ns": 129362618946
+      },
+      {
+        "cpu": {
+          "0": [
+            1810,
+            0,
+            741,
+            8436,
+            1696,
+            0,
+            105,
+            0
+          ],
+          "1": [
+            2483,
+            5,
+            748,
+            8221,
+            1293,
+            0,
+            69,
+            0
+          ],
+          "2": [
+            2274,
+            0,
+            782,
+            8307,
+            1357,
+            0,
+            52,
+            0
+          ],
+          "3": [
+            1863,
+            0,
+            763,
+            8902,
+            1183,
+            0,
+            63,
+            0
+          ]
+        },
+        "cpu_cgroup": {
+          "burst_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nice_usec": 0,
+          "nr_bursts": 0,
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "system_usec": 127834,
+          "throttled_usec": 0,
+          "usage_usec": 658297,
+          "user_usec": 530462
+        },
+        "cpu_pressure": "some avg10=2.19 avg60=4.52 avg300=1.74 total=6591955\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+        "loadavg": "2.02 0.74 0.27 1/290 26",
+        "monitor_affinity": [
+          3
+        ],
+        "monotonic_ns": 130363194545
+      }
+    ]
+  },
+  "portable_prior": {
+    "artifact": 18205094869,
+    "state": "OLD_RUNNER_HAS_PRIVATE_CACHE_CLEANUP_BUG_DO_NOT_HAND_OFF",
+    "verification": {
+      "outer_zip_sha256": "5a0088910898addd22d98e3819217b3611dc3e41e9bf6518b9ff906ee0fdf4ea",
+      "outer_bytes": 93455339,
+      "inner_tar_sha256": "612465fa26593f739b5ee33623b553ed43ddcf62975cdd233e03fb77325d8395",
+      "inner_tar_bytes": 93454947,
+      "archive_crc_ok": true,
+      "contained_files": 26,
+      "manifest_verified": 25,
+      "binary_sizes": {
+        "bin/f95": 79105760,
+        "bin/rust": 64915008,
+        "bin/acf": 80000840,
+        "bin/diagnostic": 80078048
+      },
+      "binaries": {
+        "acf": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+        "f95": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+        "rust": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "diagnostic": "fd9c8172f38559e76309691edaaa3acd7e9c370e46cabbfbe2b6525f56dd9f39"
+      },
+      "pinned_source_blob_checks": 12,
+      "only_expected_paths_no_credentials": true
+    }
+  },
+  "quiet_admission": {
+    "admitted": true,
+    "selected": {
+      "cpu": 0,
+      "monitors": [
+        2,
+        3
+      ],
+      "observations": [
+        {
+          "cpu": {
+            "0": {
+              "iowait_ticks": 2,
+              "steal_ticks": 0,
+              "total_ticks": 99,
+              "util": 0
+            },
+            "1": {
+              "iowait_ticks": 0,
+              "steal_ticks": 0,
+              "total_ticks": 100,
+              "util": 0
+            }
+          },
+          "seconds": 1.00033819
+        },
+        {
+          "cpu": {
+            "0": {
+              "iowait_ticks": 3,
+              "steal_ticks": 0,
+              "total_ticks": 99,
+              "util": 0
+            },
+            "1": {
+              "iowait_ticks": 0,
+              "steal_ticks": 0,
+              "total_ticks": 100,
+              "util": 0.01
+            }
+          },
+          "seconds": 1.000618139
+        },
+        {
+          "cpu": {
+            "0": {
+              "iowait_ticks": 5,
+              "steal_ticks": 0,
+              "total_ticks": 101,
+              "util": 0
+            },
+            "1": {
+              "iowait_ticks": 0,
+              "steal_ticks": 0,
+              "total_ticks": 100,
+              "util": 0
+            }
+          },
+          "seconds": 1.000610256
+        },
+        {
+          "cpu": {
+            "0": {
+              "iowait_ticks": 3,
+              "steal_ticks": 0,
+              "total_ticks": 101,
+              "util": 0.009900990099009901
+            },
+            "1": {
+              "iowait_ticks": 0,
+              "steal_ticks": 0,
+              "total_ticks": 100,
+              "util": 0
+            }
+          },
+          "seconds": 1.000580901
+        }
+      ],
+      "refusals": [],
+      "score": 0.01
+    },
+    "child_control": {
+      "cpu": 0,
+      "namespace": "pid:[4026532308]",
+      "parent": 1,
+      "stdout": "0\n"
+    },
+    "native_linux_amd64": true,
+    "full_cohort_admitted": false
+  },
+  "error": {
+    "error": "OSError: [Errno 39] Directory not empty: '/tmp/bpoz342-vqkei9kg/rust-0'",
+    "state": "HOLD_INFRA_OR_TRACE_REFUSAL"
+  },
+  "disposition": "Actual quiet preflight success and first three correct status+stdout observations only. No wrong success observed among three, zero armed ending witnesses executed, no causal adjudication. Keep release HOLD.",
+  "corrected_driver_scope": "Keep fresh per-case directories inside an enclosing owned TemporaryDirectory until enclosing cleanup. Match original pinned ending model status and stdout words; preserve all raw stderr and do not accept status0. No product/source, case count, deadlines, scheduler thresholds, OCI or security envelope changes; root review before one corrected bounded run."
+}

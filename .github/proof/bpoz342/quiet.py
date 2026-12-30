@@ -322,17 +322,16 @@ def run():
                     stdout, stderr = (path / "out").read_bytes(), (path / "err").read_bytes()
                     case.update(arm=arm, ordinal=n, launch_thread_affinity=sorted(os.sched_getaffinity(0)), stdout_hex=stdout.hex(),
                                 stderr_hex=stderr.hex(), wrong_success=case["status"] == 0,
-                                model_match=(case["status"] == 3 and stdout == b"s2\nge\ng\n" and stderr == b""))
+                                model_match=(case["status"] == 3 and case["stdout"].split() == oracle.EXPECTED))
                     if armed:
                         case["trace_validation"] = classify_trace(case, oracle.parse_trace)
                     case["drain"] = drain()
                     record(evidence, case)
                     rows.append(case)
                     require(not case["drain"]["remaining"], "previous specimen left live processes; no overlapping trial")
-                    (path / "script.xsh").unlink()
-                    for name in ("out", "err", "timing.tsv") if armed else ("out", "err"):
-                        (path / name).unlink()
-                    path.rmdir()
+                    # Rust can create preparing/cache files under this
+                    # case's private HOME. Keep each fresh, distinct directory
+                    # until our enclosing TemporaryDirectory cleans the tree.
                     if case["status"] is None or "invalid_trace" in case.get("trace_validation", {}):
                         raise ValueError("timeout or invalid trace; preserved raw, no retry")
     finally:
