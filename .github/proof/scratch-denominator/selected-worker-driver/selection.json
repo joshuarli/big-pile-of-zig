@@ -1,0 +1,68 @@
+{
+  "source": "f35ab4fcbdb047a0000a6078420ecbd5163782ed",
+  "tree": "d6c39d14331603e1b80e35ac2fa90ed91c77c34c",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "toolchain_archive": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+  "compiler": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "source_blobs": {
+    "apps/zxsh/build.zig": "468e2404e827ccf3b65becdce75c5677fea2eb99",
+    "apps/zxsh/src/coverage_sites.zig": "d1e827c8970a2739356e33452508530ea7c9ac85",
+    "apps/zxsh/src/coverage_leaf_admission.zig": "e9c1f12850f8ff8ff7c3e7f6b35526f62ab0759d",
+    "apps/zxsh/src/lower.zig": "8812904204bcff04179e89626437b5da650cdd19",
+    "apps/zxsh/src/prepared_cache.zig": "6ef66c87bc213a5aa0adeb5b4b14fe507c1b0c76",
+    "apps/zxsh/src/zxsh.zig": "8a5d19045f604e5cd39692c8aae25a8972f1b528",
+    "apps/zxsh/src/verify.zig": "d8abea052c6eebe02fd0182c9e2525f09e66181b",
+    "apps/zxsh/src/loader.zig": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+    "apps/zxsh/src/parser.zig": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e",
+    "apps/zxsh/src/ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "apps/zxsh/src/ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "apps/zxsh/src/source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "toolchain/SHA256SUMS": "62b8b88311d7c82d1ae56aa4c5dd474def263622",
+    ".zig-version": "7cca7711a0ddd81316ff859b8424d417b3a60b0b",
+    "apps/zxsh/src/eval.zig": "21dfc5b1f43c3b429742760051cdf91b496cec53",
+    "apps/zxsh/src/main_xsht.zig": "5360b5a2dc02ca7183679d582c6ff4511a72cfe9",
+    "apps/zxsh/src/coverage_selected_worker.zig": "ceecbe2a4a512ff96f8afa7c6487719b504a485e",
+    "apps/zxsh/src/coverage_denominator.zig": "2034cbee35aa6c7dbe28625440986c8ff1cf2f10",
+    "apps/zxsh/src/xsht_discovery.zig": "7b21e927bd1b8f2ddea854296f2a0613d3785369",
+    "apps/zxsh/src/Coverage.zig": "6589853edfdcff999b240e6153706667b60de1f2",
+    "apps/zxsh/src/test_identity.zig": "f14568476042d764f955331620079f11e5f675b0",
+    "libs/rootfs/src/confine.zig": "8bd4f030a3dd8afa990bf78cd9e165e1bceafd29",
+    "libs/rootfs/src/Rooted.zig": "fa858004f45558280d0e8127c0fb3d4a1c88bacb",
+    "libs/process/src/descriptors.zig": "5d715932333489d789f181712484a610108461f8",
+    ".github/proof/scratch-denominator/selected_worker_probe.zig": "b1bffc7f9e63e247d4aa947a02b4a9f633ceaddc",
+    "docs/evidence/raw/bpoz291-b293-scratch-denominator.json": "f7d300da1900bdecaa5727302c14cdeee096b59c"
+  },
+  "overlay_build_blob": "2461bbf72705a4ebad20fbdd21b231ef33e1649d",
+  "overlay_build_sha256": "b0ead767bc1b79e938871b894fe0460def7ffd2b719caff527b0a58a0a64fe72",
+  "fixtures": {
+    "tests/xsh/basic.xsh": {
+      "blob": "72b28f3cb6b1816b36d83bf02843ef17d7237e34",
+      "sha256": "239e1491f47f6067cac43fb9638f3311d4bda48dec4c1a6b25c694f5b8eb061b",
+      "materialized": "apps/zxsh/src/basic.xsh"
+    },
+    "tests/xsh/tooling-test.xsh": {
+      "blob": "43a77977a930a5a3e3eca3c953a547d2acfbf1d8",
+      "sha256": "e0a1c35b272502b2468ca88a207e7fc19555290133ee0b4e2839429950ba7b2a",
+      "materialized": "apps/zxsh/src/tooling-test.xsh"
+    }
+  },
+  "filters": [
+    "actual selected worker independently discovers and executes original closed leaf over private socket",
+    "selected worker refuses stale or malformed independent assignment before execution",
+    "selected worker raw receipt rejects replay foreign missing outside child and budget"
+  ],
+  "named": [
+    "selected_worker_probe.test.actual selected worker independently discovers and executes original closed leaf over private socket",
+    "selected_worker_probe.test.selected worker refuses stale or malformed independent assignment before execution",
+    "selected_worker_probe.test.selected worker raw receipt rejects replay foreign missing outside child and budget"
+  ],
+  "anonymous": [
+    "zxsh.test_0"
+  ],
+  "classification": "selected test-only actual same-process worker thread/socket unit proof; no production process worker or runtime route",
+  "overlay_root_blob": "4e6396f6dd064fb81c2a71dbe315adaf060a6421",
+  "overlay_root_sha256": "612fc89e7269371798efa4f1d1176b6fc485f717ec69bbb2d27c8f8e23d30cf6",
+  "overlay_probe_blob": "5d19d6a60d0ec1e8857865d1f2800145f7effc16",
+  "overlay_probe_sha256": "10f8917fcc49399f0be1b71528c1f3a1202c45547c807a45be0da44d116273cd",
+  "oracle_sha256": "c7e2401945e81224c96ed142d3ec85470fc1028ea962884abc191571ceb8c949"
+}
