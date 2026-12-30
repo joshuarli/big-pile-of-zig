@@ -1,0 +1,256 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "retained781_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+  "rows": [
+    {
+      "id": "guard-called-once",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nproc eligible(value: E) [] -> Bool { print \"guard\"; value is NotFound }\nproc f(value: E) [] -> Str { match value { (E.A {message} | E.B {message}) as original if eligible(original) => message, else => \"other\" } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n",
+      "sha256": "68edc3dccc9b7c16934718df83c6cedd594f167b79172387a7765433634299e3",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":30,\"end_line\":3,\"end_column\":35,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":30,\"end_line\":3,\"end_column\":35,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 3,
+              "start_column": 30,
+              "end_line": 3,
+              "end_column": 35,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 3,
+                  "start_column": 30,
+                  "end_line": 3,
+                  "end_column": 35,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "guard\na\nguard\nother\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "grouped-qualified-discard",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Int { match value { (E.A {message: _} | E.B {message: _}) as original => 1 } }\nprint ${f(E.B(\"b\"))}\n",
+      "sha256": "27e10a36103b2f0f878ad1661636f014b97dfbe866a1727a34155d01a69db00e",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 27,
+              "end_line": 2,
+              "end_column": 32,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 27,
+                  "end_line": 2,
+                  "end_column": 32,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "grouped-nested-held",
+      "source": "error F = A(data: {x: Int}) | B(data: {x: Int})\npure f(value: F) -> Int { match value { (F.A {data: {x}} | F.B {data: {x}}) as original => x } }\nprint ${f(F.A({x:1}))}\n",
+      "sha256": "f567a996b0fd0e2261a6e866e85aebbe27a1f688ec9d55fcf33182cdad7a8d40",
+      "check": {
+        "rust": {
+          "status": 2,
+          "stdout": "{\"code\":\"parse.expected-ident\",\"severity\":\"error\",\"message\":\"a record type needs a name before it can be used here\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":27,\"text\":\"expected type name\"}],\"notes\":[],\"helps\":[\"declare the record on its own line, `type Row = {x: Int}`, then write `Row` here\"],\"fixes\":[]}\n{\"code\":\"parse.expected-ident\",\"severity\":\"error\",\"message\":\"a record type needs a name before it can be used here\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":39,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":39,\"end_line\":1,\"end_column\":47,\"text\":\"expected type name\"}],\"notes\":[],\"helps\":[\"declare the record on its own line, `type Row = {x: Int}`, then write `Row` here\"],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.03s)\n",
+          "diagnostics": [
+            {
+              "code": "parse.expected-ident",
+              "severity": "error",
+              "message": "a record type needs a name before it can be used here",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 19,
+              "end_line": 1,
+              "end_column": 27,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 1,
+                  "start_column": 19,
+                  "end_line": 1,
+                  "end_column": 27,
+                  "text": "expected type name"
+                }
+              ],
+              "notes": [],
+              "helps": [
+                "declare the record on its own line, `type Row = {x: Int}`, then write `Row` here"
+              ],
+              "fixes": []
+            },
+            {
+              "code": "parse.expected-ident",
+              "severity": "error",
+              "message": "a record type needs a name before it can be used here",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 39,
+              "end_line": 1,
+              "end_column": 47,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 1,
+                  "start_column": 39,
+                  "end_line": 1,
+                  "end_column": 47,
+                  "text": "expected type name"
+                }
+              ],
+              "notes": [],
+              "helps": [
+                "declare the record on its own line, `type Row = {x: Int}`, then write `Row` here"
+              ],
+              "fixes": []
+            }
+          ]
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"parse.expected-ident\",\"severity\":\"error\",\"message\":\"a record type needs a name before it can be used here\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":27,\"text\":\"expected type name\"}],\"notes\":[],\"helps\":[\"declare the record on its own line, `type Row = {x: Int}`, then write `Row` here\"],\"fixes\":[]}\n{\"code\":\"parse.expected-ident\",\"severity\":\"error\",\"message\":\"a record type needs a name before it can be used here\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":39,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":39,\"end_line\":1,\"end_column\":47,\"text\":\"expected type name\"}],\"notes\":[],\"helps\":[\"declare the record on its own line, `type Row = {x: Int}`, then write `Row` here\"],\"fixes\":[]}\n{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.01s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "parse.expected-ident",
+              "severity": "error",
+              "message": "a record type needs a name before it can be used here",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 19,
+              "end_line": 1,
+              "end_column": 27,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 1,
+                  "start_column": 19,
+                  "end_line": 1,
+                  "end_column": 27,
+                  "text": "expected type name"
+                }
+              ],
+              "notes": [],
+              "helps": [
+                "declare the record on its own line, `type Row = {x: Int}`, then write `Row` here"
+              ],
+              "fixes": []
+            },
+            {
+              "code": "parse.expected-ident",
+              "severity": "error",
+              "message": "a record type needs a name before it can be used here",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 39,
+              "end_line": 1,
+              "end_column": 47,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 1,
+                  "start_column": 39,
+                  "end_line": 1,
+                  "end_column": 47,
+                  "text": "expected type name"
+                }
+              ],
+              "notes": [],
+              "helps": [
+                "declare the record on its own line, `type Row = {x: Int}`, then write `Row` here"
+              ],
+              "fixes": []
+            },
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 27,
+              "end_line": 2,
+              "end_column": 32,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 27,
+                  "end_line": 2,
+                  "end_column": 32,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": null
+    }
+  ]
+}

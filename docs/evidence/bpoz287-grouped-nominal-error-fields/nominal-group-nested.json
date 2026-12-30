@@ -1,0 +1,70 @@
+{
+  "id": "grouped-nested-valid-held",
+  "source": "type Payload = {x: Int}\nerror F = A(data: Payload) | B(data: Payload)\npure f(value: F) -> Int { match value { (F.A {data: {x}} | F.B {data: {x}}) as original => x } }\nprint ${f(F.A({x:1}))}\n",
+  "sha256": "8d632127ddf10ef9d05b6efa6c26400adeaf55d6e450074db8741008d54bb2ce",
+  "check": {
+    "rust": {
+      "status": 2,
+      "stdout": "{\"code\":\"check.match-value-exhaustive\",\"severity\":\"error\",\"message\":\"value-producing match must be exhaustive: missing variant(s) `A, B`\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":33,\"end_line\":3,\"end_column\":38,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":33,\"end_line\":3,\"end_column\":38,\"text\":\"value-producing match must be exhaustive: missing variant(s) `A, B`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.match-value-exhaustive",
+          "severity": "error",
+          "message": "value-producing match must be exhaustive: missing variant(s) `A, B`",
+          "file": "/dev/stdin",
+          "start_line": 3,
+          "start_column": 33,
+          "end_line": 3,
+          "end_column": 38,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 3,
+              "start_column": 33,
+              "end_line": 3,
+              "end_column": 38,
+              "text": "value-producing match must be exhaustive: missing variant(s) `A, B`"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "retained781": {
+      "status": 2,
+      "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":27,\"end_line\":3,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":27,\"end_line\":3,\"end_column\":32,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "zxsh.unsupported",
+          "severity": "error",
+          "message": "`match` is not supported by zxsh yet",
+          "file": "/dev/stdin",
+          "start_line": 3,
+          "start_column": 27,
+          "end_line": 3,
+          "end_column": 32,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 3,
+              "start_column": 27,
+              "end_line": 3,
+              "end_column": 32,
+              "text": "unsupported"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    }
+  },
+  "rust_run": null
+}

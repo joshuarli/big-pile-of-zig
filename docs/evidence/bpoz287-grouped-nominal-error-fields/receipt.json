@@ -1,0 +1,109 @@
+{
+  "schema": "bpoz287-grouped-nominal-error-fields-source-receipt-v1",
+  "disposition": "source_only_hold_pending_same_product_linked_and_native_qualification",
+  "base": {
+    "commit": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+    "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d"
+  },
+  "source_blobs": {
+    "ast": "3ae81835765bf905157bd9510ce1d9aee2b1414d",
+    "parser": "f9cb5ad57cb6ba5a6916619ea6e584ec6cb01061",
+    "check": "4ae2457821d68beb276f1fddc78ab88027851859",
+    "tests": "f2225e6d77578c95dc15e547ea6e0daf71b1c1eb"
+  },
+  "reference": {
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "retained781_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+    "rows": 39,
+    "unique_source_hashes": 38,
+    "repeat_source_ids": [
+      "grouped-erased-subject",
+      "erased-family-held"
+    ],
+    "candidate_scope": "Old retained781 checker-only comparisons, not the source candidate."
+  },
+  "historical_native_hold": {
+    "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+    "reference_fixture_git_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+    "run": 52698452904,
+    "artifact": 18219580313,
+    "artifact_sha256": "97e1e172c0593084a9aefd1f6bec7acd0afb345692edbde3ef443472e6e35517",
+    "candidate": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+    "stdout_sha256": "298fd5bbc16ec2b1f1503665c1b9e7d4e25c7c09dc84afea76a6f1cd75ab9a1e",
+    "events_sha256": "43067d2360680f25376bc5c6daed8619c0bc0894c1b048c85c7ad46112211801",
+    "observed": "err[zxsh.unsupported]: match is not supported in pure alias_failure_message, grouped field-arm. Pinned Rust exact witness check0/run0; retained781 unsupported. Isolated pure inferred list alias tail and grouped/single if-let nominal alias already checker0."
+  },
+  "oracle_files": [
+    {
+      "file": "nominal-group-oracle.json",
+      "rows": 25,
+      "git_blob": "aaad89138d17db262fb32b23c39f78effea80eb6",
+      "sha256": "476c0203cbda06a326618b6f71dda7d5160d6e408acc14c60acdf0c4a793e961"
+    },
+    {
+      "file": "nominal-group-edges.json",
+      "rows": 10,
+      "git_blob": "6fc59df0c85a6f88535bf194c4ee9217884f97fd",
+      "sha256": "92501d5a4db296690c7cf24f7e7535f7115865db8473f918b726761502675b25"
+    },
+    {
+      "file": "nominal-group-guard.json",
+      "rows": 3,
+      "git_blob": "1c3b91aab3f16c5adc5e68105554be8d7a1e2f98",
+      "sha256": "bf6b1d9c944ff249f053911b7517ceac56a00380b141f38d5d892fef6509f283"
+    },
+    {
+      "file": "nominal-group-nested.json",
+      "rows": 1,
+      "git_blob": "c3f4c0e5f886f248a263806e8eeeb390cfe46ec7",
+      "sha256": "9c03242312e1e07ab6f81a75dc8169e0d7e879445c100c1b84750be2e37d781c"
+    }
+  ],
+  "source_scope": [
+    "Explicit ScalarMatchArm grouped_error_fields marker default false.",
+    "Only qualified field-head group in scalar match, existing error_fields/alternative_fields and binding parser, no new IR/lower/cache implementation.",
+    "Subject must already be an Error family, no inferred/erased/dynamic subject expansion.",
+    "Existing ungrouped alias refusal unchanged, group alias binding conflicts with existing field capture rejected with exact diagnostic.",
+    "Preserve full written field-pattern spans and primary qualified unknown variant diagnostic."
+  ],
+  "actual_validation": {
+    "zig_ast_check_files": 4,
+    "zig_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "candidate_build": false,
+    "candidate_native": false,
+    "candidate_linked": false
+  },
+  "next_gate": {
+    "original_native_id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+    "linked_tests": [
+      {
+        "name": "grouped qualified nominal error fields preserve variant and original alias identity",
+        "exact_positive_runtime_rows": 17
+      },
+      {
+        "name": "grouped qualified nominal error fields retain exact alias binding and primary diagnostics",
+        "strict_exact_negative_rows": 6,
+        "primary_only_negative_rows": 3
+      },
+      {
+        "name": "grouped qualified nominal error field scope refuses broader and malformed forms",
+        "refusal_only_rows": 9,
+        "unique_sources": 8
+      }
+    ],
+    "required": "Exact pinned independent reference/native witness and linked tests on next shared combined source, no fallback or rewriting expected source; strict native ID, original fixture and old ungrouped/if-let/guard controls unchanged."
+  },
+  "holds": [
+    "Unqualified/mixed/literal/nested field alternatives, inferred or erased/dynamic Error subjects; intentional narrow source refusal only.",
+    "Full multi-diagnostic cascades for unknown/duplicate payload and unknown variant: exact primary checked, all raw pinned diagnostics retained, not claiming full parity.",
+    "Ordinary formatter/lint, broader nominal matching, and private inferred procedure return repair not qualified.",
+    "This is source-only. No canonical pin, ratchet, release, ticket closure or workflow activation."
+  ],
+  "peer": "Independent tooling peer PASS on exact 4 sources, all 39 pinned source SHA256, 17 runtime exact status/stdout, 9 diagnostic controls inclusive numeric spans, 9 held source rows; no broadened Any/nominal authority, existing lower plan and alias ref identity unchanged. No linked result.",
+  "source": {
+    "commit": "d879515594066405ca0dd99a7153d0e220393e84",
+    "tree": "96553f758e2439695099dd9f7367b8e3c4eba3c2"
+  }
+}

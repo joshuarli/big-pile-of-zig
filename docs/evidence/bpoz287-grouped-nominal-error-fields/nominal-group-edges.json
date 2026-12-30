@@ -1,0 +1,588 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "retained781_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+  "rows": [
+    {
+      "id": "equal-resolved-checked-alias",
+      "source": "type Label = Str\nerror F = A(value: Label) | B(value: Str)\npure f(x: F) -> Str { match x { (F.A {value} | F.B {value}) as original => { let typed: F = original; value } } }\nprint ${f(F.A(\"a\"))}\nprint ${f(F.B(\"b\"))}\n",
+      "sha256": "d85ac243513ac89198059562e8be0036c5afbfec607623762ed97395c6234671",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":23,\"end_line\":3,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":23,\"end_line\":3,\"end_column\":28,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 3,
+              "start_column": 23,
+              "end_line": 3,
+              "end_column": 28,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 3,
+                  "start_column": 23,
+                  "end_line": 3,
+                  "end_column": 28,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "a\nb\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "moved-field-binding",
+      "source": "error F = A(left: Str, n: Int) | B(count: Int, right: Str)\npure f(x: F) -> Str { match x { (F.A {left: name, n: count} | F.B {right: name, count}) as original => f\"{name}:{count}\" } }\nprint ${f(F.A(left:\"a\",n:2))}\nprint ${f(F.B(count:3,right:\"b\"))}\n",
+      "sha256": "f186eae02b9991984d913427743f20589eb1a57a81b533807b6e0a82d22b54a1",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":23,\"end_line\":2,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":23,\"end_line\":2,\"end_column\":28,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 23,
+              "end_line": 2,
+              "end_column": 28,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 23,
+                  "end_line": 2,
+                  "end_column": 28,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "a:2\nb:3\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "discarded-fields",
+      "source": "error F = A(left: Str) | B(right: Str)\npure f(x: F) -> Int { match x { (F.A {left: _} | F.B {right: _}) as original => 1 } }\nprint ${f(F.A(\"a\"))}\nprint ${f(F.B(\"b\"))}\n",
+      "sha256": "df5c4b7172fd94e761741c0365c9f6d78cc14068b30edf262f306fe5eae5c195",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":23,\"end_line\":2,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":23,\"end_line\":2,\"end_column\":28,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 23,
+              "end_line": 2,
+              "end_column": 28,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 23,
+                  "end_line": 2,
+                  "end_column": 28,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "1\n1\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "guard-once",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nproc guard(value: E) [] -> Bool { print \"guard\"; value is NotFound }\nproc f(value: E) [] -> Str { match value { (E.A {message} | E.B {message}) as original if guard(original) => message, else => \"other\" } }\nprint ${f(E.A(\"a\"))}\nprint ${f(E.B(\"b\"))}\n",
+      "sha256": "83795186c05c3e36e9d37651aeba1ce05fbb674de0cf0cebf14b695d809154e3",
+      "check": {
+        "rust": {
+          "status": 2,
+          "stdout": "{\"code\":\"parse.expected-ident\",\"severity\":\"error\",\"message\":\"expected proc name, found reserved word `guard`\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":6,\"end_line\":2,\"end_column\":11,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":6,\"end_line\":2,\"end_column\":11,\"text\":\"`guard` is reserved and cannot be used as a name; rename it, for example `guard_value`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":91,\"end_line\":3,\"end_column\":96,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":91,\"end_line\":3,\"end_column\":96,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s)\n",
+          "diagnostics": [
+            {
+              "code": "parse.expected-ident",
+              "severity": "error",
+              "message": "expected proc name, found reserved word `guard`",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 6,
+              "end_line": 2,
+              "end_column": 11,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 6,
+                  "end_line": 2,
+                  "end_column": 11,
+                  "text": "`guard` is reserved and cannot be used as a name; rename it, for example `guard_value`"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            },
+            {
+              "code": "parse.expected-expression",
+              "severity": "error",
+              "message": "expected expression",
+              "file": "/dev/stdin",
+              "start_line": 3,
+              "start_column": 91,
+              "end_line": 3,
+              "end_column": 96,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 3,
+                  "start_column": 91,
+                  "end_line": 3,
+                  "end_column": 96,
+                  "text": "expected expression"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":30,\"end_line\":3,\"end_column\":35,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":30,\"end_line\":3,\"end_column\":35,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 3,
+              "start_column": 30,
+              "end_line": 3,
+              "end_column": 35,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 3,
+                  "start_column": 30,
+                  "end_line": 3,
+                  "end_column": 35,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": null
+    },
+    {
+      "id": "duplicate-fields-binding",
+      "source": "error F = A(left: Str, right: Str) | B(left: Str, right: Str)\npure f(x: F) -> Str { match x { (F.A {left: same, right: same} | F.B {left: same, right: same}) as original => \"x\" } }\n",
+      "sha256": "f63f6f396fe402bd15ca977c0432ef5f229e19267b777682b1f96181c076ca65",
+      "check": {
+        "rust": {
+          "status": 2,
+          "stdout": "{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":58,\"end_line\":2,\"end_column\":62,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":58,\"end_line\":2,\"end_column\":62,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-binding\",\"severity\":\"error\",\"message\":\"duplicate name in pattern\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":90,\"end_line\":2,\"end_column\":94,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":90,\"end_line\":2,\"end_column\":94,\"text\":\"duplicate name in pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)\n",
+          "diagnostics": [
+            {
+              "code": "check.pattern-binding",
+              "severity": "error",
+              "message": "duplicate name in pattern",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 58,
+              "end_line": 2,
+              "end_column": 62,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 58,
+                  "end_line": 2,
+                  "end_column": 62,
+                  "text": "duplicate name in pattern"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            },
+            {
+              "code": "check.pattern-binding",
+              "severity": "error",
+              "message": "duplicate name in pattern",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 90,
+              "end_line": 2,
+              "end_column": 94,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 90,
+                  "end_line": 2,
+                  "end_column": 94,
+                  "text": "duplicate name in pattern"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":23,\"end_line\":2,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":23,\"end_line\":2,\"end_column\":28,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 23,
+              "end_line": 2,
+              "end_column": 28,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 23,
+                  "end_line": 2,
+                  "end_column": 28,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": null
+    },
+    {
+      "id": "grouped-literal-held",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message: \"a\"} | E.B {message: \"b\"}) as original => \"yes\", else => \"other\" } }\nprint ${f(E.A(\"a\"))}\n",
+      "sha256": "6f378070fcb5891c1c8b96820d6f5f8afdc03608a41aab4cd8491a55c7bb9045",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.03s, check 0.00s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.15s (thread time by stage: discover 0.15s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 27,
+              "end_line": 2,
+              "end_column": 32,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 27,
+                  "end_line": 2,
+                  "end_column": 32,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "yes\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "grouped-qualified-multiline",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str {\n  match value {\n    (\n      E.A {message} |\n      E.B {message}\n    ) as original => message + original.message\n  }\n}\nprint ${f(E.A(\"a\"))}\n",
+      "sha256": "e8400c8d065ef6aa1854915a1d6667f066264df9cc579111034912b85f777319",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":3,\"end_line\":3,\"end_column\":8,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":3,\"start_column\":3,\"end_line\":3,\"end_column\":8,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 3,
+              "start_column": 3,
+              "end_line": 3,
+              "end_column": 8,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 3,
+                  "start_column": 3,
+                  "end_line": 3,
+                  "end_column": 8,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "aa\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "grouped-single-noalias",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {message}) => message, E.B {message} => message } }\nprint ${f(E.B(\"b\"))}\n",
+      "sha256": "3783ca9c3c0ee9de80ff8bf6b708f5bee68b019ac7c759ec2ec6461c5d966727",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":27,\"end_line\":2,\"end_column\":32,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 27,
+              "end_line": 2,
+              "end_column": 32,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 27,
+                  "end_line": 2,
+                  "end_column": 32,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "b\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "grouped-erased-subject",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: Error) -> Str { match value { (E.A {message} | E.B {message}) as original => message, else => \"other\" } }\n",
+      "sha256": "bb1550f887fb1e54ed2a7e2ae326f6806d5c1f9fa8fd69d366f924d28b93d865",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":31,\"end_line\":2,\"end_column\":36,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":31,\"end_line\":2,\"end_column\":36,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 31,
+              "end_line": 2,
+              "end_column": 36,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 31,
+                  "end_line": 2,
+                  "end_column": 36,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "grouped-inferred-subject",
+      "source": "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value) { match value { (E.A {message} | E.B {message}) as original => message } }\nprint ${f(E.A(\"a\"))}\n",
+      "sha256": "0b2ea0edab44a1bda42daa45f071d05be687caa0e3b46f0d5b1080a31ce455b6",
+      "check": {
+        "rust": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+          "diagnostics": []
+        },
+        "retained781": {
+          "status": 2,
+          "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":17,\"end_line\":2,\"end_column\":22,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":17,\"end_line\":2,\"end_column\":22,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+          "diagnostics": [
+            {
+              "code": "zxsh.unsupported",
+              "severity": "error",
+              "message": "`match` is not supported by zxsh yet",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 17,
+              "end_line": 2,
+              "end_column": 22,
+              "labels": [
+                {
+                  "style": "primary",
+                  "file": "/dev/stdin",
+                  "start_line": 2,
+                  "start_column": 17,
+                  "end_line": 2,
+                  "end_column": 22,
+                  "text": "unsupported"
+                }
+              ],
+              "notes": [],
+              "helps": [],
+              "fixes": []
+            }
+          ]
+        }
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "a\n",
+        "stderr": ""
+      }
+    }
+  ]
+}
