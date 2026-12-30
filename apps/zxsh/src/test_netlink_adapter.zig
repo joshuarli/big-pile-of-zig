@@ -49,7 +49,9 @@ pub const State = struct {
         }
         var items = self.carriers.valueIterator();
         while (items.next()) |carrier| {
-            if (carrier.pin == fd and matches(fd, carrier.identity)) return .private;
+            // Even if an out-of-band close replaced a hidden pin, do not
+            // treat the recorded private number as an ordinary descriptor.
+            if (carrier.pin == fd) return .private;
         }
         return .unrelated;
     }
@@ -167,6 +169,8 @@ pub const Snapshot = union(enum) {
 /// Opening the pinned local file is the only data I/O in this adapter.
 pub fn snapshot(allocator: std.mem.Allocator, path: []const u8) SnapshotError!Snapshot {
     if (comptime builtin.os.tag != .linux) return .{ .errno = .NOSYS };
+    if (std.mem.findScalar(u8, path, 0) != null)
+        return .{ .invalid = "file name contained an unexpected NUL byte" };
     const path_z = try allocator.dupeSentinel(u8, path, 0);
     defer allocator.free(path_z);
     const pin = std.c.open(path_z, .{ .PATH = true, .CLOEXEC = true });
@@ -297,4 +301,38 @@ test "recorded adapter snapshots pinned regular fixture bytes on every call" {
     try testing.expectEqualSlices(u8, "\x05\x06\x07\x08", (try refreshed.receive(a, socket, 4096)).value.data[16..20]);
     try testing.expectEqual(@as(usize, 2), socket.delivered);
     try testing.expect((try snapshot(a, root)) == .invalid);
+    const with_nul = try a.print("{s}\x00ignored", .{path});
+    const rejected = try snapshot(a, with_nul);
+    try testing.expectEqualStrings("file name contained an unexpected NUL byte", rejected.invalid);
+}
+
+// Despite an out-of-band close of our own hidden pin, neither lookup nor
+// teardown is allowed to transfer or close the substituted descriptor.
+test "recorded carrier private pin does not fall through after out-of-band reuse" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var state = State.init(testing.allocator);
+    defer state.deinit();
+    state.mutex.lockUncancelable(testing.io);
+    var locked = true;
+    defer if (locked) state.mutex.unlock(testing.io);
+    const fd = (try state.open(16, 0)).fd;
+    defer _ = std.c.close(fd);
+    const carrier = state.carriers.get(fd).?;
+    _ = std.c.close(carrier.pin);
+    const raw = linux.memfd_create("xsh-netlink-pin-recycled-control", linux.MFD.CLOEXEC);
+    try testing.expect(linux.errno(raw) == .SUCCESS);
+    const unrelated: i32 = @intCast(raw);
+    defer _ = std.c.close(unrelated);
+    try testing.expectEqual(carrier.pin, unrelated);
+    const other = observe(unrelated).?;
+    try testing.expect(!std.meta.eql(other, carrier.identity));
+    try testing.expect(state.access(fd) == .stale);
+    try testing.expect(state.access(unrelated) == .private);
+    try testing.expect(state.blocksReplacement(unrelated));
+    try testing.expect(state.close(unrelated) == .refused);
+    state.mutex.unlock(testing.io);
+    locked = false;
+    state.deinit();
+    state = State.init(testing.allocator);
+    try testing.expect(matches(unrelated, other));
 }

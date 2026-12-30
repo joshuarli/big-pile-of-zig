@@ -15893,22 +15893,26 @@ const Machine = struct {
     /// Native-test-only recorded transport. The Host points at invocation
     /// owned state shared by ordinary Machine copies and workers. No live
     /// socket is consulted when a recorded or stale carrier is recognized.
-    fn recordedNetlinkCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
+    fn recordedNetlinkCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32, locked: bool) (Error || error{Failed})!?Slot {
         if (comptime builtin.os.tag != .linux) return null;
         const state = self.host.recorded_netlink_state orelse return null;
         const fake = self.linuxFake();
         const path = if (fake) |settings| if (settings.get("network_replay") == null) settings.get("netlink_fixture") else null else null;
         const root_operation = call == .linux_netlink_open or call == .linux_genl_family_id or call == .linux_netlink_route_request;
-        const descriptor_operation = switch (call) {
-            .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept, .linux_recvfrom, .linux_getpeername,
-            .linux_setsockopt_int, .linux_getsockopt_int, .linux_setsockopt_bytes, .linux_getsockopt_bytes, .linux_set_socket_timeout, .linux_netlink_request, .linux_ioctl,
-            .unix_close_fd, .unix_fd_info, .unix_read_fd, .unix_write_fd, .unix_write_all_fd, .unix_seek_fd, .unix_dup_fd, .unix_redirect_fd, .unix_notify_close,
-            => true,
-            else => false,
+        // The host ABI carries scalar raw descriptors as fd parameters,
+        // including terminal variants whose descriptor isn't argument zero.
+        // Keep the two named duplicate sources and poll record list explicit.
+        const fd_number: ?i64 = fd: {
+            if (call == .unix_dup_fd or call == .unix_duplicate_fd) break :fd args.int(0);
+            for (call.signature().params, 0..) |param, index| {
+                if (std.mem.eql(u8, param.name, "fd"))
+                    break :fd if (args.get(index)) |value| value.int else 0;
+            }
+            break :fd null;
         };
-        if (!descriptor_operation and (!root_operation or path == null)) return null;
-        state.mutex.lockUncancelable(ParallelAllocator.sync_io);
-        defer state.mutex.unlock(ParallelAllocator.sync_io);
+        if (fd_number == null and call != .unix_poll_fds and (!root_operation or path == null)) return null;
+        if (!locked) state.mutex.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (!locked) state.mutex.unlock(ParallelAllocator.sync_io);
 
         if (root_operation) {
             const recorded_path = path.?;
@@ -15983,14 +15987,36 @@ const Machine = struct {
                     return try self.failureValue("cannot replace a recorded netlink descriptor", "linux-netlink-fake", span);
             }
         }
-        const fd = std.math.cast(i32, args.int(0)) orelse return null;
+        if (call == .linux_sendto) if (args.get(4)) |rights| {
+            for (rights.list.items.items) |entry| {
+                const fd = std.math.cast(i32, entry.int) orelse continue;
+                if (fd >= 0 and state.access(fd) != .unrelated)
+                    return try self.failureValue("cannot transfer a recorded netlink descriptor", "linux-netlink-fake", span);
+            }
+        };
+        if (call == .unix_poll_fds) {
+            for (args.get(0).?.list.items.items) |entry| {
+                const fd = std.math.cast(i32, entry.record.values[1].int) orelse continue;
+                if (fd >= 0 and state.access(fd) != .unrelated)
+                    return try self.failureValue("operation has no recorded netlink implementation", "linux-netlink-fake", span);
+            }
+            return null;
+        }
+        // Existing notify_close truncates nonnegative raw integers. Check
+        // the same identity before the dispatcher can perform that close.
+        const number_arg = fd_number orelse return null;
+        const fd: i32 = if (call == .unix_notify_close and number_arg >= 0)
+            @truncate(number_arg)
+        else
+            std.math.cast(i32, number_arg) orelse return null;
         if (fd < 0) return null;
         if (call == .unix_redirect_fd and !state.blocksReplacement(fd)) return null;
         const socket = switch (state.access(fd)) {
             .unrelated => return null,
-            .stale, .private => return try self.hostFailure(if (call == .unix_close_fd) "unix-close-fd" else "linux-netlink-fake", null, .BADF, span),
+            .stale, .private => return if (call == .unix_isatty) .{ .boolean = false } else try self.hostFailure(if (call == .unix_close_fd) "unix-close-fd" else "linux-netlink-fake", null, .BADF, span),
             .recorded => |socket| socket,
         };
+        if (call == .unix_isatty) return .{ .boolean = false };
         if (call == .unix_close_fd) {
             const answer = try self.successValue(.unit);
             if (state.close(fd) != .closed) {
@@ -19049,7 +19075,16 @@ const Machine = struct {
         defer buffer.deinit();
         const scratch = buffer.allocator();
         if (self.takeHookError()) |failure| return failure;
-        if (try self.recordedNetlinkCall(scratch, call, args, result_type, span)) |value| return value;
+        // Short raw descriptor mutations keep the same classification
+        // lock through the existing host syscall. Blocking unrelated
+        // operations do not hold it; dup/redirect guard their final syscall.
+        const mutation_state = switch (call) {
+            .unix_close_fd, .unix_notify_close, .unix_duplicate_fd, .unix_set_fd_flags => self.host.recorded_netlink_state,
+            else => null,
+        };
+        if (mutation_state) |state| state.mutex.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (mutation_state) |state| state.mutex.unlock(ParallelAllocator.sync_io);
+        if (try self.recordedNetlinkCall(scratch, call, args, result_type, span, mutation_state != null)) |value| return value;
         if (self.linuxFake()) |fake| if (try self.linuxFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
         if (self.unixFake()) |fake| if (try self.unixFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
         switch (call) {
@@ -19826,6 +19861,13 @@ const Machine = struct {
                     .failure => |failure| return failure,
                 };
                 if (target < 0) return self.failureValue(range_message, kind, span);
+                const recorded_state = self.host.recorded_netlink_state;
+                if (recorded_state) |state| state.mutex.lockUncancelable(ParallelAllocator.sync_io);
+                defer if (recorded_state) |state| state.mutex.unlock(ParallelAllocator.sync_io);
+                if (recorded_state) |state| {
+                    if (state.access(source) != .unrelated or state.blocksReplacement(target))
+                        return self.failureValue("cannot duplicate or replace a recorded netlink descriptor", "linux-netlink-fake", span);
+                }
                 const code = duplicateDescriptor(source, target);
                 if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
                 self.replacedDescriptor(target);
@@ -21510,6 +21552,15 @@ const Machine = struct {
             .fd => |fd| fd,
             .errno => |code| return self.hostFailure(kind, shown, code, span),
         };
+        const recorded_state = self.host.recorded_netlink_state;
+        if (recorded_state) |state| state.mutex.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (recorded_state) |state| state.mutex.unlock(ParallelAllocator.sync_io);
+        if (recorded_state) |state| {
+            if (state.blocksReplacement(target)) {
+                _ = std.c.close(source);
+                return self.failureValue("cannot replace a recorded netlink descriptor", "linux-netlink-fake", span);
+            }
+        }
         const code = duplicateDescriptor(source, target);
         if (source != target or code != .SUCCESS) _ = std.c.close(source);
         if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
