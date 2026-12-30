@@ -1644,6 +1644,8 @@ const Binding = struct {
     result_initializer: ?*const ast.Expr = null,
     copied_storage_projection: ?usize = null,
     unknown: bool = false,
+    /// Only a rejected duplicate text hole: masks an outer binding while checking diagnostics.
+    unresolved_text_pattern: bool = false,
     schema_context: ?*const SchemaContext = null,
     literal_data: bool = false,
     /// What an immutable `let` is written as, for a record default that
@@ -9225,6 +9227,31 @@ const Checker = struct {
         return span;
     }
 
+    fn unresolvedValueName(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("unresolved name `{s}`", .{name});
+        const literal: ?[]const u8 = if (std.mem.eql(u8, name, "None") or std.mem.eql(u8, name, "Null") or
+            std.mem.eql(u8, name, "NULL") or std.mem.eql(u8, name, "nil") or std.mem.eql(u8, name, "undefined"))
+            "null"
+        else if (std.mem.eql(u8, name, "True") or std.mem.eql(u8, name, "TRUE"))
+            "true"
+        else if (std.mem.eql(u8, name, "False") or std.mem.eql(u8, name, "FALSE"))
+            "false"
+        else
+            null;
+        try self.diags.add(.{
+            .code = "check.unresolved-name",
+            .message = message,
+            .span = span,
+            .label = "unresolved name",
+            .note = if (literal == null and resemblesEnvironmentName(name))
+                try self.diags.fmt("environment variables are not names in XSH; read this one with `env.Str.{s}?`", .{name})
+            else
+                null,
+            .help = if (literal) |replacement| try self.diags.fmt("XSH spells it `{s}` -> {s}", .{ replacement, replacement }) else null,
+            .fix_edit = if (literal) |replacement| .{ .span = span, .replacement = replacement } else null,
+        });
+    }
+
     fn unresolvedCommand(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
         const print_command = std.mem.eql(u8, name, "echo") or std.mem.eql(u8, name, "printf");
         const note = if (std.mem.eql(u8, name, "source"))
@@ -11580,7 +11607,9 @@ const Checker = struct {
         @memset(covered, false);
         var joined: ?Type = null;
         var list_coverage: ListMatchCoverage = .{};
+        var recovered_text_pattern = false;
         for (match.arms, 0..) |*arm, arm_index| {
+            var recovering_text_arm = false;
             if (self.warn_unreachable_arms and !match.pattern_condition) if (arm.arm_span) |span| {
                 const exhaustive = has_else or (!erased_result and ok_covered and err_covered) or
                     (subject == .bool and bool_patterns[0] and bool_patterns[1]) or
@@ -11670,9 +11699,17 @@ const Checker = struct {
                     try self.facts.scalar_list_bindings.put(self.arena, arm, bindings);
                 },
                 .record => |record| try self.checkRecordMatchPattern(record, subject),
-                .text => |text| {
-                    const plan = (try self.bindTextPatterns(&.{text}, subject, match.pattern_test)) orelse return .poison;
-                    try self.facts.scalar_text_patterns.put(self.arena, arm, plan);
+                .text => |text| switch (try self.validateTextPattern(text, subject, match.pattern_test)) {
+                    .checked => |kinds| {
+                        const plan = (try self.bindTextPatterns(&.{text}, subject, match.pattern_test, kinds)) orelse return .poison;
+                        try self.facts.scalar_text_patterns.put(self.arena, arm, plan);
+                    },
+                    .duplicate_holes => |kinds| {
+                        try self.recoverDuplicateTextHoles(text, kinds);
+                        recovering_text_arm = true;
+                        recovered_text_pattern = true;
+                    },
+                    .invalid => return .poison,
                 },
                 .alternation => |alternation| {
                     if (alternation.patterns[0] == .text) {
@@ -11681,7 +11718,7 @@ const Checker = struct {
                             if (alternative != .text) return self.unsupportedTypeExpr(match.subject, "this structural alternation");
                             text.* = alternative.text;
                         }
-                        const plan = (try self.bindTextPatterns(texts, subject, match.pattern_test)) orelse return .poison;
+                        const plan = (try self.bindTextPatterns(texts, subject, match.pattern_test, null)) orelse return .poison;
                         try self.facts.scalar_text_patterns.put(self.arena, arm, plan);
                     } else {
                         for (alternation.patterns) |alternative| if (alternative != .list) return self.unsupportedTypeExpr(match.subject, "this structural alternation");
@@ -11830,26 +11867,32 @@ const Checker = struct {
             };
             if (arm.alias) |alias| {
                 if (arm.binding != null or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
-                if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
-                    if (self.bindingInScope(alias.name)) |existing| {
-                        for (bindings) |binding| if (std.meta.eql(binding, existing.ref)) {
-                            const message = "duplicate name in pattern";
-                            try self.err("check.pattern-binding", message, alias.span, message);
-                            return .poison;
+                if (recovering_text_arm) {
+                    if (self.textPatternHasName(arm.structural_pattern.?.text, alias.name)) {
+                        try self.err("check.pattern-binding", "duplicate name in pattern", alias.span, "duplicate name in pattern");
+                    } else _ = try self.declare(alias.name, subject, false, alias.span);
+                } else {
+                    if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
+                        if (self.bindingInScope(alias.name)) |existing| {
+                            for (bindings) |binding| if (std.meta.eql(binding, existing.ref)) {
+                                const message = "duplicate name in pattern";
+                                try self.err("check.pattern-binding", message, alias.span, message);
+                                return .poison;
+                            };
+                        }
+                    }
+                    if (self.facts.scalar_text_patterns.get(arm)) |plan| {
+                        if (self.bindingInScope(alias.name)) |existing| for (plan.bindings) |binding| {
+                            if (std.meta.eql(binding, existing.ref)) {
+                                try self.err("check.pattern-binding", "duplicate name in pattern", alias.span, "duplicate name in pattern");
+                                return .poison;
+                            }
                         };
                     }
+                    const aliased = if (arm.constructor != null) self.facts.constructor_arms.get(arm).?.ty else subject;
+                    const ref = try self.declare(alias.name, aliased, false, alias.span);
+                    try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
                 }
-                if (self.facts.scalar_text_patterns.get(arm)) |plan| {
-                    if (self.bindingInScope(alias.name)) |existing| for (plan.bindings) |binding| {
-                        if (std.meta.eql(binding, existing.ref)) {
-                            try self.err("check.pattern-binding", "duplicate name in pattern", alias.span, "duplicate name in pattern");
-                            return .poison;
-                        }
-                    };
-                }
-                const aliased = if (arm.constructor != null) self.facts.constructor_arms.get(arm).?.ty else subject;
-                const ref = try self.declare(alias.name, aliased, false, alias.span);
-                try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
             }
             if (self.rejected_pattern_catch_all) has_else = true;
             self.rejected_pattern_catch_all = false;
@@ -11912,6 +11955,7 @@ const Checker = struct {
                 joined = actual;
             } else if (prior != actual) try self.mismatch(arm.value.span, prior, actual);
         }
+        if (recovered_text_pattern) return .poison;
         const value_type = expected orelse joined orelse .unit;
         if (statement and match.pattern_condition and !match.pattern_test and match.arms.len == 2 and
             match.arms[0].value.kind == .block and diverges(match.arms[0].value.kind.block) and
@@ -15764,30 +15808,13 @@ const Checker = struct {
                         }
                         return .poison;
                     }
-                    const message = try self.diags.fmt("unresolved name `{s}`", .{name});
-                    const literal: ?[]const u8 = if (std.mem.eql(u8, name, "None") or std.mem.eql(u8, name, "Null") or
-                        std.mem.eql(u8, name, "NULL") or std.mem.eql(u8, name, "nil") or std.mem.eql(u8, name, "undefined"))
-                        "null"
-                    else if (std.mem.eql(u8, name, "True") or std.mem.eql(u8, name, "TRUE"))
-                        "true"
-                    else if (std.mem.eql(u8, name, "False") or std.mem.eql(u8, name, "FALSE"))
-                        "false"
-                    else
-                        null;
-                    try self.diags.add(.{
-                        .code = "check.unresolved-name",
-                        .message = message,
-                        .span = e.span,
-                        .label = "unresolved name",
-                        .note = if (literal == null and resemblesEnvironmentName(name))
-                            try self.diags.fmt("environment variables are not names in XSH; read this one with `env.Str.{s}?`", .{name})
-                        else
-                            null,
-                        .help = if (literal) |replacement| try self.diags.fmt("XSH spells it `{s}` -> {s}", .{ replacement, replacement }) else null,
-                        .fix_edit = if (literal) |replacement| .{ .span = e.span, .replacement = replacement } else null,
-                    });
+                    try self.unresolvedValueName(name, e.span);
                     return .poison;
                 };
+                if (binding.unresolved_text_pattern) {
+                    try self.unresolvedValueName(name, e.span);
+                    return .poison;
+                }
                 if (self.ctx.kind == .entry and binding.mutable and binding.ref == .global and self.facts.table.view().isOptional(binding.ty)) {
                     if (self.placeProof(.{ .ref = binding.ref, .path = &.{}, .mutable = true })) |fact| {
                         if (fact.after_early_exit and fact.state == .typed) try self.early_exit_reads.put(self.arena, binding.ref.global, {});
@@ -26124,8 +26151,16 @@ const Checker = struct {
         };
     }
 
-    fn validateTextPattern(self: *Checker, pattern: ast.TextPattern, subject: Type, pattern_test: bool) error{OutOfMemory}!?[]const TextHoleKind {
+    const TextValidation = union(enum) {
+        checked: []const TextHoleKind,
+        duplicate_holes: []const TextHoleKind,
+        invalid,
+    };
+
+    fn validateTextPattern(self: *Checker, pattern: ast.TextPattern, subject: Type, pattern_test: bool) error{OutOfMemory}!TextValidation {
         var valid = true;
+        var duplicate_holes = false;
+        var alias_collision = false;
         const view = self.facts.table.view();
         const accepted = subject == .str or subject == .any or (view.isOptional(subject) and view.present(subject) == .str);
         if (!accepted) {
@@ -26163,28 +26198,62 @@ const Checker = struct {
                 valid = false;
             } else if ((try names.getOrPut(self.arena, name)).found_existing) {
                 try self.err("check.pattern-binding", "duplicate name in pattern", hole.name, "duplicate name in pattern");
-                valid = false;
+                duplicate_holes = true;
             }
         }
         if (pattern.alias) |span| {
             const name = self.source.slice(span);
             if (names.contains(name)) {
                 try self.err("check.pattern-binding", "duplicate name in pattern", span, "duplicate name in pattern");
-                valid = false;
+                alias_collision = true;
             }
             if (pattern_test) {
                 try self.patternTestBinding(span);
                 valid = false;
             }
         }
-        return if (valid) kinds else null;
+        return if (!valid or (alias_collision and !duplicate_holes)) .invalid else if (duplicate_holes) .{ .duplicate_holes = kinds } else .{ .checked = kinds };
     }
 
-    fn bindTextPatterns(self: *Checker, patterns: []const ast.TextPattern, subject: Type, pattern_test: bool) error{OutOfMemory}!?TextPatternPlan {
+    fn textPatternHasName(self: *const Checker, pattern: ast.TextPattern, name: []const u8) bool {
+        for (pattern.holes) |hole| if (std.mem.eql(u8, self.source.slice(hole.name), name)) return true;
+        return false;
+    }
+
+    /// Restore only diagnostic scope after a known-invalid *single* pattern.
+    /// Unique holes remain typed; repeated names mask an outer binding and
+    /// read as unresolved. No capture plan is produced for this pattern.
+    fn recoverDuplicateTextHoles(self: *Checker, pattern: ast.TextPattern, kinds: []const TextHoleKind) error{OutOfMemory}!void {
+        var counts: std.StringHashMapUnmanaged(usize) = .empty;
+        for (pattern.holes) |hole| {
+            const name = self.source.slice(hole.name);
+            if (std.mem.eql(u8, name, "_")) continue;
+            const entry = try counts.getOrPut(self.arena, name);
+            if (!entry.found_existing) entry.value_ptr.* = 0;
+            entry.value_ptr.* += 1;
+        }
+        for (pattern.holes, kinds) |hole, kind| {
+            const name = self.source.slice(hole.name);
+            const count = counts.getPtr(name) orelse continue;
+            if (count.* == 0) continue;
+            const repeated = count.* > 1;
+            count.* = 0;
+            _ = try self.declare(name, if (repeated) .poison else textHoleType(kind), false, hole.name);
+            if (repeated) {
+                const scope = self.scopes.items[self.scopes.items.len - 1].items;
+                scope[scope.len - 1].unresolved_text_pattern = true;
+            }
+        }
+    }
+
+    fn bindTextPatterns(self: *Checker, patterns: []const ast.TextPattern, subject: Type, pattern_test: bool, checked_first: ?[]const TextHoleKind) error{OutOfMemory}!?TextPatternPlan {
         const alternatives = try self.arena.alloc(TextPatternAlternative, patterns.len);
         var first_fields: std.ArrayList(types.Field) = .empty;
         for (patterns, alternatives, 0..) |pattern, *alternative, i| {
-            const kinds = (try self.validateTextPattern(pattern, subject, pattern_test)) orelse return null;
+            const kinds = if (i == 0 and checked_first != null) checked_first.? else switch (try self.validateTextPattern(pattern, subject, pattern_test)) {
+                .checked => |validated| validated,
+                .duplicate_holes, .invalid => return null,
+            };
             if (i == 0) for (pattern.holes, kinds) |hole, kind| {
                 const name = self.source.slice(hole.name);
                 if (!std.mem.eql(u8, name, "_")) try first_fields.append(self.arena, .{ .name = name, .ty = textHoleType(kind) });
@@ -26272,6 +26341,8 @@ const Checker = struct {
                 try self.facts.funcs[self.ctx.func.?].recursive_result_subjects.append(self.arena, branch.value.span);
             }
         }
+        var checked_text: ?[]const TextHoleKind = null;
+        var rejected_text: ?[]const TextHoleKind = null;
         const item: Type = switch (branch.pattern) {
             .list => |pattern| blk: {
                 if (!try self.checkListPatternSubject(pattern, subject)) return .poison;
@@ -26363,7 +26434,11 @@ const Checker = struct {
                 break :blk subject;
             },
             .text => |text| blk: {
-                if ((try self.validateTextPattern(text, subject, branch.pattern_test)) == null) return .poison;
+                switch (try self.validateTextPattern(text, subject, branch.pattern_test)) {
+                    .checked => |kinds| checked_text = kinds,
+                    .duplicate_holes => |kinds| rejected_text = kinds,
+                    .invalid => return .poison,
+                }
                 break :blk .str;
             },
         };
@@ -26418,7 +26493,8 @@ const Checker = struct {
                 try self.declareBindingFields(fields, false);
             }
             if (branch.pattern == .text) {
-                const plan = (try self.bindTextPatterns(&.{branch.pattern.text}, subject, branch.pattern_test)) orelse return .poison;
+                if (rejected_text != null) return .poison;
+                const plan = (try self.bindTextPatterns(&.{branch.pattern.text}, subject, branch.pattern_test, checked_text)) orelse return .poison;
                 try self.facts.if_text_patterns.put(self.arena, stmt, plan);
                 if (branch.pattern.text.alias) |span| try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(self.source.slice(span), subject, false, span));
             }
@@ -26480,9 +26556,17 @@ const Checker = struct {
                 try self.facts.bindings.put(self.arena, stmt, ref);
             };
             if (branch.pattern == .text) {
-                const plan = (try self.bindTextPatterns(&.{branch.pattern.text}, subject, branch.pattern_test)) orelse return .poison;
-                try self.facts.if_text_patterns.put(self.arena, stmt, plan);
-                if (branch.pattern.text.alias) |span| try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(self.source.slice(span), subject, false, span));
+                if (rejected_text) |kinds| {
+                    try self.recoverDuplicateTextHoles(branch.pattern.text, kinds);
+                    if (branch.pattern.text.alias) |span| {
+                        const name = self.source.slice(span);
+                        if (!self.textPatternHasName(branch.pattern.text, name)) _ = try self.declare(name, subject, false, span);
+                    }
+                } else {
+                    const plan = (try self.bindTextPatterns(&.{branch.pattern.text}, subject, branch.pattern_test, checked_text)) orelse return .poison;
+                    try self.facts.if_text_patterns.put(self.arena, stmt, plan);
+                    if (branch.pattern.text.alias) |span| try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(self.source.slice(span), subject, false, span));
+                }
             }
             if (position != .statement) {
                 if (diverges(branch.then)) {
@@ -26513,10 +26597,10 @@ const Checker = struct {
             try self.checkBlock(branch.then);
             break :blk Type.unit;
         };
-        const other = branch.otherwise orelse return if (branch.list_match) matched else .unit;
+        const other = branch.otherwise orelse return if (rejected_text != null) .poison else if (branch.list_match) matched else .unit;
         if (position == .statement) {
             try self.checkBlock(other);
-            return .unit;
+            return if (rejected_text != null) .poison else .unit;
         }
         const matched_view = self.facts.table.view();
         const fallback_type = value_type orelse if ((self.isList(matched) and isEmptyListBlock(other)) or
@@ -26528,6 +26612,7 @@ const Checker = struct {
             try self.checkBlock(other);
             break :blk Type.poison;
         } else try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
+        if (rejected_text != null) return .poison;
         if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
         return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span, position == .proc_completion);
     }

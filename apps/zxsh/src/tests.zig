@@ -34556,3 +34556,39 @@ test "text pattern lint notes exact binding positions only and never rewrites" {
         try testing.expectEqualStrings(case.source, try temp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(1 << 20)));
     }
 }
+
+test "text duplicate recovery masks outer names and preserves unique captures without accepting" {
+    const cases = [_]struct { source: []const u8, expected: []const [2][]const u8 }{
+        .{ .source = "let line=\"a-a:b\"\nif let f\"{same}-{same}:{other}\" = line { print $same $other }\n", .expected = &.{ .{ "check.pattern-binding", "same" }, .{ "check.unresolved-name", "$same" } } },
+        .{ .source = "let line=\"a-a:b\"\nif let f\"{same}-{same}:{other}\" = line { print $other }\n", .expected = &.{ .{ "check.pattern-binding", "same" } } },
+        .{ .source = "let same=\"outer\"\nlet line=\"a-a\"\nif let f\"{same}-{same}\" = line { print $same }\n", .expected = &.{ .{ "check.pattern-binding", "same" }, .{ "check.unresolved-name", "$same" } } },
+        .{ .source = "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" => same, else => \"none\" }\nprint $r\n", .expected = &.{ .{ "check.pattern-binding", "same" }, .{ "check.unresolved-name", "same" } } },
+        .{ .source = "let line=\"a-a\"\nmatch line { f\"{same}-{same}\" => print $same, else => print \"none\" }\n", .expected = &.{ .{ "check.pattern-binding", "same" }, .{ "check.unresolved-name", "$same" } } },
+        .{ .source = "if let f\"{x}\" as x = \"one\" { print $x }\n", .expected = &.{ .{ "check.pattern-binding", "x" } } },
+        .{ .source = "let line=\"abc\"\nif let f\"{a}{b}\" = line { print $a $b }\n", .expected = &.{ .{ "check.text-pattern", "b" } } },
+        .{ .source = "let line=\"abc\"\nif line is f\"{bound}\" { print $bound }\n", .expected = &.{ .{ "check.pattern-test-binding", "bound" }, .{ "check.unresolved-name", "$bound" } } },
+        .{ .source = "let line=\"a-a\"\nif let f\"{same}-{same}\" = line { print $same; print $unknown }\n", .expected = &.{ .{ "check.pattern-binding", "same" }, .{ "check.unresolved-name", "$same" }, .{ "check.unresolved-name", "$unknown" } } },
+        .{ .source = "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" | f\"{same}\" => same, else => \"none\" }\nprint $r\n", .expected = &.{ .{ "check.pattern-binding", "same" } } },
+        .{ .source = "let line=\"a-a\"\nlet r=match line { f\"{same}\" | f\"{same}-{same}\" => same, else => \"none\" }\nprint $r\n", .expected = &.{ .{ "check.pattern-binding", "same" } } },
+        .{ .source = "let line=\"a-a\"\nif let f\"{same}-{same}\" as whole = line { print $same $whole }\n", .expected = &.{ .{ "check.pattern-binding", "same" }, .{ "check.unresolved-name", "$same" } } },
+        .{ .source = "if let f\"{x}-{x}\" as x = \"one-one\" { print $x }\n", .expected = &.{ .{ "check.pattern-binding", "x" }, .{ "check.pattern-binding", "x" }, .{ "check.unresolved-name", "$x" } } },
+        .{ .source = "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" as same => same, else => \"none\" }\nprint $r\n", .expected = &.{ .{ "check.pattern-binding", "same" }, .{ "check.pattern-binding", "same" }, .{ "check.unresolved-name", "same" } } },
+        .{ .source = "if let f\"{x}-{x}:{y}\" as y = \"one-one:two\" { print $x $y }\n", .expected = &.{ .{ "check.pattern-binding", "x" }, .{ "check.pattern-binding", "y" }, .{ "check.unresolved-name", "$x" } } },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "test.xsh", case.source, .run);
+        try testing.expect(result == .rejected);
+        const diagnostics = result.rejected.diagnostics;
+        errdefer {
+            std.debug.print("source: {s}\n", .{case.source});
+            for (diagnostics) |d| std.debug.print("{s}: {s}\n", .{ d.code, d.message });
+        }
+        try testing.expectEqual(case.expected.len, diagnostics.len);
+        for (case.expected, diagnostics) |want, diagnostic| {
+            try testing.expectEqualStrings(want[0], diagnostic.code);
+            try testing.expectEqualStrings(want[1], case.source[diagnostic.span.start..diagnostic.span.end]);
+        }
+    }
+}
