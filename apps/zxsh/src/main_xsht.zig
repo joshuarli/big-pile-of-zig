@@ -2281,7 +2281,7 @@ test "empty and rejected native selections need no private scope" {
     try testing.expectEqual(std.Io.File.Kind.directory, (try tmp.dir.statFile(io, base, .{})).kind);
 }
 
-fn tempBaseForCases(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, requested: []const u8, files: []const NativeFile) !?[]const u8 {
+fn tempBaseForCases(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, requested: []const u8, files: []const NativeFile) !?[:0]u8 {
     if (!hasRunnableCases(files)) return null;
     return try canonicalTempBase(dir, io, arena, requested);
 }
@@ -2289,7 +2289,8 @@ fn tempBaseForCases(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, reque
 /// The reference creates missing configured temporary path parents and
 /// canonicalizes the actual per-test root. This is independent of whether
 /// the base can grant private-scope authority.
-fn canonicalTempBase(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, requested: []const u8) ![]const u8 {
+/// The caller owns the allocation, including its sentinel.
+fn canonicalTempBase(dir: std.Io.Dir, io: std.Io, arena: std.mem.Allocator, requested: []const u8) ![:0]u8 {
     const base = if (requested.len == 0) "." else requested;
     try dir.createDirPath(io, base);
     return dir.realPathFileAlloc(io, base, arena);
