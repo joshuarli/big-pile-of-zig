@@ -1,0 +1,953 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "source": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "candidate_zxsht_sha256": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+  "cases": [
+    {
+      "id": "conditional-alias",
+      "source": "let source = [1,2]\nif let [head, ..tail] as original = source { var copied = original; copied += [3]; var rest = tail; rest += [4]; assert original == [1,2]; assert tail == [2]; assert source == [1,2]; assert copied == [1,2,3]; assert rest == [2,4]; assert head == 1 }\nprint \"ok\"\n",
+      "sha256": "2c1c01f3736d8e8cbd551306907c2f082580a5cee41923f7a5f6650604c1161d",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-conditional-alias.xsh:2:23\n  if let [head, ..tail] as original = source { var copied = original; copied += [3]; var rest = tail; rest += [4]; assert original == [1,2]; assert tail == [2\u2026\n                        ^^ expected `=`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "while-alias",
+      "source": "var current = [1,2]\nvar total = 0\nwhile let [head, ..tail] as values = current { assert values.len() == tail.len()+1; total += head; current = tail }\nassert total == 3\nprint \"ok\"\n",
+      "sha256": "bdd6102eb3c951f94218daecc0ca65ce06c90dee9ed848567c5a0b3e8c72a8c0",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-while-alias.xsh:3:26\n  while let [head, ..tail] as values = current { assert values.len() == tail.len()+1; total += head; current = tail }\n                           ^^ expected `=`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "nested-alias",
+      "source": "let values = [{name: \"item\", count: 3}]\nlet selected = match values { [{name, count} as entry] as all => { assert all[0].name == name; assert entry.count == count; count }, else => 0 }\nassert selected == 3\nprint \"ok\"\n",
+      "sha256": "0121c493c9cfd38a340aa4f6a1cc8ece469292df306c6dc771a96623e3d9ff72",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-nested-alias.xsh:2:16\n  let selected = match values { [{name, count} as entry] as all => { assert all[0].name == name; assert entry.count == count; count }, else => 0 }\n                 ^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "nested-list-alias",
+      "source": "let values = [[1,2],[3]]\nlet selected = match values { [[first,..tail] as inner, [last]] => { assert inner == [1,2]; assert tail == [2]; first+last }, else => 0 }\nassert selected == 4\nprint \"ok\"\n",
+      "sha256": "58e6ae1f060bc55db8d97620a165c79a578604dd4682085b2e379d15efb6ace9",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-nested-list-alias.xsh:2:16\n  let selected = match values { [[first,..tail] as inner, [last]] => { assert inner == [1,2]; assert tail == [2]; first+last }, else => 0 }\n                 ^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "conditional-list-no-match",
+      "source": "let values = [1]\nif let [first, second] as original = values { assert false } else { print \"ok\" }\n",
+      "sha256": "c006377a37ff6573cacfc12c6a21ec3f37698e598f03d7f5bbb30e05371d3bc3",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-conditional-list-no-match.xsh:2:24\n  if let [first, second] as original = values { assert false } else { print \"ok\" }\n                         ^^ expected `=`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "conditional-alias-duplicate",
+      "source": "if let [name,..] as name = [1] { print $name }\n",
+      "sha256": "d6aa594fcc5c9ca070ff0af1b97c3e41dea0f0c296f3691c8d86148492da7c5d",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-conditional-alias-duplicate.xsh:1:21\n  if let [name,..] as name = [1] { print $name }\n                      ^^^^ duplicate name in pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-conditional-alias-duplicate.xsh:1:18\n  if let [name,..] as name = [1] { print $name }\n                   ^^ expected `=`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "conditional-alias-discard",
+      "source": "if let [head,..] as _ = [1] { print $head }\n",
+      "sha256": "80d48ef3e04353774c1a732765311dcf9506e446a4f1de9768abfc6008463508",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.pattern-alias-name]: pattern alias requires a non-discard name\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-conditional-alias-discard.xsh:1:21\n  if let [head,..] as _ = [1] { print $head }\n                      ^ choose a binding name\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-conditional-alias-discard.xsh:1:18\n  if let [head,..] as _ = [1] { print $head }\n                   ^^ expected `=`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "pattern-test-alias",
+      "source": "let selected = [1] is [1] as original\n",
+      "sha256": "e5be3915586b8b5240bfd9d4fd903e1159ef789166a94bb053d4f1b275734964",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-test-binding]: pattern tests cannot contain aliases\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-pattern-test-alias.xsh:1:23\n  let selected = [1] is [1] as original\n                        ^^^^^^^^^^^^^^^ pattern tests cannot contain aliases\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.unknown-type]: unknown type\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-pattern-test-alias.xsh:1:30\n  let selected = [1] is [1] as original\n                               ^^^^^^^^ unknown type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "nested-test-alias",
+      "source": "let selected = [[1]] is [[1] as original]\n",
+      "sha256": "e2d144a24f50e7ab4d57b72f864b8ebc23f3756d5d64f562d654291cdd124be7",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-test-binding]: pattern tests cannot contain aliases\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-nested-test-alias.xsh:1:26\n  let selected = [[1]] is [[1] as original]\n                           ^^^^^^^^^^^^^^^ pattern tests cannot contain aliases\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-nested-test-alias.xsh:1:30\n  let selected = [[1]] is [[1] as original]\n                               ^^ expected `]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "grouped-literal",
+      "source": "assert [1] is [(1 | 2)]\nassert [2] is [(1 | 2)]\nassert ! ([3] is [(1 | 2)])\nprint \"ok\"\n",
+      "sha256": "5407f9ec405abc0c7c34aa3a370988596f0d54eb06df585563799a46dc6ab58b",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-grouped-literal.xsh:1:16\n  assert [1] is [(1 | 2)]\n                 ^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-grouped-literal.xsh:2:16\n  assert [2] is [(1 | 2)]\n                 ^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-grouped-literal.xsh:3:19\n  assert ! ([3] is [(1 | 2)])\n                    ^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "ungrouped-literal",
+      "source": "let selected = [1] is [1 | 2]\n",
+      "sha256": "c5f5bc9bedb1b8129c63cfe727fd673831fe6e47120e895699d70e42e7d46926",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-test-alternation]: group alternatives in a pattern test\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-ungrouped-literal.xsh:1:24\n  let selected = [1] is [1 | 2]\n                         ^^^^^ group alternatives in a pattern test\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-ungrouped-literal.xsh:1:26\n  let selected = [1] is [1 | 2]\n                           ^ expected `]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "dynamic-type",
+      "source": "let value = json.decode(\"[7, \\\"kernel\\\"]\")?\nlet selected = if let [count is Int, name is Str] = value { f\"{count + 1}:{name.upper()}\" } else { \"other\" }\nassert selected == \"8:KERNEL\"\nassert value is [_ is Int, _ is Str]\nassert ! (value is [_ is Str, _ is Int])\nlet scalar = json.decode(\"7\")?\nassert ! (scalar is [..])\nprint \"ok\"\n",
+      "sha256": "68966560a269877a67a551c09669fe5d7dbb4dbe71cca1eb67f6162d55c498e1",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-type.xsh:2:30\n  let selected = if let [count is Int, name is Str] = value { f\"{count + 1}:{name.upper()}\" } else { \"other\" }\n                               ^^ expected `]`\n\nerr[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-type.xsh:4:20\n  assert value is [_ is Int, _ is Str]\n                     ^^ expected `]`\n\nerr[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-type.xsh:5:23\n  assert ! (value is [_ is Str, _ is Int])\n                        ^^ expected `]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "dynamic-literals",
+      "source": "let values = json.decode(\"[null, true, 1.5]\")?\nassert values is [null, true, 1.5]\nassert ! (values is [null, true, 2.5])\nassert [b\"abc\"] is [b\"abc\"]\nassert [2ms] is [2ms]\nprint \"ok\"\n",
+      "sha256": "00cccef90abcdc01cf27f1962e69b1846400d4d9a879434dc6d11b81ad361bee",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.01s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-literals.xsh:2:19\n  assert values is [null, true, 1.5]\n                    ^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-literals.xsh:3:22\n  assert ! (values is [null, true, 2.5])\n                       ^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-literals.xsh:4:21\n  assert [b\"abc\"] is [b\"abc\"]\n                      ^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-literals.xsh:5:18\n  assert [2ms] is [2ms]\n                   ^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "dynamic-type-wrong",
+      "source": "let value = json.decode(\"[\\\"bad\\\", 2]\")?\nlet selected = if let [count is Int,name is Str] = value { f\"{count}:{name}\" } else { \"other\" }\nassert selected == \"other\"\nprint \"ok\"\n",
+      "sha256": "949714174684097697ded9a0b7df4b256beabc2f090c1dd58c722649b6a2adfa",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-type-wrong.xsh:2:30\n  let selected = if let [count is Int,name is Str] = value { f\"{count}:{name}\" } else { \"other\" }\n                               ^^ expected `]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "dynamic-type-binding-in-test",
+      "source": "let value = json.decode(\"[1]\")?\nlet selected = value is [count is Int]\n",
+      "sha256": "45f0fa426aca1a75cde59026203d61ca2be94c70dfde3ee37f0e77971ca5ace2",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-test-binding]: pattern tests cannot bind names; use `_` or a non-binding pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-type-binding-in-test.xsh:2:26\n  let selected = value is [count is Int]\n                           ^^^^^^^^^^^^ pattern tests cannot bind names; use `_` or a non-binding pattern\nnote: to use the value, bind it with `if let PATTERN = VALUE { ... }`\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-type-binding-in-test.xsh:2:26\n  let selected = value is [count is Int]\n                           ^^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "concrete-type-pattern",
+      "source": "let selected = if let [count is Int] = [1] { count } else { 0 }\n",
+      "sha256": "09637b9803829a2ba0bb9087196abb77390f83bdf42f0af29a4b4a39ac0ed5b4",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-type]: type patterns require a dynamic value\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-concrete-type-pattern.xsh:1:24\n  let selected = if let [count is Int] = [1] { count } else { 0 }\n                         ^^^^^^^^^^^^ type patterns require a dynamic value\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-concrete-type-pattern.xsh:1:30\n  let selected = if let [count is Int] = [1] { count } else { 0 }\n                               ^^ expected `]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "dynamic-alias-shape",
+      "source": "let value = json.decode(\"[7, \\\"kernel\\\"]\")?\nif let [count is Int, name is Str] as original = value { let typed: List[Any] = original; assert typed.len() == 2; assert count == 7; assert name == \"kernel\" } else { assert false }\nprint \"ok\"\n",
+      "sha256": "4366bf518c3fe6e482a0fd20d549d0e0a1d863daacd644de0243bfde6bebde56",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Any cannot establish List[Any]; validate with `.require(Type)` or use a checked type pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-alias-shape.xsh:2:81\n  \u2026 [count is Int, name is Str] as original = value { let typed: List[Any] = original; assert typed.len() == 2; assert count == 7; assert name == \"kernel\" } el\u2026\n                                                                             ^^^^^^^^ unchecked Any cannot establish List[Any]; validate with `.require(Type)` or use a checked type pattern\nhelp: validate the dynamic value as List[Any] -> .require()?\nxsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.05s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-alias-shape.xsh:2:15\n  if let [count is Int, name is Str] as original = value { let typed: List[Any] = original; assert typed.len() == 2; assert count == 7; assert name == \"kernel\u2026\n                ^^ expected `]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.dynamic-boundary]: unchecked Any cannot establish List[Any]; validate with `.require(Type)` or use a checked type pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-alias-shape.xsh:2:81\n  \u2026 [count is Int, name is Str] as original = value { let typed: List[Any] = original; assert typed.len() == 2; assert count == 7; assert name == \"kernel\" } el\u2026\n                                                                             ^^^^^^^^ unchecked Any cannot establish List[Any]; validate with `.require(Type)` or use a checked type pattern\nhelp: validate the dynamic value as List[Any] -> .require()?\n"
+        }
+      }
+    },
+    {
+      "id": "dynamic-tail-shape",
+      "source": "let value = json.decode(\"[7, \\\"kernel\\\"]\")?\nif let [count is Int, ..tail] = value { let typed: List[Any] = tail; assert typed.len() == 1; assert count == 7 } else { assert false }\nprint \"ok\"\n",
+      "sha256": "414d3db438fdcba6aa5cde54ba4e2bcfa7505a70075ab8de7d684486f338ae67",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: checked value input has no producer contract\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-tail-shape.xsh:1:1\n  let value = json.decode(\"[7, \\\"kernel\\\"]\")?\n  ^ indexed IR could not encode `full_ir_verification`: checked value input has no producer contract\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-tail-shape.xsh:2:15\n  if let [count is Int, ..tail] = value { let typed: List[Any] = tail; assert typed.len() == 1; assert count == 7 } else { assert false }\n                ^^ expected `]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: checked value input has no producer contract\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-tail-shape.xsh:1:1\n  let value = json.decode(\"[7, \\\"kernel\\\"]\")?\n  ^ indexed IR could not encode `full_ir_verification`: checked value input has no producer contract\n"
+        }
+      }
+    },
+    {
+      "id": "dynamic-alias-any",
+      "source": "let value = json.decode(\"[7]\")?\nif let [count is Int] as original = value { let typed: Any = original; assert typed is [_ is Int]; assert count == 7 } else { assert false }\nprint \"ok\"\n",
+      "sha256": "c1894460db063d2a24008ce35d2ad7559fee0828e3563f8c65fbcc8d440cec0f",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-alias-any.xsh:2:15\n  if let [count is Int] as original = value { let typed: Any = original; assert typed is [_ is Int]; assert count == 7 } else { assert false }\n                ^^ expected `]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "dynamic-tail-observation",
+      "source": "let value = json.decode(\"[7, 8]\")?\nif let [count is Int, ..tail] = value { assert tail is [_ is Int]; assert count == 7 } else { assert false }\nprint \"ok\"\n",
+      "sha256": "838f1a320dbf29b00080b4d9b261a7e48652f5b158619f95992f800bfe168021",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-tail-observation.xsh:1:1\n  let value = json.decode(\"[7, 8]\")?\n  ^ indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-tail-observation.xsh:2:15\n  if let [count is Int, ..tail] = value { assert tail is [_ is Int]; assert count == 7 } else { assert false }\n                ^^ expected `]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-tail-observation.xsh:1:1\n  let value = json.decode(\"[7, 8]\")?\n  ^ indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\n"
+        }
+      }
+    },
+    {
+      "id": "dynamic-list-item-alias",
+      "source": "let value = json.decode(\"[[7]]\")?\nif let [[count is Int] as original] = value { assert original is [_ is Int]; assert count == 7 } else { assert false }\nprint \"ok\"\n",
+      "sha256": "273927f752112a31099a4214207ae1be00fa93954f4b32ad5221cbe921233b41",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-list-item-alias.xsh:1:1\n  let value = json.decode(\"[[7]]\")?\n  ^ indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-list-item-alias.xsh:2:16\n  if let [[count is Int] as original] = value { assert original is [_ is Int]; assert count == 7 } else { assert false }\n                 ^^ expected `]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.01s, load 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-list-item-alias.xsh:1:1\n  let value = json.decode(\"[[7]]\")?\n  ^ indexed IR could not encode `full_ir_verification`: ground match expression has no subject contract at owner 2147483650, instruction 10, subject 7 ExprParam\n"
+        }
+      }
+    },
+    {
+      "id": "dynamic-rest-only-conditional",
+      "source": "let value = json.decode(\"7\")?\nif let [..] = value { assert false } else { print \"ok\" }\n",
+      "sha256": "c70b03c71ebd0b18ab78e9d7e24cf7cec11014a7dceaf0249bc4e821c018a977",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a list pattern on this subject is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-dynamic-rest-only-conditional.xsh:2:15\n  if let [..] = value { assert false } else { print \"ok\" }\n                ^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "nonempty-irrefutable",
+      "source": "let source = [1,2]\nif let [..] as original = source { print original.len() }\n",
+      "sha256": "d7569fa24e8275453b04b5fe872d587b747b3536391beb89ce3b8b3b396f11a7",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.irrefutable-pattern-condition]: pattern condition cannot fail; bind the subject with `let` instead\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-nonempty-irrefutable.xsh:2:4\n  if let [..] as original = source { print original.len() }\n     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pattern condition cannot fail; bind the subject with `let` instead\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/ctrl-nonempty-irrefutable.xsh:2:13\n  if let [..] as original = source { print original.len() }\n              ^^ expected `=`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      }
+    }
+  ],
+  "whole_and_prior": [
+    {
+      "kind": "whole-file-check",
+      "name": "argument_label.xsh",
+      "blob": "70f4e78e9293b5864f13cf87cff44cd42db903ec",
+      "sha256": "231f4acc0eb1dfae173e0bb35f631a9cad7376d7400f3e8a0eb0dcd48935de93",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.01s, check 0.02s, lower 0.01s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: named argument spreads is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/argument_label.xsh:35:26\n    assert \"a-b-c\".replace(...{from: \"-\", with: \"\"}) == \"abc\"\n                           ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.arity]: missing required parameter `with`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/argument_label.xsh:35:10\n    assert \"a-b-c\".replace(...{from: \"-\", with: \"\"}) == \"abc\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing required parameter `with`\n\nerr[zxsh.unsupported]: named argument spreads is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/argument_label.xsh:36:26\n    assert \"a-b-c\".replace(...{from: \"-\"}, with: \"\") == \"abc\"\n                           ^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      }
+    },
+    {
+      "kind": "whole-file-check",
+      "name": "list-pattern.xsh",
+      "blob": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8",
+      "sha256": "c47276875870063e6bda6780ecfaadeffb52364e4e0625d3225bcc9d45f48e24",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/list-pattern.xsh:34:26\n    let selected = if let [{labels: [\"build\", target], result: Ok(count)}, ..rest] = values {\n                           ^ unsupported\n\nerr[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/list-pattern.xsh:85:32\n    let selected = if let [count is Int, name is Str] = value {\n                                 ^^ expected `]`\n\nerr[parse.expected-token]: expected `]`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/list-pattern.xsh:91:22\n    assert value is [_ is Int, _ is Str]\n                       ^^ expected `]`\n\nerr[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/list-pattern.xsh:210:21\n    assert values is [null, true, 1.5]\n                      ^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/list-pattern.xsh:211:23\n    assert [b\"abc\"] is [b\"abc\"]\n                        ^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/list-pattern.xsh:212:20\n    assert [2ms] is [2ms]\n                     ^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "kind": "whole-file-check",
+      "name": "pattern-aliases.xsh",
+      "blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+      "sha256": "64b0320b192b6833f9b9dc739da6ceb9ddffe9dae992e7dc6dc5146e8fde442c",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/pattern-aliases.xsh:119:28\n    while let [head, ..tail] as values = current {\n                             ^^ expected `=`\n\nerr[parse.expected-token]: expected `=`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/pattern-aliases.xsh:291:25\n    if let [head, ..tail] as original = source {\n                          ^^ expected `=`\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/pattern-aliases.xsh:317:18\n    assert [1] is [(1 | 2)] == true\n                   ^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "kind": "whole-file-check",
+      "name": "private-proc-returns.xsh",
+      "blob": "39b7d3ce264b2ce5f5bdbb6156912ee4e2561035",
+      "sha256": "dfee610502eba048023e6d322b6011f38caf668c0118236c379258b16cb727b6",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:3:3\n    items.len()\n    ^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:7:3\n    name.trim().lower()\n    ^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:11:3\n    [\"a\", \"b\"]\n    ^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:34:3\n    \"positive\"\n    ^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:32:5\n      return \"negative\"\n      ^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred non-Unit Result return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:38:3\n    text as Int + 1\n    ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:42:3\n    match text {\n    ^^^^^^^^^^^^ unsupported\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:49:3\n    inferred_parsed(text)? * 2\n    ^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Unit\n\nerr[zxsh.unsupported]: an inferred non-Unit Result return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:49:3\n    inferred_parsed(text)? * 2\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:53:41\n    assert inferred_count([\"x\", \"y\"])? == 2\n                                          ^ expected Unit, found Int\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:54:40\n    assert inferred_label(\" Label \")? == \"label\"\n                                         ^^^^^^^ expected Unit, found Str\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:55:31\n    assert inferred_items()? == [\"a\", \"b\"]\n                                ^^^^^^^^^^ expected Unit, found List[Str]\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:60:33\n    assert inferred_early(-1)? == \"negative\"\n                                  ^^^^^^^^^^ expected Unit, found Str\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:61:32\n    assert inferred_early(1)? == \"positive\"\n                                 ^^^^^^^^^^ expected Unit, found Str\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:62:36\n    assert inferred_match(\"one\")? == 1\n                                     ^ expected Unit, found Int\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:63:36\n    assert inferred_forward(\"4\")? == 10\n                                     ^^ expected Unit, found Int\n\nerr[check.type-mismatch]: type mismatch\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:67:5\n      inferred_parsed(\"bad\")?\n      ^^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Unit\n\nerr[zxsh.unsupported]: an inferred non-Unit Result return type is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:222:3\n    diagnostics.read_text()?\n    ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.membership-type]: membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:234:42\n    assert \"lint.redundant-result-unit\" in plain_output, plain_output\n                                           ^^^^^^^^^^^^ membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH\n\nerr[check.assert-message]: assert message requires Str\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:234:56\n    assert \"lint.redundant-result-unit\" in plain_output, plain_output\n                                                         ^^^^^^^^^^^^ assert message requires Str\n\nerr[check.membership-type]: membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:235:24\n    assert \"err[\" not in branching_output, branching_output\n                         ^^^^^^^^^^^^^^^^ membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH\n\nerr[check.assert-message]: assert message requires Str\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:235:42\n    assert \"err[\" not in branching_output, branching_output\n                                           ^^^^^^^^^^^^^^^^ assert message requires Str\n\nerr[check.membership-type]: membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:236:46\n    assert \"lint.redundant-result-unit\" not in branching_output, branching_output\n                                               ^^^^^^^^^^^^^^^^ membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH\n\nerr[check.assert-message]: assert message requires Str\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/private-proc-returns.xsh:236:64\n    assert \"lint.redundant-result-unit\" not in branching_output, branching_output\n                                                                 ^^^^^^^^^^^^^^^^ assert message requires Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "kind": "whole-file-check",
+      "name": "verifier-corpus-witnesses.xsh",
+      "blob": "5b9e0e6f33ffb5c30f8b07542bd4b78a8385c3fa",
+      "sha256": "6d3fb37c23a0ecf7ccd4b7adbbb87aa9a4df31d555b14c9b09e7eab30f686fb1",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s, lower 0.01s)\n"
+        },
+        "final600-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+        }
+      }
+    },
+    {
+      "kind": "whole-file-check",
+      "name": "wide-enum-matches.xsh",
+      "blob": "fb9e5b9f7666afd10224bcb79e5e0dcfaed19588",
+      "sha256": "d68cd35ac16accb23b4da551dad1ed335cd7e1f01dced3970eef9e4b30bbbff0",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this enum match pattern is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/wide-enum-matches.xsh:29:6\n      (I(true) as whole) => f\"i {whole == .I(true)}\"\n       ^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.unresolved-name]: unresolved name `whole`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/wide-enum-matches.xsh:29:32\n      (I(true) as whole) => f\"i {whole == .I(true)}\"\n                                 ^^^^^ unresolved name\n\nerr[zxsh.unsupported]: this enum match pattern is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/wide-enum-matches.xsh:48:6\n      (I(true) as whole) => found = f\"i {whole == .I(true)}\"\n       ^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.unresolved-name]: unresolved name `whole`\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/wide-enum-matches.xsh:48:40\n      (I(true) as whole) => found = f\"i {whole == .I(true)}\"\n                                         ^^^^^ unresolved name\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "alternative-mismatch.xsh",
+      "blob": "47f60fcd042eec7d5ae67b82b44357871336d1a3",
+      "sha256": "cf4f7cf7360dca8963ee2ee74a3723d8e7159b1e3a2a95298474ad41728e52b0",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-alternative-binding]: pattern alternatives must bind the same names with identical resolved types\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/alternative-mismatch.xsh:1:37\n  let selected = match [1] { [left] | [right] => 1, else => 0 }\n                                      ^^^^^^^ pattern alternatives must bind the same names with identical resolved types\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this structural alternation is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/alternative-mismatch.xsh:1:22\n  let selected = match [1] { [left] | [right] => 1, else => 0 }\n                       ^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = match [1] { [left] | [right] => 1, else => 0 }\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "alternatives.xsh",
+      "blob": "0f9146c8988f6581736639b8227f4af6d3836100",
+      "sha256": "05be1c81c6fc1e022dc57cb2b367cd8cd1a5a240137384af3f456b82993c2832",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "subject\nguard\nalternative bindings\n",
+          "stderr": ""
+        }
+      },
+      "source": "let result = match [[99], [7, 8]] {\n  ([[value, ..tail], [99]] | [[99], [value, ..tail]]) as original => {\n    assert original == [[99], [7, 8]]\n    value + tail.len()\n  }\n  else => 0\n}\nassert result == 8\nlet first = match [7, 9] { [value, _] | [_, value] => value, else => 0 }\nassert first == 7\nlet second = match [3, 7, 9] { [1, first, second] | [second, first, 9] => 10 * first + second, else => 0 }\nassert second == 73\nlet third = match [4, 9] { [5, value] | [value, 9] => value, else => 0 }\nassert third == 4\nproc subject() [io] -> List[Int] { print \"subject\"; [1] }\nproc allowed() [io] -> Bool { print \"guard\"; false }\nlet guarded = match subject() {\n  [value, ..tail] | [value, ..tail] if allowed() => value + tail.len()\n  else => 9\n}\nassert guarded == 9\nprint \"alternative bindings\"\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "invalid-nested-subject.xsh",
+      "blob": "e5c4c07b3e871b7649caf101c95f990bc15c08d3",
+      "sha256": "d0252ed2374c71551f0813fbbad5600928c4da6cdd086ae9415ccb036b4ba7c1",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-type]: list patterns require a List value\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/invalid-nested-subject.xsh:1:24\n  let selected = [1] is [[_]]\n                         ^^^ list patterns require a List value\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-type]: list pattern requires a List value\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/invalid-nested-subject.xsh:1:24\n  let selected = [1] is [[_]]\n                         ^^^ list pattern requires a List value\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = [1] is [[_]]\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "invalid-record-subject.xsh",
+      "blob": "17c3fa3c447a33cf01bd3392a099b80f7bf812b8",
+      "sha256": "3b3f63e071ca2325dc893d6c9998864e1b314d1585432681ce022d9f144fb74e",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-type]: record patterns require a record-like value\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/invalid-record-subject.xsh:1:24\n  let selected = [1] is [{x: _}]\n                         ^^^^^^ record patterns require a record-like value\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/invalid-record-subject.xsh:1:24\n  let selected = [1] is [{x: _}]\n                         ^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = [1] is [{x: _}]\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "invalid-subject.xsh",
+      "blob": "d92f52dae50f50ccf846e95b11aa8e1cde9295cb",
+      "sha256": "cc1a8f636aac270601add1b6646819c940fe49dad016553f4993f578c0084db9",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-type]: list patterns require a List value\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/invalid-subject.xsh:1:30\n  let selected = match \"abc\" { [_, ..] => 1, else => 0 }\n                               ^^^^^^^ list patterns require a List value\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a list pattern on this subject is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/invalid-subject.xsh:1:22\n  let selected = match \"abc\" { [_, ..] => 1, else => 0 }\n                       ^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = match \"abc\" { [_, ..] => 1, else => 0 }\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "literals.xsh",
+      "blob": "b2152eccf3f4e91a646e89d7096e961a2e3c370a",
+      "sha256": "5fef36cb0f533f20c0a52a753cae6ac1f4ecc44f90addca8092467e30c152ff6",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/literals.xsh:2:19\n  assert values is [null, true, 1.5, -7, b\"abc\", 2ms]\n                    ^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/literals.xsh:3:22\n  assert ! (values is [null, true, 2.5, -7, b\"abc\", 2ms])\n                       ^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/literals.xsh:4:21\n  assert [b\"abc\"] is [b\"abc\"]\n                      ^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/literals.xsh:5:18\n  assert [2ms] is [2ms]\n                   ^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/literals.xsh:6:17\n  assert [-3] is [-3]\n                  ^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ordinary literals\n",
+          "stderr": ""
+        }
+      },
+      "source": "let values: List[Any] = [null, true, 1.5, -7, b\"abc\", 2ms]\nassert values is [null, true, 1.5, -7, b\"abc\", 2ms]\nassert ! (values is [null, true, 2.5, -7, b\"abc\", 2ms])\nassert [b\"abc\"] is [b\"abc\"]\nassert [2ms] is [2ms]\nassert [-3] is [-3]\nprint \"ordinary literals\"\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "records.xsh",
+      "blob": "84a5076867c20f6ecdc02aa6f57325e8dfeb2aa3",
+      "sha256": "01cfb9a79de198df7ecb22aa30f5a32542d6555bb4b955d66608508006c4cd02",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/records.xsh:4:3\n    match entries {\n    ^^^^^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/records.xsh:14:25\n  let selection = if let [{left: value}] = rows { value } else { 0 }\n                          ^ unsupported\n\nerr[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/records.xsh:16:17\n  assert rows is [{right: 8}]\n                  ^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "record patterns\n",
+          "stderr": ""
+        }
+      },
+      "source": "type Entry = {labels: List[Str], result: Result[Int]}\ntype Pair = {left: Int, right: Int}\npure describe(entries: List[Entry]) -> Str {\n  match entries {\n    [{labels: [\"build\", target], result: Ok(count)}, ..rest] => f\"{target}:{count}:{rest.len()}\"\n    else => \"other\"\n  }\n}\nassert describe([{labels: [\"build\", \"kernel\"], result: Ok(7)}]) == \"kernel:7:0\"\nassert describe([{labels: [\"clean\", \"kernel\"], result: Ok(7)}]) == \"other\"\nassert describe([{labels: [\"build\"], result: Ok(7)}]) == \"other\"\nassert describe([]) == \"other\"\nlet rows: List[Pair] = [{left: 4, right: 8}]\nlet selection = if let [{left: value}] = rows { value } else { 0 }\nassert selection == 4\nassert rows is [{right: 8}]\nprint \"record patterns\"\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "rest-duplicate.xsh",
+      "blob": "032c7d75749200f023c84e7ce1db7f19fc7d7498",
+      "sha256": "c3e61e1290a92ed87b13b1e4191ee06eef59ff2c5676bca191961d1e7649d703",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.list-pattern-rest]: list rest must occur once, at the end\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/rest-duplicate.xsh:1:47\n  let selected = match [1, 2] { [first, ..tail, ..other] => first, else => 0 }\n                                                ^ list rest must occur once, at the end\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/rest-duplicate.xsh:1:16\n  let selected = match [1, 2] { [first, ..tail, ..other] => first, else => 0 }\n                 ^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = match [1, 2] { [first, ..tail, ..other] => first, else => 0 }\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "rest-middle.xsh",
+      "blob": "e2e1ed3390947d539476614efd5d2d21a26c4370",
+      "sha256": "c962e9ccbaf718bcf414a42d97a2a154385fd5d3b1a7f6b7dcf0fb2d2ce638ba",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.list-pattern-rest]: list rest must occur once, at the end\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/rest-middle.xsh:1:40\n  let selected = match [1, 2] { [..tail, last] => last, else => 0 }\n                                         ^^^^ list rest must occur once, at the end\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `match` is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/rest-middle.xsh:1:16\n  let selected = match [1, 2] { [..tail, last] => last, else => 0 }\n                 ^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = match [1, 2] { [..tail, last] => last, else => 0 }\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "test-binding.xsh",
+      "blob": "a661c2b556b79836fe4028abeb08b657478fa3be",
+      "sha256": "113c3ef6b323951b013ce1ad9d302cafd378f489f2727ed6bf384254fd767511",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-test-binding]: pattern tests cannot bind names; use `_` or a non-binding pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/test-binding.xsh:1:27\n  let selected = [1, 2] is [first, _]\n                            ^^^^^ pattern tests cannot bind names; use `_` or a non-binding pattern\nnote: to use the value, bind it with `if let PATTERN = VALUE { ... }`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/test-binding.xsh:1:27\n  let selected = [1, 2] is [first, _]\n                            ^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = [1, 2] is [first, _]\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "test-record-binding.xsh",
+      "blob": "4a9121e0a7f9fc269910ec79cef6f7f10a28c2c7",
+      "sha256": "0b0755ddbe06ababa55e38f3a82200c8c2f4676bfd76b24ec91ee03545e81c7e",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-test-binding]: pattern tests cannot bind names; use `_` or a non-binding pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/test-record-binding.xsh:1:39\n  let selected = [{left: 1}] is [{left: captured}]\n                                        ^^^^^^^^ pattern tests cannot bind names; use `_` or a non-binding pattern\nnote: to use the value, bind it with `if let PATTERN = VALUE { ... }`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern element is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/test-record-binding.xsh:1:32\n  let selected = [{left: 1}] is [{left: captured}]\n                                 ^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = [{left: 1}] is [{left: captured}]\n"
+    },
+    {
+      "kind": "recovered-prior-control",
+      "name": "test-rest-binding.xsh",
+      "blob": "a4281b81ff5802fba58ad4df28c4dd4accfce584",
+      "sha256": "e2740b5dd1747ea27b6844addeec6870219f2978d520a3d19a47fcf4e7c34a2c",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-test-binding]: pattern tests cannot bind names; use `_` or a non-binding pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/test-rest-binding.xsh:1:30\n  let selected = [1, 2] is [_, ..tail]\n                               ^^^^^^ pattern tests cannot bind names; use `_` or a non-binding pattern\nnote: to use the value, bind it with `if let PATTERN = VALUE { ... }`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "final600-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/prior/test-rest-binding.xsh:1:32\n  let selected = [1, 2] is [_, ..tail]\n                                 ^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      "source": "let selected = [1, 2] is [_, ..tail]\n"
+    }
+  ],
+  "native_map": {
+    "source": "5d146cd85d6845849986cea7a418c6135bc640e4",
+    "blob": "320cec9afe2fc60ee9fa00e741837ea45b8b950f",
+    "sha256": "6ead4bc4c446badb2d9f579f6468442d57cd5161602fad594d208f0e05fc6c06",
+    "blocked_ids": [
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives",
+        "status": "unsupported"
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives",
+        "status": "unsupported"
+      }
+    ]
+  },
+  "candidate_product_artifact": 18159263094,
+  "candidate_product_archive_sha256": "c75ba4132f4b8ea8c1e377918d77e2a5356de198a5e72ce61c6ab3d07916a419",
+  "candidate_state": "source-only; no candidate compiled or executed"
+}

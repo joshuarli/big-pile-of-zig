@@ -6547,3 +6547,34 @@ local/bpoz301-relpath-diagnostics/diag-overlap-path-first	local:cases/bpoz301/re
 local/bpoz301-relpath-diagnostics/diag-path-needs-validation	local:cases/bpoz301/relpath-diagnostics/diag-path-needs-validation.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz301-relpath-diagnostics/diag-list-invariance	local:cases/bpoz301/relpath-diagnostics/diag-list-invariance.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
 local/bpoz301-relpath-diagnostics/diag-nonoverlap	local:cases/bpoz301/relpath-diagnostics/diag-nonoverlap.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/records	local:cases/bpoz288-list-pattern/records.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/alternatives	local:cases/bpoz288-list-pattern/alternatives.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/literals	local:cases/bpoz288-list-pattern/literals.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz288/test-binding	local:cases/bpoz288-list-pattern/test-binding.xsh	[]	{}	xsht-check
+local/bpoz288/test-rest-binding	local:cases/bpoz288-list-pattern/test-rest-binding.xsh	[]	{}	xsht-check
+local/bpoz288/test-record-binding	local:cases/bpoz288-list-pattern/test-record-binding.xsh	[]	{}	xsht-check
+local/bpoz288/alternative-mismatch	local:cases/bpoz288-list-pattern/alternative-mismatch.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-subject	local:cases/bpoz288-list-pattern/invalid-subject.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-nested-subject	local:cases/bpoz288-list-pattern/invalid-nested-subject.xsh	[]	{}	xsht-check
+local/bpoz288/invalid-record-subject	local:cases/bpoz288-list-pattern/invalid-record-subject.xsh	[]	{}	xsht-check
+local/bpoz288/rest-middle	local:cases/bpoz288-list-pattern/rest-middle.xsh	[]	{}	xsht-check
+local/bpoz288/rest-duplicate	local:cases/bpoz288-list-pattern/rest-duplicate.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/conditional-alias	local:cases/bpoz287-pattern/conditional-alias.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/while-alias	local:cases/bpoz287-pattern/while-alias.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/nested-alias	local:cases/bpoz287-pattern/nested-alias.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/nested-list-alias	local:cases/bpoz287-pattern/nested-list-alias.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/conditional-list-no-match	local:cases/bpoz287-pattern/conditional-list-no-match.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/conditional-alias-duplicate	local:cases/bpoz287-pattern/conditional-alias-duplicate.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/conditional-alias-discard	local:cases/bpoz287-pattern/conditional-alias-discard.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/pattern-test-alias	local:cases/bpoz287-pattern/pattern-test-alias.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/nested-test-alias	local:cases/bpoz287-pattern/nested-test-alias.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/grouped-literal	local:cases/bpoz287-pattern/grouped-literal.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/ungrouped-literal	local:cases/bpoz287-pattern/ungrouped-literal.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/dynamic-type	local:cases/bpoz287-pattern/dynamic-type.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/dynamic-literals	local:cases/bpoz287-pattern/dynamic-literals.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/dynamic-type-wrong	local:cases/bpoz287-pattern/dynamic-type-wrong.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/dynamic-type-binding-in-test	local:cases/bpoz287-pattern/dynamic-type-binding-in-test.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/concrete-type-pattern	local:cases/bpoz287-pattern/concrete-type-pattern.xsh	[]	{}	xsht-check
+local/bpoz287-pattern/dynamic-alias-any	local:cases/bpoz287-pattern/dynamic-alias-any.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/dynamic-rest-only-conditional	local:cases/bpoz287-pattern/dynamic-rest-only-conditional.xsh	[]	{"XSH_PREPARED_CACHE":"off"}
+local/bpoz287-pattern/nonempty-irrefutable	local:cases/bpoz287-pattern/nonempty-irrefutable.xsh	[]	{}	xsht-check

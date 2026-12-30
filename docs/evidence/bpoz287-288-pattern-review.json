@@ -1,0 +1,459 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "cases": [
+    {
+      "id": "last-exhaustive-alternative",
+      "source": "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, ..] => value } }\nassert f([])==0\nassert f([9,7,8])==7\nassert f([6])==6\nassert f([9])==9\nprint \"ok\"\n",
+      "sha256": "f010c48cb4b54b904b8c580433ad3ce732093b5c20bd503aeaea718221963074",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "last-exhaustive-moved-tail",
+      "source": "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..tail] | [value, ..tail] => value+tail.len() } }\nassert f([])==0\nassert f([9,7,8])==8\nassert f([6])==6\nassert f([9])==9\nprint \"ok\"\n",
+      "sha256": "a5e8796ac4dd6a5bfd7276977f198fec059105f3174d29b8de70cd46e9105e20",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "last-exhaustive-length",
+      "source": "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [value,..tail] => value+tail.len() } }\nassert f([])==0\nassert f([7,9])==8\nprint \"ok\"\n",
+      "sha256": "655471066bcc55bb1173f448e4a883b2a1dff29d5e3e96b7bd6e92de2d066dc7",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "last-incomplete-literal",
+      "source": "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, 9, ..] => value } }\n",
+      "sha256": "7660c15ad43bbac7e7a71f9d932e057505b28fa5c8fd00d4de84d88624dbec9a",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.non-exhaustive-match]: list match requires a catchall or complete length partition\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/last-incomplete-literal.xsh:1:38\n  pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, 9, ..] => value } }\n                                       ^^ list match requires a catchall or complete length partition\n\nerr[check.match-value-exhaustive]: value-producing match must be exhaustive\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/last-incomplete-literal.xsh:1:38\n  pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, 9, ..] => value } }\n                                       ^^ value-producing match must be exhaustive\nnote: end the match with `else => VALUE` for the values its arms leave out\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "last-incomplete-guard",
+      "source": "pure f(xs: List[Int], flag: Bool) -> Int { match xs { [] => 0, [value,..] if flag => value } }\n",
+      "sha256": "287210ee02d9716bedae6ddadea270359d1f731f4b596f4c0cf14d76e5b6dc04",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.non-exhaustive-match]: list match requires a catchall or complete length partition\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/last-incomplete-guard.xsh:1:50\n  pure f(xs: List[Int], flag: Bool) -> Int { match xs { [] => 0, [value,..] if flag => value } }\n                                                   ^^ list match requires a catchall or complete length partition\n\nerr[check.match-value-exhaustive]: value-producing match must be exhaustive\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/last-incomplete-guard.xsh:1:50\n  pure f(xs: List[Int], flag: Bool) -> Int { match xs { [] => 0, [value,..] if flag => value } }\n                                                   ^^ value-producing match must be exhaustive\nnote: end the match with `else => VALUE` for the values its arms leave out\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "last-dynamic-not-exhaustive",
+      "source": "pure f(xs: Any) -> Int { match xs { [..] => 1 } }\n",
+      "sha256": "f34ca349c6a368a7e93c3f9fc12be588647e9013a3513ddf96aa806214ae8df2",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.match-value-exhaustive]: value-producing match must be exhaustive\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/last-dynamic-not-exhaustive.xsh:1:32\n  pure f(xs: Any) -> Int { match xs { [..] => 1 } }\n                                 ^^ value-producing match must be exhaustive\nnote: end the match with `else => VALUE` for the values its arms leave out\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "last-dynamic-else",
+      "source": "pure f(xs: Any) -> Int { match xs { [value is Int,..] => value, else => 0 } }\nlet a: Any = [8]\nlet b: Any = 9\nassert f(a)==8\nassert f(b)==0\nprint \"ok\"\n",
+      "sha256": "f1666f8cf3115cfcb06f7d49460d5f7042d5c645517ad70c2e350ff7650b00ff",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "last-dynamic-miss-statement",
+      "source": "let xs: Any = 9\nmatch xs { [value is Int,..] => print $value }\n",
+      "sha256": "9f8f5970ebe4923b4a194692896a60197bf196095b56ef7dff2623fd4b7011d8",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: match did not match any arm\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/last-dynamic-miss-statement.xsh:2:1\n  match xs { [value is Int,..] => print $value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nerr: match-no-arm: match did not match any arm\nexecutable: /tmp/dot-zxsh-storage.imlTmJ/rust-bin/xsh\nat /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/last-dynamic-miss-statement.xsh:2:1-2:47\n"
+        }
+      }
+    },
+    {
+      "id": "duplicate-alt-capture",
+      "source": "let xs = [1,2]\nlet a = match xs { [same, same] | [same, _] => 1, else => 0 }\n",
+      "sha256": "45ba4a04d6f633656bf64c67f4533f7d5bda4cd280674a76bd11b4b595d6e127",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/duplicate-alt-capture.xsh:2:27\n  let a = match xs { [same, same] | [same, _] => 1, else => 0 }\n                            ^^^^ duplicate name in pattern\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "duplicate-alt-later",
+      "source": "let xs = [1,2]\nlet a = match xs { [name, _] | [name, name] => 1, else => 0 }\n",
+      "sha256": "69742eb3eaf887ac286e0d58a948369a12b3b385cf1dab5bef937bbf3f1c85b9",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/duplicate-alt-later.xsh:2:39\n  let a = match xs { [name, _] | [name, name] => 1, else => 0 }\n                                        ^^^^ duplicate name in pattern\nxsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "duplicate-root-alias",
+      "source": "let a = match [1] { [name] as name => name, else => 0 }\n",
+      "sha256": "72e93f47e995358043effe397ac5be176dd22dc885ccdc5008f2d1e343d2ebab",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/duplicate-root-alias.xsh:1:31\n  let a = match [1] { [name] as name => name, else => 0 }\n                                ^^^^ duplicate name in pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "duplicate-record-alias",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: same} as same] => 1, else => 0 }\n",
+      "sha256": "18f38a802237c8b5c26f57d7afa20426da0990b560a9ffd039facc8017132e26",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/duplicate-record-alias.xsh:2:39\n  let a = match rows { [{left: same} as same] => 1, else => 0 }\n                                        ^^^^ duplicate name in pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "record-no-rest",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n",
+      "sha256": "55ebbab5f272278dbf7198b47ad7457610adf397bc5a3ffd02bf498ed0aed98b",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "record-rest",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n, ..}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n",
+      "sha256": "6dddee05dc4efd50ceca16a3cb81f98afe535b525df654135d3fdea0f546a2c4",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "record-empty",
+      "source": "let rows = [{left: 1, right: 2}]\nassert rows is [{}]\nassert rows is [{..}]\nprint \"ok\"\n",
+      "sha256": "075c922eadda34beab653a1cac7510a31eff3d8acc401817f71672863ccfa61d",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "record-unknown",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{unknown: n}] => n, else => 0 }\n",
+      "sha256": "c23c127eec91176aef563e35fd9a6c54127bf46129893bcf2fc74662b0f6f460",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-field]: unknown pattern field\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/record-unknown.xsh:2:24\n  let a = match rows { [{unknown: n}] => n, else => 0 }\n                         ^^^^^^^^^^ unknown pattern field\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "record-duplicate",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,left: m}] => n+m, else => 0 }\n",
+      "sha256": "f575f57bc08505fce52b4004a8f5b1ca0b7d8933abbec18080c845c4852335aa",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-field]: duplicate pattern field\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/record-duplicate.xsh:2:32\n  let a = match rows { [{left: n,left: m}] => n+m, else => 0 }\n                                 ^^^^^^^ duplicate pattern field\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "record-rest-middle",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{..,left: n}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n",
+      "sha256": "c8bba982189179222e7088691a69341eff4c35a4dbdb2f61819a14c9e38cdf1b",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "record-rest-duplicate",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..,..}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n",
+      "sha256": "4a965ae9a8306dd1eb4463bdf6f7c738a52476b0789fb6a42b3b4ca061d64574",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "record-rest-named",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..rest}] => n, else => 0 }\n",
+      "sha256": "1565c54fe7ec89a3283cf03ce2c7742bbbd6cc882c7036761cd8ffff6d9b685b",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[parse.expected-token]: expected `}` after record pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/record-rest-named.xsh:2:34\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                   ^^^^ expected `}` after record pattern\n\nerr[parse.expected-token]: expected `]` after list pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/record-rest-named.xsh:2:34\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                   ^^^^ expected `]` after list pattern\n\nerr[parse.expected-terminator]: expected statement terminator\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/record-rest-named.xsh:2:39\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                        ^ expected statement terminator\n\nerr[parse.expected-expression]: expected expression\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/record-rest-named.xsh:2:39\n  let a = match rows { [{left: n,..rest}] => n, else => 0 }\n                                        ^ expected expression\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "record-rest-only-tail-comma",
+      "source": "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{..,}] => 1, else => 0 }\nassert a == 1\nprint \"ok\"\n",
+      "sha256": "597e8986df702f47d54fc0d806ea2db2156cc42f37c8582e90dcbe25f5891b88",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "outer-alias-shadow",
+      "source": "let name = 99\nlet a = match [1] { [item] as name => { assert name == [1]; item }, else => 0 }\nassert a == 1\nassert name == 99\nprint \"ok\"\n",
+      "sha256": "a8152c4b944d6d850d9a5528ac85f47a4051bc382a9dc646ed23a6b71cd21475",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "duplicate-typed-binding",
+      "source": "let xs: List[Any] = [1,2]\nlet selected = match xs { [same is Int,same is Int] => 1, else => 0 }\n",
+      "sha256": "6e0ff8cf41d160eb7f38c59f31335d44037d9f3f492d34c905387f16f0369d04",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/duplicate-typed-binding.xsh:2:40\n  let selected = match xs { [same is Int,same is Int] => 1, else => 0 }\n                                         ^^^^^^^^^^^ duplicate name in pattern\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "duplicate-tail-binding",
+      "source": "let xs = [1,2]\nlet selected = match xs { [same,..same] => 1, else => 0 }\n",
+      "sha256": "dfcac7a94ff6c5ae2ff058b0e11ef50a18be08e49d4006009d2448bb843953a6",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/duplicate-tail-binding.xsh:2:33\n  let selected = match xs { [same,..same] => 1, else => 0 }\n                                  ^^^^^^ duplicate name in pattern\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "typed-alt-mismatch",
+      "source": "let xs: List[Any] = [1]\nlet selected = match xs { [item is Int] | [item is Str] => 1, else => 0 }\n",
+      "sha256": "cfb4678e8f7770bd489e40da8be89ee69c84c896eb6431b5c287ce031bafa104",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.pattern-alternative-binding]: pattern alternatives must bind the same names with identical resolved types\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/typed-alt-mismatch.xsh:2:43\n  let selected = match xs { [item is Int] | [item is Str] => 1, else => 0 }\n                                            ^^^^^^^^^^^^^ pattern alternatives must bind the same names with identical resolved types\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      }
+    },
+    {
+      "id": "dynamic-wrong-shapes",
+      "source": "let scalar: Any = 9\nlet record: Any = {left: 1}\nlet absent: Any = null\nlet bytes: Any = b\"x\"\nassert ! (scalar is [..])\nassert ! (record is [..])\nassert ! (absent is [..])\nassert ! (bytes is [..])\nprint \"ok\"\n",
+      "sha256": "b2abe9f750e44da6a2de4ac0eccbcd1fb40a90386d499f1bd62d2d65b38290f2",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "dynamic-verifier-control",
+      "source": "let source: Any = [4]\nlet selected = if let [item is Int] = source { item } else { 0 }\nassert selected == 4\nprint \"ok\"\n",
+      "sha256": "bca7d519d9592af7075988eb676a0d1ec61f5fc20d9e520706c5088b292a791d",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 0,
+          "stdout": "ok\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "dynamic-last-proc-tail",
+      "source": "proc f(xs: Any) { match xs { [value is Int,..] => value } }\nlet source: Any = 9\nprint f(source)?\n",
+      "sha256": "910d5323779819fc83288eba4c57b54d70d396274f86f93c494d59bb598156da",
+      "mode": "run",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "rust-runtime": {
+          "status": 3,
+          "stdout": "",
+          "stderr": "err[runtime.error]: match did not match any arm\n  /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/dynamic-last-proc-tail.xsh:1:19\n  proc f(xs: Any) { match xs { [value is Int,..] => value } }\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nerr: match-no-arm: match did not match any arm\nexecutable: /tmp/dot-zxsh-storage.imlTmJ/rust-bin/xsh\nat /workspace/scratch/6e35abd95a32/bpoz-method-default.5KQzsa/frontier-287/review/dynamic-last-proc-tail.xsh:1:19-1:58\n"
+        }
+      }
+    },
+    {
+      "id": "record-dynamic-held",
+      "source": "let rows = json.decode(\"[{\\\"left\\\": 1}]\")?\nlet a = match rows { [{left: n is Int}] => n, else => 0 }\n",
+      "sha256": "3b45c32fa4e329e83f0d356e7ad7530a6dcb838e16f1ffec1ce0ebbb20e0adb7",
+      "mode": "check",
+      "results": {
+        "rust-check": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    }
+  ]
+}

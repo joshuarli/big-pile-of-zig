@@ -8289,6 +8289,42 @@ test "a list pattern's element may have several values" {
     try expectDiagnostic(state.allocator(), "let argv = [\"a\"]\nmatch argv {\n  [\"a\" | 1] => print \"a\"\n  else => print \"b\"\n}\n", "check.type-mismatch");
 }
 
+fn prepareListPatternsUnderAllocator(gpa: std.mem.Allocator, source: []const u8) !void {
+    var state: std.heap.ArenaAllocator = .init(gpa);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "patterns.xsh", source, .run);
+    try testing.expect(program == .program);
+}
+
+test "nested list record patterns and alternatives publish only matched values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Entry = {labels: List[Str], result: Result[Int]}
+        \\let values: List[Entry] = [{labels: ["build", "kernel"], result: Ok(7)}]
+        \\let selected = if let [{labels: ["build", target], result: Ok(count)}, ..rest] = values {
+        \\  f"{target}:{count}:{rest.len()}"
+        \\} else { "other" }
+        \\assert selected == "kernel:7:0"
+        \\let result = match [[99], [7, 8]] {
+        \\  ([[value, ..tail], [99]] | [[99], [value, ..tail]]) as original => {
+        \\    assert original == [[99], [7, 8]]
+        \\    value + tail.len()
+        \\  }
+        \\  else => 0
+        \\}
+        \\assert result == 8
+    ;
+    const program = try zxsh.prepare(arena, "patterns.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, prepareListPatternsUnderAllocator, .{source});
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    try expectDiagnostic(arena, "let selected = [1, 2] is [first, _]\n", "check.pattern-test-binding");
+    try expectDiagnostic(arena, "let selected = [1, 2] is [_, ..tail]\n", "check.pattern-test-binding");
+    try expectDiagnostic(arena, "let selected = match [1] { [left] | [right] => 1, else => 0 }\n", "check.pattern-alternative-binding");
+}
+
 test "a defer reads a list whose item type a later statement gives" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -34061,4 +34097,123 @@ test "fused Result body list get mode is explicitly verified" {
     const invalid_owner = try Mutable.init(arena, plain_body);
     invalid_owner.code[plain_at].d = ir.list_get_try_result_body;
     try expectRejected(arena, invalid_owner.program(), "ordinary list_get_try mode requires a Result body");
+}
+
+test "closed and dynamic list pattern aliases and typed predicates preserve matches" {
+    const cases = [_]struct { source: []const u8, expected: ?[]const u8, stdout: []const u8 }{
+        .{ .source = "let source = [1,2]\nif let [head, ..tail] as original = source { var copied = original; copied += [3]; var rest = tail; rest += [4]; assert original == [1,2]; assert tail == [2]; assert source == [1,2]; assert copied == [1,2,3]; assert rest == [2,4]; assert head == 1 }\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "var current = [1,2]\nvar total = 0\nwhile let [head, ..tail] as values = current { assert values.len() == tail.len()+1; total += head; current = tail }\nassert total == 3\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = [{name: \"item\", count: 3}]\nlet selected = match values { [{name, count} as entry] as all => { assert all[0].name == name; assert entry.count == count; count }, else => 0 }\nassert selected == 3\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = [[1,2],[3]]\nlet selected = match values { [[first,..tail] as inner, [last]] => { assert inner == [1,2]; assert tail == [2]; first+last }, else => 0 }\nassert selected == 4\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = [1]\nif let [first, second] as original = values { assert false } else { print \"ok\" }\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "if let [name,..] as name = [1] { print $name }\n", .expected = "check.pattern-binding", .stdout = "" },
+        .{ .source = "if let [head,..] as _ = [1] { print $head }\n", .expected = "parse.pattern-alias-name", .stdout = "" },
+        .{ .source = "let selected = [1] is [1] as original\n", .expected = "check.pattern-test-binding", .stdout = "" },
+        .{ .source = "let selected = [[1]] is [[1] as original]\n", .expected = "check.pattern-test-binding", .stdout = "" },
+        .{ .source = "assert [1] is [(1 | 2)]\nassert [2] is [(1 | 2)]\nassert ! ([3] is [(1 | 2)])\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let selected = [1] is [1 | 2]\n", .expected = "check.pattern-test-alternation", .stdout = "" },
+        .{ .source = "let value = json.decode(\"[7, \\\"kernel\\\"]\")?\nlet selected = if let [count is Int, name is Str] = value { f\"{count + 1}:{name.upper()}\" } else { \"other\" }\nassert selected == \"8:KERNEL\"\nassert value is [_ is Int, _ is Str]\nassert ! (value is [_ is Str, _ is Int])\nlet scalar = json.decode(\"7\")?\nassert ! (scalar is [..])\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let values = json.decode(\"[null, true, 1.5]\")?\nassert values is [null, true, 1.5]\nassert ! (values is [null, true, 2.5])\nassert [b\"abc\"] is [b\"abc\"]\nassert [2ms] is [2ms]\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let value = json.decode(\"[\\\"bad\\\", 2]\")?\nlet selected = if let [count is Int,name is Str] = value { f\"{count}:{name}\" } else { \"other\" }\nassert selected == \"other\"\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let value = json.decode(\"[1]\")?\nlet selected = value is [count is Int]\n", .expected = "check.pattern-test-binding", .stdout = "" },
+        .{ .source = "let selected = if let [count is Int] = [1] { count } else { 0 }\n", .expected = "check.pattern-type", .stdout = "" },
+        .{ .source = "let value = json.decode(\"[7]\")?\nif let [count is Int] as original = value { let typed: Any = original; assert typed is [_ is Int]; assert count == 7 } else { assert false }\nprint \"ok\"\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let value = json.decode(\"7\")?\nif let [..] = value { assert false } else { print \"ok\" }\n", .expected = null, .stdout = "ok\n" },
+        .{ .source = "let source = [1,2]\nif let [..] as original = source { print original.len() }\n", .expected = "check.irrefutable-pattern-condition", .stdout = "" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        if (case.expected) |code| {
+            try expectDiagnostic(state.allocator(), case.source, code);
+        } else {
+            const ran = try runCounted(state.allocator(), case.source, &.{});
+            try testing.expectEqual(@as(u8, 0), ran.status);
+            try testing.expectEqualStrings(case.stdout, ran.stdout);
+            try testing.expectEqualStrings("", ran.stderr);
+        }
+    }
+}
+
+test "structural final arms and record rest obey complete match and capture contracts" {
+    const cases = [_]struct { source: []const u8, diagnostic: ?[]const u8, status: u8, stdout: []const u8 }{
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, ..] => value } }\nassert f([])==0\nassert f([9,7,8])==7\nassert f([6])==6\nassert f([9])==9\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..tail] | [value, ..tail] => value+tail.len() } }\nassert f([])==0\nassert f([9,7,8])==8\nassert f([6])==6\nassert f([9])==9\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [value,..tail] => value+tail.len() } }\nassert f([])==0\nassert f([7,9])==8\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "pure f(xs: List[Int]) -> Int { match xs { [] => 0, [9, value, ..] | [value, 9, ..] => value } }\n", .diagnostic = "check.non-exhaustive-match", .status = 2, .stdout = "" },
+        .{ .source = "pure f(xs: List[Int], flag: Bool) -> Int { match xs { [] => 0, [value,..] if flag => value } }\n", .diagnostic = "check.non-exhaustive-match", .status = 2, .stdout = "" },
+        .{ .source = "pure f(xs: Any) -> Int { match xs { [..] => 1 } }\n", .diagnostic = "check.match-value-exhaustive", .status = 2, .stdout = "" },
+        .{ .source = "pure f(xs: Any) -> Int { match xs { [value is Int,..] => value, else => 0 } }\nlet a: Any = [8]\nlet b: Any = 9\nassert f(a)==8\nassert f(b)==0\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let xs: Any = 9\nmatch xs { [value is Int,..] => print $value }\n", .diagnostic = null, .status = 3, .stdout = "" },
+        .{ .source = "let xs = [1,2]\nlet a = match xs { [same, same] | [same, _] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let xs = [1,2]\nlet a = match xs { [name, _] | [name, name] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let a = match [1] { [name] as name => name, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: same} as same] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n, ..}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nassert rows is [{}]\nassert rows is [{..}]\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{unknown: n}] => n, else => 0 }\n", .diagnostic = "check.pattern-field", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,left: m}] => n+m, else => 0 }\n", .diagnostic = "check.pattern-field", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{..,left: n}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..,..}] => n, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{left: n,..rest}] => n, else => 0 }\n", .diagnostic = "parse.expected-token", .status = 2, .stdout = "" },
+        .{ .source = "let rows = [{left: 1, right: 2}]\nlet a = match rows { [{..,}] => 1, else => 0 }\nassert a == 1\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let name = 99\nlet a = match [1] { [item] as name => { assert name == [1]; item }, else => 0 }\nassert a == 1\nassert name == 99\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let xs: List[Any] = [1]\nlet selected = match xs { [item is Int] | [item is Str] => 1, else => 0 }\n", .diagnostic = "check.pattern-alternative-binding", .status = 2, .stdout = "" },
+        .{ .source = "let scalar: Any = 9\nlet record: Any = {left: 1}\nlet absent: Any = null\nlet bytes: Any = b\"x\"\nassert ! (scalar is [..])\nassert ! (record is [..])\nassert ! (absent is [..])\nassert ! (bytes is [..])\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let source: Any = [4]\nlet selected = if let [item is Int] = source { item } else { 0 }\nassert selected == 4\nprint \"ok\"\n", .diagnostic = null, .status = 0, .stdout = "ok\n" },
+        .{ .source = "let xs: List[Any] = [1,2]\nlet selected = match xs { [same is Int,same is Int] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+        .{ .source = "let xs = [1,2]\nlet selected = match xs { [same,..same] => 1, else => 0 }\n", .diagnostic = "check.pattern-binding", .status = 2, .stdout = "" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        if (case.diagnostic) |diagnostic| {
+            try expectDiagnostic(state.allocator(), case.source, diagnostic);
+        } else {
+            const ran = try runCounted(state.allocator(), case.source, &.{});
+            try testing.expectEqual(case.status, ran.status);
+            try testing.expectEqualStrings(case.stdout, ran.stdout);
+            if (case.status == 0) {
+                try testing.expectEqualStrings("", ran.stderr);
+            } else {
+                try testing.expect(std.mem.indexOf(u8, ran.stderr, "match did not match any arm") != null);
+            }
+        }
+    }
+}
+
+test "verifier rejects forged dynamic list and typed element projections" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "let source: Any = [4]\nlet selected = if let [item is Int] = source { item } else { 0 }\nassert selected == 4\n";
+    const p = try prepared(arena, source);
+    var changed = try Mutable.init(arena, p);
+    const requirement = changed.find(0, .any_require);
+    const integer = changed.code[changed.find(0, .const_int)].a;
+    const erased = changed.code[requirement].b;
+    changed.code[requirement].b = integer;
+    try expectRejected(arena, changed.program(), "bad Any requirement");
+    changed = try Mutable.init(arena, p);
+    changed.code[changed.find(0, .list_index)].b = erased;
+    try expectRejected(arena, changed.program(), "bad list_get");
+    changed = try Mutable.init(arena, p);
+    changed.code[changed.find(0, .is_type)].b = integer;
+    try expectRejected(arena, changed.program(), "bad is_type");
+}
+
+test "structural no-match terminal protects a value result's initialization" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "let xs = [9, 7]\nlet result = match xs { [] => 0, [9, value, ..] | [value, ..] => value }\nprint $result\n");
+    var changed = try Mutable.init(arena, p);
+    const range = changed.functions[0].code;
+    var final: ?usize = null;
+    for (changed.code[range.start..range.end()], range.start..) |inst, index| if (inst.op == .match_no_arm) { final = index; };
+    const terminal = final orelse return error.TestUnexpectedResult;
+    try testing.expect(terminal + 1 < range.end());
+    changed.code[terminal] = .{ .op = .jump, .a = @intCast(terminal + 1 - range.start) };
+    try expectRejected(arena, changed.program(), "a slot is read before it is written");
 }

@@ -1182,6 +1182,7 @@ pub const Facts = struct {
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     scalar_pattern_alternative_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, []const ScalarPatternBinding) = .empty,
     scalar_list_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const Ref) = .empty,
+    list_type_patterns: std.AutoHashMapUnmanaged(*const ast.TypeExpr, Type) = .empty,
     /// For an alternation whose patterns name different places, the bindings of each pattern.
     scalar_list_alternatives: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const []const Ref) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
@@ -11646,39 +11647,26 @@ const Checker = struct {
             }
             if (arm.structural_pattern) |pattern| switch (pattern) {
                 .list => |items| {
-                    if (!self.isList(subject)) return self.unsupportedTypeExpr(match.subject, "a list pattern on this subject");
-                    const item = self.itemOf(subject);
-                    try self.facts.scalar_list_bindings.put(self.arena, arm, try self.bindListPattern(items, subject, item));
+                    if (!try self.checkListPatternSubject(items, subject)) return .poison;
+                    const item = self.listPatternItem(subject);
+                    const bindings = (try self.bindListPattern(items, subject, item, match.pattern_test)) orelse return .poison;
+                    try self.facts.scalar_list_bindings.put(self.arena, arm, bindings);
                 },
                 .record => |record| try self.checkRecordMatchPattern(record, subject),
                 .alternation => |alternation| {
-                    if (!self.isList(subject)) return self.unsupportedTypeExpr(match.subject, "a list pattern on this subject");
-                    const item = self.itemOf(subject);
                     for (alternation.patterns) |alternative| if (alternative != .list) return self.unsupportedTypeExpr(match.subject, "this structural alternation");
                     const first = alternation.patterns[0].list;
-                    var captures: std.ArrayList(ListPatternCapture) = .empty;
-                    try self.collectListPatternCaptures(first, subject, item, &captures);
-                    const bindings = try self.declareCaptures(captures.items);
-                    try self.facts.scalar_list_bindings.put(self.arena, arm, bindings);
-                    const orders = try self.arena.alloc([]const Ref, alternation.patterns.len);
-                    orders[0] = bindings;
+                    if (!try self.checkListPatternSubject(first, subject)) return .poison;
+                    const item = self.listPatternItem(subject);
+                    const plans = try self.arena.alloc([]const Ref, alternation.patterns.len);
+                    plans[0] = (try self.bindListPattern(first, subject, item, match.pattern_test)) orelse return .poison;
                     var moved = false;
-                    for (alternation.patterns[1..], orders[1..]) |alternative, *order| {
-                        var others: std.ArrayList(ListPatternCapture) = .empty;
-                        try self.collectListPatternCaptures(alternative.list, subject, item, &others);
-                        // The names of the arm are those of its first pattern, whose errors `declareCaptures` reported.
-                        if (bindings.len != captures.items.len or others.items.len != captures.items.len)
-                            return self.unsupportedTypeExpr(match.subject, "this structural alternation");
-                        const refs = try self.arena.alloc(Ref, bindings.len);
-                        for (others.items, refs) |other, *ref| {
-                            ref.* = for (captures.items, bindings) |known, bound| {
-                                if (std.mem.eql(u8, self.source.slice(known.name), self.source.slice(other.name)) and known.ty == other.ty) break bound;
-                            } else return self.unsupportedTypeExpr(match.subject, "this structural alternation");
-                        }
-                        order.* = refs;
+                    for (alternation.patterns[1..], plans[1..]) |alternative, *plan| {
+                        plan.* = (try self.listAlternativeBindings(alternative.list, subject, item, plans[0], match.pattern_test)) orelse return .poison;
                         if (!self.samePlaces(alternative.list, first)) moved = true;
                     }
-                    if (moved) try self.facts.scalar_list_alternatives.put(self.arena, arm, orders);
+                    try self.facts.scalar_list_bindings.put(self.arena, arm, plans[0]);
+                    if (moved) try self.facts.scalar_list_alternatives.put(self.arena, arm, plans);
                 },
             };
             if (match.pattern_test) if (arm.pattern) |original| {
@@ -11811,6 +11799,15 @@ const Checker = struct {
             };
             if (arm.alias) |alias| {
                 if (arm.binding != null or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
+                if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
+                    if (self.bindingInScope(alias.name)) |existing| {
+                        for (bindings) |binding| if (std.meta.eql(binding, existing.ref)) {
+                            const message = "duplicate name in pattern";
+                            try self.err("check.pattern-binding", message, alias.span, message);
+                            return .poison;
+                        };
+                    }
+                }
                 const aliased = if (arm.constructor != null) self.facts.constructor_arms.get(arm).?.ty else subject;
                 const ref = try self.declare(alias.name, aliased, false, alias.span);
                 try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
@@ -11986,7 +11983,7 @@ const Checker = struct {
                         if (pattern.rest) self.nonempty = true;
                     } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
                         .binding, .discard => self.nonempty = true,
-                        .literals, .result, .list => {},
+                        .literals, .result, .list, .record, .typed => {},
                     };
                 },
             }
@@ -11995,7 +11992,8 @@ const Checker = struct {
 
     /// Whether two patterns take their names from the same places of a list.
     fn samePlaces(self: *Checker, pattern: ast.ListPattern, reference: ast.ListPattern) bool {
-        if (pattern.elements.len != reference.elements.len or (pattern.tail != null) != (reference.tail != null)) return false;
+        if (pattern.elements.len != reference.elements.len or (pattern.tail != null) != (reference.tail != null) or (pattern.alias != null) != (reference.alias != null)) return false;
+        if (pattern.alias) |alias| if (!std.mem.eql(u8, self.source.slice(alias), self.source.slice(reference.alias.?))) return false;
         if (pattern.tail) |tail| if (!std.mem.eql(u8, self.source.slice(tail.name), self.source.slice(reference.tail.?.name))) return false;
         for (pattern.elements, reference.elements) |element, expected| switch (element) {
             .literals, .discard => if (expected != .literals and expected != .discard) return false,
@@ -12006,8 +12004,35 @@ const Checker = struct {
                 if (nested.binding) |name| if (!std.mem.eql(u8, self.source.slice(name), self.source.slice(expected.result.binding.?))) return false;
             },
             .list => |nested| if (expected != .list or !self.samePlaces(nested, expected.list)) return false,
+            // Do not guess equivalent capture positions for a new structural form.
+            .record, .typed => return false,
         };
         return true;
+    }
+
+    /// Alternatives share the same binding slots, not the same positions.
+    /// Check every pattern before choosing its publication order.
+    fn listAlternativeBindings(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type, reference: []const Ref, pattern_test: bool) error{OutOfMemory}!?[]const Ref {
+        const diagnostics_start = self.diags.items.items.len;
+        var captures: std.ArrayList(ListPatternCapture) = .empty;
+        try self.collectListPatternCaptures(pattern, subject, item, &captures);
+        if (!try self.validateListPatternCaptures(captures.items, pattern_test)) return null;
+        for (self.diags.items.items[diagnostics_start..]) |finding| if (finding.severity == .err) return null;
+        var bindings: std.ArrayList(Ref) = .empty;
+        for (captures.items) |captured| {
+            const binding = self.bindingInScope(self.source.slice(captured.name)) orelse break;
+            const known = for (reference) |ref| {
+                if (std.meta.eql(ref, binding.ref)) break true;
+            } else false;
+            if (!known or self.solver.resolve(binding.ty) != self.solver.resolve(captured.ty)) break;
+            try bindings.append(self.arena, binding.ref);
+        }
+        if (bindings.items.len != captures.items.len or bindings.items.len != reference.len) {
+            const message = "pattern alternatives must bind the same names with identical resolved types";
+            try self.err("check.pattern-alternative-binding", message, pattern.span, message);
+            return null;
+        }
+        return try bindings.toOwnedSlice(self.arena);
     }
 
     /// Warns where an error handler builds another error from nothing but the
@@ -25921,11 +25946,43 @@ const Checker = struct {
 
     const ListPatternCapture = struct { name: Span, pattern: Span, ty: Type };
 
+    fn checkListPatternSubject(self: *Checker, pattern: ast.ListPattern, subject: Type) error{OutOfMemory}!bool {
+        if (self.isList(subject)) return true;
+        if (subject == .any) {
+            _ = try self.facts.table.list(self.arena, .any);
+            return true;
+        }
+        if (subject == .poison) return false;
+        const view = self.facts.table.view();
+        if (view.isOptional(subject) or view.isUnion(subject) or self.facts.table.isOpen(subject)) {
+            try self.unsupported(pattern.span, "a list pattern on this subject");
+        } else {
+            const message = "list patterns require a List value";
+            try self.err("check.pattern-type", message, pattern.span, message);
+        }
+        return false;
+    }
+
+    fn listPatternItem(self: *Checker, subject: Type) Type {
+        return if (subject == .any) .any else self.itemOf(subject);
+    }
+
     fn collectListPatternCaptures(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type, captures: *std.ArrayList(ListPatternCapture)) error{OutOfMemory}!void {
-        for (pattern.elements) |entry| switch (entry) {
+        for (pattern.elements) |entry| try self.collectPatternElement(entry, item, captures);
+        if (pattern.tail) |tail| {
+            if (subject == .any) return self.unsupported(tail.pattern, "a dynamic list rest binding");
+            const tail_type = if (self.facts.table.desc(subject) == .nonempty) try self.facts.table.list(self.arena, item) else subject;
+            try captures.append(self.arena, .{ .name = tail.name, .pattern = tail.pattern, .ty = tail_type });
+        }
+        if (pattern.alias) |alias| try captures.append(self.arena, .{ .name = alias, .pattern = alias, .ty = subject });
+    }
+
+    fn collectPatternElement(self: *Checker, entry: ast.ListPattern.Element, item: Type, captures: *std.ArrayList(ListPatternCapture)) error{OutOfMemory}!void {
+        switch (entry) {
             .literals => |values| for (values) |value| try self.checkArgAs(value, item),
             .binding => |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = item }),
             .result => |nested| {
+                if (item == .any or self.facts.table.isOpen(item) or self.facts.table.view().isUnion(item) or self.facts.table.view().isOptional(item)) return self.unsupported(nested.constructor.span, "a dynamic Result list pattern");
                 const success = nested.constructor.side == .ok;
                 const payload = switch (self.facts.table.desc(item)) {
                     .result => |ty| if (success) ty else try self.facts.table.errorValue(self.arena),
@@ -25933,48 +25990,88 @@ const Checker = struct {
                     else => {
                         const message = "constructor patterns require a Result value";
                         try self.err("check.pattern-type", message, nested.constructor.span, message);
-                        continue;
+                        return;
                     },
                 };
                 if (nested.binding) |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = payload });
             },
             .discard => {},
-            .list => |nested| {
-                if (self.facts.table.desc(item) != .list) {
-                    const message = "list pattern requires a List value";
-                    try self.err("check.pattern-type", message, nested.span, message);
-                    continue;
+            .typed => |typed| {
+                const target = try self.resolveType(typed.ty);
+                if (target == .poison or item == .poison) return;
+                if (item != .any) {
+                    if (self.facts.table.isOpen(item) or self.facts.table.view().isUnion(item) or self.facts.table.view().isOptional(item)) return self.unsupported(typed.span, "a type pattern on this list item");
+                    const message = "type patterns require a dynamic value";
+                    return self.err("check.pattern-type", message, typed.span, message);
                 }
+                switch (target) {
+                    .int, .str, .bool, .float, .bytes, .duration, .path => {},
+                    else => return self.unsupported(typed.span, "this list element type pattern"),
+                }
+                try self.facts.list_type_patterns.put(self.arena, typed.ty, target);
+                if (typed.binding) |binding| try captures.append(self.arena, .{ .name = binding, .pattern = typed.span, .ty = target });
+            },
+            .list => |nested| {
+                if (item == .any) return self.unsupported(nested.span, "a nested dynamic list pattern");
+                if (!try self.checkListPatternSubject(nested, item)) return;
                 try self.collectListPatternCaptures(nested, item, self.itemOf(item), captures);
             },
-        };
-        if (pattern.tail) |tail| {
-            const tail_type = if (self.facts.table.desc(subject) == .nonempty) try self.facts.table.list(self.arena, item) else subject;
-            try captures.append(self.arena, .{ .name = tail.name, .pattern = tail.pattern, .ty = tail_type });
+            .record => |record| {
+                const view = self.facts.table.view();
+                const fields = switch (view.desc(item)) {
+                    .record => |members| members,
+                    else => {
+                        if (item == .poison) return;
+                        if (item == .any or item == .erased_record or view.isOptional(item) or view.isUnion(item) or self.facts.table.isOpen(item)) {
+                            try self.unsupported(record.span, "an open record in a list pattern");
+                        } else {
+                            const message = "record patterns require a record-like value";
+                            try self.err("check.pattern-type", message, record.span, message);
+                        }
+                        return;
+                    },
+                };
+                var seen: std.StringHashMapUnmanaged(void) = .empty;
+                for (record.fields) |field| {
+                    if ((try seen.getOrPut(self.arena, field.name)).found_existing)
+                        try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
+                    const index = view.field(item, field.name) orelse {
+                        try self.err("check.pattern-field", "unknown pattern field", field.span, "unknown pattern field");
+                        continue;
+                    };
+                    try self.collectPatternElement(field.element, fields[index].ty, captures);
+                }
+                if (record.alias) |alias| try captures.append(self.arena, .{ .name = alias, .pattern = alias, .ty = item });
+            },
         }
     }
 
-    fn bindListPattern(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type) error{OutOfMemory}![]const Ref {
-        var captures: std.ArrayList(ListPatternCapture) = .empty;
-        try self.collectListPatternCaptures(pattern, subject, item, &captures);
-        return self.declareCaptures(captures.items);
-    }
-
-    fn declareCaptures(self: *Checker, captures: []const ListPatternCapture) error{OutOfMemory}![]const Ref {
-        var bindings: std.ArrayList(Ref) = .empty;
+    fn validateListPatternCaptures(self: *Checker, captures: []const ListPatternCapture, pattern_test: bool) error{OutOfMemory}!bool {
         var names: std.StringHashMapUnmanaged(void) = .empty;
         var valid = true;
         for (captures) |binding| {
-            const entry = try names.getOrPut(self.arena, self.source.slice(binding.name));
-            if (entry.found_existing) {
+            if (pattern_test) {
+                try self.patternTestBinding(binding.pattern);
+                valid = false;
+            } else if ((try names.getOrPut(self.arena, self.source.slice(binding.name))).found_existing) {
                 try self.err("check.pattern-binding", "duplicate name in pattern", binding.pattern, "duplicate name in pattern");
                 valid = false;
             }
         }
-        if (valid) for (captures) |binding| {
+        return valid;
+    }
+
+    fn bindListPattern(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type, pattern_test: bool) error{OutOfMemory}!?[]const Ref {
+        const diagnostics_start = self.diags.items.items.len;
+        var bindings: std.ArrayList(Ref) = .empty;
+        var captures: std.ArrayList(ListPatternCapture) = .empty;
+        try self.collectListPatternCaptures(pattern, subject, item, &captures);
+        if (!try self.validateListPatternCaptures(captures.items, pattern_test)) return null;
+        for (self.diags.items.items[diagnostics_start..]) |finding| if (finding.severity == .err) return null;
+        for (captures.items) |binding| {
             try bindings.append(self.arena, try self.declare(self.source.slice(binding.name), binding.ty, false, binding.name));
-        };
-        return bindings.toOwnedSlice(self.arena);
+        }
+        return try bindings.toOwnedSlice(self.arena);
     }
 
     fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value, proc_completion }, expected: ?Type) error{OutOfMemory}!Type {
@@ -26014,12 +26111,12 @@ const Checker = struct {
         }
         const item: Type = switch (branch.pattern) {
             .list => |pattern| blk: {
-                if (self.facts.table.desc(subject) != .list) return self.unsupportedTypeExpr(branch.value, "a list pattern on this subject");
-                if (pattern.conditional) |span| if (pattern.rest and pattern.elements.len == 0) {
+                if (!try self.checkListPatternSubject(pattern, subject)) return .poison;
+                if (pattern.conditional) |span| if (subject != .any and pattern.rest and pattern.elements.len == 0) {
                     const message = "pattern condition cannot fail; bind the subject with `let` instead";
                     try self.err("check.irrefutable-pattern-condition", message, span.join(branch.value.span), message);
                 };
-                break :blk self.itemOf(subject);
+                break :blk self.listPatternItem(subject);
             },
             .ok => switch (self.facts.table.desc(subject)) {
                 .result => |value| value,
@@ -26193,7 +26290,8 @@ const Checker = struct {
                 try self.declareBindingFields(fields, false);
             }
             if (branch.pattern == .list) {
-                try self.facts.list_pattern_bindings.put(self.arena, stmt, try self.bindListPattern(branch.pattern.list, subject, item));
+                const bindings = (try self.bindListPattern(branch.pattern.list, subject, item, branch.pattern_test)) orelse return .poison;
+                try self.facts.list_pattern_bindings.put(self.arena, stmt, bindings);
             }
             if (branch.pattern == .error_variant) {
                 const pattern = branch.pattern.error_variant;
