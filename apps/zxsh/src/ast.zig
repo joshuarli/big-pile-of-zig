@@ -585,6 +585,9 @@ pub const ScalarMatchArm = struct {
     facet: ?Span = null,
     type_pattern: ?*TypeExpr = null,
     error_fields: ?[]const BindingField = null,
+    /// A written group of qualified simple error-field patterns. No subject
+    /// inference or dynamic error admission follows from this syntax.
+    grouped_error_fields: bool = false,
     /// The field pattern of each alternative; empty when all share `error_fields`.
     alternative_fields: []const []const BindingField = &.{},
     error_literals: []const ErrorFieldLiteral = &.{},

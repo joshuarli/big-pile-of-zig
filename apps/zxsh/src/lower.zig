@@ -8974,6 +8974,14 @@ const Lowerer = struct {
             .typed => |typed| try self.emit(.{ .op = .is_type, .a = condition, .b = value, .c = @intFromEnum(self.facts.list_type_patterns.get(typed.ty).?) }),
             .list => |nested| try self.listPatternCondition(value, nested, condition),
             .record => |record| {
+                if (self.slots.items[value] == .any) {
+                    // The checker admits only fieldless dynamic record
+                    // patterns. Use the verified ordinary Any tag test,
+                    // not a structural conversion or field extraction.
+                    std.debug.assert(record.fields.len == 0);
+                    try self.emit(.{ .op = .is_type, .a = condition, .b = value, .c = @intFromEnum(ir.Type.erased_record) });
+                    return;
+                }
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
                 var misses: std.ArrayList(u32) = .empty;
                 for (record.fields) |field| {
