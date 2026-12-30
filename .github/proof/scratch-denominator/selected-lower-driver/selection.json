@@ -1,0 +1,52 @@
+{
+  "source": "517f18cb5499336c7d56f305d6755e08c5480602",
+  "tree": "ed8aa2cffc080591d4df7f70a8341f1ab0b54fc5",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "toolchain_archive": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+  "compiler": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "source_blobs": {
+    "apps/zxsh/build.zig": "468e2404e827ccf3b65becdce75c5677fea2eb99",
+    "apps/zxsh/src/coverage_sites.zig": "d1e827c8970a2739356e33452508530ea7c9ac85",
+    "apps/zxsh/src/coverage_leaf_admission.zig": "e9c1f12850f8ff8ff7c3e7f6b35526f62ab0759d",
+    "apps/zxsh/src/lower.zig": "8812904204bcff04179e89626437b5da650cdd19",
+    "apps/zxsh/src/prepared_cache.zig": "6ef66c87bc213a5aa0adeb5b4b14fe507c1b0c76",
+    "apps/zxsh/src/zxsh.zig": "8a5d19045f604e5cd39692c8aae25a8972f1b528",
+    "apps/zxsh/src/verify.zig": "d8abea052c6eebe02fd0182c9e2525f09e66181b",
+    "apps/zxsh/src/loader.zig": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+    "apps/zxsh/src/parser.zig": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e",
+    "apps/zxsh/src/ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "apps/zxsh/src/ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "apps/zxsh/src/source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    ".github/proof/scratch-denominator/selected_ir_probe.zig": "1c2730dfe47dafba3eff777cad0a39dea816ce76",
+    "toolchain/SHA256SUMS": "62b8b88311d7c82d1ae56aa4c5dd474def263622",
+    ".zig-version": "7cca7711a0ddd81316ff859b8424d417b3a60b0b"
+  },
+  "overlay_build_blob": "16f62820b733e38debe8c24aadfe07735f90f43c",
+  "overlay_build_sha256": "8fb5bb2869a4af19e2e947c341cc4a4e6a3b1b4647fa9c7d8722c2949196be27",
+  "fixtures": {
+    "tests/xsh/basic.xsh": {
+      "blob": "72b28f3cb6b1816b36d83bf02843ef17d7237e34",
+      "sha256": "239e1491f47f6067cac43fb9638f3311d4bda48dec4c1a6b25c694f5b8eb061b",
+      "materialized": "apps/zxsh/src/basic.xsh"
+    },
+    "tests/xsh/tooling-test.xsh": {
+      "blob": "43a77977a930a5a3e3eca3c953a547d2acfbf1d8",
+      "sha256": "e0a1c35b272502b2468ca88a207e7fc19555290133ee0b4e2839429950ba7b2a",
+      "materialized": "apps/zxsh/src/tooling-test.xsh"
+    }
+  },
+  "filters": [
+    "original selected coverage actual lowerer and verifier admit both independent preparations",
+    "coverage program digest binds code operands full tables and function ranges"
+  ],
+  "named": [
+    "selected_ir_probe.test.original selected coverage actual lowerer and verifier admit both independent preparations",
+    "prepared_cache.test.coverage program digest binds code operands full tables and function ranges"
+  ],
+  "anonymous": [
+    "zxsh.test_0"
+  ],
+  "classification": "actual native unit-only preparation and verifier proof; no script execution, coverage route, worker or product build",
+  "overlay_root_blob": "cc0c184b7f462f9e88bccbc116830c9cfe847668",
+  "overlay_root_sha256": "3753dcf3331ce655e109b574baa2948b72f7ee5274313ecd9011f5fe6779149e"
+}
