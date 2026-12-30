@@ -263,14 +263,22 @@ pub const Fixture = struct {
                 index += 1;
                 continue;
             }
-            socket.delivered += 1;
-            if (entry.errno()) |code| return .{ .errno = code };
+            if (entry.errno()) |code| {
+                socket.delivered += 1;
+                return .{ .errno = code };
+            }
             const payload = entry.payload orelse "";
-            if (payload.len > std.math.maxInt(u32) - wire.header_len) return .{ .errno = 90 }; // Linux EMSGSIZE
+            if (payload.len > std.math.maxInt(u32) - wire.header_len) {
+                socket.delivered += 1;
+                return .{ .errno = 90 }; // Linux EMSGSIZE
+            }
             const size = wire.header_len + payload.len;
             const data = try allocator.alloc(u8, size);
             wire.encodeHeader(data, @truncate(entry.uint("type") orelse 0), @truncate(entry.uint("flags") orelse 0), 0, 0, payload.len) catch unreachable;
             @memcpy(data[wire.header_len..], payload);
+            // Commit a successful observation only after its backing bytes
+            // exist. A failed allocation cannot eat the caller's next event.
+            socket.delivered += 1;
             const limit: usize = @intCast(max);
             return .{ .value = .{ .data = data[0..@min(data.len, limit)], .size = size, .flags = if (size > limit) 0x20 else 0 } };
         }
@@ -596,4 +604,140 @@ test "recorded route acknowledgement uses strict production decoder for pinned m
     try testing.expectEqualStrings("invalid-argument", (try silent.route(a, .{ .kind = 20, .flags = 768, .payload = address }, 1000)).failure.kind);
     try testing.expectEqualStrings("invalid-argument", (try silent.route(a, .{ .kind = 20, .flags = 8, .payload = address }, 1000)).failure.kind);
     try testing.expectEqual(@as(u16, 1541), sentRouteFlags(route_args.flags));
+}
+
+fn fixtureUnderAllocator(allocator: std.mem.Allocator) !void {
+    // All parsed values, decoded records and diagnostics belong to the
+    // short-lived arena. Sweep failures in its own backing allocations and
+    // require every failed parse or operation to release that arena.
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const fixture = try parseFixtureForTest(a, requests ++ "\n" ++ events);
+    try testing.expectEqual(@as(i64, 28), (try fixture.family(a, "nl80211")).value);
+    try testing.expectEqualStrings(fake_kind, (try fixture.family(a, "missing")).failure.kind);
+    const malformed = (try Fixture.load(a, "fixture.jsonl", requests ++ "\n{")).failure;
+    try testing.expect(std.mem.find(u8, malformed.message, "EndOfFile") != null);
+    const unknown = (try Fixture.load(a, "fixture.jsonl", requests ++ "\n{\"op\":\"unknown\"}")).failure;
+    try testing.expect(std.mem.find(u8, unknown.message, "unknown op") != null);
+    const binary = (try Fixture.load(a, "fixture.jsonl", "{\"op\":\"netlink_request\",\"payload\":\"***\"}")).failure;
+    try testing.expect(std.mem.find(u8, binary.message, "base64") != null);
+    const good = try ackBytes(a, 0, 20, 1, 4242);
+    const route_fixture = try routeFixture(a, good);
+    try testing.expectEqual(@as(u32, 0), (try route_fixture.route(a, route_args, 1000)).value.errno);
+    const missing_route = (try fixture.route(a, route_args, 1000)).failure;
+    try testing.expectEqualStrings(fake_kind, missing_route.kind);
+    const invalid_route = (try fixture.route(a, .{ .kind = 3, .flags = 0, .payload = "" }, 1000)).failure;
+    try testing.expectEqualStrings("invalid-argument", invalid_route.kind);
+}
+
+test "recorded fixture arena releases all backing allocations on failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, fixtureUnderAllocator, .{});
+}
+
+fn registryUnderAllocator(allocator: std.mem.Allocator) !void {
+    var registry: Registry = .{};
+    defer registry.deinit(allocator);
+    const before: Identity = .{ .device = 1, .inode = 10 };
+    const after: Identity = .{ .device = 1, .inode = 11 };
+    registry.admit(allocator, 7, before, 16, 524288) catch |err| {
+        try testing.expect(registry.lookup(7, before) == null);
+        try testing.expectEqual(@as(usize, 0), @as(usize, registry.sockets.count()));
+        return err;
+    };
+    registry.lookup(7, before).?.delivered = 2;
+    // Reusing an fd must keep the old admitted identity and event cursor
+    // intact if allocating the replacement socket fails.
+    registry.admit(allocator, 7, after, 16, 1048576) catch |err| {
+        const original = registry.lookup(7, before).?;
+        try testing.expect(original.joined(20));
+        try testing.expect(!original.joined(21));
+        try testing.expectEqual(@as(usize, 2), original.delivered);
+        try testing.expect(registry.lookup(7, after) == null);
+        return err;
+    };
+    const socket = registry.lookup(7, after).?;
+    try testing.expectEqual(@as(usize, 0), socket.delivered);
+    try testing.expect(socket.joined(21));
+    try testing.expect(registry.lookup(7, before) == null);
+
+    // Fill the existing capacity without allocating so the next novel
+    // membership necessarily exercises its own allocation-failure path.
+    var group: i64 = 100;
+    while (socket.groups.items.len < socket.groups.capacity) : (group += 1) {
+        try testing.expect((try socket.option(allocator, 270, 1, group)) == .value);
+    }
+    const count = socket.groups.items.len;
+    const fresh_group: u32 = @intCast(group);
+    const option_result = socket.option(allocator, 270, 1, group) catch |err| {
+        try testing.expectEqual(count, socket.groups.items.len);
+        try testing.expect(!socket.joined(fresh_group));
+        try testing.expect(socket.joined(21));
+        try testing.expectEqual(@as(usize, 0), socket.delivered);
+        return err;
+    };
+    try testing.expect(option_result == .value);
+    try testing.expect(socket.joined(fresh_group));
+    try testing.expectEqual(count + 1, socket.groups.items.len);
+    try testing.expect((try socket.option(allocator, 270, 1, group)) == .value);
+    try testing.expectEqual(count + 1, socket.groups.items.len);
+    registry.forget(allocator, 7, after);
+    try testing.expectEqual(@as(usize, 0), @as(usize, registry.sockets.count()));
+}
+
+test "recorded registry admission replacement and membership survive allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, registryUnderAllocator, .{});
+}
+
+fn replayUnderAllocator(allocator: std.mem.Allocator) !void {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const fixture = try parseFixtureForTest(arena.allocator(), requests ++ "\n" ++ events);
+    var socket = try Socket.init(testing.allocator, 16, 1048576);
+    defer socket.deinit(testing.allocator);
+
+    const args: Request = .{ .kind = 28, .flags = 773, .payload = "\x05\x00\x00\x00" };
+    const reply = fixture.request(allocator, &socket, args) catch |err| {
+        try testing.expectEqual(@as(usize, 0), socket.delivered);
+        const retry = (try fixture.request(arena.allocator(), &socket, args)).value;
+        try testing.expectEqual(@as(usize, 2), retry.len);
+        return err;
+    };
+    const messages = reply.value;
+    defer allocator.free(messages);
+    try testing.expectEqual(@as(usize, 2), messages.len);
+    try testing.expectEqual(@as(usize, 0), socket.delivered);
+
+    const received = fixture.receive(allocator, &socket, 4096) catch |err| {
+        // Allocation failure must not advance the cursor. Recover the same
+        // event immediately with the independent, non-failing fixture arena.
+        try testing.expectEqual(@as(usize, 0), socket.delivered);
+        const retry = (try fixture.receive(arena.allocator(), &socket, 4096)).value;
+        try testing.expectEqualSlices(u8, "\x05\x06\x07\x08", retry.data[16..20]);
+        return err;
+    };
+    const first = received.value;
+    defer allocator.free(first.data); // untruncated: this is the whole allocation
+    try testing.expectEqualSlices(u8, "\x05\x06\x07\x08", first.data[16..20]);
+    try testing.expectEqual(@as(usize, 1), socket.delivered);
+    const second = fixture.receive(allocator, &socket, 4096) catch |err| {
+        try testing.expectEqual(@as(usize, 1), socket.delivered);
+        const retry = (try fixture.receive(arena.allocator(), &socket, 4096)).value;
+        try testing.expectEqualSlices(u8, "\x01\x02\x03\x04", retry.data[16..20]);
+        return err;
+    };
+    defer allocator.free(second.value.data);
+    try testing.expectEqual(@as(usize, 2), socket.delivered);
+    // A recorded errno is itself an observation, not an allocation failure.
+    try testing.expectEqual(@as(i32, 104), (try fixture.receive(allocator, &socket, 4096)).errno);
+    try testing.expectEqual(@as(usize, 3), socket.delivered);
+    try testing.expectEqual(@as(i32, 11), (try fixture.receive(allocator, &socket, 4096)).errno);
+    try testing.expectEqual(@as(usize, 3), socket.delivered);
+    const encoded = try encodePayload(allocator, "\x05\x00\x00\x00");
+    defer allocator.free(encoded);
+    try testing.expectEqualStrings("BQAAAA==", encoded);
+}
+
+test "recorded receive request and payload allocations retain cursor and ownership on failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, replayUnderAllocator, .{});
 }

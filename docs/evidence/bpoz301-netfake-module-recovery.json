@@ -82,5 +82,18 @@
       "recorded multicast delivery consumes per socket including errno and never reaches live transport",
       "recorded route acknowledgement uses strict production decoder for pinned malformed and size controls"
     ]
+  },
+  "allocation_successor": {
+    "state": "not_executed",
+    "source_sha256": "a28af7d476bde10655da9ac43a92f0d3962dc9de39284ad185457184ce49b813",
+    "source_blob": "ca992c3b5a5f9d8fcef01c6f888eba172f2dd2b9",
+    "previous_original_tests_preserved": true,
+    "added_named_tests": [
+      "recorded fixture arena releases all backing allocations on failure",
+      "recorded registry admission replacement and membership survive allocation failure",
+      "recorded receive request and payload allocations retain cursor and ownership on failure"
+    ],
+    "runtime_delta": "receive commits cursor only after successful datagram allocation; recorded errno and oversized replies still consume",
+    "unit_proof_ref": "proof/bpoz301-netfake-module-oom"
   }
 }

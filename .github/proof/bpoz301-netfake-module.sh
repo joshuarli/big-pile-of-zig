@@ -15,7 +15,7 @@ sha256sum apps/zxsh/src/test_netlink_fake.zig apps/zxsh/src/host_linux_net.zig a
 uname -a > "$out/host"
 ./zig version > "$out/zig-version"
 test "$(cat "$out/zig-version")" = 0.17.1
-# Select only the four pure recorded tests. Do not build or run eval/CLI or
+# Select only the seven pure recorded tests. Do not build or run eval/CLI or
 # imported live-host tests. The pinned launcher validates the actual compiler.
 if ./zig test -target x86_64-linux-musl -O ReleaseSafe -lc -static \
     --dep sys -Mroot=apps/zxsh/src/test_netlink_fake.zig -Msys=libs/sys/src/root.zig \
@@ -37,12 +37,15 @@ else
     status=$?; printf '%s\n' "$status" > "$out/run.status"; cat "$out/run.log"; exit "$status"
 fi
 # Reject a filtered-empty, partial, skipped or extraneous test inventory.
-test "$(grep -Ec '^([1-4])/4 .*\.\.\.OK$' "$out/run.log")" = 4
-grep -Fx 'All 4 tests passed.' "$out/run.log"
+test "$(grep -Ec '^([1-7])/7 .*\.\.\.OK$' "$out/run.log")" = 7
+grep -Fx 'All 7 tests passed.' "$out/run.log"
 test "$(grep -F 'recorded generic requests match exact protocol flags command payload order and errno...OK' "$out/run.log" | wc -l)" = 1
 test "$(grep -F 'recorded parser rejects malformed unknown binary replies and later malformed lines...OK' "$out/run.log" | wc -l)" = 1
 test "$(grep -F 'recorded multicast delivery consumes per socket including errno and never reaches live transport...OK' "$out/run.log" | wc -l)" = 1
 test "$(grep -F 'recorded route acknowledgement uses strict production decoder for pinned malformed and size controls...OK' "$out/run.log" | wc -l)" = 1
+test "$(grep -F 'recorded fixture arena releases all backing allocations on failure...OK' "$out/run.log" | wc -l)" = 1
+test "$(grep -F 'recorded registry admission replacement and membership survive allocation failure...OK' "$out/run.log" | wc -l)" = 1
+test "$(grep -F 'recorded receive request and payload allocations retain cursor and ownership on failure...OK' "$out/run.log" | wc -l)" = 1
 sha256sum -c "$out/native-test.sha256"
 sha256sum -c "$out/source.sha256"
 test "$(git rev-parse HEAD)" = "$(cat "$out/source")"
