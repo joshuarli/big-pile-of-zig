@@ -1,0 +1,85 @@
+{
+  "run": 52682498144,
+  "job": 163039693659,
+  "source": "d8059fcd201d569e036fe06de52376134135c7f6",
+  "tree": "0505aae945872310b03c66cb45ee151fd42f5b17",
+  "driver": "d50e1aa7b5bb425157f94aecdb8705e50bc705ad",
+  "actual_workflow_conclusion": "failure",
+  "cause": "Receipt validator applied only_option(-target) across entire Zig test argv instead of root module options before -Mroot. Exactly three bounded dependency target options are permitted by their full declarations; original root target and optimize gates remain exact.",
+  "artifacts": {
+    "focused": {
+      "id": 18213285540,
+      "size": 1070678,
+      "sha256": "3a1e4752aa8e2a3b8402646ab18278dd1c8da0e832c3cd01211d76b3a00d177e",
+      "crc_members": 20,
+      "archive_blob": "cf7293ef4ee688c3dfa7b7c55a1345c7fa3ed418"
+    },
+    "binary": {
+      "id": 18211484088,
+      "size": 23098543,
+      "sha256": "245f45959ecaa4e3adbb9a5b64fa4bcf794264b40725c2f84af289f1c9d52829",
+      "crc_members": 1,
+      "member": "d1-scope-unit",
+      "member_size": 75852248,
+      "member_sha256": "e851db5e311557615e266217428cad00b0c0ab9a880d96d9dae56a25ff808515",
+      "elf": {
+        "class": 64,
+        "machine": 62,
+        "type": 2,
+        "program_headers": [
+          6,
+          1,
+          1,
+          1,
+          1,
+          7,
+          1685382482,
+          1685382480,
+          1685382481
+        ],
+        "interpreter": false,
+        "dynamic": false
+      }
+    }
+  },
+  "statuses": {
+    "build": 0,
+    "run": 0,
+    "original_receipt_validator": 1,
+    "corrected_offline_replay": 0
+  },
+  "source_ledger": {
+    "equal": true,
+    "sha256": "c2590a65d8efa5fb74e5215b7ab0077cf31df1986191f21b872583dd6c8bc127",
+    "eval_sha256": "dc3283256c93e12b590a22292c05d81807458de0e2ee3b4b14033568aae16a48",
+    "app_build_sha256": "40c1d9c5368db617335d13db46b3902d18251060a9d0328253f9293178863151"
+  },
+  "replay": {
+    "source_root": "/home/runner/work/big-pile-of-zig/big-pile-of-zig/source",
+    "pinned_compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "validator_sha256": "6c9c78136a88fe8bd70a2c0ce3f4658be75605d06d32306a9a86a54d23fc9773",
+    "result_sha256": "0376ad5e92088c6ac01cb5e6c8dd03278f4c9dbcb09105d66dc6e2fcf46fc30b",
+    "negative_controls": 16,
+    "scope": "Retained archive parser replay only; no rerun, product or timing; actual binary independently inspected, not executed."
+  },
+  "counts": {
+    "named_passes": 3,
+    "anonymous_passes": 1,
+    "reference_reports": [
+      18,
+      5,
+      5
+    ],
+    "candidate_reports": [
+      18,
+      5,
+      5
+    ],
+    "specialized": [
+      16,
+      3,
+      3
+    ]
+  },
+  "disposition": "Narrow D1 native source-unit evidence admitted. No shipping qualification or performance claim; preserve original terminal-red workflow and exact artifact identities."
+}

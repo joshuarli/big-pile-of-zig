@@ -1,0 +1,33 @@
+{
+  "source": "d8059fcd201d569e036fe06de52376134135c7f6",
+  "tree": "0505aae945872310b03c66cb45ee151fd42f5b17",
+  "driver": "d50e1aa7b5bb425157f94aecdb8705e50bc705ad",
+  "binary_sha256": "e851db5e311557615e266217428cad00b0c0ab9a880d96d9dae56a25ff808515",
+  "names": [
+    "eval.test.nested empty scope specialization matches actual generic report and failure state",
+    "eval.test.nested empty scope admission preserves allocation and rejects nonlocal state",
+    "eval.test.nested empty scope source programs match canonical evaluator",
+    "zxsh.test_0"
+  ],
+  "named_passes": 3,
+  "anonymous_passes": 1,
+  "scope_counts": {
+    "0": {
+      "reference_reports": 18,
+      "candidate_reports": 18,
+      "specialized": 16
+    },
+    "1": {
+      "reference_reports": 5,
+      "candidate_reports": 5,
+      "specialized": 3
+    },
+    "2": {
+      "reference_reports": 5,
+      "candidate_reports": 5,
+      "specialized": 3
+    }
+  },
+  "oom_and_report_error_control": "linked actual machine test; injected report error is synthetic, not external writer failure",
+  "scope": "direct-eval native musl source units, no product triplet, no timing"
+}
