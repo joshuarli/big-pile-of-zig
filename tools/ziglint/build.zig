@@ -143,7 +143,7 @@ fn addPathInputs(b: *std.Build, run: *std.Build.Step.Run, lazy_path: std.Build.L
         var dir = owner_root.openDir(io, src.sub_path, .{ .iterate = true }) catch return;
         defer dir.close(io);
         var walker = dir.walk(b.allocator) catch return;
-        defer walker.deinit();
+        defer if (comptime @hasField(std.Build, "package")) walker.deinit(io) else walker.deinit();
         while (walker.next(io) catch null) |entry| {
             if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".zig")) {
                 run.addFileInput(lazy_path.path(run.step.owner, entry.path));

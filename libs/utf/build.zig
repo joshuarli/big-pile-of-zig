@@ -92,7 +92,11 @@ const Role = enum { off, main, kernel, tables };
 fn dispatchByDefault(target: std.Build.ResolvedTarget) bool {
     const t = target.result;
     if (t.cpu.arch != .x86_64 or target.query.isNativeCpu()) return false;
-    return t.cpu.model == std.Target.Cpu.Model.baseline(t.cpu.arch, t.os) or
+    const baseline: ?*const std.Target.Cpu.Model = if (comptime @hasField(std.Build, "package"))
+        std.Target.Cpu.Model.baseline(t.cpu.arch, t.os, t.abi)
+    else
+        std.Target.Cpu.Model.baseline(t.cpu.arch, t.os);
+    return (if (baseline) |model| t.cpu.model == model else false) or
         std.mem.startsWith(u8, t.cpu.model.name, "x86_64");
 }
 
@@ -111,7 +115,8 @@ fn addDispatch(
     const tiers = if (enabled and x86_64) simd.dispatchAbove(simd.isaOf(target.result.cpu)) else &.{};
     // Unique to this build of the package, so two builds of it, such as two
     // optimize modes, can link into one program.
-    const id = std.hash.Wyhash.hash(0, b.fmt("{s} {t}", .{ b.pkg_hash, optimize }));
+    const package = if (comptime @hasField(std.Build, "package")) b.package else b;
+    const id = std.hash.Wyhash.hash(0, b.fmt("{s} {t}", .{ package.pkg_hash, optimize }));
     const prefix = b.fmt("utf_{x:0>8}", .{@as(u32, @truncate(id))});
     const options = b.addOptions();
     options.addOption(Role, "role", if (tiers.len > 0) .main else .off);

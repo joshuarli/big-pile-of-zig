@@ -19,16 +19,16 @@ const Lane = struct {
 fn collect(
     b: *std.Build,
     step: *Step,
-    visited: *std.AutoHashMap(*Step, void),
-    run_ids: *std.AutoHashMap(*Step, usize),
+    visited: *std.AutoHashMapUnmanaged(*Step, void),
+    run_ids: *std.AutoHashMapUnmanaged(*Step, usize),
     rows: *std.ArrayList(RunRow),
     ids: *std.ArrayList(usize),
 ) void {
-    const visit = visited.getOrPut(step) catch @panic("OOM");
+    const visit = visited.getOrPut(b.allocator, step) catch @panic("OOM");
     if (visit.found_existing) return;
     if (step.cast(Step.Compile) != null) return;
     if (step.cast(Step.Run)) |run| {
-        const id = run_ids.getOrPut(step) catch @panic("OOM");
+        const id = run_ids.getOrPut(b.allocator, step) catch @panic("OOM");
         if (!id.found_existing) {
             id.value_ptr.* = rows.items.len;
             const kind: RunKind = if (run.producer) |producer|
@@ -67,19 +67,20 @@ pub fn add(b: *std.Build) void {
     var lanes: std.ArrayList(Lane) = .empty;
     var roots: std.ArrayList(*Step) = .empty;
     var rows: std.ArrayList(RunRow) = .empty;
-    var run_ids = std.AutoHashMap(*Step, usize).init(b.allocator);
-    var names = std.StringHashMap(void).init(b.allocator);
+    var run_ids: std.AutoHashMapUnmanaged(*Step, usize) = .empty;
+    var names: std.StringHashMapUnmanaged(void) = .empty;
     var split = std.mem.splitScalar(u8, selected, ',');
     while (split.next()) |name| {
         if (!(std.mem.startsWith(u8, name, "test-unit-") or
             std.mem.eql(u8, name, "test-component") or
             std.mem.eql(u8, name, "test-xsh-contract") or
             std.mem.eql(u8, name, "fuzz-http"))) @panic("not a qualification test lane");
-        const seen = names.getOrPut(name) catch @panic("OOM");
+        const seen = names.getOrPut(b.allocator, name) catch @panic("OOM");
         if (seen.found_existing) @panic("duplicate qualification test lane");
-        const top = b.top_level_steps.get(name) orelse @panic("unknown qualification test lane");
+        const package = if (comptime @hasField(std.Build, "package")) b.package else b;
+        const top = package.top_level_steps.get(name) orelse @panic("unknown qualification test lane");
         const lane = &top.step;
-        var visited = std.AutoHashMap(*Step, void).init(b.allocator);
+        var visited: std.AutoHashMapUnmanaged(*Step, void) = .empty;
         var ids: std.ArrayList(usize) = .empty;
         collect(b, lane, &visited, &run_ids, &rows, &ids);
         if (ids.items.len == 0) @panic("qualification test lane has no run");

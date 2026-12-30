@@ -378,7 +378,8 @@ pub fn build(b: *Build) !void {
     }
 
     // Private cross probes must not replace the public dependency module.
-    assert(b.modules.get("fastmem").? == mod);
+    const package = if (comptime @hasField(std.Build, "package")) b.package else b;
+    assert(package.modules.get("fastmem").? == mod);
     const probes = addX86Codegen(b, fm, x86_variant, x86_experiment);
     addStdExportTests(b, x86_options);
 

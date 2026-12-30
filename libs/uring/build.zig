@@ -57,7 +57,8 @@ pub fn build(b: *std.Build) !void {
     const test_step = b.step("test", "Run the tests");
     test_step.dependOn(&run_tests.step);
 
-    if (b.pkg_hash.len == 0) {
+    const package = if (comptime @hasField(std.Build, "package")) b.package else b;
+    if (package.pkg_hash.len == 0) {
         if ((b.dependencyLazy("testingx", .{ .target = target }) catch null)) |bench_dep| {
             const run_bench = addBench(b, bench_dep, .{
                 .name = "uring-bench",
