@@ -4219,6 +4219,15 @@ const Checker = struct {
         } else self.ctx.inferred_failure = failure;
     }
 
+    fn noteInferredNominalFailure(self: *Checker, failure: Type, span: Span) error{OutOfMemory}!void {
+        if (!self.ctx.inferred_proc or self.ctx.in_recovery) return;
+        try self.noteInferredFailure(.nominal, span);
+        if (self.ctx.inferred_failure != .nominal) return;
+        if (self.ctx.inferred_nominal_failure) |prior| {
+            if (prior != failure) self.ctx.inferred_failure = .ordinary;
+        } else self.ctx.inferred_nominal_failure = failure;
+    }
+
     fn untypedProcMainParam(decl: *const ast.Func) ?ast.Param {
         if (decl.kind != .proc or decl.cli or !std.mem.eql(u8, decl.name, "main")) return null;
         for (decl.params) |param| {
@@ -7011,11 +7020,15 @@ const Checker = struct {
 
     fn checkFunc(self: *Checker, func: *const ast.Func) error{OutOfMemory}!void {
         const diagnostic_start = self.diags.items.items.len;
-        if (func.kind == .proc) {
-            for (func.params) |param| if (param.ty == null and param.default == null and func.exported and self.module == 0) {
+        if (func.kind == .proc and func.exported and self.module == 0 and
+            (func.ret != null or (!procValueTail(func.body) and !lexicalProcReturn(func.body, true, 0))))
+        {
+            for (func.params) |param| if (param.ty == null and param.default == null) {
                 return self.unsupported(param.span, "an exported inferred proc parameter");
             };
         }
+        // Value-producing entry exports still use the same anchored scheme
+        // generalization, public signature checks and documentation policy.
         const index = self.facts.func_index.get(func) orelse return;
         const info = &self.facts.funcs[index];
         if (info.body_checked or info.unsupported_signature) return;
@@ -7243,8 +7256,11 @@ const Checker = struct {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
                 info.ret = inferred;
-                if (func.kind == .pure and containsAny(self.facts.table, inferred, 0)) {
-                    const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{func.name});
+                const resolved_inferred = if (self.ctx.inferred_proc) try self.solver.substitute(inferred, &.{}, &.{}) else inferred;
+                if ((func.kind == .pure or self.ctx.inferred_proc) and
+                    (if (self.ctx.inferred_proc) containsAnyShape(self.facts.table, resolved_inferred, 0, true) else containsAny(self.facts.table, resolved_inferred, 0)))
+                {
+                    const message = try self.diags.fmt("{s} `{s}` needs a return annotation: its return shape is underdetermined", .{ if (func.kind == .pure) "pure" else "proc", func.name });
                     try self.err("check.infer-return", message, func.span, message);
                 }
                 if (self.ctx.inferred_proc and inferred != .poison) {
@@ -7282,6 +7298,13 @@ const Checker = struct {
                     const final = self.facts.table.desc(info.ret);
                     if (final == .typed_result and self.hasUntypedPropagationStatement(func.body)) {
                         info.ret = try self.facts.table.result(self.arena, final.typed_result.item);
+                    }
+                    if (self.module == 0 and !func.cli and std.mem.eql(u8, func.name, "main") and untypedProcMainParam(func) == null) {
+                        const item = self.solver.resolve(self.resultItem(info.ret) orelse info.ret);
+                        if (item != .unit and item != .poison and !self.facts.table.isOpen(item)) {
+                            const message = "entry proc `main` returns a value and requires an explicit return annotation";
+                            try self.err("check.required-return", message, func.span, message);
+                        }
                     }
                 }
                 if (self.recoveringDefaultCycle(info.*)) {
@@ -7688,7 +7711,7 @@ const Checker = struct {
                 }
                 if (info.empty_return_item) |item| {
                     if (self.facts.table.isOpen(try self.solver.substitute(item, &.{}, &.{}))) {
-                        const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{info.decl.name});
+                        const message = try self.diags.fmt("{s} `{s}` needs a return annotation: its return shape is underdetermined", .{ if (info.decl.kind == .pure) "pure" else "proc", info.decl.name });
                         try self.err("check.infer-return", message, info.decl.span, message);
                         return;
                     }
@@ -8011,9 +8034,7 @@ const Checker = struct {
             return .poison;
         }
         if (self.ctx.inferred_proc) {
-            const decl = self.facts.funcs[self.ctx.func.?].decl;
-            const body = decl.body.span;
-            return self.rejectProcCompletion(prior, ty, .{ .start = body.start, .end = body.start + 1 });
+            return self.rejectProcCompletion(if (prior == .unit) ty else prior, if (prior == .unit) prior else ty, span);
         }
         const message = try self.diags.fmt("incompatible inferred return paths `{s}` and `{s}`; declare a return type", .{ try self.typeName(prior), try self.typeName(ty) });
         try self.err("check.infer-return", message, span, message);
@@ -8173,7 +8194,7 @@ const Checker = struct {
 
     fn joinReturn(self: *Checker, ty: Type, span: Span, explicit_return: bool) error{OutOfMemory}!void {
         if (!self.ctx.return_reachable) return;
-        if (self.ctx.inferred_pure) try self.ctx.inferred_returns.append(self.arena, .{ .ty = ty, .span = span, .explicit_return = explicit_return });
+        if (self.ctx.inferred_pure or self.ctx.inferred_proc) try self.ctx.inferred_returns.append(self.arena, .{ .ty = ty, .span = span, .explicit_return = explicit_return });
         if (ty == .poison) {
             self.ctx.inferred_poison = true;
             return;
@@ -8187,7 +8208,7 @@ const Checker = struct {
         const joining = self.ctx.joining_inferred_return;
         self.ctx.joining_inferred_return = true;
         defer self.ctx.joining_inferred_return = joining;
-        self.ctx.inferred_type = try self.joinCompletions(prior, ty, .{ .start = body.start, .end = body.start + 1 });
+        self.ctx.inferred_type = try self.joinCompletions(prior, ty, if (self.ctx.inferred_proc) body else .{ .start = body.start, .end = body.start + 1 });
     }
 
     fn inferredReturnTypeName(self: *Checker, ty: Type) error{OutOfMemory}![]const u8 {
@@ -8290,13 +8311,18 @@ const Checker = struct {
         return false;
     }
 
+    /// The declaration pass proves only that a body has no potential value
+    /// completion. Candidate expressions are checked by the existing pending
+    /// signature solver, not classified by spelling or known method names.
     fn hasInferredProcCompletion(self: *Checker, info: FuncInfo) error{OutOfMemory}!bool {
         const declaration = info.decl;
         if (declaration.kind != .proc or declaration.ret != null or declaration.cli) return false;
         const stmts = declaration.body.stmts;
         if (stmts.len == 0) return false;
-        const tail = stmts[stmts.len - 1];
-        if (declaration.exported) {
+        if (declaration.exported and info.module != 0) {
+            // Loaded exports retain their existing contract; this doesn't
+            // admit inferred public shapes across module boundaries.
+            const tail = stmts[stmts.len - 1];
             if (stmts.len != 1 or tail.kind != .expr) return false;
             const value = unparen(tail.kind.expr);
             if (value.kind != .method) return scalarLiteral(value);
@@ -8306,175 +8332,13 @@ const Checker = struct {
             return self.bindingInScope(method.receiver.kind.name) == null;
         }
         if (containsStatement(declaration.body, propagatingRunStatement)) return true;
-        if (tail.kind == .@"while") return ast.literalBool(tail.kind.@"while".cond) == true;
-        if (tail.kind == .@"return") {
-            const value = unparen(tail.kind.@"return" orelse return false);
-            return value.kind == .wait or (value.kind == .name and self.module_funcs[info.module].contains(value.kind.name));
-        }
-        if (tail.kind == .@"if") {
-            if (mixedValueIf(tail)) return true;
-            const branch = tail.kind.@"if";
-            const other = branch.otherwise orelse return false;
-            if (other != .block) return false;
-            return ((literalBlockTail(branch.then) or nameTail(branch.then)) and (literalBlockTail(other.block) or nameTail(other.block))) or
-                (endsInValue(branch.then) and endsInValue(other.block) and
-                    (try self.hasNominalErrorTail(branch.then) or try self.hasNominalErrorTail(other.block) or
-                        self.blockTailCompletes(info, branch.then) or self.blockTailCompletes(info, other.block)));
-        }
-        if (tail.kind == .result_match) {
-            const match = tail.kind.result_match;
-            return match.value_form != null and (resultArmHasValue(match.success) or resultArmHasValue(match.failure));
-        }
-        if (tail.kind != .expr) return false;
-        return switch (unparen(tail.kind.expr).kind) {
-            .@"try" => |operand| direct: {
-                const call = unparen(operand);
-                if (call.kind == .wait) break :direct true;
-                if (call.kind != .call) break :direct false;
-                const callee = self.module_funcs[info.module].get(call.kind.call.callee) orelse break :direct false;
-                const target = self.facts.funcs[callee].decl.ret orelse break :direct false;
-                break :direct target.module == null and std.mem.eql(u8, target.name, "Result");
-            },
-            .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
-            .sort_pipeline, .name, .int, .boolean, .null, .record, .wait, .index => true,
-            .field => |field| direct: {
-                if (field.access != .guarded) break :direct false;
-                const target = unparen(field.target);
-                if (target.kind != .call) break :direct false;
-                const callee = self.module_funcs[info.module].get(target.kind.call.callee) orelse break :direct false;
-                break :direct self.facts.funcs[callee].decl.kind == .proc;
-            },
-            .binary => |binary| binary.op.isEquality() or binary.op.isOrdering() or
-                (binary.op == .fallback and binary.lhs.kind == .method and std.mem.eql(u8, binary.lhs.kind.method.name, "get")),
-            .scalar_match => |match| completion: {
-                for (match.arms) |arm| {
-                    const value = unparen(arm.value);
-                    if (value.kind == .block and value.kind.block.stmts.len > 0) {
-                        const arm_tail = value.kind.block.stmts[value.kind.block.stmts.len - 1];
-                        if (arm_tail.kind == .@"return" and arm_tail.kind.@"return" != null) break :completion true;
-                    }
-                }
-                const has_failure = for (match.arms) |arm| {
-                    const value = unparen(arm.value);
-                    if (value.kind == .block and containsStatement(value.kind.block, failsOrScopesEnv) and diverges(value.kind.block)) break true;
-                } else false;
-                if (has_failure) break :completion for (match.arms) |arm| {
-                    const value = unparen(arm.value);
-                    if (value.kind == .block and literalBlockTail(value.kind.block)) break true;
-                    if (value.kind == .int or value.kind == .boolean) break true;
-                } else false;
-                break :completion for (match.arms) |arm| {
-                    if (unparen(arm.value).kind != .boolean) break false;
-                } else match.arms.len != 0;
-            },
-            .call => |call| direct: {
-                if (resultConstructor(tail.kind.expr)) break :direct true;
-                for (declaration.params, info.params) |param, ty| {
-                    if (std.mem.eql(u8, param.name, call.callee) and self.facts.table.desc(ty) == .callable) break :direct true;
-                }
-                if (self.module_types[info.module].contains(call.callee)) break :direct true;
-                const callee = self.module_funcs[info.module].get(call.callee) orelse break :direct false;
-                const target = self.facts.funcs[callee].decl;
-                if (target.kind == .proc) break :direct true;
-                break :direct target.kind == .pure and target.ret == null and literalBlockTail(target.body);
-            },
-            .method => |method| direct: {
-                if (method.receiver.kind != .name) break :direct false;
-                const module = method.receiver.kind.name;
-                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct canInferParameterMethod(param, method.name);
-                for (stmts[0 .. stmts.len - 1]) |stmt| {
-                    if (stmt.kind != .let) continue;
-                    const binding = stmt.kind.let;
-                    if (binding.mutable or !std.mem.eql(u8, binding.name orelse continue, module)) continue;
-                    const source = unparen(binding.value);
-                    if (source.kind != .@"try") break :direct false;
-                    const opened = unparen(source.kind.@"try");
-                    if (opened.kind != .method or opened.kind.method.receiver.kind != .name or !std.mem.eql(u8, opened.kind.method.receiver.kind.name, "fs")) break :direct false;
-                    const factory = host.find(.module, "fs", opened.kind.method.name);
-                    if (!std.mem.eql(u8, opened.kind.method.name, "open_root") and (factory == null or factory.?.signature().output != .fs_root)) break :direct false;
-                    const call = host.find(.root_method, "FsRoot", method.name) orelse break :direct false;
-                    break :direct call.signature().fallible and call.signature().output == .unit;
-                }
-                if (self.bindingInScope(module)) |binding| {
-                    if (binding.ref != .module) break :direct false;
-                    const callee = self.exportedFunc(binding.ref.module, method.name) orelse break :direct false;
-                    const target = self.facts.funcs[callee].decl;
-                    const ret = target.ret orelse break :direct false;
-                    if (target.kind == .pure) break :direct true;
-                    break :direct target.kind == .proc and ret.module == null and std.mem.eql(u8, ret.name, "Result");
-                }
-                const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
-                const unit_process_call = std.mem.eql(u8, module, "process") and switch (processBuiltin(method.name) orelse .none) {
-                    .process_kill, .process_kill_group => true,
-                    else => false,
-                };
-                const returns_result = unit_host_call or unit_process_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
-                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) or
-                    (std.mem.eql(u8, module, "test") and isTestAssertionName(method.name));
-                if (!returns_result) break :direct false;
-                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
-                for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
-                    for (scope) |stmt| {
-                        if (stmt.span.start >= tail.span.start) break;
-                        const binding = switch (stmt.kind) {
-                            .let => |binding| binding,
-                            else => continue,
-                        };
-                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, module)) or
-                            (binding.fields != null and pendingFieldsContain(binding.fields.?, module, 0)))
-                            break :direct false;
-                    }
-                }
-                break :direct true;
-            },
-            else => false,
-        };
-    }
-
-    fn blockTailCompletes(self: *Checker, info: FuncInfo, block: *const ast.Block) bool {
-        if (block.stmts.len == 0) return false;
-        const tail = block.stmts[block.stmts.len - 1];
-        if (tail.kind != .expr) return false;
-        return switch (unparen(tail.kind.expr).kind) {
-            .call => |call| blk: {
-                if (resultConstructor(tail.kind.expr)) break :blk true;
-                const callee = self.module_funcs[info.module].get(call.callee) orelse break :blk false;
-                const target = self.facts.funcs[callee].decl;
-                if (target.kind == .proc) break :blk true;
-                break :blk target.kind == .pure and target.ret == null and literalBlockTail(target.body);
-            },
-            .method => |method| blk: {
-                if (method.receiver.kind != .name) break :blk false;
-                const module = method.receiver.kind.name;
-                for (info.decl.params) |param| if (std.mem.eql(u8, param.name, module)) break :blk false;
-                if (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) break :blk true;
-                if (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) break :blk true;
-                const call = host.find(.module, module, method.name) orelse break :blk false;
-                break :blk call.signature().fallible and call.signature().output == .unit;
-            },
-            else => false,
-        };
-    }
-
-    fn canInferParameterMethod(param: ast.Param, name: []const u8) bool {
-        const annotation = param.ty orelse return false;
-        if (annotation.module != null or annotation.optional) return false;
-        if (std.mem.eql(u8, annotation.name, "Str")) return true;
-        const owner: host.Owner = if (std.mem.eql(u8, annotation.name, "FsRoot")) .root_method else if (std.mem.eql(u8, annotation.name, "Path")) .path_method else if (std.mem.eql(u8, annotation.name, "NetJob")) .net_job_method else return false;
-        const call = host.find(owner, annotation.name, name) orelse return false;
-        return call.signature().fallible;
-    }
-
-    fn hasNominalErrorTail(self: *Checker, block: *const ast.Block) error{OutOfMemory}!bool {
-        const tail = resultTail(block, "Err") orelse return false;
-        const args = tail.kind.call.args;
-        if (args.len != 1) return false;
-        const receiver = switch (unparen(args[0]).kind) {
-            .method => |method| method.receiver,
-            .field => |field| field.target,
-            else => return false,
-        };
-        return (try self.errorFamilyReceiver(receiver)) != null;
+        const tail = stmts[stmts.len - 1];
+        if (tail.kind == .@"while" and ast.literalBool(tail.kind.@"while".cond) == true) return true;
+        if (procValueTail(declaration.body)) return true;
+        // The old Unit completion path owns the specialized recursive
+        // bare-return diagnostics for explicit-only mixed returns. A bare
+        // return cannot coexist with a non-Unit success in this shape.
+        return lexicalProcReturn(declaration.body, true, 0) and !lexicalProcReturn(declaration.body, false, 0);
     }
 
     fn joinCompletions(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!Type {
@@ -8531,24 +8395,27 @@ const Checker = struct {
             else
                 self.facts.table.typedResult(self.arena, item, failure);
         }
-        if (self.ctx.inferred_proc and (a == .typed_result) != (b == .typed_result)) {
-            const typed_first = a == .typed_result;
-            const typed = if (typed_first) a.typed_result else b.typed_result;
-            if (self.facts.table.desc(typed.failure) == .error_family) {
-                const other = if (typed_first) second else first;
-                const other_desc = self.facts.table.desc(other);
-                const other_item = if (other_desc == .result) other_desc.result else other;
-                const payload = try self.joinReturnTypes(
-                    if (typed_first) typed.item else other_item,
-                    if (typed_first) other_item else typed.item,
-                    span,
-                );
+        if (self.ctx.inferred_proc and (a == .typed_result or b == .typed_result)) {
+            const first_failure = if (a == .typed_result) a.typed_result.failure else null;
+            const second_failure = if (b == .typed_result) b.typed_result.failure else null;
+            const supported = (first_failure == null or first_failure.? == .str or self.facts.table.desc(first_failure.?) == .error_family) and
+                (second_failure == null or second_failure.? == .str or self.facts.table.desc(second_failure.?) == .error_family);
+            if (supported) {
+                const first_item = if (a == .typed_result) a.typed_result.item else if (a == .result) a.result else first;
+                const second_item = if (b == .typed_result) b.typed_result.item else if (b == .result) b.result else second;
+                const payload = try self.joinReturnTypes(first_item, second_item, span);
                 if (payload == .poison) return .poison;
-                if (other_desc == .result) return self.facts.table.result(self.arena, payload);
-                return self.facts.table.typedResult(self.arena, payload, typed.failure);
+                const failure = first_failure orelse second_failure.?;
+                const broad = a == .result or b == .result or
+                    (first_failure != null and second_failure != null and first_failure.? != second_failure.?);
+                if (!broad) return self.facts.table.typedResult(self.arena, payload, failure);
+                if (first_failure == .str or second_failure == .str) {
+                    try self.unsupported(span, "inferred mixed Result failure types");
+                    self.ctx.inferred_conflict = true;
+                    return .poison;
+                }
+                return self.facts.table.result(self.arena, payload);
             }
-        }
-        if (self.ctx.inferred_proc) {
             if (first == .unit and b == .typed_result and b.typed_result.item == .unit) return second;
             if (second == .unit and a == .typed_result and a.typed_result.item == .unit) return first;
         }
@@ -8709,7 +8576,10 @@ const Checker = struct {
                 } else if (ty != .unit and ty != .poison and !(stmt.kind == .expr and stmt.kind.expr.kind == .run_capture and stmt.kind.expr.kind.run_capture.form == .status)) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
-            if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and endsInValue(stmt.kind.env_scope.body)) {
+            if (last and self.ctx.inferred_proc and
+                ((stmt.kind == .env_scope and procValueTail(stmt.kind.env_scope.body)) or
+                    (stmt.kind == .@"with" and procValueTail(stmt.kind.@"with".body))))
+            {
                 const result = try self.checkScopeTail(stmt, null);
                 try self.joinReturn(result, stmt.span, false);
                 continue;
@@ -9669,6 +9539,7 @@ const Checker = struct {
                     } else blk: {
                         const node = unparen(v);
                         if (node.kind == .scalar_match) {
+                            if (self.ctx.inferred_proc) break :blk try self.checkValueExpression(v, .proc_completion);
                             const explicit_result = for (node.kind.scalar_match.arms) |arm| {
                                 if (resultConstructor(arm.value)) break true;
                                 if (arm.value.kind == .block and (resultTail(arm.value.kind.block, "Ok") != null or resultTail(arm.value.kind.block, "Err") != null)) break true;
@@ -25402,10 +25273,7 @@ const Checker = struct {
                 } else if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
                 } else if (self.ctx.inferred_proc and !self.ctx.in_default and nominal) {
-                    try self.noteInferredFailure(.nominal, at);
-                    if (self.ctx.inferred_nominal_failure) |prior| {
-                        if (prior != result.failure) self.ctx.inferred_failure = .ordinary;
-                    } else self.ctx.inferred_nominal_failure = result.failure;
+                    try self.noteInferredNominalFailure(result.failure, at);
                 } else if ((plain_text or outward_failure) and self.ctx.kind == .pure and context != .result and context != .typed_result) {
                     try self.notePurePropagation(result.failure, at);
                     return result.item;
@@ -25990,9 +25858,9 @@ const Checker = struct {
                 return;
             }
         }
-        if (!self.ctx.inferred_pure) return;
+        if (!self.ctx.inferred_pure and !self.ctx.inferred_proc) return;
         const info = &self.facts.funcs[self.ctx.func.?];
-        if (expression.kind == .method and isEmptyMapCall(expression.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
+        if (self.ctx.inferred_pure and expression.kind == .method and isEmptyMapCall(expression.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
             const map = info.empty_return_map orelse try self.facts.table.map(self.arena, try self.solver.fresh(expression.span), try self.solver.fresh(expression.span));
             info.empty_return_map = map;
             try self.empty_map_types.put(self.arena, expression.id, map);
@@ -26859,7 +26727,7 @@ const Checker = struct {
         } else try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
         if (rejected_text != null) return .poison;
         if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
-        return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span, position == .proc_completion);
+        return self.joinIfValues(stmt, matched, fallback, if (position == .proc_completion and self.ctx.inferred_proc) other.span else if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span, position == .proc_completion);
     }
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition) error{OutOfMemory}!Type {
@@ -27014,7 +26882,7 @@ const Checker = struct {
         }
         if (position == .proc_completion and try self.joinProcResult(stmt, then, otherwise)) return self.ctx.ret;
         const else_span = switch (i.otherwise.?) {
-            .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
+            .block => |b| if (position == .proc_completion and self.ctx.inferred_proc) b.span else if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
             .@"if" => |nested| nested.span,
         };
         return self.joinIfValues(stmt, then, otherwise, else_span, position == .proc_completion);
@@ -27105,7 +26973,7 @@ const Checker = struct {
             false;
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
         const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (try self.joinOpenResult(then, otherwise, stmt.span)) |result| result else if (proc_completion and self.ctx.inferred_proc)
-            try self.joinCompletions(then, otherwise, stmt.span)
+            try self.joinCompletions(then, otherwise, else_span)
         else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (view.recordUintConvertible(otherwise, then)) then else if (view.recordUintConvertible(then, otherwise)) otherwise else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else if (self.facts.table.view().widenFits(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
@@ -29719,14 +29587,20 @@ const Checker = struct {
                     try self.mismatch(call.args[0].span, try self.facts.table.errorValue(self.arena), payload);
                     return .poison;
                 }
-                const infer_enum_failure = self.ctx.authored_error == null and self.facts.table.desc(payload) == .enumeration;
-                if (!existing_failure and !nominal_failure and !infer_enum_failure and !payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
+                // The native Result failure representation supports Error,
+                // closed nominal families and Str. Do not turn other
+                // authored failure domains into display strings.
+                if (!existing_failure and !nominal_failure and payload != .str) return self.unsupportedTypeExpr(e, "this authored proc error payload");
                 const success = try self.solver.fresh(e.span);
                 if (!self.ctx.inferred_pure and self.ctx.authored_error == null) {
                     self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
                 }
+                if (!self.ctx.inferred_pure) {
+                    if (nominal_failure) {
+                        try self.noteInferredNominalFailure(payload, e.span);
+                    } else try self.noteInferredFailure(if (payload == .str) .string else .ordinary, e.span);
+                }
                 const ordinary_failure = self.inferBroadFailure(payload);
-                if (!self.ctx.inferred_pure) try self.noteInferredFailure(.ordinary, e.span);
                 if (self.ctx.inferred_pure) {
                     try self.ctx.inferred_pure_error_items.append(self.arena, success);
                     try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
@@ -29735,8 +29609,8 @@ const Checker = struct {
                     else
                         self.facts.table.result(self.arena, success);
                 }
-                try self.facts.generic_constructors.put(self.arena, e.id, if (existing_failure or nominal_failure) .result_error else .authored_proc_error);
-                if (nominal_failure and !ordinary_failure) return self.facts.table.typedResult(self.arena, success, payload);
+                try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+                if (payload == .str or (nominal_failure and !ordinary_failure)) return self.facts.table.typedResult(self.arena, success, payload);
                 return self.facts.table.result(self.arena, success);
             }
             if (wanted_desc == .result) {
@@ -35448,20 +35322,42 @@ fn aggregateAnyFlowsToConcrete(view: types.View, actual: Type, expected: Type, d
 }
 
 fn containsAny(table: types.Table, ty: Type, depth: usize) bool {
+    return containsAnyShape(table, ty, depth, false);
+}
+
+fn containsAnyShape(table: types.Table, ty: Type, depth: usize, comptime proc_return: bool) bool {
     if (ty == .any) return true;
     if (depth >= types.max_type_depth) return true;
     return switch (table.view().desc(ty)) {
-        .list, .result, .optional => |inner| containsAny(table, inner, depth + 1),
-        .typed_result => |result| containsAny(table, result.item, depth + 1) or containsAny(table, result.failure, depth + 1),
-        .map => |map| containsAny(table, map.key, depth + 1) or containsAny(table, map.value, depth + 1),
+        .list, .result, .optional => |inner| containsAnyShape(table, inner, depth + 1, proc_return),
+        .nonempty, .stream => |inner| proc_return and containsAnyShape(table, inner, depth + 1, proc_return),
+        .typed_result => |result| containsAnyShape(table, result.item, depth + 1, proc_return) or containsAnyShape(table, result.failure, depth + 1, proc_return),
+        .map => |map| containsAnyShape(table, map.key, depth + 1, proc_return) or containsAnyShape(table, map.value, depth + 1, proc_return),
         .record => |fields| for (fields) |field| {
-            if (containsAny(table, field.ty, depth + 1)) break true;
+            if (containsAnyShape(table, field.ty, depth + 1, proc_return)) break true;
         } else false,
         .@"union" => |members| for (members) |member| {
-            if (containsAny(table, member, depth + 1)) break true;
+            if (containsAnyShape(table, member, depth + 1, proc_return)) break true;
         } else false,
         else => false,
     };
+}
+
+test "proc completion Any guard descends through nonempty and stream without changing existing pure shapes" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table = try types.Table.init(arena);
+    const nonempty = try table.nonempty(arena, .any);
+    const stream = try table.stream(arena, .any);
+    const nested = try table.list(arena, nonempty);
+    const concrete = try table.nonempty(arena, .str);
+    for ([_]Type{ nonempty, stream, nested }) |ty| {
+        try std.testing.expect(!containsAny(table, ty, 0));
+        try std.testing.expect(containsAnyShape(table, ty, 0, true));
+    }
+    try std.testing.expect(!containsAnyShape(table, concrete, 0, true));
+    try std.testing.expect(!containsAnyShape(table, .erased_record, 0, true));
 }
 
 fn sameFieldNames(view: types.View, a: Type, b: Type) bool {
@@ -35729,17 +35625,6 @@ fn scalarLiteral(value: *const ast.Expr) bool {
     };
 }
 
-fn literalBlockTail(block: *const ast.Block) bool {
-    if (block.stmts.len == 0) return false;
-    const tail = block.stmts[block.stmts.len - 1];
-    if (tail.kind != .expr) return false;
-    const value = unparen(tail.kind.expr);
-    return switch (value.kind) {
-        .regex, .null, .record, .list, .map => true,
-        else => scalarLiteral(value),
-    };
-}
-
 fn hasUnitAlternative(stmt: *const ast.Stmt) bool {
     if (stmt.kind != .@"if") return false;
     const branch = stmt.kind.@"if";
@@ -35826,12 +35711,6 @@ fn scopeAtTail(stmt: *const ast.Stmt) ?*const ast.Stmt {
     };
 }
 
-fn nameTail(block: *const ast.Block) bool {
-    if (block.stmts.len == 0) return false;
-    const tail = block.stmts[block.stmts.len - 1];
-    return tail.kind == .expr and unparen(tail.kind.expr).kind == .name;
-}
-
 pub fn endsInValue(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
@@ -35889,6 +35768,63 @@ fn propagatesFailure(block: *const ast.Block) bool {
 
 fn returnsErrorValueIn(block: *const ast.Block) bool {
     return containsStatement(block, returnsErrorValue);
+}
+
+fn procValueTail(body: *const ast.Block) bool {
+    if (body.stmts.len == 0) return false;
+    const tail = body.stmts[body.stmts.len - 1];
+    if (tail.kind == .result_match) {
+        const match = tail.kind.result_match;
+        return match.value_form != null and (resultArmHasValue(match.success) or resultArmHasValue(match.failure));
+    }
+    if (tail.kind == .@"with") return procValueTail(tail.kind.@"with".body);
+    return endsInValue(body) or hasUnitAlternative(tail);
+}
+
+/// Return evidence belongs to the nearest callable, never to a nested
+/// pipeline callback or deferred cleanup. Walk written expressions as well
+/// as statement bodies, including an initializer that transfers outward.
+fn lexicalProcReturn(value: anytype, comptime with_value: bool, depth: u32) bool {
+    std.debug.assert(depth <= 4096);
+    const T = @TypeOf(value);
+    if (T == *ast.Stmt or T == *const ast.Stmt) switch (value.kind) {
+        .@"return" => |result| return (result != null) == with_value,
+        .func, .deferred => return false,
+        else => {},
+    };
+    if (T == *ast.Expr or T == *const ast.Expr) switch (value.kind) {
+        .pipeline => |p| return lexicalProcReturn(p.iterable, with_value, depth + 1),
+        .parallel_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1) or lexicalProcReturn(p.jobs, with_value, depth + 1),
+        .sort_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1) or lexicalProcReturn(p.descending, with_value, depth + 1),
+        .count_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1),
+        .key_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1),
+        .fold_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1) or lexicalProcReturn(p.initial, with_value, depth + 1),
+        .reduce_by => |p| return lexicalProcReturn(p.source, with_value, depth + 1),
+        else => {},
+    };
+    switch (@typeInfo(T)) {
+        .pointer => |pointer| switch (pointer.size) {
+            .one => return lexicalProcReturn(value.*, with_value, depth + 1),
+            .slice => {
+                if (pointer.child == u8) return false;
+                for (value) |child| if (lexicalProcReturn(child, with_value, depth + 1)) return true;
+                return false;
+            },
+            else => return false,
+        },
+        .optional => return if (value) |child| lexicalProcReturn(child, with_value, depth + 1) else false,
+        .@"struct" => |structure| {
+            inline for (structure.field_names) |field| if (lexicalProcReturn(@field(value, field), with_value, depth + 1)) return true;
+            return false;
+        },
+        .@"union" => |info| {
+            if (info.tag_type == null) return false;
+            switch (value) {
+                inline else => |child| return lexicalProcReturn(child, with_value, depth + 1),
+            }
+        },
+        else => return false,
+    }
 }
 
 fn procMayReturnValue(body: *const ast.Block) bool {

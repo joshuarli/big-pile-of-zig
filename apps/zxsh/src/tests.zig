@@ -34802,3 +34802,140 @@ test "closed find spreads materialize checked integer starts without relabeling"
     try testing.expectEqualStrings("expected Int, found Str", finding.label);
 }
 
+
+
+test "private proc completion inference checks original witnesses and anchored types" {
+    const cases = [_]struct { name: []const u8, source: []const u8 }{
+        .{ .name = "explicit-return-match", .source = "proc f(n: Int) {\n  return match n {\n    1 => 7\n    else => 0\n  }\n}\nlet answer: Result[Int] = f(1)\nassert answer? == 7\n" },
+        .{ .name = "anchored-fresh-list", .source = "proc f(flag: Bool, values: List[Int]) { if flag { [] } else { values } }\nlet answer: Result[List[Int]] = f(true, [1])\nassert answer? == []\n" },
+        .{ .name = "test_private_proc_value_tails_infer_result_success_types", .source = "proc inferred_count(items: List[Str]) [io] {\n  print items.len()\n  items.len()\n}\n\nproc inferred_label(name: Str) {\n  name.trim().lower()\n}\n\nproc inferred_items() {\n  [\"a\", \"b\"]\n}\n\nproc inferred_record(value: Int) {\n  {value, label: \"ready\"}\n}\n\nproc inferred_optional(flag: Bool) {\n  if flag {\n    7\n  } else {\n    null\n  }\n}\n\nproc inferred_flag(value: Int) {\n  value > 0\n}\n\nproc inferred_early(value: Int) {\n  guard value >= 0 else {\n    return \"negative\"\n  }\n  \"positive\"\n}\n\nproc inferred_parsed(text: Str) {\n  text as Int + 1\n}\n\nproc inferred_match(text: Str) {\n  match text {\n    \"one\" => 1\n    else => 0\n  }\n}\n\nproc inferred_forward(text: Str) {\n  inferred_parsed(text)? * 2\n}\nprint ${inferred_count([\"x\",\"y\"])?}\nprint ${inferred_label(\" Label \")?}\nassert inferred_items()? == [\"a\", \"b\"]\nprint ${inferred_record(4)?.value}\nassert inferred_optional(false)? == null\nassert inferred_optional(true)? == 7\nassert inferred_flag(-1)? == false\nprint ${inferred_early(-1)?}\nprint ${inferred_match(\"one\")?}\nprint ${inferred_forward(\"4\")?}\nlet failed = inferred_forward(\"bad\")\nassert failed is Err(_)\nprint ok\n" },
+        .{ .name = "test_private_proc_inference_follows_declarations_not_source_order", .source = "proc first(value: Int) { second(value)? + 1 }\nproc second(value: Int) { value * 2 }\nlet checked: Result[Int] = first(3)\nprint ${checked?}\n" },
+        .{ .name = "test_private_proc_statement_completions_keep_result_unit", .source = "error LocalError = Bad(message: Str)\nproc printed() [io] { print printed }\nproc branching(flag: Bool) [io, error] { if flag { printed() } else { print branching } }\nproc early(flag: Bool) [io] {\n  if flag { return }\n  if flag { print never }\n}\nproc failing() [error] { Err(LocalError.Bad(\"failed\")) }\nlet a: Result[Unit] = printed()\nlet b: Result[Unit] = branching(false)\nlet c: Result[Unit] = early(false)\nlet d: Result[Unit] = failing()\nbranching(true)\nearly(true)\nprint ${a is Ok(_)} ${b is Ok(_)} ${c is Ok(_)} ${d is Err(LocalError.Bad)}\n" },
+        .{ .name = "test_private_proc_failure_only_completion_joins_value_tails", .source = "error LocalError = Bad(message: Str)\nproc checked(value: Int) [error] {\n  if value < 0 { Err(LocalError.Bad(\"negative\")) } else { value * 2 }\n}\nlet doubled: Result[Int] = checked(4)\nprint ${doubled?} ${checked(-1) is Err(LocalError.Bad)}\n" },
+        .{ .name = "test_private_proc_recursive_statement_bodies_remain_unannotated", .source = "proc walk(depth: Int) [io, error] {\n  if depth > 0 { print $depth; walk(depth - 1) }\n}\nwalk(2)\n" },
+        .{ .name = "test_redundant_result_unit_lint_keeps_branching_tails", .source = "proc noop() [] -> Result[Unit] {}\nproc pick(flag: Bool) [process] -> Result[Unit] { if flag { run.status true } else { run.status false } }\nprint \"defined\"\n" },
+        .{ .name = "test_private_proc_early_err_returns_join_propagated_errors", .source = "error PortError = Missing(file: Path) | Invalid(text: Str)\nproc read_port(file: Path) [fs, error] {\n  guard file.exists()? else {\n    return Err(PortError.Missing(file:))\n  }\n  let text = file.read_text()?.trim()\n  text.parse_int() ?? { |_| Err(PortError.Invalid(text:))? }\n}\nproc classify(text: Str) [error] {\n  if text == \"\" { return Err(PortError.Missing(file: p\"\")) }\n  if text == \"x\" { return Err(PortError.Invalid(text:)) }\n  text\n}\nlet family: Result[Str, PortError] = classify(\"ok\")\nprint ${family?} ${classify(\"x\") is Err(PortError.Invalid)}\n" },
+        .{ .name = "test_inferred_proc_returns_preserve_explicit_opaque_record_contracts", .source = "type Item = {name: Str}\ntype Payload = {items: List[Record]}\nproc make() {\n  let items: List[Record] = [{name: \"one\"}]\n  {items}\n}\nproc keep(value: Record) { value }\nlet payload: Payload = make()?\nlet row = keep(payload.items[0])?\nassert row.require(Item)?.name == \"one\"\n" },
+        .{ .name = "statement-empty-value", .source = "proc noop() {}\nlet result: Result[Unit] = noop()\nassert result is Ok(_)\n" },
+        .{ .name = "statement-tail-call", .source = "proc printed() [io] { print \"printed\" }\nproc relay() [io] { printed() }\nlet result: Result[Unit] = relay()\nassert result is Ok(_)\n" },
+        .{ .name = "explicit-value", .source = "proc value() -> Int { 1 }\nlet number: Int = value()\nassert number == 1\n" },
+        .{ .name = "implicit-main-unit", .source = "proc main() [io] { print ok }\n" },
+        .{ .name = "same-error-family", .source = "error E = A(message: Str) | B(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(E.B(message:\"b\")) }; i }\nlet answer: Result[Int,E] = value(1)\nassert answer? == 1\n" },
+        .{ .name = "distinct-error-families", .source = "error E = A(message: Str)\nerror F = B(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(F.B(message:\"b\")) }; i }\nlet answer: Result[Int] = value(1)\nassert answer? == 1\n" },
+        .{ .name = "mixed-ordinary-error", .source = "error E = A(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(error.failure(\"plain\")) }; i }\nlet answer: Result[Int] = value(1)\nassert answer? == 1\n" },
+        .{ .name = "nested-result-generic", .source = "proc wrap(value) { value }\nlet nested: Result[Int] = wrap(Ok(7))?\nassert nested == Ok(7)\n" },
+        .{ .name = "explicit-result-tail", .source = "proc wrap() { Ok(7) }\nlet result: Result[Int] = wrap()\nassert result? == 7\n" },
+        .{ .name = "public-documented-generic", .source = "##! Return inference fixture.\n## Returns its argument.\nexport proc wrap(value) { value }\nlet nested: Result[Int] = wrap(Ok(7))?\nassert nested == Ok(7)\n" },
+        .{ .name = "typed-nominal-propagation", .source = "error E = Bad(message: Str)\nproc g() [error] -> Result[Int,E] { Ok(3) }\nproc f() [error] { g()? + 1 }\nlet result: Result[Int,E] = f()\nassert result? == 4\n" },
+        .{ .name = "authored-string-type", .source = "proc value(i: Int) [error] { if i < 0 { return Err(\"bad\") }; i }\nlet answer: Result[Int, Str] = value(1)\nassert answer? == 1\n" },
+        .{ .name = "typed-string-propagation", .source = "proc g() [error] -> Result[Int,Str] { Ok(3) }\nproc f() [error] { g()? + 1 }\nlet result: Result[Int,Str] = f()\nassert result? == 4\n" },
+        .{ .name = "same-family-err-and-try", .source = "error E = A(message: Str)\nproc g() [error] -> Result[Int,E] { Ok(3) }\nproc f(flag: Bool) [error] { if flag { return Err(E.A(message:\"bad\")) }; g()? + 1 }\nlet result: Result[Int,E] = f(false)\nassert result? == 4\n" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("private proc checker witness {s}\n", .{case.name});
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "private-return.xsh", case.source, .check);
+        if (result == .rejected) for (result.rejected.diagnostics) |d| std.debug.print("{s}: {s}\n", .{ d.code, d.message });
+        try testing.expect(result == .program);
+    }
+}
+
+test "private proc completion inference keeps exact refusal provenance" {
+    const cases = [_]struct { name: []const u8, source: []const u8, code: []const u8, label: []const u8, span: []const u8 }{
+        .{ .name = "implicit-main-value", .source = "proc main() { 1 }\n", .code = "check.required-return", .label = "entry proc `main` returns a value and requires an explicit return annotation", .span = "proc main() { 1 }" },
+        .{ .name = "explicit-main-call-value", .source = "proc main() { 1 }\nassert main()? == 1\n", .code = "check.required-return", .label = "entry proc `main` returns a value and requires an explicit return annotation", .span = "proc main() { 1 }" },
+        .{ .name = "any-return", .source = "proc unchecked(value: Any) { value }\n", .code = "check.infer-return", .label = "proc `unchecked` needs a return annotation: its return shape is underdetermined", .span = "proc unchecked(value: Any) { value }" },
+        .{ .name = "nonempty-any", .source = "proc unchecked(value: NonEmpty[Any]) { value }\n", .code = "check.infer-return", .label = "proc `unchecked` needs a return annotation: its return shape is underdetermined", .span = "proc unchecked(value: NonEmpty[Any]) { value }" },
+        .{ .name = "nested-any-return", .source = "proc unchecked() { let values: List[Any] = [1]; {values} }\n", .code = "check.infer-return", .label = "proc `unchecked` needs a return annotation: its return shape is underdetermined", .span = "proc unchecked() { let values: List[Any] = [1]; {values} }" },
+        .{ .name = "empty-list-return", .source = "proc empty() { [] }\n", .code = "check.infer-return", .label = "proc `empty` needs a return annotation: its return shape is underdetermined", .span = "proc empty() { [] }" },
+        .{ .name = "unit-then-value-conflict", .source = "proc value(flag: Bool) { if flag { return }\n  7 }\n", .code = "check.type-mismatch", .label = "completions of proc `value` produce `Int` and `Unit`", .span = "{ if flag { return }\n  7 }" },
+        .{ .name = "unreachable-return-literal", .source = "proc value() { if false { return \"bad\" }; 7 }\n", .code = "check.type-mismatch", .label = "completions of proc `value` produce `Str` and `Int`", .span = "{ if false { return \"bad\" }; 7 }" },
+        .{ .name = "test_private_proc_disagreeing_completions_are_type_mismatches", .source = "proc pick(flag: Bool) { if flag { 1 } else { \"one\" } }\nlet v = pick(true)?\nprint \"got ${v}\"\n", .code = "check.type-mismatch", .label = "completions of proc `pick` produce `Int` and `Str`", .span = "{ \"one\" }" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("private proc refusal witness {s}\n", .{case.name});
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "private-return.xsh", case.source, .check);
+        try testing.expect(result == .rejected);
+        const diagnostics = result.rejected.diagnostics;
+        errdefer for (diagnostics) |d| std.debug.print("{s}: {s}\n", .{ d.code, d.message });
+        try testing.expectEqual(@as(usize, 1), diagnostics.len);
+        const d = diagnostics[0];
+        try testing.expectEqualStrings(case.code, d.code);
+        try testing.expectEqualStrings(case.label, d.label);
+        try testing.expectEqualStrings(case.span, case.source[d.span.start..d.span.end]);
+    }
+}
+
+test "private proc inferred runtime results retain the original in-memory outcomes" {
+    const cases = [_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source = "proc first(value: Int) { second(value)? + 1 }\nproc second(value: Int) { value * 2 }\nlet checked: Result[Int] = first(3)\nprint ${checked?}\n", .stdout = "7\n" },
+        .{ .source = "error LocalError = Bad(message: Str)\nproc printed() [io] { print printed }\nproc branching(flag: Bool) [io, error] { if flag { printed() } else { print branching } }\nproc early(flag: Bool) [io] {\n  if flag { return }\n  if flag { print never }\n}\nproc failing() [error] { Err(LocalError.Bad(\"failed\")) }\nlet a: Result[Unit] = printed()\nlet b: Result[Unit] = branching(false)\nlet c: Result[Unit] = early(false)\nlet d: Result[Unit] = failing()\nbranching(true)\nearly(true)\nprint ${a is Ok(_)} ${b is Ok(_)} ${c is Ok(_)} ${d is Err(LocalError.Bad)}\n", .stdout = "printed\nbranching\nprinted\ntrue true true true\n" },
+        .{ .source = "error LocalError = Bad(message: Str)\nproc checked(value: Int) [error] {\n  if value < 0 { Err(LocalError.Bad(\"negative\")) } else { value * 2 }\n}\nlet doubled: Result[Int] = checked(4)\nprint ${doubled?} ${checked(-1) is Err(LocalError.Bad)}\n", .stdout = "8 true\n" },
+        .{ .source = "proc walk(depth: Int) [io, error] {\n  if depth > 0 { print $depth; walk(depth - 1) }\n}\nwalk(2)\n", .stdout = "2\n1\n" },
+        .{ .source = "export proc public_value() { 1 }\nexport proc wrap(value) { value }\nlet number: Int = public_value()?\nlet text: Str = wrap(\"demo\")?\nlet nested: Result[Int] = wrap(Ok(7))?\nassert number == 1\nassert text == \"demo\"\nassert nested == Ok(7)\n", .stdout = "" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
+test "private proc recursive result-use gate preserves forwarding and refuses unresolved success" {
+    // HOLD this implementation until the linked product passes every control.
+    // The provisional checker must not infer unanchored recursive success
+    // merely because a later arithmetic operator can supply a concrete Int.
+    const positive = [_][]const u8{
+        "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\n",
+        "proc walk(depth: Int) -> Result[Int] { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 3\n",
+        "proc walk(value, depth: Int) { if depth == 0 { return value }; walk(value, depth - 1) }\nlet answer: Result[Int] = walk(7, 3)\nassert answer? == 7\n",
+        "proc walk(depth: Int) { return when depth == 0; walk(depth - 1) }\nlet answer: Result[Unit] = walk(2)\nassert answer is Ok(_)\n",
+        "proc walk(depth: Int) { if depth == 0 { return 0 }; return walk(depth - 1) }\nlet answer: Result[Int] = walk(3)\nassert answer? == 0\n",
+        "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1) } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 0\n",
+        "proc walk(depth: Int) { if depth == 0 { return }; walk(depth - 1) }\n",
+    };
+    for (positive) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "private-recursive-return.xsh", source, .check);
+        if (result == .rejected) for (result.rejected.diagnostics) |diagnostic| std.debug.print("{s}: {s}\n", .{ diagnostic.code, diagnostic.message });
+        try testing.expect(result == .program);
+    }
+    const negative = [_]struct { source: []const u8, span: []const u8 }{
+        .{ .source = "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 3\n", .span = "walk(3)" },
+        .{ .source = "proc left(depth: Int) { if depth == 0 { 0 } else { right(depth - 1)? + 1 } }\nproc right(depth: Int) { if depth == 0 { 0 } else { left(depth - 1)? + 1 } }\nlet answer: Result[Int] = left(3)\nassert answer? == 3\n", .span = "left(3)" },
+    };
+    for (negative) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "private-recursive-return.xsh", case.source, .check);
+        try testing.expect(result == .rejected);
+        const diagnostics = result.rejected.diagnostics;
+        errdefer for (diagnostics) |diagnostic| std.debug.print("{s}: {s}\n", .{ diagnostic.code, diagnostic.message });
+        try testing.expectEqual(@as(usize, 1), diagnostics.len);
+        const diagnostic = diagnostics[0];
+        try testing.expectEqualStrings("check.local-inference", diagnostic.code);
+        try testing.expectEqualStrings("generic call instantiation failed: type argument remains unresolved", diagnostic.label);
+        try testing.expectEqualStrings(case.span, case.source[diagnostic.span.start..diagnostic.span.end]);
+    }
+}
+
+test "private proc unsupported authored failure domains never silently become ordinary Error" {
+    // These are separate known-reference acceptance holds. Refuse safely
+    // rather than publish a Result[Int, Error] for Rust's Result[Int, Int].
+    for ([_][]const u8{
+        "proc f(n: Int) [error] { if n < 0 { return Err(7) }; n }\n",
+        "proc f(n: Int) [error] { if n < 0 { return Err(7) }; n }\nreveal_type(f(1))\n",
+    }) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        try testing.expect((try zxsh.prepare(state.allocator(), "held-failure-domain.xsh", source, .check)) == .rejected);
+    }
+}
