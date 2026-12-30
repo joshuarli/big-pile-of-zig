@@ -1287,6 +1287,25 @@ test "counted child source plan refuses foreign PCs and definitions" {
     foreign.code = program.code[0 .. program.code.len - 1];
     try testing.expect(!plan.bound(foreign));
 
+    // Change only the untrusted shared source-site record; the rich
+    // lowering sidecar independently binds the actual original dispatch.
+    const original_sites = try arena.dupe(coverage_sites.Site, coverage.recorder.sites.items);
+    const statement_index = for (original_sites, 0..) |record, index| {
+        if (record.kind == .statement) break index;
+    } else return error.TestUnexpectedResult;
+    const other_pc = for (0..program.code.len) |pc| {
+        const used = for (original_sites) |record| {
+            if (record.pc == pc) break true;
+        } else false;
+        if (!used) break @as(u32, @intCast(pc));
+    } else return error.TestUnexpectedResult;
+    coverage.recorder.sites.items[statement_index].span.end -= 1;
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));
+    @memcpy(coverage.recorder.sites.items, original_sites);
+    coverage.recorder.sites.items[statement_index].pc = other_pc;
+    try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));
+    @memcpy(coverage.recorder.sites.items, original_sites);
+
     const site = sidecar.decisions.items[0];
     sidecar.decisions.items[0].pc = @intCast(program.code.len);
     try testing.expectError(error.UnsupportedCoverage, ChildPlan.init(arena, loaded, program, &coverage.recorder));

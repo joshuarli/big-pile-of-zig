@@ -30,7 +30,7 @@ const Written = struct {
     source: Source,
     entry: Span,
     functions: std.StringHashMapUnmanaged(base.Procedure) = .empty,
-    statements: std.AutoHashMapUnmanaged(u32, Span) = .empty,
+    statements: std.AutoHashMapUnmanaged(u32, struct { observed: Span, report: Span }) = .empty,
     decisions: std.AutoHashMapUnmanaged(u64, Span) = .empty,
     pipelines: std.AutoHashMapUnmanaged(u32, Span) = .empty,
 
@@ -105,41 +105,41 @@ const Written = struct {
                 if (v.message != null) return error.UnsupportedCoverage;
                 try self.expression(v.cond, next);
                 report = base.throughTerminator(self.source.text, report);
-                break :at v.cond.span.start;
+                break :at v.cond.span;
             },
             .let => |v| at: {
                 if (v.name == null or v.fields != null or v.pipeline_input or v.exported) return error.UnsupportedCoverage;
                 try self.expression(v.value, next);
                 report = base.throughTerminator(self.source.text, report);
-                break :at stmt.span.start;
+                break :at stmt.span;
             },
             .assign => |v| at: {
                 if (v.target != null) return error.UnsupportedCoverage;
                 try self.expression(v.value, next);
                 report = base.throughTerminator(self.source.text, report);
-                break :at stmt.span.start;
+                break :at stmt.span;
             },
             .expr => |v| at: {
                 try self.expression(v, next);
                 report = base.throughTerminator(self.source.text, report);
-                break :at stmt.span.start;
+                break :at stmt.span;
             },
             .@"return" => |v| at: {
                 if (v) |value| try self.expression(value, next);
                 report = base.throughTerminator(self.source.text, report);
-                break :at stmt.span.start;
+                break :at stmt.span;
             },
             .@"while" => |v| at: {
                 if (ast.literalBool(v.cond) != null) return error.UnsupportedCoverage;
                 try self.expression(v.cond, next);
                 for (v.body.stmts) |line| try self.statement(line, next);
                 try self.decision(v.cond.span, .loop);
-                break :at stmt.span.start;
+                break :at stmt.span;
             },
             else => return error.UnsupportedCoverage,
         };
-        if (self.statements.contains(observed)) return error.UnsupportedCoverage;
-        try self.statements.put(self.arena, observed, report);
+        if (self.statements.contains(observed.start)) return error.UnsupportedCoverage;
+        try self.statements.put(self.arena, observed.start, .{ .observed = observed, .report = report });
     }
 
     fn init(arena: Allocator, loaded: loader.Loaded) !Written {
@@ -217,14 +217,22 @@ pub const Plan = struct {
             .entry = written.entry,
         };
         const source_plan = try recorder.finish(program.code.len);
+        var statement_dispatches: std.AutoHashMapUnmanaged(u32, Span) = .empty;
+        for (rich.statements.items) |site| {
+            if (site.kind != .statement or site.pc >= program.code.len or statement_dispatches.contains(site.pc)) return error.UnsupportedCoverage;
+            try statement_dispatches.put(arena, site.pc, site.span);
+        }
         var procedure_sites: std.AutoHashMapUnmanaged(u32, Span) = .empty;
         for (source_plan.sites) |site| {
             if (site.span.end > written.source.text.len) return error.UnsupportedCoverage;
             switch (site.kind) {
                 .statement => {
-                    const report = written.statements.fetchRemove(site.span.start) orelse return error.UnsupportedCoverage;
-                    if (plan.statements.contains(site.pc)) return error.UnsupportedCoverage;
-                    try plan.statements.put(arena, site.pc, report.value);
+                    const written_site = written.statements.fetchRemove(site.span.start) orelse return error.UnsupportedCoverage;
+                    const dispatch = statement_dispatches.fetchRemove(site.pc) orelse return error.UnsupportedCoverage;
+                    if (!sameSpan(site.span, written_site.value.observed) or !sameSpan(site.span, dispatch.value) or
+                        plan.statements.contains(site.pc))
+                        return error.UnsupportedCoverage;
+                    try plan.statements.put(arena, site.pc, written_site.value.report);
                 },
                 .procedure => {
                     if (procedure_sites.contains(site.pc)) return error.UnsupportedCoverage;
@@ -233,7 +241,7 @@ pub const Plan = struct {
                 .if_true, .if_false => return error.UnsupportedCoverage,
             }
         }
-        if (written.statements.count() != 0) return error.UnsupportedCoverage;
+        if (written.statements.count() != 0 or statement_dispatches.count() != 0) return error.UnsupportedCoverage;
         var job_pipelines: std.AutoHashMapUnmanaged(u32, Span) = .empty;
         var terminal_regions: std.AutoHashMapUnmanaged(u32, Span) = .empty;
         for (rich.decisions.items) |site| {

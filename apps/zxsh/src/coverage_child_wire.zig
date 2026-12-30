@@ -90,6 +90,44 @@ pub const Row = struct {
     source_span: ?Span = null,
 };
 
+// Keep the existing internal decoder's exact field and enum vocabulary.
+// Parsing the broader output Row and inspecting values is insufficient:
+// explicitly null unknown fields were rejected by the original decoder.
+const V1Kind = enum {
+    @"source.file",
+    @"script.enter",
+    @"script.exit",
+    @"pure.enter",
+    @"pure.exit",
+    @"proc.enter",
+    @"proc.exit",
+    @"coverage.statement",
+};
+
+const V1Row = struct {
+    count: ?u64 = null,
+    definition_span: ?Span = null,
+    file: ?[]const u8 = null,
+    kind: V1Kind,
+    line_count: ?u32 = null,
+    name: ?[]const u8 = null,
+    source_digest: ?[]const u8 = null,
+    source_span: ?Span = null,
+
+    fn toOutput(self: V1Row) Row {
+        return .{
+            .count = self.count,
+            .definition_span = self.definition_span,
+            .file = self.file,
+            .kind = std.meta.stringToEnum(Kind, @tagName(self.kind)).?,
+            .line_count = self.line_count,
+            .name = self.name,
+            .source_digest = self.source_digest,
+            .source_span = self.source_span,
+        };
+    }
+};
+
 pub fn writeRow(out: *std.Io.Writer, row: Row) !void {
     try std.json.Stringify.value(row, .{ .emit_null_optional_fields = false }, out);
     try out.writeByte('\n');
@@ -120,10 +158,7 @@ pub fn decode(arena: std.mem.Allocator, payload: []const u8) ![]const Row {
     while (lines.next()) |line| {
         if (rows.items.len == max_rows or line.len > max_row_bytes) return error.TraceBudget;
         if (line.len == 0) return error.InvalidTrace;
-        const row = try std.json.parseFromSliceLeaky(Row, arena, line, .{ .allocate = .alloc_always });
-        // This decoder still admits only the established branch-free internal
-        // receipt. Broader runtime events are not complete source coverage.
-        if (row.api_id != null or row.outcome != null) return error.InvalidTrace;
+        const row = try std.json.parseFromSliceLeaky(V1Row, arena, line, .{ .allocate = .alloc_always });
         if (row.kind != .@"source.file" and row.source_digest != null) return error.InvalidTrace;
         switch (row.kind) {
             .@"source.file" => {
@@ -162,9 +197,8 @@ pub fn decode(arena: std.mem.Allocator, payload: []const u8) ![]const Row {
                 if (!validText(row.name orelse return error.InvalidTrace)) return error.InvalidTrace;
                 try checkSpan(&files, row.source_span orelse return error.InvalidTrace);
             },
-            else => return error.InvalidTrace,
         }
-        try rows.append(arena, row);
+        try rows.append(arena, row.toOutput());
     }
     if (files.count() == 0) return error.InvalidTrace;
     return rows.items;
@@ -209,5 +243,23 @@ test "truncated, duplicate, unknown and out-of-range child rows refuse" {
         if (decode(state.allocator(), payload)) |_| {
             return error.TestUnexpectedResult;
         } else |_| {}
+    }
+}
+
+test "strict v1 rejects rich unknown fields even when null" {
+    const header = "{\"file\":\"child.xsh\",\"kind\":\"source.file\",\"line_count\":3";
+    const statement = "{\"kind\":\"coverage.statement\",\"count\":1,\"source_span\":{\"end_line\":1,\"end_offset\":1,\"file\":\"child.xsh\",\"start_line\":1,\"start_offset\":0}";
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try std.testing.expectEqual(@as(usize, 2), (try decode(arena, header ++ ",\"source_digest\":null}\n" ++ statement ++ "}\n")).len);
+    for ([_][]const u8{
+        header ++ ",\"api_id\":null}\n",
+        header ++ ",\"outcome\":null}\n",
+        header ++ "}\n" ++ statement ++ ",\"api_id\":null}\n",
+        header ++ "}\n" ++ statement ++ ",\"outcome\":null}\n",
+        header ++ "}\n" ++ statement ++ ",\"api_id\":\"module.bytes.unpack_be\"}\n",
+    }) |invalid| {
+        try std.testing.expectError(error.UnknownField, decode(arena, invalid));
     }
 }

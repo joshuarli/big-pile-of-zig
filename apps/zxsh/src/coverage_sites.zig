@@ -37,8 +37,18 @@ pub const ChildRecorder = struct {
     pub const Definition = struct { function: u32, span: Span };
 
     decisions: std.ArrayList(Decision) = .empty,
+    statements: std.ArrayList(Site) = .empty,
     definitions: std.ArrayList(Definition) = .empty,
     unsupported: bool = false,
+
+    pub fn statement(self: *ChildRecorder, arena: std.mem.Allocator, site: Site) !void {
+        if (self.unsupported) return;
+        if (self.statements.items.len == max_sites) {
+            self.unsupported = true;
+            return;
+        }
+        try self.statements.append(arena, site);
+    }
 
     pub fn decision(self: *ChildRecorder, arena: std.mem.Allocator, site: Decision) !void {
         if (self.unsupported) return;
@@ -69,6 +79,9 @@ pub const Recorder = struct {
         if (self.sites.items.len == max_sites) {
             self.unsupported = true;
             return;
+        }
+        if (self.child) |child| {
+            if (site.kind == .statement) try child.statement(arena, site);
         }
         try self.sites.append(arena, site);
     }

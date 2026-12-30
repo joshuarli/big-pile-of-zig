@@ -14,7 +14,9 @@ graph, not a second independent product build. Hold promotion separately.
   prepared-cache, verification, IR schema, v1 fingerprint, or cache version
   was modified.
 - The rich sidecar owns no evaluator values; source spans are checked against
-  the written AST and actual verified program. Duplicate/missing PCs,
+  the written AST and actual verified program. An exact second child-only
+  lowering statement sidecar corroborates the shared v1 record's PC and full
+  authored observed span, not only its start offset. Duplicate/missing PCs,
   mismatched op/decision, lost procedure entry sites and their physical function
   PCs, foreign code slice, unsupported modes, and unmatched collect/par-map
   regions fail closed. Actual call and definition locations remain distinct.
@@ -67,13 +69,15 @@ graph, not a second independent product build. Hold promotion separately.
    In parallel legacy traces require global lifecycle and per-call causal
    ordering; do not depend on incidental total ordering of separate workers.
 4. Use the compiled exact source observer negative unit (foreign code identity
-   and length, out-of-range PC, changed authored site range, invalid function
+   and length, unused valid statement PC substitution, changed statement end
+   with same start, out-of-range decision PC, changed authored decision range, invalid function
    definition and foreign stage span); require the original valid plan again
    after restoring. Use the exact allocation-exhaustion unit in ordinary
    event capture and render paths; require no complete payload after either
    failure. Retain raw one-test source-unit records rather than summary-only
    success.
-5. Repeat the earlier strict parent ordinary-child ID and an unchanged
+5. Run the strict v1 leaf unit rejecting new optional fields even when JSON
+   `null`, and replay the original exact legacy bytes. Repeat the earlier strict parent ordinary-child ID and an unchanged
    ordinary raw trace/cache route. Negative direct controls: only counted
    marker (no receipt); missing/empty directory marker atom (refusal); a
    statically well-typed unsupported if/else or import script writes no
