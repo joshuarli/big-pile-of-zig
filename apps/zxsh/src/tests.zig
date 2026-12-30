@@ -2369,6 +2369,7 @@ test {
     _ = @import("command_applet_arguments.zig");
     _ = @import("command_applet_contract.zig");
     _ = @import("xsht_grep_match.zig");
+    _ = @import("xsht_grep.zig");
     _ = @import("nested_reveal.zig");
     _ = @import("compression.zig");
     // Filtered-out test bodies cannot be relied on to discover these modules.
