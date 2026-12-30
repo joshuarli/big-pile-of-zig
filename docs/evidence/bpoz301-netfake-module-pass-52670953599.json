@@ -1,0 +1,131 @@
+{
+  "archive_sha256": "3f18e235247442c0028e8e465a61b4c2d86f91d3c5f24485a043a7235f9169cb",
+  "members": {
+    "controller.log": {
+      "bytes": 1176,
+      "sha256": "f8343431e8505a7215000eb3efc214c79e2afa78fd9caa92a476c0fd5d1c9ec0"
+    },
+    "controller.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "driver-revision.txt": {
+      "bytes": 82,
+      "sha256": "5e7ac46d5538815b9724465cc8121e488151355296f5e917aab844cb0c794468"
+    },
+    "fixture-digests.json": {
+      "bytes": 102,
+      "sha256": "8e7fe77f95d171cc3ba0535521e6ae335d77e57e8eb1d118f0c84d8769035f8e"
+    },
+    "fixture.txt": {
+      "bytes": 178,
+      "sha256": "b452d463d6c0236ac123fa5a089f3f62c3b0b1c327902dd9e89b16ffb2e27435"
+    },
+    "module/build.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "module/build.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "module/host": {
+      "bytes": 105,
+      "sha256": "ab83ff2b521fcabed1a30e9c2b1fcdb5f2690b54bf6a3dc115a59e37130e7fb9"
+    },
+    "module/native-test": {
+      "bytes": 5442576,
+      "sha256": "77d96f228b5f1a109a89d6555ba2c47676fbab285dcb20f6414a69cdae555c83"
+    },
+    "module/native-test.elf": {
+      "bytes": 2351,
+      "sha256": "d5c85b6105b7c193e3c3be21fd924a4836bd0a8566a8fe429d417643e68c3505"
+    },
+    "module/native-test.sha256": {
+      "bytes": 94,
+      "sha256": "f95716cd903ed0ad699a439f5dda666685cc893886a532e09ffc22cd7037cca2"
+    },
+    "module/run.log": {
+      "bytes": 958,
+      "sha256": "ab21d596df478f30e2ddf36c689a107317b64ffdbbb17f2a22b14aa4d3f80b47"
+    },
+    "module/run.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "module/source": {
+      "bytes": 41,
+      "sha256": "c67f0d4a5fda85fc8059738c950809ce8dc90940fd4ac60dbd62cc25fc893de8"
+    },
+    "module/source.sha256": {
+      "bytes": 476,
+      "sha256": "fe940cbbaabf9355b6101bba7da625c3d01257e4aa31dd57cbdd2fe57fc41988"
+    },
+    "module/tree": {
+      "bytes": 41,
+      "sha256": "92ac5c055863a4750111b8a223e6bb5addc38b6e7ce654b77ffec0b1c6e81adf"
+    },
+    "module/zig-version": {
+      "bytes": 7,
+      "sha256": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+    },
+    "runner-host.txt": {
+      "bytes": 259,
+      "sha256": "8c81b7d109ad9fa3a79fe92dcc0faa90f544234ba0e93450287fa9060c6339b0"
+    },
+    "source-admission.log": {
+      "bytes": 77,
+      "sha256": "5a39b9438fbb19d537965494c3158414221dfea956070327e597e7a5371606e1"
+    }
+  },
+  "elf": {
+    "machine": 62,
+    "program_types": [
+      6,
+      1,
+      1,
+      1,
+      7,
+      1685382480,
+      1685382481
+    ],
+    "size": 5442576,
+    "sha256": "77d96f228b5f1a109a89d6555ba2c47676fbab285dcb20f6414a69cdae555c83"
+  },
+  "test_names": [
+    "recorded generic requests match exact protocol flags command payload order and errno",
+    "recorded parser rejects malformed unknown binary replies and later malformed lines",
+    "recorded multicast delivery consumes per socket including errno and never reaches live transport",
+    "recorded route acknowledgement uses strict production decoder for pinned malformed and size controls",
+    "recorded fixture arena releases all backing allocations on failure",
+    "recorded registry admission replacement and membership survive allocation failure",
+    "recorded receive request and payload allocations retain cursor and ownership on failure",
+    "recorded truncated receive owns its exact visible prefix on allocation failure"
+  ],
+  "source": "da9f0b2efaa9d61b1eb15c2d14f001971c7b222e",
+  "tree": "05434b3f493d66749ff928bc349e5defac232d23",
+  "raw_test_output": "1/8 test_netlink_fake.test.recorded generic requests match exact protocol flags command payload order and errno...OK\n2/8 test_netlink_fake.test.recorded parser rejects malformed unknown binary replies and later malformed lines...OK\n3/8 test_netlink_fake.test.recorded multicast delivery consumes per socket including errno and never reaches live transport...OK\n4/8 test_netlink_fake.test.recorded route acknowledgement uses strict production decoder for pinned malformed and size controls...OK\n5/8 test_netlink_fake.test.recorded fixture arena releases all backing allocations on failure...OK\n6/8 test_netlink_fake.test.recorded registry admission replacement and membership survive allocation failure...OK\n7/8 test_netlink_fake.test.recorded receive request and payload allocations retain cursor and ownership on failure...OK\n8/8 test_netlink_fake.test.recorded truncated receive owns its exact visible prefix on allocation failure...OK\nAll 8 tests passed.\n",
+  "source_hashes": "63dce9eec9eee2b4601ce01b8cb8192428ca2a38fd13478844be52822a3dbda7  apps/zxsh/src/test_netlink_fake.zig\ne171023deeafd1923c000ea97aa5a44081f1cd0056690a778abe300972876d78  apps/zxsh/src/host_linux_net.zig\n96e87e364d8e8c48ae90686cd603b42ba0654540c9b32c2e6c120883ed1e7cb0  apps/zxsh/src/test_linux_fake.zig\n815a0056857679cd12e0da5b3fbecd8640d0dd00f3adc80f04d11fb44a1ebfea  libs/sys/src/root.zig\ne590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454  toolchain/SHA256SUMS\n",
+  "source_admission": "apps/zxsh/src/test_netlink_fake.zig: OK\napps/zxsh/src/host_linux_net.zig: OK\n",
+  "fixture": "sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f amd64 [oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f]\n",
+  "host": "Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux\nuid=1001(runner) gid=1001(runner) groups=1001(runner),4(adm),100(users),112(docker),999(systemd-journal)\nCapEff:\t0000000000000000\nCpus_allowed_list:\t0-3\n",
+  "zig_version": "0.17.1",
+  "run_id": 52670953599,
+  "artifact_id": 18209321847,
+  "archive_bytes": 1557110,
+  "archive_crc_valid": true,
+  "raw_member_names_unique": true,
+  "raw_status": {
+    "build": 0,
+    "run": 0,
+    "controller": 0
+  },
+  "disposition": "PASS_MODULE_ONLY",
+  "production_unsupported_ids_gained": 0,
+  "remaining": [
+    "production adapter and fake admission/log/cursor lifecycle review",
+    "pinned original fixture script comparisons",
+    "format and lint",
+    "full candidate independent qualification"
+  ]
+}
