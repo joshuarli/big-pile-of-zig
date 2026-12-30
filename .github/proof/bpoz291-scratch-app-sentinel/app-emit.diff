@@ -1,0 +1,10 @@
+--- a/apps/zxsh/build.zig
++++ b/apps/zxsh/build.zig
+@@ -155,6 +155,7 @@
+         },
+     });
+     b.step("test-scratch-unit", "Run source-only authenticated scratch and coverage scope controls").dependOn(&b.addRunArtifact(scratch_tests).step);
++    b.step("emit-scratch-unit-proof", "Emit only the existing scratch source test binary").dependOn(&b.addInstallFile(scratch_tests.getEmittedBin(), "scratch-app-tests").step);
+ 
+     const focused = b.step("test-focused", "Run zxsh tests matching -Dtest-filter");
+     const filter = b.option([]const u8, "test-filter", "Test name substring for test-focused") orelse "";
