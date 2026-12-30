@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "task": "BPOZ-291/302",
+  "disposition": "HOLD_APP_LINK_FAILED_PROCESS_UNITS_PASSED",
+  "source": "b266692a99588aa957a070974fa1404ca9001286",
+  "tree": "c190bf7e2cbcd2d330da6cdf93c6c770eda67d99",
+  "driver": "a7a333cadcd70576adc8f265943db45f27596d76",
+  "run": 52598808868,
+  "job": 162759043042,
+  "artifact": {
+    "id": 18178845138,
+    "bytes": 24320,
+    "sha256": "5f4c1cf12b6281f513a08fecad279f7fa21319796d76e6236a075c89d4ba433b",
+    "checked_all_member_crc": true,
+    "members": {
+      "app-derived-build.zig": {
+        "bytes": 8910,
+        "sha256": "e68c4bacff5d2fad9342dabb02cedff95308068de6eba1a76234fe62912291e2"
+      },
+      "app-emit.diff": {
+        "bytes": 617,
+        "sha256": "c0fffbc260cc19f8f5398d0503b1f33a39fafe8f0d92086addd43fcdb47968ef"
+      },
+      "app-original-build.zig": {
+        "bytes": 8733,
+        "sha256": "269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa"
+      },
+      "app.build.log": {
+        "bytes": 36662,
+        "sha256": "4e3e5fe7ca14149c915efd12852d179628d945abfea3e2f701fde946cab87333"
+      },
+      "app.build.status": {
+        "bytes": 2,
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "driver.revision": {
+        "bytes": 41,
+        "sha256": "1a5b7505bcbaf5cb85fd6465894452ea8cd8adf38364367a78cd9535b7c4c6a0"
+      },
+      "host.txt": {
+        "bytes": 375,
+        "sha256": "684a0ff76ed37de897874309dfdd5fb91b99e719c80f6a99394bce70bec554c6"
+      },
+      "process-admission.binary.sha256": {
+        "bytes": 156,
+        "sha256": "3dd4019757f3cc67fa2d755ca65aabad9fa82cf4bd4958c85bc176000f9241f6"
+      },
+      "process-admission.elf": {
+        "bytes": 2553,
+        "sha256": "54dea60cacae873abafa3d7879205604745270e03e450c60b7f15d7462d7f0f1"
+      },
+      "process-admission.run.log": {
+        "bytes": 113,
+        "sha256": "cbd99aca5a489167080f7464cbe12f3d661712312bf52dcc085bde1efc6fbd9f"
+      },
+      "process-admission.run.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "process-derived-build.zig": {
+        "bytes": 4277,
+        "sha256": "ba531520ba918e853b95b9deaf92636faca17e91ab431eae85a10c4840acc430"
+      },
+      "process-emit.diff": {
+        "bytes": 1230,
+        "sha256": "6ae42c5e6c67e128715399e4d9b2c2a8ed21a21f14b0ece7aab090a7dd96859c"
+      },
+      "process-original-build.zig": {
+        "bytes": 3927,
+        "sha256": "51617fbbd14151c4338449177f4ebb74a66d7721fc73ece5141e9befcb209b7b"
+      },
+      "process-post-fork.elf": {
+        "bytes": 2553,
+        "sha256": "127db2f9e93c0b724eb34e2fa45fb69c70a7962452b656f78a11d3db6e3e90d9"
+      },
+      "process-post-fork.binary.sha256": {
+        "bytes": 156,
+        "sha256": "fa7ce0c7beee5cd59f82ef0be295de79b690361943b14f4647c202c9dcd9bd25"
+      },
+      "process-post-fork.run.log": {
+        "bytes": 118,
+        "sha256": "bec7d11db8bcc5e961ee1c4e5e71edb9aac55810a29854b683d56e3c1996541e"
+      },
+      "process-post-fork.run.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "process.build.log": {
+        "bytes": 4095,
+        "sha256": "745f3500b543e8b72da12e39b290afe24f3f10f2da371422ce7a0246b2b3df4b"
+      },
+      "process.build.status": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "source-before.sha256": {
+        "bytes": 1999,
+        "sha256": "9e6b74db3b97485a103dec1db71082de854ef02511aa39501d0c3147f770ec51"
+      },
+      "source-blobs.txt": {
+        "bytes": 1379,
+        "sha256": "64857a5e7811d20958ddd34d06fdb3ece2408bb347db875d3d2d4fa2e9f50aa1"
+      },
+      "source.revision": {
+        "bytes": 41,
+        "sha256": "cc1e56720efbec507892193aee8f3e60f7570d89dc9d9e021ec430f5dd4322fc"
+      },
+      "source-derived.sha256": {
+        "bytes": 1999,
+        "sha256": "922adfcc8647ebcc930094e144529bd01dc14ddc605ca8664e636b83c7fee6ec"
+      },
+      "source.tree": {
+        "bytes": 41,
+        "sha256": "6d5417ea78f76286aa44f8f6eb1fcd4617848811e169195ee685543f7ab23516"
+      },
+      "validate.py": {
+        "bytes": 5157,
+        "sha256": "44a0d330fac041d474beb93cf156ca5a5bc10f3e9ed58e111e825fcf5be3642f"
+      },
+      "validation.json": {
+        "bytes": 1563,
+        "sha256": "d1e9d98cd2bd96812fd26c64bc09a33575a9c69b91c5e653b68f6299de9805b7"
+      },
+      "zig.sha256": {
+        "bytes": 225,
+        "sha256": "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+      },
+      "zig.version": {
+        "bytes": 7,
+        "sha256": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+      }
+    }
+  },
+  "actual": {
+    "app_build_status": "1",
+    "process_build_status": "0",
+    "app_diagnostics": [
+      "error: undefined symbol: xsh_musl_malloc",
+      "error: undefined symbol: xsh_musl_free",
+      "error: undefined symbol: xsh_musl_calloc",
+      "error: undefined symbol: xsh_musl_qsort",
+      "error: undefined symbol: xsh_musl_realloc",
+      "error: undefined symbol: xsh_musl_snprintf",
+      "error: undefined symbol: xsh_musl_strcmp",
+      "error: undefined symbol: xsh_musl_strncmp"
+    ],
+    "process_admission_raw": "1/1 root.test.private socket requires an owned stream and pinned same native executable...OK\nAll 1 tests passed.\n",
+    "process_post_fork_raw": "1/1 post_fork.test.private and ordinary inherited descriptors clear only in the forked child...OK\nAll 1 tests passed.\n",
+    "process_admission_reported_binary_sha256": "43cdc08f67691f143403569506d4889f3762f2a1285f9e3e8995028e14fa8ce7",
+    "process_post_fork_reported_binary_sha256": "00ecc1a195b61f503177afbc5046117f9d9951cce8f1f3286ddfb34eff2d36b8"
+  },
+  "validation": {
+    "disposition": "HOLD_UNIT_PROOF_FAILED",
+    "errors": [
+      "missing/nonzero actual app build status",
+      "missing actual execution: app",
+      "expected 11 independently executed named tests, got 2"
+    ],
+    "expected_named": 11,
+    "named_passes": 2,
+    "results": {
+      "process-admission": {
+        "actual_names": [
+          "root.test.private socket requires an owned stream and pinned same native executable"
+        ],
+        "anonymous_passes": [],
+        "errors": [],
+        "expected_names": [
+          "root.test.private socket requires an owned stream and pinned same native executable"
+        ],
+        "named_passes": 1,
+        "records": [
+          {
+            "denominator": 1,
+            "name": "root.test.private socket requires an owned stream and pinned same native executable",
+            "ordinal": 1,
+            "outcome": "OK"
+          }
+        ]
+      },
+      "process-post-fork": {
+        "actual_names": [
+          "post_fork.test.private and ordinary inherited descriptors clear only in the forked child"
+        ],
+        "anonymous_passes": [],
+        "errors": [],
+        "expected_names": [
+          "post_fork.test.private and ordinary inherited descriptors clear only in the forked child"
+        ],
+        "named_passes": 1,
+        "records": [
+          {
+            "denominator": 1,
+            "name": "post_fork.test.private and ordinary inherited descriptors clear only in the forked child",
+            "ordinal": 1,
+            "outcome": "OK"
+          }
+        ]
+      }
+    },
+    "scope": "source-only unit controls, not integrated runner/product qualification"
+  },
+  "cause": "The proof app root did not need a runtime POSIX regex wrapper, so Zig did not analyze the posix-regex module and its comptime libc_shims import. The build still included donor C objects: regcomp.o, regexec.o, regerror.o and locale.o had eight unresolved local xsh_musl_* symbols. This is isolated proof-root linkage, not a failed scratch behavior, SQLite problem, or reason to change the production regex implementation.",
+  "correction": "Proof app root explicitly analyzes the existing posix-regex module. No production code, source authority, nine named app controls, two named process controls, compiler or fixture changes. Pinned Zig 0.17.1 fmt --stdin passed; no native link/execution yet. Do not count prior two passes as new results."
+}
