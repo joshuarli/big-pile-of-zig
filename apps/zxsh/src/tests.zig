@@ -2350,6 +2350,9 @@ test {
     _ = @import("coverage_report.zig");
     _ = @import("coverage_sites.zig");
     _ = @import("coverage_child_wire.zig");
+    _ = @import("coverage_child_events.zig");
+    _ = @import("coverage_child_plan.zig");
+    _ = @import("xsht_trace.zig");
     _ = @import("profile_compare.zig");
     _ = @import("profile_compare_cli.zig");
     _ = @import("scalar_contract.zig");
