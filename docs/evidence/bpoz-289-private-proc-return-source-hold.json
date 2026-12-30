@@ -1,0 +1,400 @@
+{
+  "schema": "bpoz-289-private-proc-return-source-hold-v1",
+  "status": "HOLD: source-only isolated experimental branch; not eligible for integrated promotion, merge, release, parity ratchet or ticket closure",
+  "source": {
+    "base": "c71a4bf5ea37fc099a85fd4ec51b70603d2ee112",
+    "base_tree": "b0d10ca6e384bb7b41ceb46caac81d64eb5a4b43",
+    "source": "48ea6c636a1c82b7f95a7b4aa28e132d1bbaaa59",
+    "tree": "cbacf7ba93aad8fa0a3569736be928cac61870ed",
+    "files": [
+      {
+        "path": "apps/zxsh/src/check.zig",
+        "preimage": "b77bb2001d592e6d84f0667e9be4f603691d35d0",
+        "postimage": "8e87ff1b00fd8c96444cf0ec15ca04a21e6b93ba",
+        "sha256": "28f1397ff63f9a4fe1c5509f9ffa17131770973f08cec3ad57625bb625a1ae4a",
+        "additions": 170,
+        "deletions": 234
+      },
+      {
+        "path": "apps/zxsh/src/tests.zig",
+        "preimage": "683c2a546f5202bcaae18fd7df612e5177dc0160",
+        "postimage": "87ee1c86e72ebc9ff83011109d4e90e408aff22d",
+        "sha256": "9411da996f25e861a6b6972068fca79f89730ed39e80ad0b4b8c418ddc2179ea",
+        "additions": 137,
+        "deletions": 0,
+        "prior_bytes_untouched": true
+      }
+    ]
+  },
+  "design": {
+    "commit": "5de2fe9e49163260e9286f4fb7a6d9704b510064",
+    "path": "docs/evidence/bpoz-289-private-proc-return-audit.json",
+    "blob": "9988c5374fdad210638d3816bab3bb1812fb6537"
+  },
+  "actual_validation": {
+    "zig": "0.17.1",
+    "zig_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "candidate_ast_check": "both full source files passed pinned ast-check. No full app semantic analysis, native linking, tests, or full-file formatting claimed; previous source bytes preserved beyond exact hunks.",
+    "pure_lexical_leaf": {
+      "target": "x86_64-linux-musl",
+      "optimization": "ReleaseSafe",
+      "source_blob": "4784fc04f1b8a25a9284d166ade4781bddd65841",
+      "exact_lexical_walker_extracted_from_final_checker": true,
+      "source_deps": {
+        "ast": "000863abc583727b871b3657d417b9bf51f96432",
+        "source": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+        "ir": "c061c60edb077faf45e020606529cc0bc44d24da",
+        "types": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e"
+      },
+      "source_deps_sha256": {
+        "ast": "483e25bee9a7e772e503a1ba2ca825d46e3231ef62f38923d143c5977db04ee5",
+        "source": "5872d7a2eece39795c8adf7195acbee8669a8f7fd3438b55d1a956cac78b470e",
+        "ir": "701b0849737101308123dc53d1d2160e02788644389670f280dd793c6dbe03d6",
+        "types": "1b10b2710824e6890d249f1393216ee85312ce1a33a5da5e1680f2099499dccf"
+      },
+      "result": "2/2 test functions passed. 16 assertions in the isolated AST ownership control; source dependency test also passed. No app graph or candidate checker invoked.",
+      "receipt": {
+        "leaf.zig": {
+          "sha256": "3bab78420e988b58a2e30021bb8eec5deae91f5cddbdae7d3c67c9380ba82a71",
+          "content": "const std = @import(\"std\");\nconst ast = @import(\"ast.zig\");\nconst Span = @import(\"source.zig\").Span;\n\nfn lexicalProcReturn(value: anytype, comptime with_value: bool, depth: u32) bool {\n    std.debug.assert(depth <= 4096);\n    const T = @TypeOf(value);\n    if (T == *ast.Stmt or T == *const ast.Stmt) switch (value.kind) {\n        .@\"return\" => |result| return (result != null) == with_value,\n        .func, .deferred => return false,\n        else => {},\n    };\n    if (T == *ast.Expr or T == *const ast.Expr) switch (value.kind) {\n        .pipeline => |p| return lexicalProcReturn(p.iterable, with_value, depth + 1),\n        .parallel_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1) or lexicalProcReturn(p.jobs, with_value, depth + 1),\n        .sort_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1) or lexicalProcReturn(p.descending, with_value, depth + 1),\n        .count_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1),\n        .key_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1),\n        .fold_pipeline => |p| return lexicalProcReturn(p.source, with_value, depth + 1) or lexicalProcReturn(p.initial, with_value, depth + 1),\n        .reduce_by => |p| return lexicalProcReturn(p.source, with_value, depth + 1),\n        else => {},\n    };\n    switch (@typeInfo(T)) {\n        .pointer => |pointer| switch (pointer.size) {\n            .one => return lexicalProcReturn(value.*, with_value, depth + 1),\n            .slice => {\n                if (pointer.child == u8) return false;\n                for (value) |child| if (lexicalProcReturn(child, with_value, depth + 1)) return true;\n                return false;\n            },\n            else => return false,\n        },\n        .optional => return if (value) |child| lexicalProcReturn(child, with_value, depth + 1) else false,\n        .@\"struct\" => |structure| {\n            inline for (structure.field_names) |field| if (lexicalProcReturn(@field(value, field), with_value, depth + 1)) return true;\n            return false;\n        },\n        .@\"union\" => |info| {\n            if (info.tag_type == null) return false;\n            switch (value) {\n                inline else => |child| return lexicalProcReturn(child, with_value, depth + 1),\n            }\n        },\n        else => return false,\n    }\n}\n\n\ntest \"lexical return ownership and unpruned nested source expressions\" {\n    const span: Span = .{ .start = 0, .end = 1 };\n    var value: ast.Expr = .{ .id = 0, .span = span, .kind = .{ .int = 1 } };\n    var cond: ast.Expr = .{ .id = 1, .span = span, .kind = .{ .boolean = false } };\n    var valued: ast.Stmt = .{ .span = span, .kind = .{ .@\"return\" = &value } };\n    var bare: ast.Stmt = .{ .span = span, .kind = .{ .@\"return\" = null } };\n    var val_items = [_]*ast.Stmt{&valued};\n    var bare_items = [_]*ast.Stmt{&bare};\n    var val_body: ast.Block = .{ .span = span, .stmts = &val_items };\n    var bare_body: ast.Block = .{ .span = span, .stmts = &bare_items };\n    try std.testing.expect(lexicalProcReturn(&val_body, true, 0));\n    try std.testing.expect(!lexicalProcReturn(&val_body, false, 0));\n    try std.testing.expect(lexicalProcReturn(&bare_body, false, 0));\n    try std.testing.expect(!lexicalProcReturn(&bare_body, true, 0));\n\n    var nested: ast.Expr = .{ .id = 2, .span = span, .kind = .{ .block = &val_body } };\n    var local: ast.Stmt = .{ .span = span, .kind = .{ .let = .{ .mutable = false, .constant = false, .name = \"x\", .name_span = span, .ty = null, .value = &nested } } };\n    try std.testing.expect(lexicalProcReturn(&local, true, 0));\n    var assignment: ast.Stmt = .{ .span = span, .kind = .{ .assign = .{ .name = \"x\", .name_span = span, .op = .set, .value = &nested } } };\n    try std.testing.expect(lexicalProcReturn(&assignment, true, 0));\n    var branch: ast.Stmt = .{ .span = span, .kind = .{ .@\"if\" = .{ .cond = &cond, .then = &val_body, .otherwise = .{ .block = &bare_body } } } };\n    try std.testing.expect(lexicalProcReturn(&branch, true, 0));\n    try std.testing.expect(lexicalProcReturn(&branch, false, 0));\n    var defer_stmt: ast.Stmt = .{ .span = span, .kind = .{ .deferred = .{ .body = &val_body, .on_error = false } } };\n    try std.testing.expect(!lexicalProcReturn(&defer_stmt, true, 0));\n    var nested_function: ast.Func = .{ .kind = .proc, .name = \"nested\", .name_span = span, .params = &.{}, .ret = null, .effects = null, .body = &val_body, .span = span };\n    var fn_stmt: ast.Stmt = .{ .span = span, .kind = .{ .func = &nested_function } };\n    try std.testing.expect(!lexicalProcReturn(&fn_stmt, true, 0));\n\n    var pipeline: ast.Expr = .{ .id = 3, .span = span, .kind = .{ .pipeline = .{ .stage = .map, .stage_span = span, .iterable = &value, .binding = \"x\", .binding_span = span, .body = &val_body } } };\n    try std.testing.expect(!lexicalProcReturn(&pipeline, true, 0));\n    pipeline.kind.pipeline.iterable = &nested;\n    try std.testing.expect(lexicalProcReturn(&pipeline, true, 0));\n    var parallel: ast.Expr = .{ .id = 4, .span = span, .kind = .{ .parallel_pipeline = .{ .source = &value, .stage = span, .jobs = null, .callback = .{ .binding = \"x\", .binding_span = span, .body = &val_body } } } };\n    try std.testing.expect(!lexicalProcReturn(&parallel, true, 0));\n    parallel.kind.parallel_pipeline.jobs = &nested;\n    try std.testing.expect(lexicalProcReturn(&parallel, true, 0));\n    var scope: ast.Stmt = .{ .span = span, .kind = .{ .env_scope = .{ .overlay = null, .body = &val_body, .propagated = false } } };\n    try std.testing.expect(lexicalProcReturn(&scope, true, 0));\n    var iteration: ast.Stmt = .{ .span = span, .kind = .{ .@\"while\" = .{ .cond = &cond, .body = &val_body, .has_break = false } } };\n    try std.testing.expect(lexicalProcReturn(&iteration, true, 0));\n}\n"
+        },
+        "receipt.log": {
+          "sha256": "00abc23320acea6a46710556653cb396ab232b9fbce58dcf28d1663e06e1394b",
+          "content": "1/2 leaf.test.lexical return ownership and unpruned nested source expressions...OK\n2/2 source.test.scalar offsets agree with decoding from either end...OK\nAll 2 tests passed.\n"
+        }
+      }
+    }
+  },
+  "peer_review": {
+    "result": "Peer reviewed initial and exact final source, supports inert HOLD only. Retained old 781 product and frozen b293 controls are NOT candidate evidence.",
+    "receipt": {
+      "source_candidate": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+      "source_reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "source_draft_not_executed": true,
+      "bin_sha": {
+        "rust_b293": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+        "old_781": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed"
+      },
+      "cases": [
+        {
+          "name": "explicit-return-match",
+          "source": "proc f(n: Int) {\n  return match n {\n    1 => 7\n    else => 0\n  }\n}\nlet answer: Result[Int] = f(1)\nassert answer? == 7\n",
+          "source_sha256": "bac503ce75ad484e1b251fe794785cd5d5d931781ecc51828a0f9a6e78bbb3dc",
+          "rust_b293": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:3:10\n      1 => 7\n           ^ expected Unit, found Int\n\nerr[check.type-mismatch]: type mismatch\n  <script>:4:13\n      else => 0\n              ^ expected Unit, found Int\n\nerr[check.type-mismatch]: type mismatch\n  <script>:7:27\n  let answer: Result[Int] = f(1)\n                            ^^^^ expected Result[Int, Error], found Unit\nxsht check summary:\n  check.type-mismatch: 3 (first: <script>:3:10 type mismatch)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "anchored-fresh-list",
+          "source": "proc f(flag: Bool, values: List[Int]) { if flag { [] } else { values } }\nlet answer: Result[List[Int]] = f(true, [1])\nassert answer? == []\n",
+          "source_sha256": "605d19b4c822ed687b46a2d7bcb1331153050fcce1f843aca8b73b53134c3f48",
+          "rust_b293": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          },
+          "old_781": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          }
+        },
+        {
+          "name": "anchored-nested-list",
+          "source": "proc f(flag: Bool, value: Int) { if flag { [[]] } else { [[value]] } }\nlet answer: Result[List[List[Int]]] = f(true, 1)\nassert answer? == [[]]\n",
+          "source_sha256": "497e77c68aa951d18d6dd0715c63c93e70ba2f6187c3c9d83e96c4cbbbf083be",
+          "rust_b293": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          },
+          "old_781": {
+            "status": -6,
+            "stdout": "",
+            "stderr": "thread 20 panic: reached unreachable code\n<build>/.work/toolchain/linux-x86_64-ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335/lib/zig/std/debug.zig:442:9: 0x1e26ed9 in typeOf (zxsht)\n<build>/apps/zxsh/src/lower.zig:6165:93: 0x1e68c30 in nonBinaryValue (zxsht)\n<build>/apps/zxsh/src/lower.zig:5509:35: 0x1e64b5c in exprKind (zxsht)\n<build>/apps/zxsh/src/lower.zig:5354:77: 0x1e623bb in plainValue (zxsht)\n<build>/apps/zxsh/src/lower.zig:5334:55: 0x1e6222b in exprValue (zxsht)\n<build>/apps/zxsh/src/lower.zig:5177:80: 0x1e61c58 in expr (zxsht)\n<build>/apps/zxsh/src/lower.zig:5185:43: 0x1e68cd6 in dataExpr (zxsht)\n<build>/apps/zxsh/src/lower.zig:5509:35: 0x1e64b5c in exprKind (zxsht)\n<build>/apps/zxsh/src/lower.zig:5354:77: 0x1e623bb in plainValue (zxsht)\n<build>/apps/zxsh/src/lower.zig:5334:55: 0x1e6222b in exprValue (zxsht)\n<build>/apps/zxsh/src/lower.zig:5177:80: 0x1e61c58 in expr (zxsht)\n<build>/apps/zxsh/src/lower.zig:9726:25: 0x1e20ac9 in statementValue (zxsht)\n<build>/apps/zxsh/src/lower.zig:9251:48: 0x1e2d27e in tailIfBlock (zxsht)\n<build>/apps/zxsh/src/lower.zig:9212:37: 0x1e27c56 in ifValueIn (zxsht)\n<build>/apps/zxsh/src/lower.zig:1134:43: 0x1eae964 in lowerFunc (zxsht)\n<build>/apps/zxsh/src/lower.zig:53:24: 0x1e1b7b6 in lowerWithCoverage (zxsht)\n<build>/apps/zxsh/src/zxsh.zig:764:44: 0x1e17b99 in prepareLoadedWithCoverage (zxsht)\n<build>/apps/zxsh/src/zxsh.zig:605:49: 0x213202d in prepareImportingWithCoverage (zxsht)\n<build>/apps/zxsh/src/zxsh.zig:177:60: 0x21314b2 in prepareCached (zxsht)\n<build>/apps/zxsh/src/zxsh.zig:119:25: 0x228177e in prepareScriptAnalyzed (zxsht)\n<build>/apps/zxsh/src/main_xsht.zig:209:56: 0x1695452 in runMain (zxsht)\n<build>/apps/zxsh/src/cli_main.zig:129:17: 0x15c6c35 in run__func_19 (zxsht)\n<build>/.work/toolchain/linux-x86_64-ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335/lib/zig/libc/musl/src/env/__libc_start_main.c:95:7: 0x26c5bee in libc_start_main_stage2 (<build>/.work/toolchain/linux-x86_64-ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335/lib/zig/libc/musl/src/env/__libc_start_main.c)\n???:?:?: 0x15babe5 in ??? (/proc/self/exe)\nUnwind error at address `/proc/self/exe:0x15babe5` (unwind info unavailable), remaining frames may be incorrect\n"
+          }
+        },
+        {
+          "name": "set-any",
+          "source": "proc unchecked(value: Set[Any]) { value }\n",
+          "source_sha256": "8b754568a6eb1deae7c0104314395a2eebf0ee71871695fece9839d3928bac50",
+          "rust_b293": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.set-element-type]: Set elements require Str, Int, UInt, Bool, Bytes, Path, or Duration, not Any\n  <script>:1:23\n  proc unchecked(value: Set[Any]) { value }\n                        ^^^^^^^^ Set elements require Str, Int, UInt, Bool, Bytes, Path, or Duration, not Any\n\nerr[check.infer-return]: proc `unchecked` needs a return annotation: its return shape is underdetermined\n  <script>:1:1\n  proc unchecked(value: Set[Any]) { value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proc `unchecked` needs a return annotation: its return shape is underdetermined\nxsht check summary:\n  check.infer-return: 1 (first: <script>:1:1 proc `unchecked` needs a return annotation: its return shape is underdetermined)\n  check.set-element-type: 1 (first: <script>:1:23 Set elements require Str, Int, UInt, Bool, Bytes, Path, or Duration, not Any)\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.set-element-type]: Set elements require Str, Int, UInt, Bool, Bytes, Path, or Duration, not Any\n  <script>:1:23\n  proc unchecked(value: Set[Any]) { value }\n                        ^^^^^^^^ Set elements require Str, Int, UInt, Bool, Bytes, Path, or Duration, not Any\nxsht check summary:\n  check.set-element-type: 1 (first: <script>:1:23 Set elements require Str, Int, UInt, Bool, Bytes, Path, or Duration, not Any)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "nonempty-any",
+          "source": "proc unchecked(value: NonEmpty[Any]) { value }\n",
+          "source_sha256": "a2e0ad4eebc4e2bab50cbc4be46907f186205194029f9a3ecc5cb536aea5f537",
+          "rust_b293": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.infer-return]: proc `unchecked` needs a return annotation: its return shape is underdetermined\n  <script>:1:1\n  proc unchecked(value: NonEmpty[Any]) { value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proc `unchecked` needs a return annotation: its return shape is underdetermined\nxsht check summary:\n  check.infer-return: 1 (first: <script>:1:1 proc `unchecked` needs a return annotation: its return shape is underdetermined)\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          },
+          "old_781": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          }
+        },
+        {
+          "name": "stream-any",
+          "source": "proc unchecked(value: Stream[Any]) { value }\n",
+          "source_sha256": "fc08d04aba981008c00e69c3c9a4230649bcbaada2759ba6f1b0302634dacfd6",
+          "rust_b293": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.infer-return]: proc `unchecked` needs a return annotation: its return shape is underdetermined\n  <script>:1:1\n  proc unchecked(value: Stream[Any]) { value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proc `unchecked` needs a return annotation: its return shape is underdetermined\nxsht check summary:\n  check.infer-return: 1 (first: <script>:1:1 proc `unchecked` needs a return annotation: its return shape is underdetermined)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[zxsh.unsupported]: using a stream as a value is not supported by zxsh yet\n  <script>:1:38\n  proc unchecked(value: Stream[Any]) { value }\n                                       ^^^^^ unsupported\nxsht check summary:\n  zxsh.unsupported: 1 (first: <script>:1:38 using a stream as a value is not supported by zxsh yet)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "callable-any-result",
+          "source": "proc unchecked(value: Pure[Int, Any]) { value }\n",
+          "source_sha256": "1724acf459614d0a9e6094b24688c5c4e758c5676ed2f8c01351404a81982e0f",
+          "rust_b293": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.type-application]: `Pure` is not a user record schema or alias\n  <script>:1:23\n  proc unchecked(value: Pure[Int, Any]) { value }\n                        ^^^^^^^^^^^^^^ `Pure` is not a user record schema or alias\nxsht check summary:\n  check.type-application: 1 (first: <script>:1:23 `Pure` is not a user record schema or alias)\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.type-application]: `Pure` is not a user record schema or alias\n  <script>:1:23\n  proc unchecked(value: Pure[Int, Any]) { value }\n                        ^^^^^^^^^^^^^^ `Pure` is not a user record schema or alias\nxsht check summary:\n  check.type-application: 1 (first: <script>:1:23 `Pure` is not a user record schema or alias)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "callable-any-input",
+          "source": "proc unchecked(value: Pure[Any, Int]) { value }\n",
+          "source_sha256": "15059442b2661c1dc52472e15712484d46d72529078218cf90149edf6f828fae",
+          "rust_b293": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.type-application]: `Pure` is not a user record schema or alias\n  <script>:1:23\n  proc unchecked(value: Pure[Any, Int]) { value }\n                        ^^^^^^^^^^^^^^ `Pure` is not a user record schema or alias\nxsht check summary:\n  check.type-application: 1 (first: <script>:1:23 `Pure` is not a user record schema or alias)\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.type-application]: `Pure` is not a user record schema or alias\n  <script>:1:23\n  proc unchecked(value: Pure[Any, Int]) { value }\n                        ^^^^^^^^^^^^^^ `Pure` is not a user record schema or alias\nxsht check summary:\n  check.type-application: 1 (first: <script>:1:23 `Pure` is not a user record schema or alias)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "authored-str",
+          "source": "proc f(n: Int) [error] { if n < 0 { return Err(\"bad\") }; n }\nlet answer: Result[Int, Str] = f(1)\nassert answer? == 1\n",
+          "source_sha256": "2d6ed953ff3e702efaffe3f7b7ec2b12472918d35063693f2db4d3ad76f46a59",
+          "rust_b293": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s, lower 0.02s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:2:32\n  let answer: Result[Int, Str] = f(1)\n                                 ^^^^ expected Result[Int, Str], found Result[Int, Error]\nxsht check summary:\n  check.type-mismatch: 1 (first: <script>:2:32 type mismatch)\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "authored-int",
+          "source": "proc f(n: Int) [error] { if n < 0 { return Err(7) }; n }\nlet answer: Result[Int, Int] = f(1)\nassert answer? == 1\n",
+          "source_sha256": "870e7671c3902ef422f6d37e946eac3d26f0a81842585be9c4d30c13719d15af",
+          "rust_b293": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[zxsh.unsupported]: this Result error type is not supported by zxsh yet\n  <script>:2:25\n  let answer: Result[Int, Int] = f(1)\n                          ^^^ unsupported\nxsht check summary:\n  zxsh.unsupported: 1 (first: <script>:2:25 this Result error type is not supported by zxsh yet)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "authored-int-unused",
+          "source": "proc f(n: Int) [error] { if n < 0 { return Err(7) }; n }\n",
+          "source_sha256": "35eeb908a6fbc5dd758373bf7c972bf89bd57f5a8bf99938833348af3e8b01fb",
+          "rust_b293": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          },
+          "old_781": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "xsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          }
+        },
+        {
+          "name": "authored-int-reveal",
+          "source": "proc f(n: Int) [error] { if n < 0 { return Err(7) }; n }\nreveal_type(f(1))\n",
+          "source_sha256": "db11f9c5878ef4bbb3d6c790717536a2b28d58030687e6d30890270afce92797",
+          "rust_b293": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "note[check.reveal-type]: revealed type: Result[Int, Int]\n  <script>:2:13\n  reveal_type(f(1))\n              ^^^^ expression has this type\nxsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          },
+          "old_781": {
+            "status": 0,
+            "stdout": "",
+            "stderr": "note[check.reveal-type]: revealed type: Result[Int, Error]\n  <script>:2:13\n  reveal_type(f(1))\n              ^^^^ expression has this type\nxsht check summary:\n  no diagnostics\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+          }
+        },
+        {
+          "name": "main-untyped-return",
+          "source": "proc main(value) { value }\n",
+          "source_sha256": "50b63540310349db06ba0dfeffc4148d3a6ce821e3b6a4ca7474bce48a4d13a2",
+          "rust_b293": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.required-return]: entry proc `main` returns a value and requires an explicit return annotation\n  <script>:1:1\n  proc main(value) { value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^ entry proc `main` returns a value and requires an explicit return annotation\nxsht check summary:\n  check.required-return: 1 (first: <script>:1:1 entry proc `main` returns a value and requires an explicit return annotation)\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[zxsh.unsupported]: an untyped entry parameter is not supported by zxsh yet\n  <script>:1:11\n  proc main(value) { value }\n            ^^^^^ unsupported\nxsht check summary:\n  zxsh.unsupported: 1 (first: <script>:1:11 an untyped entry parameter is not supported by zxsh yet)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        },
+        {
+          "name": "recursion-unresolved",
+          "source": "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 3\n",
+          "source_sha256": "31ae428d2c1359acb0d8d63f224c4d661fa3982c48a490d2feb2f19157f29e01",
+          "rust_b293": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.local-inference]: generic call instantiation failed: type argument remains unresolved\n  <script>:2:27\n  let answer: Result[Int] = walk(3)\n                            ^^^^^^^ generic call instantiation failed: type argument remains unresolved\nxsht check summary:\n  check.local-inference: 1 (first: <script>:2:27 generic call instantiation failed: type argument remains unresolved)\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          },
+          "old_781": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.ignored-result]: ignored `Int` value\n  <script>:1:41\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\n                                          ^ bind it, return it, or discard it with `let _ = ...`\nhelp: discard with `let _ =` -> let _ = \n\nerr[check.type-mismatch]: type mismatch\n  <script>:1:52\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\n                                                     ^^^^^^^^^^^^^^^^ expected Int, found Unit\n\nerr[check.ignored-result]: ignored `Int` value\n  <script>:1:52\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\n                                                     ^^^^^^^^^^^^^^^^^^^^ bind it, return it, or discard it with `let _ = ...`\nhelp: discard with `let _ =` -> let _ = \n\nerr[check.type-mismatch]: type mismatch\n  <script>:2:27\n  let answer: Result[Int] = walk(3)\n                            ^^^^^^^ expected Result[Int, Error], found Result[Unit, Error]\nxsht check summary:\n  check.ignored-result: 2 (first: <script>:1:41 ignored `Int` value)\n  check.type-mismatch: 2 (first: <script>:1:52 type mismatch)\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+          }
+        }
+      ],
+      "raw_receipt_sha256": "db61b94baa7f35e07f151608cfa6554f2981d8ffe8f93e12e4c60db4d8fab833",
+      "normalization": "Only absolute test fixture paths replaced with <script>; original output remains identified by raw receipt SHA256. Build-time source root in panic stack trace also replaced with <build>."
+    }
+  },
+  "recursion_oracle": {
+    "raw_sha256": "b245d4e9a81ed774416cd77db44ba91d8c039b2d0ca305275455f96e2cdbef31",
+    "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "rows": [
+      {
+        "name": "recursive-concrete-declaration",
+        "source": "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\n",
+        "source_sha256": "c0c4e3986331d5c015b7cb792e19cd0f2f8ec4b2627cc104caad0b69f9fed57b",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "recursive-annotated-return",
+        "source": "proc walk(depth: Int) -> Result[Int] { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 3\n",
+        "source_sha256": "b15ea09405c6512d5987aff61bf33115ba60a9ca4d05cec6bb3ecad130a46331",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "recursive-generic-anchor",
+        "source": "proc walk(value, depth: Int) { if depth == 0 { return value }; walk(value, depth - 1) }\nlet answer: Result[Int] = walk(7, 3)\nassert answer? == 7\n",
+        "source_sha256": "2f68920bb2cf6cce7f91f0c77997ab5de333ee9ca963208d7fbb79719a40851d",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "recursive-unit-tail",
+        "source": "proc walk(depth: Int) { return when depth == 0; walk(depth - 1) }\nlet answer: Result[Unit] = walk(2)\nassert answer is Ok(_)\n",
+        "source_sha256": "8cd24b1318e46080d4327c167325c9e0bcf53b19c4b6f7e9a606c842c8512ba5",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "recursive-explicit-tail",
+        "source": "proc walk(depth: Int) { if depth == 0 { return 0 }; return walk(depth - 1) }\nlet answer: Result[Int] = walk(3)\nassert answer? == 0\n",
+        "source_sha256": "c5610703144849d6514892ca9ff5c0a3956eefe8cf362dcba8950502ff29c3c2",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "mutual-concrete-use",
+        "source": "proc left(depth: Int) { if depth == 0 { 0 } else { right(depth - 1)? + 1 } }\nproc right(depth: Int) { if depth == 0 { 0 } else { left(depth - 1)? + 1 } }\nlet answer: Result[Int] = left(3)\nassert answer? == 3\n",
+        "source_sha256": "3fb05c6bbb44695915d8005dfb58ac945af3364fa3cf14ee11c4327bc4fcc522",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.local-inference]: generic call instantiation failed: type argument remains unresolved\n  <script>:3:27\n  let answer: Result[Int] = left(3)\n                            ^^^^^^^ generic call instantiation failed: type argument remains unresolved\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      {
+        "name": "recursive-direct-result-tail",
+        "source": "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1) } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 0\n",
+        "source_sha256": "fc48d401f59b4054e3eb84cd1120587f12a68d221d653f40cb813d158496ea50",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "recursive-unit-declaration",
+        "source": "proc walk(depth: Int) { if depth == 0 { return }; walk(depth - 1) }\n",
+        "source_sha256": "4634ca2ee9c69c2f45b5c950bccb326a6e29bf274764b30dd236b33042785f32",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+      }
+    ],
+    "meaning": "7 reference checker-only accept, 1 exact mutual unresolved refusal; separate peer actual direct recursive-success arithmetic unresolved refusal. Direct Result forwarding and declaration-only concrete recursive bodies accepted, so blanket nonUnit recursion guard invalid."
+  },
+  "pending_linked_gate": {
+    "required_source": "48ea6c636a1c82b7f95a7b4aa28e132d1bbaaa59",
+    "required_tree": "cbacf7ba93aad8fa0a3569736be928cac61870ed",
+    "original_ids": [
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_value_tails_infer_result_success_types",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_inference_follows_declarations_not_source_order",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_statement_completions_keep_result_unit",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_failure_only_completion_joins_value_tails",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_disagreeing_completions_are_type_mismatches",
+      "tests/xsh/private-proc-returns.xsh::test_exported_proc_inference_preserves_success_contract",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_inference_rejects_boundaries",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_recursive_statement_bodies_remain_unannotated",
+      "tests/xsh/private-proc-returns.xsh::test_redundant_result_unit_lint_keeps_branching_tails",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_early_err_returns_join_propagated_errors",
+      "tests/xsh/private-proc-returns.xsh::test_inferred_proc_returns_preserve_explicit_opaque_record_contracts"
+    ],
+    "additional_tests": [
+      "private proc completion inference checks original witnesses and anchored types",
+      "private proc completion inference keeps exact refusal provenance",
+      "private proc inferred runtime results retain the original in-memory outcomes",
+      "private proc recursive result-use gate preserves forwarding and refuses unresolved success",
+      "private proc unsupported authored failure domains never silently become ordinary Error",
+      "proc completion Any guard descends through nonempty and stream without changing existing pure shapes"
+    ],
+    "required": "all original native IDs, exact checker positives and negatives, original runtime outputs, existing protected/old controls and verifier, all recursive positives plus exact negative code/label/call-span on direct and mutual arithmetic. Never merge on AST/leaf results. If a negative accepts or scope differs, block candidate and causally correct; no syntax/operator whitelist or blanket nonUnit SCC rejection."
+  },
+  "holds": [
+    "Existing pending solver may admit recursively extracted unresolved success arithmetic. `eager_result_uses` tracks statement propagation/direct syntax too; SCC membership and annotated params cannot distinguish direct Result forwarding, which reference accepts. No principled recorded result-use discriminator established yet. SCC code unchanged. Whole candidate held until strict linked isolated proof, not included in shipping path.",
+    "Reference anchored nested `[[]]` vs `[[value]]` accepts; actual retained781 checker crashes in lower.typeOf at lower.zig:6165. Preexisting distinct lower representation issue held; no newly claimed nested collection acceptance.",
+    "Stream[Any] reference infer-return; actual old candidate rejects stream use earlier, exact diagnostic still held. Proc-only descriptor guard added with direct shape unit test, not blanket set/callable expansion.",
+    "Arbitrary authored Int/Bool/enum error payloads and variant-specific nominal subtype remain unsupported representation scope. Actual reference accepts typed Int, old candidate reported Result[Int,Error] for reveal. New route fails closed instead of broad ordinary Error; safety tests are deliberate scope holds, not native parity passes.",
+    "Mixed Str and normal/nominal failure domains reference compact indexed-build hold; no silently broadened Error fallback.",
+    "Original lint case and all full native tests remain pending, reduced checker witness statuses are not original-native acceptance.",
+    "No canonical/reference/ratchet/CI/manifest/liveness changes. No workflow activation or release."
+  ]
+}
