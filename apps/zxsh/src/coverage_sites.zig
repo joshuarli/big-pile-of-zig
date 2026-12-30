@@ -30,7 +30,7 @@ pub const ChildRecorder = struct {
     pub const Decision = struct {
         pc: u32,
         span: Span,
-        kind: Kind,
+        kind: @This().Kind,
 
         pub const Kind = enum { loop, propagate_result, propagate_failure, jobs_binding };
     };
