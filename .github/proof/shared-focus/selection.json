@@ -1,0 +1,564 @@
+{
+  "schema": 1,
+  "units": [
+    {
+      "group": "default",
+      "name": "runtime call defaults preserve omitted failure identity and supplied arguments",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults preserve omitted failure identity and supplied arguments"
+    },
+    {
+      "group": "default",
+      "name": "runtime call defaults reject forged omissions and prologue edges",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults reject forged omissions and prologue edges"
+    },
+    {
+      "group": "default",
+      "name": "runtime call defaults unwind with allocation failures",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults unwind with allocation failures"
+    },
+    {
+      "group": "default",
+      "name": "runtime call defaults preflight lexical captures across call routes",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.runtime call defaults preflight lexical captures across call routes"
+    },
+    {
+      "group": "default",
+      "name": "fused Result body list get mode is explicitly verified",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.fused Result body list get mode is explicitly verified"
+    },
+    {
+      "group": "default",
+      "name": "omitted arguments read the globals of their defaults from any caller",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.omitted arguments read the globals of their defaults from any caller"
+    },
+    {
+      "group": "default",
+      "name": "a call that takes no default does not wait for the globals the default reads",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.a call that takes no default does not wait for the globals the default reads"
+    },
+    {
+      "group": "default",
+      "name": "the verifier checks omitted stream arguments and default initialization",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier checks omitted stream arguments and default initialization"
+    },
+    {
+      "group": "default",
+      "name": "the verifier checks a prepared Pure default's diagnostic span mode",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier checks a prepared Pure default's diagnostic span mode"
+    },
+    {
+      "group": "default",
+      "name": "Pure handle entry points retain their checked signatures",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.Pure handle entry points retain their checked signatures"
+    },
+    {
+      "group": "default",
+      "name": "closed callable target is read before its argument effects",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.closed callable target is read before its argument effects"
+    },
+    {
+      "group": "default",
+      "name": "the verifier refuses a function that accesses a global it does not capture",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier refuses a function that accesses a global it does not capture"
+    },
+    {
+      "group": "default",
+      "name": "recursive default graphs refuse instead of endlessly creating frames",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.recursive default graphs refuse instead of endlessly creating frames"
+    },
+    {
+      "group": "default",
+      "name": "allocation failures release suspended stream frames",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.allocation failures release suspended stream frames"
+    },
+    {
+      "group": "default",
+      "name": "allocation failure releases observed typed failures and live inputs",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.allocation failure releases observed typed failures and live inputs"
+    },
+    {
+      "group": "default",
+      "name": "prepared_cache wire format keeps every value and repeats no string",
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "compiled": "prepared_cache.test.prepared_cache wire format keeps every value and repeats no string"
+    },
+    {
+      "group": "default",
+      "name": "prepared_cache rejects malformed varints, lengths, references and instructions",
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "compiled": "prepared_cache.test.prepared_cache rejects malformed varints, lengths, references and instructions"
+    },
+    {
+      "group": "default",
+      "name": "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+      "source": "apps/zxsh/src/prepared_cache.zig",
+      "compiled": "prepared_cache.test.prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency"
+    },
+    {
+      "group": "default",
+      "name": "the verifier checks deep default frame captures",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.the verifier checks deep default frame captures"
+    },
+    {
+      "group": "pattern",
+      "name": "nested list record patterns and alternatives publish only matched values",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.nested list record patterns and alternatives publish only matched values"
+    },
+    {
+      "group": "pattern",
+      "name": "closed and dynamic list pattern aliases and typed predicates preserve matches",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.closed and dynamic list pattern aliases and typed predicates preserve matches"
+    },
+    {
+      "group": "pattern",
+      "name": "structural final arms and record rest obey complete match and capture contracts",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.structural final arms and record rest obey complete match and capture contracts"
+    },
+    {
+      "group": "pattern",
+      "name": "verifier rejects forged dynamic list and typed element projections",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.verifier rejects forged dynamic list and typed element projections"
+    },
+    {
+      "group": "pattern",
+      "name": "structural no-match terminal protects a value result's initialization",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.structural no-match terminal protects a value result's initialization"
+    },
+    {
+      "group": "pattern",
+      "name": "list pattern aliases are not silently matched as plain syntax",
+      "source": "apps/zxsh/src/xsht_grep_match.zig",
+      "compiled": "xsht_grep_match.test.list pattern aliases are not silently matched as plain syntax"
+    },
+    {
+      "group": "pattern",
+      "name": "unsupported structured list elements cannot be equal by tag alone",
+      "source": "apps/zxsh/src/xsht_grep_match.zig",
+      "compiled": "xsht_grep_match.test.unsupported structured list elements cannot be equal by tag alone"
+    },
+    {
+      "group": "pattern",
+      "name": "list match reachability counts only unguarded length coverage",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.list match reachability counts only unguarded length coverage"
+    },
+    {
+      "group": "pattern",
+      "name": "grep preserves order and shape in grouped pattern tests",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.grep preserves order and shape in grouped pattern tests"
+    },
+    {
+      "group": "pattern",
+      "name": "a list pattern's element may have several values",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.a list pattern's element may have several values"
+    },
+    {
+      "group": "pattern",
+      "name": "pattern tests do not introduce bindings",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.pattern tests do not introduce bindings"
+    },
+    {
+      "group": "pattern",
+      "name": "pattern tests reject alternation and misplaced list rests with Rust's codes",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.pattern tests reject alternation and misplaced list rests with Rust's codes"
+    },
+    {
+      "group": "pattern",
+      "name": "list patterns around codec error variants remain unsupported",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.list patterns around codec error variants remain unsupported"
+    },
+    {
+      "group": "pattern",
+      "name": "alternative enum patterns bind the same payload name",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.alternative enum patterns bind the same payload name"
+    },
+    {
+      "group": "pattern",
+      "name": "guarded wildcard match remains subject to exhaustiveness",
+      "source": "apps/zxsh/src/tests.zig",
+      "compiled": "tests.test.guarded wildcard match remains subject to exhaustiveness"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf cache misses, actual hits, identity and trace",
+      "source": "apps/zxsh/src/checked_leaf_cache.zig",
+      "compiled": "checked_leaf_cache.test.checked leaf cache misses, actual hits, identity and trace"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf cache bounded and rejects preexisting trace",
+      "source": "apps/zxsh/src/checked_leaf_cache.zig",
+      "compiled": "checked_leaf_cache.test.checked leaf cache bounded and rejects preexisting trace"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf publication cleans up allocations on every failure",
+      "source": "apps/zxsh/src/checked_leaf_cache.zig",
+      "compiled": "checked_leaf_cache.test.checked leaf publication cleans up allocations on every failure"
+    },
+    {
+      "group": "w9",
+      "name": "checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+      "source": "apps/zxsh/src/zxsh.zig",
+      "compiled": "zxsh.test.checked leaf facts preserve fresh closure indices and invalidate on source or domain change"
+    },
+    {
+      "group": "w9",
+      "name": "checked imports trace matches the original W9 assertions with native observation",
+      "source": "apps/zxsh/src/zxsh.zig",
+      "compiled": "zxsh.test.checked imports trace matches the original W9 assertions with native observation"
+    },
+    {
+      "group": "w9",
+      "name": "prepared module cache admission stays with the ordinary root host",
+      "source": "apps/zxsh/src/eval.zig",
+      "compiled": "eval.test.prepared module cache admission stays with the ordinary root host"
+    },
+    {
+      "group": "root",
+      "name": "root-bound source refuses external and replaced roots before consuming bytes",
+      "source": "apps/zxsh/src/loader.zig",
+      "compiled": "loader.test.root-bound source refuses external and replaced roots before consuming bytes"
+    },
+    {
+      "group": "counted",
+      "name": "replay actual b293 legacy and counted child wire exactly",
+      "source": "apps/zxsh/src/coverage_child_events.zig",
+      "compiled": "coverage_child_events.test.replay actual b293 legacy and counted child wire exactly"
+    },
+    {
+      "group": "counted",
+      "name": "foreign source, missing definition and synthetic zero statement refuse complete wire",
+      "source": "apps/zxsh/src/coverage_child_events.zig",
+      "compiled": "coverage_child_events.test.foreign source, missing definition and synthetic zero statement refuse complete wire"
+    },
+    {
+      "group": "counted",
+      "name": "allocation exhaustion cannot publish a child receipt prefix",
+      "source": "apps/zxsh/src/coverage_child_events.zig",
+      "compiled": "coverage_child_events.test.allocation exhaustion cannot publish a child receipt prefix"
+    },
+    {
+      "group": "counted",
+      "name": "decode and reproduce the actual pinned Rust child wire bytes",
+      "source": "apps/zxsh/src/coverage_child_wire.zig",
+      "compiled": "coverage_child_wire.test.decode and reproduce the actual pinned Rust child wire bytes"
+    },
+    {
+      "group": "counted",
+      "name": "truncated, duplicate, unknown and out-of-range child rows refuse",
+      "source": "apps/zxsh/src/coverage_child_wire.zig",
+      "compiled": "coverage_child_wire.test.truncated, duplicate, unknown and out-of-range child rows refuse"
+    },
+    {
+      "group": "counted",
+      "name": "strict v1 rejects rich unknown fields even when null",
+      "source": "apps/zxsh/src/coverage_child_wire.zig",
+      "compiled": "coverage_child_wire.test.strict v1 rejects rich unknown fields even when null"
+    },
+    {
+      "group": "counted",
+      "name": "failed rich child keeps its status and publishes no receipt",
+      "source": "apps/zxsh/src/coverage_child_plan.zig",
+      "compiled": "coverage_child_plan.test.failed rich child keeps its status and publishes no receipt"
+    },
+    {
+      "group": "counted",
+      "name": "actual trace event hooks carry original source spans and definition identity",
+      "source": "apps/zxsh/src/xsht_trace.zig",
+      "compiled": "xsht_trace.test.actual trace event hooks carry original source spans and definition identity"
+    },
+    {
+      "group": "counted",
+      "name": "counted child source plan refuses foreign PCs and definitions",
+      "source": "apps/zxsh/src/zxsh.zig",
+      "compiled": "zxsh.test.counted child source plan refuses foreign PCs and definitions"
+    },
+    {
+      "group": "counted",
+      "name": "sort and deduplicate real observation sites without losing distinct spans",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.sort and deduplicate real observation sites without losing distinct spans"
+    },
+    {
+      "group": "counted",
+      "name": "coverage identity changes for an edited import, load order or site",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.coverage identity changes for an edited import, load order or site"
+    },
+    {
+      "group": "counted",
+      "name": "out-of-range PCs and inverted source spans do not produce a plan",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.out-of-range PCs and inverted source spans do not produce a plan"
+    },
+    {
+      "group": "counted",
+      "name": "count actual distinct branch target PCs and retain shared source sites",
+      "source": "apps/zxsh/src/coverage_sites.zig",
+      "compiled": "coverage_sites.test.count actual distinct branch target PCs and retain shared source sites"
+    },
+    {
+      "group": "scratch",
+      "name": "proc status streaming admission rejects incomplete and over-limit input",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.proc status streaming admission rejects incomplete and over-limit input"
+    },
+    {
+      "group": "scratch",
+      "name": "pre-fork peer credentials bind real worker and nested scope transfers",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers"
+    },
+    {
+      "group": "scratch",
+      "name": "native executable pin rejects replacement and nonnative child",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.native executable pin rejects replacement and nonnative child"
+    },
+    {
+      "group": "scratch",
+      "name": "descriptor transfer rejects forged path identity and extra rights",
+      "source": "apps/zxsh/src/runner_scratch.zig",
+      "compiled": "runner_scratch.test.descriptor transfer rejects forged path identity and extra rights"
+    },
+    {
+      "group": "scratch",
+      "name": "private coverage route distinguishes options values and literal words",
+      "source": "apps/zxsh/src/xsht_test_options.zig",
+      "compiled": "xsht_test_options.test.private coverage route distinguishes options values and literal words"
+    },
+    {
+      "group": "scratch",
+      "name": "owned scope skips only default coverage descent and never explicit sources",
+      "source": "apps/zxsh/src/xsht_discovery.zig",
+      "compiled": "xsht_discovery.test.owned scope skips only default coverage descent and never explicit sources"
+    },
+    {
+      "group": "scratch",
+      "name": "empty and rejected native selections need no private scope",
+      "source": "apps/zxsh/src/main_xsht.zig",
+      "compiled": "main_xsht.test.empty and rejected native selections need no private scope"
+    },
+    {
+      "group": "scratch",
+      "name": "scratch temp base normalization is separate from private authority",
+      "source": "apps/zxsh/src/main_xsht.zig",
+      "compiled": "main_xsht.test.scratch temp base normalization is separate from private authority"
+    },
+    {
+      "group": "scratch",
+      "name": "coverage root exclusion retains nonselected rows and real collection",
+      "source": "apps/zxsh/src/Coverage.zig",
+      "compiled": "Coverage.test.coverage root exclusion retains nonselected rows and real collection"
+    }
+  ],
+  "anonymous": [
+    "tests.test_0",
+    "zxsh.test_0"
+  ],
+  "rootfs_names": [
+    "confine.test.validate rejects escapes and accepts relative names",
+    "confine.test.Linux openat2 resolve flags match the kernel UAPI",
+    "confine.test.regular confined reopen uses a pinned inode after pathname replacement"
+  ],
+  "paired": {
+    "core": [
+      "local/control-flow",
+      "local/pipeline-sort-result-context",
+      "local/pipeline-sort-result-context-empty",
+      "local/fresh-result-context-expectations",
+      "local/fresh-result-context-branch-invalid",
+      "local/try-retry-module-load",
+      "local/bpoz195-dynamic-list-get-named",
+      "local/bpoz195-dynamic-list-get-propagated",
+      "local/bpoz195-dynamic-list-get",
+      "local/bpoz195-dynamic-list-get-nested",
+      "local/bpoz254-module-load-any"
+    ],
+    "pattern": [
+      "local/bpoz288/records",
+      "local/bpoz288/alternatives",
+      "local/bpoz288/literals",
+      "local/bpoz288/test-binding",
+      "local/bpoz288/test-rest-binding",
+      "local/bpoz288/test-record-binding",
+      "local/bpoz288/alternative-mismatch",
+      "local/bpoz288/invalid-subject",
+      "local/bpoz288/invalid-nested-subject",
+      "local/bpoz288/invalid-record-subject",
+      "local/bpoz288/rest-middle",
+      "local/bpoz288/rest-duplicate",
+      "local/bpoz287-pattern/conditional-alias",
+      "local/bpoz287-pattern/while-alias",
+      "local/bpoz287-pattern/nested-alias",
+      "local/bpoz287-pattern/nested-list-alias",
+      "local/bpoz287-pattern/conditional-list-no-match",
+      "local/bpoz287-pattern/conditional-alias-duplicate",
+      "local/bpoz287-pattern/conditional-alias-discard",
+      "local/bpoz287-pattern/pattern-test-alias",
+      "local/bpoz287-pattern/nested-test-alias",
+      "local/bpoz287-pattern/grouped-literal",
+      "local/bpoz287-pattern/ungrouped-literal",
+      "local/bpoz287-pattern/dynamic-type",
+      "local/bpoz287-pattern/dynamic-literals",
+      "local/bpoz287-pattern/dynamic-type-wrong",
+      "local/bpoz287-pattern/dynamic-type-binding-in-test",
+      "local/bpoz287-pattern/concrete-type-pattern",
+      "local/bpoz287-pattern/dynamic-alias-any",
+      "local/bpoz287-pattern/dynamic-rest-only-conditional",
+      "local/bpoz287-pattern/nonempty-irrefutable"
+    ],
+    "counted_preservation": [
+      "local/bpoz291-direct-child-coverage",
+      "local/bpoz291-direct-child-uninstrumented",
+      "local/bpoz291-trace-raw"
+    ]
+  },
+  "native": {
+    "protected_default": [
+      "tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default_only_when_the_option_is_omitted",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_exported_alias_is_callable_inside_a_generic_body",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_infer_generic_call_defaults",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_inferred_types_constrain_arguments_spreads_and_bodies",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_error_propagation_and_skip_later_defaults",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_explicit_anchors_across_declaration_cycles",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_generic_constructor_grounding_in_the_default",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_effects_in_callable_contracts",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_order_lazy_effects_and_cleanup",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_root_signatures_separate_from_imported_private_names",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_keep_stream_defaults_lazy_and_supplied_arguments_eager",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_local_cleanup_precedes_body_and_lexical_return",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_nested_calls_use_heap_frames",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_nested_local_alias_calls_keep_heap_frames",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_callable_handle_domains",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_require_anchors_and_keep_parameter_scope",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_static_alias_keeps_effectful_defaults_once_and_named_slots",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_use_outer_names_and_checked_dependency_signatures",
+      "tests/xsh/default-parameters.xsh::test_default_parameters_use_the_callable_return_target"
+    ],
+    "original_in_place": [
+      "tests/xsh/in-place-error-parity.xsh::test_generic_fallback_keeps_present_optional_results",
+      "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+      "tests/xsh/in-place-error-parity.xsh::test_optional_result_stays_present_in_inferred_fallbacks"
+    ],
+    "pattern_previously_unsupported": [
+      "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives"
+    ],
+    "method_required": "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+    "counted_original": [
+      "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in"
+    ],
+    "scratch_original": [
+      "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+      "tests/xsh/tooling-test.xsh::test_runner_cov_list_does_not_execute_tests"
+    ]
+  },
+  "extensions": {
+    "scope": "counted and scratch integrated with exact names; other source lanes not included unless independently frozen and reviewed",
+    "pending": [
+      "recovered #212",
+      "independent text-pattern source"
+    ],
+    "no_unbound_or_wildcard_selection": true
+  },
+  "counted": {
+    "child_source_blob": "09e5f42d75066d0f9726a81add234bf138a3f751",
+    "legacy_blob": "f23eba145ca26b6c1e99d61219165f292d25585e",
+    "stale_blob": "f23eba145ca26b6c1e99d61219165f292d25585e",
+    "counted_blob": "8fb069185d1482fcb7bbe572e8c0ded4d31f9f57",
+    "original_blob": "3a6ddcb2bb7301846d753f47aa7503849cf73fcc",
+    "row_counts": {
+      "legacy": 42,
+      "stale": 42,
+      "empty_reader": 42,
+      "counted": 28
+    },
+    "negative_cases": [
+      "marker-only",
+      "empty-trace",
+      "unsupported-if",
+      "unsupported-import",
+      "failed-assert",
+      "failed-worker"
+    ],
+    "scope": "exact successful rich single-source coverage only; no failed rich receipt or generic dynamic/imported support; no shipping claim"
+  },
+  "scratch": {
+    "original_tooling_blob": "43a77977a930a5a3e3eca3c953a547d2acfbf1d8",
+    "original_basic_blob": "72b28f3cb6b1816b36d83bf02843ef17d7237e34",
+    "isolated_source": "87a28a262f7546a639f9c258a8e5ea91960b3247",
+    "isolated_proof": "cbb4ba380e9fdef25526ce535ff8f2ee9486c3c2",
+    "isolated_artifact": 18209246936,
+    "isolated_artifact_sha256": "78337220120a9a4760c8f4e0d97d7b8739d3b1a19c59789b17f3a1305f933784",
+    "retained_process_source": "2271a8d33e7143320528aeddcbf53dc1930406ec",
+    "retained_process_artifact": 18207645861,
+    "retained_process_sha256": "95e2ded74151f7c3bacf6a15d6499469fe524704eba69131a4a4acee17ea6fba",
+    "retained_process_names": [
+      "root.test.private socket requires an owned stream and pinned same native executable",
+      "post_fork.test.private and ordinary inherited descriptors clear only in the forked child"
+    ],
+    "retained_process_subtree": "d8850efa204e4a7cfb7189223028acbbccc54dea",
+    "retained_dependency_trees": {
+      "libs/sys": "726898065d564f6d98c1e5a914e55a254d52c617",
+      "libs/stdx": "6c75ba3ccf62d8bd1f461f129c3608a4a75e25bc",
+      "build.zig": "b3d0d4174c04cb990fc21e5ee6aae0909b62e806",
+      "build.zig.zon": "be802a8b2fc3606a29b6229b90b7545fed3948e3"
+    }
+  }
+}
