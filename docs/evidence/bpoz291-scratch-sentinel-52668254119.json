@@ -1,0 +1,46 @@
+{
+  "source": "2271a8d33e7143320528aeddcbf53dc1930406ec",
+  "tree": "515da3705897ce0d121a0757fc5d0cbcba1b0d11",
+  "driver": "ac27f7025205a71a191f52592c60184f948221d6",
+  "run": 52668254119,
+  "job": 162992933831,
+  "artifact_id": 18207645861,
+  "archive": "raw/bpoz291-scratch-union-native-link-52668254119.zip",
+  "archive_bytes": 27288,
+  "archive_sha256": "95e2ded74151f7c3bacf6a15d6499469fe524704eba69131a4a4acee17ea6fba",
+  "verified_crc_entries": 32,
+  "app": {
+    "binary_sha256": "aa8e8fd452f36e06a302e1c5cfac1d9f1d8cd40e9f0f641f3b7c945ed388198c",
+    "recorded_static_musl": true,
+    "linked": true,
+    "required_named": 9,
+    "passed": 6,
+    "exit": 134,
+    "aborted": "main_xsht.test.empty and rejected native selections need no private scope",
+    "unreached": [
+      "main_xsht.test.scratch temp base normalization is separate from private authority",
+      "Coverage.test.coverage root exclusion retains nonselected rows and real collection"
+    ]
+  },
+  "processes": [
+    {
+      "binary_sha256": "7980bfa7439c0fa68b9282330f59a6b7839f6760d703389d66bb755753b03cd4",
+      "selected": 1,
+      "passed": 1,
+      "exit": 0
+    },
+    {
+      "binary_sha256": "a5eee40db2a93d0864f8b19657e20d8b179e70f54211db92370595360062b959",
+      "selected": 1,
+      "passed": 1,
+      "exit": 0
+    }
+  ],
+  "allocation": {
+    "actual_owned_bytes": 110,
+    "erased_slice_free_bytes": 109,
+    "origin": "std.Io.Dir.realPathFileAlloc → Allocator.dupeSentinel → canonicalTempBase",
+    "free": "main_xsht.zig:2279"
+  },
+  "interpretation": "The source ownership API discarded the NUL sentinel before returning its owning slice. The two helper return types now retain it. The requested paths, canonicalization, existing assertions, scope authority, and process acquirers are unchanged. This records actual red evidence; no corrected product qualification or release claim."
+}
