@@ -119,7 +119,7 @@ const Failure = union(enum) {
                     .TIMEDOUT => "limited",
                     else => if (self == .kernel) "kernel_error" else "io_error",
                 },
-                .message = try std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@backingInt(code))), @backingInt(code) }),
+                .message = try arena.print("{s} (os error {d})", .{ std.mem.span(strerror(@backingInt(code))), @backingInt(code) }),
                 .object = object,
             },
         };
@@ -177,7 +177,7 @@ fn word(bytes: []const u8, offset: usize) u32 {
 }
 
 fn padding(bytes: []const u8) bool {
-    return std.mem.indexOfNone(u8, bytes, "\x00") == null;
+    return std.mem.findNone(u8, bytes, "\x00") == null;
 }
 
 /// The messages of one dump, checked as they arrive.
@@ -315,11 +315,11 @@ const Reader = struct {
     /// The text of an address, or null for a family that has none.
     fn ipText(self: *Reader, family: u8, data: []const u8) error{OutOfMemory}!?[]const u8 {
         if (family == linux.AF.INET and data.len == 4) {
-            const v4 = try std.fmt.allocPrint(self.arena, "{d}.{d}.{d}.{d}", .{ data[0], data[1], data[2], data[3] });
+            const v4 = try self.arena.print("{d}.{d}.{d}.{d}", .{ data[0], data[1], data[2], data[3] });
             return v4;
         }
         if (family == linux.AF.INET6 and data.len == 16) {
-            const v6 = try std.fmt.allocPrint(self.arena, "{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = data[0..16].*, .interface_name = null }});
+            const v6 = try self.arena.print("{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = data[0..16].*, .interface_name = null }});
             return v6;
         }
         return null;
@@ -333,7 +333,7 @@ const Reader = struct {
     fn familyName(self: *Reader, family: u8) error{OutOfMemory}![]const u8 {
         if (family == linux.AF.INET) return "inet";
         if (family == linux.AF.INET6) return "inet6";
-        return std.fmt.allocPrint(self.arena, "af_{d}", .{family});
+        return self.arena.print("af_{d}", .{family});
     }
 
     fn link(self: *Reader, payload: []const u8) Bad!Link {
@@ -524,7 +524,7 @@ const Collector = struct {
                     try self.issues.append(self.arena, .{
                         .error_kind = "integer_out_of_range",
                         .message = "network counter exceeds the exact JSON integer range",
-                        .object = try std.fmt.allocPrint(self.arena, "links.{d}.{s}", .{ link.ifindex, field }),
+                        .object = try self.arena.print("links.{d}.{s}", .{ link.ifindex, field }),
                         .state = "range_failure",
                     });
                 };

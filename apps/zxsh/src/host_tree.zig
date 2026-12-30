@@ -182,7 +182,7 @@ const Open = struct {
     fn keep(self: *Open, directory: *const Directory, fd: fd_t) void {
         if (self.count == most) {
             _ = c.close(self.kept[0].fd);
-            std.mem.copyForwards(@TypeOf(self.kept[0]), self.kept[0 .. most - 1], self.kept[1..most]);
+            @memmove(self.kept[0 .. most - 1], self.kept[1..most]);
             self.count -= 1;
         }
         self.kept[self.count] = .{ .directory = directory, .fd = fd };
@@ -387,7 +387,7 @@ pub fn isStale(arena: Allocator, root: [:0]const u8, requirements: Requirements,
 
 /// Exact paths below the root of a scan that it leaves out.
 pub const Exclusions = struct {
-    children: std.StringArrayHashMapUnmanaged(*Exclusions) = .empty,
+    children: std.array_hash_map.String(*Exclusions) = .empty,
     excluded: bool = false,
 
     /// Null when `path` is added, or else why it cannot be.
@@ -439,7 +439,7 @@ const strerror = @extern(*const fn (c_int) callconv(.c) [*:0]const u8, .{ .name 
 
 fn explain(arena: Allocator, code: posix.E) Allocator.Error![]const u8 {
     const number = @backingInt(code);
-    return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ strerror(@intCast(number)), number });
+    return arena.print("{s} (os error {d})", .{ strerror(@intCast(number)), number });
 }
 
 /// The entries of a scanned directory. The root is 0, and the number of an
@@ -978,7 +978,7 @@ pub const Removal = struct {
         self.plan.actions[id] = .failed;
         try self.failures.append(self.arena, id);
         self.failed += 1;
-        if (self.failure == null) self.failure = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ try self.tree.path(self.arena, id), message });
+        if (self.failure == null) self.failure = try self.arena.print("{s}: {s}", .{ try self.tree.path(self.arena, id), message });
     }
 
     fn openFromRoot(self: *Removal, id: u32) Allocator.Error!Result {
@@ -1042,7 +1042,7 @@ test "a deep and wide tree is found, scanned and removed with few open directori
     dir.close(io);
     for (0..width) |index| {
         var name: [16]u8 = undefined;
-        const path = try std.fmt.bufPrint(&name, "wide/{d}/x", .{index});
+        const path = try std.mem.print(&name, "wide/{d}/x", .{index});
         try tmp.dir.createDirPath(io, path);
     }
     const Never = struct {
