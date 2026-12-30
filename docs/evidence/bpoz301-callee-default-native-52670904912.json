@@ -1,0 +1,357 @@
+{
+  "admission": "Independently authenticated original archive metadata, all CRCs and member digests, actual emitted compiler/runner arguments, exact named and anonymous test identities, local expected source bytes, source/toolchain pins, build statuses and matching direct replay. Emitted binary bytes not in artifact: digest/path and same-binary replay admitted from raw runner evidence. Combined source and original upstream exact ID remain unqualified.",
+  "artifact": {
+    "digest": "sha256:4c4353e03a391e4c159684ae69615477a8e746fa10b09936d902130c7296a3f5",
+    "expired": false,
+    "id": 18208985741,
+    "name": "bpoz301-callee-default-native-units",
+    "size_in_bytes": 21278,
+    "workflow_run": {
+      "head_branch": "proof/zxsh-b293-callee-default-units",
+      "head_repository_id": 1471404024,
+      "head_sha": "c43e3f1fba6f21beebc448d5e858ceb7ff3e4b0b",
+      "id": 52670904912,
+      "repository_id": 1471404024
+    }
+  },
+  "artifact_bytes": 21278,
+  "artifact_zip_sha256": "4c4353e03a391e4c159684ae69615477a8e746fa10b09936d902130c7296a3f5",
+  "job": {
+    "conclusion": "success",
+    "id": 163001708485,
+    "name": "unit",
+    "status": "completed",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "Initialize exact receipt and frozen selection",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@v7.0.1",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "Authenticate native source, compiler, and named declarations",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run only selected in-process native units",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/upload-artifact@v7.0.2",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@v7.0.1",
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job",
+        "status": "completed"
+      }
+    ]
+  },
+  "members": {
+    "anonymous.actual": {
+      "bytes": 69,
+      "crc32": "3a46b771",
+      "sha256": "178c5e6584abe282eb07e0f2b4a83533829b1e19f7fa7e6e2183cb6692e8d6b9"
+    },
+    "anonymous.expected": {
+      "bytes": 69,
+      "crc32": "3a46b771",
+      "sha256": "178c5e6584abe282eb07e0f2b4a83533829b1e19f7fa7e6e2183cb6692e8d6b9"
+    },
+    "argv.txt": {
+      "bytes": 212,
+      "crc32": "854cafc0",
+      "sha256": "c1b2a6c22c55426ee297b1feac92a6f50c1e07258acc79d4249aafe27d8a5734"
+    },
+    "build-admission.status": {
+      "bytes": 54,
+      "crc32": "5fa58357",
+      "sha256": "2fed490fcd35b7e35a1ce1f7bda4b0c4493b71991c9626f34c970f6140b73b01"
+    },
+    "build-options.path": {
+      "bytes": 166,
+      "crc32": "86e7b229",
+      "sha256": "e0f55d766890a7f92c82d570d43570473af16985da5de06e70ac43a212d57da4"
+    },
+    "build-options.sha256": {
+      "bytes": 232,
+      "crc32": "e161c1e7",
+      "sha256": "3a81ab871a4a5cfa8eda87c5b8db1a84b8684e48e2d340c6568ec441153bb474"
+    },
+    "build-options.zig": {
+      "bytes": 123,
+      "crc32": "003cab04",
+      "sha256": "1c64a5a98973f287efda13fd758cc1a5754bd33318c98e2cbb9126d1efd163d9"
+    },
+    "build.log": {
+      "bytes": 21055,
+      "crc32": "b5fcde02",
+      "sha256": "79940a5f020682a0e5c1566eb72fc332a1938865b945ad59b52d49326a8c1070"
+    },
+    "build.status": {
+      "bytes": 2,
+      "crc32": "7e4acd12",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "candidate.actual": {
+      "bytes": 41,
+      "crc32": "34c5c9a1",
+      "sha256": "72b37e6a1d71d1faf9369a26e4f433dacf478609054658ca3ba2bafc3d349fdc"
+    },
+    "candidate.expected": {
+      "bytes": 41,
+      "crc32": "34c5c9a1",
+      "sha256": "72b37e6a1d71d1faf9369a26e4f433dacf478609054658ca3ba2bafc3d349fdc"
+    },
+    "compiler.argv": {
+      "bytes": 12316,
+      "crc32": "ca757f96",
+      "sha256": "06469eb1d0badaa2aff96a423bebc0633aa0f0ac3fc52d04dd5149376388f394"
+    },
+    "compiler.sha256": {
+      "bytes": 225,
+      "crc32": "496b3b6c",
+      "sha256": "6e7e7f65e9b76a867d5ec2f9d1c1f8a60819742eda9750a21fd96f083c13632f"
+    },
+    "count.expected": {
+      "bytes": 56,
+      "crc32": "14b96fb6",
+      "sha256": "71953d480d9247fb1d217e1b78edca3d4b117893f3dd34ea44d2d27bf03daec0"
+    },
+    "direct-command": {
+      "bytes": 309,
+      "crc32": "21350b11",
+      "sha256": "93558b03e37e760799e7b83cf5e0ad67f4b60a78b563c391c7d9d14732c3548e"
+    },
+    "direct-names.actual": {
+      "bytes": 1545,
+      "crc32": "5c6713fb",
+      "sha256": "1e4f0f6455068fdebc66e5f6cd8ec400e2338b1c62459a11c8933b848058e558"
+    },
+    "direct-names.actual.sorted": {
+      "bytes": 1545,
+      "crc32": "874dced6",
+      "sha256": "94cc7037f27081b5d8cb5ffe1eca755486faaa532fab0ecc2c5eeb5044bac32b"
+    },
+    "direct-names.expected": {
+      "bytes": 1545,
+      "crc32": "ffc57c40",
+      "sha256": "77567e5a69e9d0ad59c1b6dab87344ac9c19353172d4302ef6b26523a69d6231"
+    },
+    "direct-names.expected.sorted": {
+      "bytes": 1545,
+      "crc32": "874dced6",
+      "sha256": "94cc7037f27081b5d8cb5ffe1eca755486faaa532fab0ecc2c5eeb5044bac32b"
+    },
+    "direct-ordinals.actual": {
+      "bytes": 54,
+      "crc32": "345d66b0",
+      "sha256": "4ba6838a14db858ba582370c7d475a9ecd74322e23c00a748a6aa879ede3adf9"
+    },
+    "direct-ordinals.expected": {
+      "bytes": 54,
+      "crc32": "345d66b0",
+      "sha256": "4ba6838a14db858ba582370c7d475a9ecd74322e23c00a748a6aa879ede3adf9"
+    },
+    "direct-outcomes.actual": {
+      "bytes": 1767,
+      "crc32": "32c9d0e1",
+      "sha256": "28e21ddd4df2fe28752b1a2ea45a914c14be14cb278fb7b2081e2d029fb41e7a"
+    },
+    "direct-tee.status": {
+      "bytes": 2,
+      "crc32": "7e4acd12",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "direct.log": {
+      "bytes": 1788,
+      "crc32": "4d8f12c0",
+      "sha256": "1ae9e34dc4788760b43bac4109a3129f43c22b2c02e63cf0d122622dc9f93194"
+    },
+    "direct.status": {
+      "bytes": 2,
+      "crc32": "7e4acd12",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "filters.actual": {
+      "bytes": 1284,
+      "crc32": "646e9307",
+      "sha256": "dd6f93d105adbac98926564d040ea3c2ff4d36033acbda3c664fe274548093ed"
+    },
+    "filters.expected": {
+      "bytes": 1284,
+      "crc32": "646e9307",
+      "sha256": "dd6f93d105adbac98926564d040ea3c2ff4d36033acbda3c664fe274548093ed"
+    },
+    "host.txt": {
+      "bytes": 30,
+      "crc32": "e45a3073",
+      "sha256": "2bef7a7c597f04be60dc012a45dae1e9d45eaa046c13c507dad899eca50e029c"
+    },
+    "named.actual": {
+      "bytes": 2043,
+      "crc32": "263480b9",
+      "sha256": "9f704817db6c2c5dfd9b7f8248115333993e9f3e8e26acba69c7b12234b7ce2a"
+    },
+    "named.expected": {
+      "bytes": 2043,
+      "crc32": "263480b9",
+      "sha256": "9f704817db6c2c5dfd9b7f8248115333993e9f3e8e26acba69c7b12234b7ce2a"
+    },
+    "native.argv": {
+      "bytes": 334,
+      "crc32": "a8a71af7",
+      "sha256": "5acd4fef32d476ba3f9496806e45939cf8bb6d2c082dd2289cfa2f5502f6feb3"
+    },
+    "native.count.actual": {
+      "bytes": 47,
+      "crc32": "8f5d0386",
+      "sha256": "8998f1bbdb22457d35b685724b77566022b52b92efa9fb4597701fde7ed12f16"
+    },
+    "preflight.log": {
+      "bytes": 742,
+      "crc32": "bb3118be",
+      "sha256": "3b8b5d309a933af99369f5f85cacf16a965a8506a6183000279374222f2c35df"
+    },
+    "preflight.status": {
+      "bytes": 14,
+      "crc32": "5e854c13",
+      "sha256": "46248efe0c13761a8c29bd00dad0d0b08c071ec39952a7038a2c620e0352e8cc"
+    },
+    "source.actual": {
+      "bytes": 41,
+      "crc32": "45809b75",
+      "sha256": "8a8749d8e79fd144cb2436b434228085b9fc0e381b16c9372798acc2a50522b7"
+    },
+    "source.expected": {
+      "bytes": 41,
+      "crc32": "45809b75",
+      "sha256": "8a8749d8e79fd144cb2436b434228085b9fc0e381b16c9372798acc2a50522b7"
+    },
+    "source.expected.sha256": {
+      "bytes": 878,
+      "crc32": "25646693",
+      "sha256": "ddcdd128a09d3d6a9e7d351197c677a8fd881ca7000ede0bce1a19b0530c1ac2"
+    },
+    "source.sha256": {
+      "bytes": 878,
+      "crc32": "25646693",
+      "sha256": "ddcdd128a09d3d6a9e7d351197c677a8fd881ca7000ede0bce1a19b0530c1ac2"
+    },
+    "summary.actual": {
+      "bytes": 57,
+      "crc32": "7e80629b",
+      "sha256": "09052e3f01c4bada3c83f153137e6239944d5701e1659482436fd8fa8b998f50"
+    },
+    "tee.status": {
+      "bytes": 2,
+      "crc32": "7e4acd12",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "tree.actual": {
+      "bytes": 41,
+      "crc32": "15fa68e3",
+      "sha256": "95f2a8755f228aecd03e66c16bc964beabf9b438f7b02f7a3275585d51680bc3"
+    },
+    "tree.expected": {
+      "bytes": 41,
+      "crc32": "15fa68e3",
+      "sha256": "95f2a8755f228aecd03e66c16bc964beabf9b438f7b02f7a3275585d51680bc3"
+    },
+    "unit-binary.sha256": {
+      "bytes": 225,
+      "crc32": "73097745",
+      "sha256": "0d53a6b313e8813acb7278dcc9b594d840d6aaf3aded62170a39769eac90364d"
+    },
+    "unit.status": {
+      "bytes": 93,
+      "crc32": "a0a24cea",
+      "sha256": "c9fb211201a4def4ca0b6d3d814d1a80a350232754781c84df1c7ea7c59c4b15"
+    },
+    "zig.version": {
+      "bytes": 7,
+      "crc32": "ed4fca02",
+      "sha256": "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+    }
+  },
+  "run": {
+    "conclusion": "success",
+    "head_branch": "proof/zxsh-b293-callee-default-units",
+    "head_sha": "c43e3f1fba6f21beebc448d5e858ceb7ff3e4b0b",
+    "id": 52670904912,
+    "path": ".github/workflows/zxsh-b293-callee-default-units.yml",
+    "run_attempt": 1,
+    "status": "completed"
+  },
+  "source": {
+    "candidate": "8174c00ab7299dc5fa5bd48584067b82d20c0903",
+    "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "proof_source": "0d4e5a37a24c3fd91f63d0d53db844cc5293d772",
+    "proof_tree": "080d62abd50fc1a8c1b3dc76a73df0f9b1c2f694",
+    "source_hashes": {
+      "apps/zxsh/build.zig": "d6d580cd615d2151f67ba71c839f25112cb23e4ea22276186ffd493ea5fd3518",
+      "apps/zxsh/src/eval.zig": "8a1e68ec235567812ffc5db24e1fc87d895a96540db9d31b00394a3c8a1460b9",
+      "apps/zxsh/src/ir.zig": "a7914af9ec80723037b4bf653ae81443380b1eecb1f44ccb44af4e231ec23555",
+      "apps/zxsh/src/lower.zig": "0c14d649b9e077e30cdddc03beda97e45fb00dfb550073bc8786ae9d6935fcbb",
+      "apps/zxsh/src/prepared_cache.zig": "9a2f7ea2f4777d410df909206b4afbdd70a7af54a44b6cc47f75e571a597ac25",
+      "apps/zxsh/src/tests.zig": "2cfbb6d21b49682911c4e814a54ac58bfbecd31f6c09960ebfd75e0a8e65a896",
+      "apps/zxsh/src/verify.zig": "7a2263e22f11e20b326710c7380a6ea145e622c71e845b215516d9f6406e31e4",
+      "apps/zxsh/src/zxsh.zig": "b01252153369a51289aac7139b4680864abf2391bf7f64cf23efc80a48a32677",
+      "toolchain/SHA256SUMS": "e590e21ef03df700f368b4508fef419f8d836476cb0fdd808aaa06b341d38454",
+      "zig": "abfe081deb6c3c29e3e558e2fbf76426c39282cf9f55e76113f47b4797a28044"
+    },
+    "toolchain_archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335"
+  },
+  "unit": {
+    "anonymous": 2,
+    "binary_bytes_retained": false,
+    "compiler_target": "x86_64-linux-musl ReleaseSafe",
+    "direct_seed": "--seed=0xa5f08f94",
+    "failures": 0,
+    "named": 19,
+    "names": [
+      "tests.test_0",
+      "tests.test.omitted arguments read the globals of their defaults from any caller",
+      "tests.test.a call that takes no default does not wait for the globals the default reads",
+      "tests.test.Pure handle entry points retain their checked signatures",
+      "tests.test.the verifier checks a prepared Pure default's diagnostic span mode",
+      "tests.test.the verifier checks omitted stream arguments and default initialization",
+      "tests.test.the verifier refuses a function that accesses a global it does not capture",
+      "tests.test.closed callable target is read before its argument effects",
+      "tests.test.allocation failures release suspended stream frames",
+      "tests.test.allocation failure releases observed typed failures and live inputs",
+      "tests.test.recursive default graphs refuse instead of endlessly creating frames",
+      "tests.test.the verifier checks deep default frame captures",
+      "tests.test.fused Result body list get mode is explicitly verified",
+      "tests.test.runtime call defaults preserve omitted failure identity and supplied arguments",
+      "tests.test.runtime call defaults reject forged omissions and prologue edges",
+      "tests.test.runtime call defaults unwind with allocation failures",
+      "tests.test.runtime call defaults preflight lexical captures across call routes",
+      "zxsh.test_0",
+      "prepared_cache.test.prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+      "prepared_cache.test.prepared_cache wire format keeps every value and repeats no string",
+      "prepared_cache.test.prepared_cache rejects malformed varints, lengths, references and instructions"
+    ],
+    "passed": 21,
+    "same_emitted_binary_sha256": "9efbe4880fef84c21d08b6672a7706ddccba74c6176b210eaf2e1966c390c19f",
+    "shipping_graph_compiled": false,
+    "skips": 0
+  }
+}
