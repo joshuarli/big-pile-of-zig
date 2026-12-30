@@ -1,0 +1,135 @@
+{
+  "schema": "bpoz301.recorded-netlink.next-union-acceptance.v1",
+  "state": "inert_unbound_next_union",
+  "activation": false,
+  "source": {
+    "adapter_commit": "bea9ba14d7da35c27e082ef357c04ff08853e8cb",
+    "adapter_tree": "4c32adc1aeee15d0988d7aa4ba4c800a4ec19505",
+    "adapter_file_blobs": {
+      "apps/zxsh/src/test_netlink_adapter.zig": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4",
+      "apps/zxsh/src/test_netlink_fake.zig": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+      "apps/zxsh/src/host_linux_net.zig": "e5b047291ff4b69bac4f7b78602c3dd09b10580d",
+      "apps/zxsh/src/eval.zig": "6a411590f14a8db81a693f46dae57d943062493a"
+    },
+    "peer_reviewed": true,
+    "standalone_receipt": "a6d83ad1040c914279feb9f4b68a2f874c75b7dc",
+    "next_union": {
+      "revision": null,
+      "tree": null,
+      "source_transplant_review": null,
+      "producer_run": null,
+      "producer_artifact_id": null,
+      "producer_archive_sha256": null,
+      "products": null
+    },
+    "binding_rule": "After b149 and its active graph, coordinator-reviewed coherent next union with text/grep only. Verify adapter/pure/wrapper exact postimages or explicitly review any necessary source transplant departure; independently review eval hunk admission on actual union. Fill every null with actual source/graph artifact fact after one authorized coherent build. No separate adapter graph, no generic repin/rebuild, no activation while any binding is missing."
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "target": "x86_64-unknown-linux-musl",
+    "profile": "verification",
+    "artifact_sha256": {
+      "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+      "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1"
+    },
+    "fixture_blobs": {
+      "core/tests/test-iw.xsh": "2e7d2cabe16bb73ce94ef16492908758204e1eb0",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh": "4bfd6a5586e5e92b3ec2c68f6b0681c120ac2b2e",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh": "74869bcdf90253656bfc9c09bfb14b6fd11afdee",
+      "src/modules/linux/net_prims/fake.rs": "93ebefd53c6392a14351e1da554d48fc000ef165",
+      "src/modules/linux/real/route_request.rs": "10ab2e5ba089ba02b8adcb736d048e422f9f32ab"
+    },
+    "semantics": "Recorded fixture reloaded each call, first-match order, exact base64/typed errors, identity-qualified descriptor, group0 admitted, recv flags/rights deliberately ignored, timeout option/value ignored, request fake validation distinct from live, first strict route ACK datagram, closed descriptor BADF; preserve exact existing pinned fixture assertions."
+  },
+  "fixture_admission": {
+    "required": [
+      "existing authorized disposable Linux AMD64 nonroot fixture",
+      "actual UID nonzero and effective capabilities zero",
+      "verified no-network environment and supported process-local default-deny live transport admission already present, if required to prove no live socket",
+      "no inherited external transport descriptors",
+      "all pinned source/product material available offline before admission"
+    ],
+    "failure": "HOLD_BEFORE_TESTS if admission cannot be independently established. Do not repurpose a network-enabled ordinary qualification container as a claimed no-network fixture. No host privilege, namespace, network, kernel or shipping policy changes; no fallback to real route, wireless, socket or device operations."
+  },
+  "selected_original_ids": [
+    "core/tests/test-iw.xsh::test_dev_info_resolves_the_name_and_unknown_names_fail_like_iw",
+    "core/tests/test-iw.xsh::test_dev_lists_interfaces_under_their_phy",
+    "core/tests/test-iw.xsh::test_event_prints_subscribed_events_until_the_stream_ends",
+    "core/tests/test-iw.xsh::test_link_reports_connection_and_not_connected",
+    "core/tests/test-iw.xsh::test_list_and_phy_info_merge_a_split_wiphy_dump",
+    "core/tests/test-iw.xsh::test_missing_nl80211_family_and_unrecorded_requests_fail_loudly",
+    "core/tests/test-iw.xsh::test_phy_selectors_by_index_by_name_and_implicit_form",
+    "core/tests/test-iw.xsh::test_reg_get_for_a_wiphy_names_it_and_a_self_managed_domain",
+    "core/tests/test-iw.xsh::test_reg_get_prints_the_recorded_kernel_domain",
+    "core/tests/test-iw.xsh::test_reg_reload_sends_one_request",
+    "core/tests/test-iw.xsh::test_reg_set_sends_the_alpha2_and_reports_a_kernel_refusal",
+    "core/tests/test-iw.xsh::test_scan_abort_event_and_abort_command",
+    "core/tests/test-iw.xsh::test_scan_dump_prints_bss_blocks_in_iw_layout",
+    "core/tests/test-iw.xsh::test_scan_dump_reports_both_element_sets_and_status",
+    "core/tests/test-iw.xsh::test_scan_trigger_builds_the_request_from_every_option",
+    "core/tests/test-iw.xsh::test_scan_triggers_subscribes_waits_and_dumps",
+    "core/tests/test-iw.xsh::test_scan_u_flag_reaches_the_results_of_a_waited_scan",
+    "core/tests/test-iw.xsh::test_set_commands_send_one_request_each",
+    "core/tests/test-iw.xsh::test_station_dump_and_get_print_every_decoded_field",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_events_reach_only_sockets_that_joined_their_group",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_fixture_answers_family_lookups_and_requests",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_unrecorded_requests_and_bad_fixture_lines_fail_loudly",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_acknowledgement_carries_the_numbers_the_call_assigned",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_kernel_refusal_is_data_not_a_failure",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_missing_reply_expires_the_deadline_and_transport_failures_keep_their_errno",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_multipart_replies_are_rejected",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_for_another_sequence_or_port_is_rejected",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_larger_than_an_acknowledgement_can_be_is_rejected",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_truncated_and_inconsistent_replies_are_malformed",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_unrecorded_requests_and_bad_lines_fail_loudly"
+  ],
+  "explicit_live_holds": [
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_descriptors_the_fake_did_not_open_take_the_real_path",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_without_a_netlink_fixture_the_fake_leaves_netlink_real"
+  ],
+  "separate_held": "core/tests/test-ss.xsh::test_net_sockets_raw_dump_falls_back_to_procfs_only_without_a_handler",
+  "prior_controls": {
+    "adapter": [
+      "recorded carrier open and close release exact ownership on allocation failure",
+      "recorded carrier stale identity refuses a recycled private descriptor",
+      "recorded adapter snapshots pinned regular fixture bytes on every call",
+      "recorded carrier private pin does not fall through after out-of-band reuse",
+      "recorded carrier private pin wins over an older closed exposed number"
+    ],
+    "pure": [
+      "recorded generic requests match exact protocol flags command payload order and errno",
+      "recorded parser rejects malformed unknown binary replies and later malformed lines",
+      "recorded multicast delivery consumes per socket including errno and never reaches live transport",
+      "recorded route acknowledgement uses strict production decoder for pinned malformed and size controls",
+      "recorded fixture arena releases all backing allocations on failure",
+      "recorded registry admission replacement and membership survive allocation failure",
+      "recorded receive request and payload allocations retain cursor and ownership on failure",
+      "recorded truncated receive owns its exact visible prefix on allocation failure"
+    ],
+    "status": "13/13 local standalone on exact adapter source; repeat as part of coherent source union if needed without claiming graph/runtime coverage. First incomplete37 closure failure and exact40 source receipt retained."
+  },
+  "acceptance_stages": [
+    {
+      "stage": "admit",
+      "rule": "Verify source/tree/clean status and exact producer archive bytes, actual static AMD64 product hashes, source identity, native-tests mode, pin/reference binaries and exact fixture blobs. Persist literal producer and final artifact identities; no local graph rebuild or version substitution."
+    },
+    {
+      "stage": "staging",
+      "rule": "Reuse current parity TargetTree.native_files, standard local fixture staging and fixture tool checks from the reviewed union, not re-authored fixtures. Record exact stage tree manifests before each run, identical Rust/candidate source inputs. Disable remote/lazy git fetch. Use exact native selection per file (never whole-file invocation; it would execute explicit live holds)."
+    },
+    {
+      "stage": "recorded-originals",
+      "rule": "Run actual pinned Rust xsht and candidate zxsht with only selected --exact-id operands, --events-jsonl and candidate --keep-temp. Maintain fixed original watchdog policy and preserve raw process outcomes; any skip, unsupported, timeout, missing/extra/duplicate, diagnostic replay difference, fixture refusal or live transport admission trap is HOLD. Require exactly 30 unique selected, 30 passed Rust, 30 passed candidate, no other IDs. Reuse native_file_verdicts and its nested diagnostics comparator under same no-live admission, retain actual logs and events. No new fallback or uninstrumented reruns."
+    },
+    {
+      "stage": "ownership-negative-controls",
+      "rule": "Use disposable local regular files and admitted recorded memfd only. Verify normal unrelated file open/read/write/close remains unaffected, explicit close releases carrier and stale recv BADF, duplicate source/target and flag/notify/rights/poll/tty/wake descriptor guards refuse without touching actual network or privileged APIs. Test notify truncation and private-pin/reused-number cases; isatty returns false. If testing secondary rights, use a known invalid primary descriptor so an admitted fake right must be rejected before any socket call. Preserve prior pure8/adapter5 exact allocation, prefix, malformed, membership/cursor, reload, NUL and ownership controls; no false claim these new evaluator controls have run."
+    },
+    {
+      "stage": "strict full union",
+      "rule": "Only after focused original-ID and boundary controls, use existing full independent native/paired/frontier/sweep/consumer/ordinary gates on the same exact product as part of integrated union plan. Protect every canonical ID; do not count intentionally held tests or fold them into fixture scope. New matching IDs and monotonic ratchet deltas require explicit source-bound observed evidence; no baseline edits or release from this inert plan."
+    }
+  ],
+  "current_scope_claim": "No app or original native ID passed yet. Only independently verified local standalone adapter5/pure8. No activation, graph, merge, runtime policy or ratchet change."
+}
