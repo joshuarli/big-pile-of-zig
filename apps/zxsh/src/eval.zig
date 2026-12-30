@@ -70,6 +70,8 @@ const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
 const test_linux_fake = @import("test_linux_fake.zig");
+const recorded_netlink = @import("test_netlink_fake.zig");
+const netlink_adapter = @import("test_netlink_adapter.zig");
 const linux_storage_candidates = @import("linux_storage_candidates.zig");
 const test_linux_storage = @import("test_linux_storage.zig");
 const test_unix_fake = @import("test_unix_fake.zig");
@@ -331,6 +333,7 @@ pub const Host = struct {
     test_failure_kind: ?*TestFailureKind = null,
     /// The `linux` test fake a native test passed to this nested script.
     linux_fake: ?test_linux_fake.Fake = null,
+    recorded_netlink_state: ?*netlink_adapter.State = null,
     unix_fake: ?test_unix_fake.Fake = null,
 
     // The trace runner uses the anonymous command label for CLI usage,
@@ -2982,8 +2985,11 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     };
     var environment: Environment = .{ .base = host.env };
     defer environment.deinit();
+    var netlink_state = netlink_adapter.State.init(std.heap.page_allocator);
+    defer netlink_state.deinit();
     var execution_host = host;
     execution_host.environment = &environment;
+    if (builtin.os.tag == .linux and host.linux_fake != null) execution_host.recorded_netlink_state = &netlink_state;
     var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p, .cli_values = cli_values, .cli_selected = selected };
     defer m.deinit();
     shutdown.openWake();
@@ -3112,8 +3118,11 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     if (configured) |*env| try env.put("XSH_MODULE_PATH", module_path.?);
     var environment: Environment = .{ .base = if (configured) |*env| env else host.env };
     defer environment.deinit();
+    var netlink_state = netlink_adapter.State.init(std.heap.page_allocator);
+    defer netlink_state.deinit();
     var execution_host = host;
     execution_host.environment = &environment;
+    if (builtin.os.tag == .linux) execution_host.recorded_netlink_state = &netlink_state;
     var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p };
     defer m.deinit();
     shutdown.openWake();
@@ -15820,6 +15829,269 @@ const Machine = struct {
         if (fake.get("log")) |path| try self.appendFakeLog(path, "unix-fake-log", op, fields, span);
     }
 
+
+    fn recordedNetlinkFamily(self: *Machine, scratch: std.mem.Allocator, fixture: recorded_netlink.Fixture, name: []const u8, span: u32) Error!Slot {
+        return switch (try fixture.family(scratch, name)) {
+            .value => |id| self.successValue(.{ .int = id }),
+            .errno => |code| self.recordedNetlinkErrno(scratch, "linux-genl-family-id", code, span),
+            .failure => |failure| self.failureValue(failure.message, failure.kind, span),
+        };
+    }
+
+    fn recordedNetlinkErrno(self: *Machine, scratch: std.mem.Allocator, kind: []const u8, number: i32, span: u32) Error!Slot {
+        const message = try scratch.print("{s} (os error {d})", .{ std.mem.span(strerror(number)), number });
+        const result = try self.failureValue(message, kind, span);
+        self.setHostFailureErrno(result.result_fail, number);
+        return result;
+    }
+
+    const RecordedFixture = union(enum) { value: recorded_netlink.Fixture, failure: Slot };
+
+    fn recordedNetlinkFixture(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!RecordedFixture {
+        const source = switch (try netlink_adapter.snapshot(scratch, path)) {
+            .bytes => |bytes| bytes,
+            .errno => |code| return .{ .failure = try self.failureValue(try scratch.print("{s}: {s} (os error {d})", .{ path, std.mem.span(strerror(@intFromEnum(code))), @intFromEnum(code) }), "linux-netlink-fake", span) },
+            .invalid => |message| return .{ .failure = try self.failureValue(try scratch.print("{s}: {s}", .{ path, message }), "linux-netlink-fake", span) },
+        };
+        return switch (try recorded_netlink.Fixture.load(scratch, path, source)) {
+            .value => |fixture| .{ .value = fixture },
+            .failure => |failure| .{ .failure = try self.failureValue(failure.message, failure.kind, span) },
+            .errno => unreachable,
+        };
+    }
+
+    fn recordedNetlinkMessages(self: *Machine, result_type: ir.Type, messages: []const recorded_netlink.Message) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const replies = try self.newList(&.{}, messages.len);
+        defer self.release(.{ .list = replies });
+        for (messages) |message| {
+            const payload = try self.storageBytes(message.payload);
+            defer self.release(payload);
+            replies.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{
+                .{ .int = message.flags }, payload, .{ .int = message.pid }, .{ .int = message.sequence }, .{ .int = message.kind },
+            }) });
+        }
+        return self.successValue(share(.{ .list = replies }));
+    }
+
+    fn recordedNetlinkReceived(self: *Machine, scratch: std.mem.Allocator, result_type: ir.Type, message: recorded_netlink.Received) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        var values: [6]Slot = @splat(.none);
+        defer for (values) |entry| self.release(entry);
+        const address = LinuxSocket.Address.netlink(message.port, message.groups);
+        values[0] = try self.socketAddressValue(scratch, &address, view.desc(fields[0].ty).record);
+        values[1] = .{ .list = try self.newList(&.{}, 0) };
+        values[2] = try self.storageBytes(message.data);
+        values[3] = .{ .int = message.flags };
+        values[4] = .{ .int = message.rights_closed };
+        values[5] = .{ .int = @intCast(message.size) };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    /// Native-test-only recorded transport. The Host points at invocation
+    /// owned state shared by ordinary Machine copies and workers. No live
+    /// socket is consulted when a recorded or stale carrier is recognized.
+    fn recordedNetlinkCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
+        if (comptime builtin.os.tag != .linux) return null;
+        const state = self.host.recorded_netlink_state orelse return null;
+        const fake = self.linuxFake();
+        const path = if (fake) |settings| if (settings.get("network_replay") == null) settings.get("netlink_fixture") else null else null;
+        const root_operation = call == .linux_netlink_open or call == .linux_genl_family_id or call == .linux_netlink_route_request;
+        const descriptor_operation = switch (call) {
+            .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept, .linux_recvfrom, .linux_getpeername,
+            .linux_setsockopt_int, .linux_getsockopt_int, .linux_setsockopt_bytes, .linux_getsockopt_bytes, .linux_set_socket_timeout, .linux_netlink_request, .linux_ioctl,
+            .unix_close_fd, .unix_fd_info, .unix_read_fd, .unix_write_fd, .unix_write_all_fd, .unix_seek_fd, .unix_dup_fd, .unix_redirect_fd, .unix_notify_close,
+            => true,
+            else => false,
+        };
+        if (!descriptor_operation and (!root_operation or path == null)) return null;
+        state.mutex.lockUncancelable(ParallelAllocator.sync_io);
+        defer state.mutex.unlock(ParallelAllocator.sync_io);
+
+        if (root_operation) {
+            const recorded_path = path.?;
+            const active = fake.?;
+            switch (call) {
+                .linux_netlink_open => {
+                    const protocol = std.math.cast(u32, args.int(0)) orelse return try self.socketInvalid(scratch, "protocol {d} is out of range", .{args.int(0)}, span);
+                    const raw = args.optionalInt(1) orelse 0;
+                    const groups = std.math.cast(u32, raw) orelse return try self.socketInvalid(scratch, "groups {d} is out of range", .{raw}, span);
+                    // Acquire the success box before opening or mutating
+                    // state; a log failure rolls back the admitted carrier.
+                    const answer = try self.successValue(.{ .int = 0 });
+                    var kept = false;
+                    defer if (!kept) self.release(answer);
+                    const fd = switch (try state.open(protocol, groups)) {
+                        .fd => |fd| fd,
+                        .errno => |code| return try self.hostFailure("linux-netlink-open", null, code, span),
+                    };
+                    errdefer _ = state.close(fd);
+                    try self.linuxFakeLog(active, "netlink_open", &.{
+                        .{ .name = "protocol", .value = .{ .text = try scratch.print("{d}", .{protocol}) } },
+                        .{ .name = "groups", .value = .{ .text = try scratch.print("{d}", .{groups}) } },
+                    }, span);
+                    answer.result_ok.?.value = .{ .int = fd };
+                    kept = true;
+                    return answer;
+                },
+                .linux_genl_family_id => {
+                    const name = args.get(0).?.str.bytes;
+                    if (name.len == 0 or name.len >= 16 or std.mem.findScalar(u8, name, 0) != null)
+                        return try self.failureValue("family name must be 1 to 15 bytes without NUL", "invalid-argument", span);
+                    try self.linuxFakeLog(active, "genl_family_id", &.{.{ .name = "name", .value = .{ .text = name } }}, span);
+                    const fixture = switch (try self.recordedNetlinkFixture(scratch, recorded_path, span)) {
+                        .value => |value| value,
+                        .failure => |failure| return failure,
+                    };
+                    return try self.recordedNetlinkFamily(scratch, fixture, name, span);
+                },
+                .linux_netlink_route_request => {
+                    const kind = std.math.cast(u16, args.int(0)) orelse return try self.socketInvalid(scratch, "message_type {d} is out of range", .{args.int(0)}, span);
+                    const flags = std.math.cast(u16, args.int(1)) orelse return try self.socketInvalid(scratch, "flags {d} is out of range", .{args.int(1)}, span);
+                    const timeout = args.int(3);
+                    if (timeout < 1 or timeout > 60_000) return try self.failureValue("timeout_ms must be between 1 and 60000", "invalid-argument", span);
+                    const request: linux_net.RouteRequest = .{ .kind = kind, .flags = flags, .payload = args.get(2).?.bytes.bytes };
+                    if (try request.refusal(scratch)) |message| return try self.failureValue(message, "invalid-argument", span);
+                    try self.linuxFakeLog(active, "netlink_route_request", &.{
+                        .{ .name = "type", .value = .{ .text = try scratch.print("{d}", .{kind}) } },
+                        .{ .name = "flags", .value = .{ .text = try scratch.print("{d}", .{recorded_netlink.sentRouteFlags(flags)}) } },
+                        .{ .name = "payload", .value = .{ .text = try recorded_netlink.encodePayload(scratch, request.payload) } },
+                        .{ .name = "sequence", .value = .{ .text = "1" } },
+                        .{ .name = "port_id", .value = .{ .text = "4242" } },
+                    }, span);
+                    const fixture = switch (try self.recordedNetlinkFixture(scratch, recorded_path, span)) {
+                        .value => |value| value,
+                        .failure => |failure| return failure,
+                    };
+                    return switch (try fixture.route(scratch, request, timeout)) {
+                        .value => |answer| try self.rootObservationRecord(result_type, &.{ .{ .int = answer.errno }, .{ .int = answer.port_id }, .{ .int = answer.request_type }, .{ .int = answer.sequence } }),
+                        .errno => |code| try self.recordedNetlinkErrno(scratch, "linux-netlink-route-request", code, span),
+                        .failure => |failure| try self.failureValue(failure.message, failure.kind, span),
+                    };
+                },
+                else => unreachable,
+            }
+        }
+
+        // Duplication into an admitted number is no more permitted than
+        // duplication of a carrier. The ordinary unrelated-fd route remains.
+        if (call == .unix_dup_fd) {
+            if (std.math.cast(i32, args.int(1))) |target| {
+                if (target >= 0 and state.blocksReplacement(target))
+                    return try self.failureValue("cannot replace a recorded netlink descriptor", "linux-netlink-fake", span);
+            }
+        }
+        const fd = std.math.cast(i32, args.int(0)) orelse return null;
+        if (fd < 0) return null;
+        if (call == .unix_redirect_fd and !state.blocksReplacement(fd)) return null;
+        const socket = switch (state.access(fd)) {
+            .unrelated => return null,
+            .stale, .private => return try self.hostFailure(if (call == .unix_close_fd) "unix-close-fd" else "linux-netlink-fake", null, .BADF, span),
+            .recorded => |socket| socket,
+        };
+        if (call == .unix_close_fd) {
+            const answer = try self.successValue(.unit);
+            if (state.close(fd) != .closed) {
+                self.release(answer);
+                return try self.hostFailure("unix-close-fd", null, .BADF, span);
+            }
+            return answer;
+        }
+        const active = fake orelse return try self.failureValue("recorded netlink descriptor has no installed fake", "linux-netlink-fake", span);
+        const recorded_path = path orelse return try self.failureValue("recorded netlink descriptor has no fixture", "linux-netlink-fake", span);
+        const number = try scratch.print("{d}", .{fd});
+        switch (call) {
+            .linux_netlink_request => {
+                const kind = std.math.cast(u16, args.int(1)) orelse return try self.socketInvalid(scratch, "message_type {d} is out of range", .{args.int(1)}, span);
+                const flags = std.math.cast(u16, args.int(2)) orelse return try self.socketInvalid(scratch, "flags {d} is out of range", .{args.int(2)}, span);
+                const raw = args.optionalInt(4) orelse 0;
+                const sequence = std.math.cast(u32, raw) orelse return try self.socketInvalid(scratch, "seq {d} is out of range", .{raw}, span);
+                const timeout = args.optionalInt(5) orelse 0;
+                if (timeout < 0) return try self.failureValue("timeout_ms must be non-negative", "invalid-argument", span);
+                const payload = args.get(3).?.bytes.bytes;
+                try self.linuxFakeLog(active, "netlink_request", &.{
+                    .{ .name = "fd", .value = .{ .text = number } },
+                    .{ .name = "type", .value = .{ .text = try scratch.print("{d}", .{kind}) } },
+                    .{ .name = "flags", .value = .{ .text = try scratch.print("{d}", .{flags}) } },
+                    .{ .name = "payload", .value = .{ .text = try recorded_netlink.encodePayload(scratch, payload) } },
+                }, span);
+                const fixture = switch (try self.recordedNetlinkFixture(scratch, recorded_path, span)) {
+                    .value => |value| value,
+                    .failure => |failure| return failure,
+                };
+                return switch (try fixture.request(scratch, socket, .{ .kind = kind, .flags = flags, .payload = payload, .sequence = sequence, .timeout_ms = timeout })) {
+                    .value => |messages| try self.recordedNetlinkMessages(result_type, messages),
+                    .errno => |code| try self.recordedNetlinkErrno(scratch, "linux-netlink-request", code, span),
+                    .failure => |failure| try self.failureValue(failure.message, failure.kind, span),
+                };
+            },
+            .linux_recvfrom => {
+                const max = args.int(1);
+                if (max < 1 or max > recorded_netlink.max_receive) return try self.failureValue("max_bytes must be between 1 and 67108864", "invalid-argument", span);
+                try self.linuxFakeLog(active, "recvfrom", &.{.{ .name = "fd", .value = .{ .text = number } }}, span);
+                const fixture = switch (try self.recordedNetlinkFixture(scratch, recorded_path, span)) {
+                    .value => |value| value,
+                    .failure => |failure| return failure,
+                };
+                // The groups are read-only during receive. Stage the new
+                // cursor separately and commit only after result boxing.
+                var next = socket.*;
+                const result = switch (try fixture.receive(scratch, &next, max)) {
+                    .value => |message| try self.recordedNetlinkReceived(scratch, result_type, message),
+                    .errno => |code| try self.recordedNetlinkErrno(scratch, "linux-recvfrom", code, span),
+                    .failure => |failure| try self.failureValue(failure.message, failure.kind, span),
+                };
+                socket.delivered = next.delivered;
+                return result;
+            },
+            .linux_setsockopt_int => {
+                const level = args.int(1);
+                const option = args.int(2);
+                const value = args.int(3);
+                const answer = try self.successValue(.unit);
+                var kept = false;
+                defer if (!kept) self.release(answer);
+                // The new membership allocation, like the return box, is
+                // admitted before logging. The following option call cannot
+                // allocate after a successful log on the held state lock.
+                if (level == 270 and option == 1) if (std.math.cast(u32, value)) |group| {
+                    if (std.mem.findScalar(u32, socket.groups.items, group) == null)
+                        try socket.groups.ensureUnusedCapacity(state.allocator, 1);
+                };
+                try self.linuxFakeLog(active, "setsockopt", &.{
+                    .{ .name = "fd", .value = .{ .text = number } },
+                    .{ .name = "level", .value = .{ .text = try scratch.print("{d}", .{level}) } },
+                    .{ .name = "option", .value = .{ .text = try scratch.print("{d}", .{option}) } },
+                    .{ .name = "value", .value = .{ .text = try scratch.print("{d}", .{value}) } },
+                }, span);
+                switch (try socket.option(state.allocator, level, option, value)) {
+                    .value => {
+                        kept = true;
+                        return answer;
+                    },
+                    .failure => |failure| return try self.failureValue(failure.message, failure.kind, span),
+                    .errno => unreachable,
+                }
+            },
+            .linux_set_socket_timeout => {
+                const milliseconds = args.int(2);
+                const answer = try self.successValue(.unit);
+                errdefer self.release(answer);
+                try self.linuxFakeLog(active, "set_socket_timeout", &.{
+                    .{ .name = "fd", .value = .{ .text = number } },
+                    .{ .name = "timeout_ms", .value = .{ .text = try scratch.print("{d}", .{milliseconds}) } },
+                }, span);
+                _ = socket.timeout(milliseconds);
+                return answer;
+            },
+            // This identity never reaches a real socket, ioctl, duplicate,
+            // redirect, or raw-descriptor operation as a fallback.
+            else => return try self.failureValue("operation has no recorded netlink implementation", "linux-netlink-fake", span),
+        }
+    }
+
     /// The answer of a `linux` call the installed fake serves, or null for a
     /// call that still reaches the host.
     fn linuxFakeCall(self: *Machine, scratch: std.mem.Allocator, fake: *const test_linux_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
@@ -18777,6 +19049,7 @@ const Machine = struct {
         defer buffer.deinit();
         const scratch = buffer.allocator();
         if (self.takeHookError()) |failure| return failure;
+        if (try self.recordedNetlinkCall(scratch, call, args, result_type, span)) |value| return value;
         if (self.linuxFake()) |fake| if (try self.linuxFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
         if (self.unixFake()) |fake| if (try self.unixFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
         switch (call) {
