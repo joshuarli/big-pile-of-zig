@@ -1,0 +1,37 @@
+{
+  "scope": "reference and language primitive calibration only; no D1 linked result or timing",
+  "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "compiler_target": "x86_64-linux-musl",
+  "compiler_optimize": "Debug",
+  "primitive_command": "zig test primitives.zig -target x86_64-linux-musl -O Debug",
+  "primitive_status": 0,
+  "primitive_actual_passes": 2,
+  "oracle_status": 0,
+  "oracle_actual_passes": 3,
+  "raw": {
+    "primitives.zig": {
+      "sha256": "758656a0c3f73468d630dfb83d12a91dbc09d987d1162d9b0c01f97b6b495bb7",
+      "text": "const std = @import(\"std\");\nconst builtin = @import(\"builtin\");\nconst StrObj = struct { refs: u32, bytes: []u8 };\nconst Str = struct { bytes: []const u8, obj: ?*StrObj, const empty: Str = .{ .bytes = \"\", .obj = null }; };\nconst BlockScope = struct { label: ?Str = null };\nconst Cleanup = union(enum) { scope: BlockScope, action: u32 };\nconst Probe = struct { disable_specialization: bool = false, reports: usize = 0 };\nconst Host = struct { scope_completion_probe: if (builtin.is_test) ?*Probe else void = if (builtin.is_test) null else {} };\ntest \"the optional scope marker resolves the exact Str declaration\" {\n    const top: Cleanup = .{ .scope = .{ .label = .empty } };\n    try std.testing.expectEqualStrings(\"\", top.scope.label.?.bytes);\n    try std.testing.expectEqual(@as(?*StrObj, null), top.scope.label.?.obj);\n}\ntest \"the test-only probe and actual empty writer operation\" {\n    var probe: Probe = .{};\n    const host: Host = .{ .scope_completion_probe = &probe };\n    if (builtin.is_test) if (host.scope_completion_probe) |p| { p.reports += 1; };\n    try std.testing.expectEqual(@as(usize, 1), probe.reports);\n    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);\n    defer output.deinit();\n    try output.writer.writeAll(\"\");\n    try std.testing.expectEqualStrings(\"\", output.written());\n}\n"
+    },
+    "result.log": {
+      "sha256": "a86074c8c36748acfc55638cca27a9ebe9b502ab54eee72cbb35900b8d472d69",
+      "text": "1/2 primitives.test.the optional scope marker resolves the exact Str declaration...OK\n2/2 primitives.test.the test-only probe and actual empty writer operation...OK\nAll 2 tests passed.\n"
+    },
+    "receipt.json": {
+      "sha256": "dcaaf6c4746219197f8dec5a10f36121876b8b9f69f2e1f25516ad14d62e91e1",
+      "text": "{\n  \"artifact\": \"reference only, no D1 linked test\",\n  \"binary_sha256\": \"f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc\",\n  \"rows\": [\n    {\n      \"id\": \"range\",\n      \"source_sha256\": \"76b737350ffe028236f0d931abe4bd1f23a814d2878e186100c2e5139347b9d2\",\n      \"status\": 0,\n      \"stdout\": \"\",\n      \"stderr\": \"\"\n    },\n    {\n      \"id\": \"byte-iter\",\n      \"source_sha256\": \"23853d9db173d48b29fed280c183fc047fdf5c12fcf671867982bde8926aa473\",\n      \"status\": 0,\n      \"stdout\": \"\",\n      \"stderr\": \"\"\n    },\n    {\n      \"id\": \"byte-at\",\n      \"source_sha256\": \"efbbf72a64470f7c020fc1360a952646197b3adaa704de4703a741e026d25a24\",\n      \"status\": 0,\n      \"stdout\": \"\",\n      \"stderr\": \"\"\n    }\n  ]\n}\n"
+    },
+    "range.xsh": {
+      "sha256": "76b737350ffe028236f0d931abe4bd1f23a814d2878e186100c2e5139347b9d2",
+      "text": "var total = 0\nfor i in range(16) { total += i }\nassert total == 120\n"
+    },
+    "byte-iter.xsh": {
+      "sha256": "23853d9db173d48b29fed280c183fc047fdf5c12fcf671867982bde8926aa473",
+      "text": "let data = b\"abc\"\nvar total = 0\nfor byte in data { total += byte }\nassert total == 294\n"
+    },
+    "byte-at.xsh": {
+      "sha256": "efbbf72a64470f7c020fc1360a952646197b3adaa704de4703a741e026d25a24",
+      "text": "let data = b\"abc\"\nvar at = 0\nvar total = 0\nwhile at < data.len() {\n total += data.byte_at(at) ?? 0\n at += 1\n}\nassert total == 294\n"
+    }
+  }
+}
