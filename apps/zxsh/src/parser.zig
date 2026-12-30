@@ -4642,6 +4642,8 @@ const Parser = struct {
         const whitespace = " \t\r\n\x0b\x0c";
         if (written.len < 2 or written[0] != '(' or written[written.len - 1] != ')') return written;
         const inner = written[1 .. written.len - 1];
+        // Match the reference migration note's byte-level balancing even
+        // inside string tokens; never use this for syntax recognition.
         var depth: usize = 0;
         for (inner) |byte| switch (byte) {
             '(' => depth += 1,
@@ -4670,10 +4672,12 @@ const Parser = struct {
         self.advance();
         const span = start.join(times);
         const line_index = self.source.lineIndex(start.start);
-        const line = self.source.lineText(line_index);
         const line_start = self.source.line_starts[line_index];
-        const before = line[0 .. start.start - line_start];
-        const after = line[times.end - line_start ..];
+        const before = self.source.text[line_start..start.start];
+        // A raw multiline string can be one lexer token in the count.
+        // Use the line containing `times`, not the opening physical line.
+        const tail = self.source.text[times.end..self.lex.limit];
+        const after = tail[0 .. std.mem.indexOfScalar(u8, tail, '\n') orelse tail.len];
         const written = std.mem.trim(u8, self.source.text[start.end..times.start], " \t\r\n\x0b\x0c");
         const rewritten = try self.diags.fmt("{s}for _ in range({s}){s}", .{ before, stripRepeatCountParens(written), after });
         const note = try self.diags.fmt("write `{s}`", .{std.mem.trim(u8, rewritten, " \t\r\n\x0b\x0c")});
@@ -9788,8 +9792,27 @@ test "repeat migration trims only one enclosing count pair" {
         .{ .written = "( 1 + 2 )", .want = "1 + 2" },
         .{ .written = "((1 + 2))", .want = "(1 + 2)" },
         .{ .written = "(1) + (2)", .want = "(1) + (2)" },
+        .{ .written = "(\"(\")", .want = "(\"(\")" },
+        .{ .written = "(\")\")", .want = "(\")\")" },
+        .{ .written = "(\"()\")", .want = "\"()\"" },
     };
     for (cases) |case| try std.testing.expectEqualStrings(case.want, Parser.stripRepeatCountParens(case.written));
+}
+
+test "removed repeat migration spans a raw multiline count token" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text = "repeat r\"\"\"left(\nright)\"\"\" times {}\nrepeat 2 times {}\n";
+    const source = try Source.init(arena, "repeat_multiline.xsh", text);
+    var diagnostics: diag.List = .{ .arena = arena };
+    const program = try parse(arena, source, &diagnostics);
+    try std.testing.expectEqual(@as(usize, 2), diagnostics.items.items.len);
+    for (diagnostics.items.items) |finding| try std.testing.expectEqualStrings("parse.repeat-statement", finding.code);
+    try std.testing.expectEqualStrings("write `for _ in range(r\"\"\"left(\nright)\"\"\") {}`", diagnostics.items.items[0].note.?);
+    try std.testing.expectEqualStrings("write `for _ in range(2) {}`", diagnostics.items.items[1].note.?);
+    try std.testing.expectEqual(@as(usize, 2), program.stmts.len);
+    for (program.stmts) |stmt| try std.testing.expect(stmt.kind == .@"for");
 }
 
 test "unsupported generic schema arguments remain unsupported syntax" {
