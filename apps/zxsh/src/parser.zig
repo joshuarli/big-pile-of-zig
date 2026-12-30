@@ -5016,7 +5016,7 @@ const Parser = struct {
                 }
                 const named = !missing_value and value_at + 1 < text_all.len and (std.ascii.isAlphabetic(text_all[value_at + 1]) or text_all[value_at + 1] == '_');
                 if (missing_value or (text_all[value_at] == '$' and !plain_accept and !named) or
-                    (mode != .spawn and text_all[value_at] == '('))
+                    (mode != .spawn and option_kind != .accept and text_all[value_at] == '('))
                 {
                     return self.unsupported(option, what);
                 }
@@ -9764,4 +9764,78 @@ test "statement match arms may end at their block but value arms still need sepa
         _ = try parse(arena, source, &diagnostics);
         try std.testing.expect(diagnostics.has());
     }
+}
+
+test "grouped accept expressions retain authored options and command boundaries" {
+    const cases = [_]struct { text: []const u8, accept: []const u8, target: []const u8, tail: ?[]const u8 }{
+        .{ .text = "let codes = [0,1]\nrun.status --accept=(codes) sh --accept=[9]\n", .accept = "(codes)", .target = "sh", .tail = "--accept=[9]" },
+        .{ .text = "run.status --accept=([0,1]) sh\n", .accept = "([0,1])", .target = "sh", .tail = null },
+        .{ .text = "pure policy() -> List[Int] { [0,1] }\nrun.status --accept=(policy()) sh\n", .accept = "(policy())", .target = "sh", .tail = null },
+        .{ .text = "let codes = [0,1]\nrun --accept=(codes) true ?\n", .accept = "(codes)", .target = "true", .tail = null },
+        .{ .text = "let codes = [0,1]\nlet status = run.status --accept=(codes) sh\n", .accept = "(codes)", .target = "sh", .tail = null },
+        .{ .text = "run.status --accept=(if true { [0] } else { [1] }) sh\n", .accept = "(if true { [0] } else { [1] })", .target = "sh", .tail = null },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const source = try Source.init(arena, "accept.xsh", case.text);
+        var diagnostics: diag.List = .{ .arena = arena };
+        const program = try parse(arena, source, &diagnostics);
+        try std.testing.expect(!diagnostics.has());
+        try std.testing.expect(program.stmts.len != 0);
+        const command: ast.Command = switch (program.stmts[program.stmts.len - 1].kind) {
+            .command => |command| command,
+            .expr => |expression| blk: {
+                try std.testing.expect(expression.kind == .run_capture);
+                break :blk expression.kind.run_capture.command;
+            },
+            .let => |binding| blk: {
+                try std.testing.expect(binding.value.kind == .run_capture);
+                break :blk binding.value.kind.run_capture.command;
+            },
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(ast.CommandKind.run, command.kind);
+        const accept = command.accept orelse return error.TestUnexpectedResult;
+        try std.testing.expect(accept.kind == .paren);
+        try std.testing.expectEqualStrings(case.accept, case.text[accept.span.start..accept.span.end]);
+        try std.testing.expect(command.timeout == null and command.cpumax == null);
+        try std.testing.expectEqual(@as(usize, if (case.tail != null) 2 else 1), command.words.len);
+        const target = command.words[0].span;
+        try std.testing.expectEqualStrings(case.target, case.text[target.start..target.end]);
+        if (case.tail) |tail| {
+            const word = command.words[1].span;
+            try std.testing.expectEqualStrings(tail, case.text[word.start..word.end]);
+        }
+    }
+    const bad = [_][]const u8{
+        "let codes = [0,1]\nrun.status --accept=(codes)sh\n",
+        "let codes = [0,1]\nrun.status --accept=(codes sh\n",
+        "run.status --timeout=(1s) sh\n",
+        "run.status --cpumax=(80) sh\n",
+    };
+    for (bad) |text| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const source = try Source.init(arena, "accept.xsh", text);
+        var diagnostics: diag.List = .{ .arena = arena };
+        _ = try parse(arena, source, &diagnostics);
+        try std.testing.expect(diagnostics.has());
+    }
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const duplicate = "let codes = [0,1]\nrun.status --accept=(codes) --accept=[0] sh\n";
+    const source = try Source.init(arena, "accept.xsh", duplicate);
+    var diagnostics: diag.List = .{ .arena = arena };
+    _ = try parse(arena, source, &diagnostics);
+    for (diagnostics.items.items) |finding| {
+        if (std.mem.eql(u8, finding.code, "parse.run-option")) {
+            try std.testing.expectEqualStrings("duplicate `--accept` option", finding.label);
+            return;
+        }
+    }
+    return error.TestUnexpectedResult;
 }

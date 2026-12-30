@@ -34802,3 +34802,40 @@ test "closed find spreads materialize checked integer starts without relabeling"
     try testing.expectEqualStrings("expected Int, found Str", finding.label);
 }
 
+test "grouped accept expressions keep checked policy admission and refusal" {
+    const accepted = [_][]const u8{
+        "let codes = [0,1]\nrun.status --accept=(codes) sh --accept=[9]\n",
+        "run.status --accept=([0,1]) sh\n",
+        "pure policy() -> List[Int] { [0,1] }\nrun.status --accept=(policy()) sh\n",
+        "let codes = [0,1]\nrun --accept=(codes) true ?\n",
+        "let codes = [0,1]\nlet status = run.status --accept=(codes) sh\n",
+        "run.status --accept=(if true { [0] } else { [1] }) sh\n",
+        "run.status --accept=[0,1] sh\n",
+        "let codes = [0,1]\nrun.status --accept=codes sh --accept=[9]\n",
+        "pure policy() -> List[Int] { [0,1] }\nlet codes = [0,1]\nrun.status --accept=(codes) sh --accept=[9]\nrun.status --accept=policy() --timeout=1s sh\nlet child = spawn run --timeout=1s --accept=[0,1] sh ?\nlet command = process.command_argv(\"sh\", [\"sh\"], accept:[0,1])\n",
+    };
+    for (accepted) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "accept.xsh", source, .check);
+        if (checked == .rejected) for (checked.rejected.diagnostics) |finding| std.debug.print("{s}: {s}\n", .{ finding.code, finding.message });
+        try testing.expect(checked == .program);
+    }
+    const rejected = [_]struct { source: []const u8, code: []const u8, label: []const u8 }{
+        .{ .source = "run.status --accept=() sh\n", .code = "check.type-mismatch", .label = "expected List[Int], found Unit" },
+        .{ .source = "run.status --accept=(\"bad\") sh\n", .code = "check.type-mismatch", .label = "expected List[Int], found Str" },
+        .{ .source = "run.status --accept=([]) sh\n", .code = "check.accept-policy", .label = "accepted exit codes must be a nonempty List[Int]" },
+        .{ .source = "run.status --accept=([0,0]) sh\n", .code = "check.accept-policy", .label = "accepted exit codes must not contain duplicates" },
+        .{ .source = "run.status --accept=([256]) sh\n", .code = "check.accept-policy", .label = "accepted exit codes must be in 0..255" },
+    };
+    for (rejected) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "accept.xsh", case.source, .check);
+        try testing.expect(checked == .rejected);
+        try testing.expectEqual(@as(usize, 1), checked.rejected.diagnostics.len);
+        const finding = checked.rejected.diagnostics[0];
+        try testing.expectEqualStrings(case.code, finding.code);
+        try testing.expectEqualStrings(case.label, finding.label);
+    }
+}
