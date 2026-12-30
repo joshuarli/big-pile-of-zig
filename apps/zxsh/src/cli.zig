@@ -103,7 +103,10 @@ pub fn requestsDeclaredHelp(entries: []const ir.CliEntry, args: []const []const 
 
 pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []const ir.CliEntry, description: []const u8, path: []const u8, args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer) !Routing {
     var words: std.ArrayList([]const u8) = .empty;
-    var at: usize = args.len - commandWords(entries, args).len;
+    const first = args.len - commandWords(entries, args).len;
+    var at: usize = first;
+    // The last entry the words passed: it runs when they lead nowhere further.
+    var fallback: ?u32 = null;
     while (true) {
         var exact: ?u32 = null;
         var children = false;
@@ -120,6 +123,7 @@ pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []c
                 .values => |values| .{ .selected = .{ .index = exact.?, .values = values } },
             };
         }
+        if (exact) |i| fallback = i;
         const help = at < args.len and (std.mem.eql(u8, args[at], "--help") or std.mem.eql(u8, args[at], "-h"));
         const help_word = at < args.len and std.mem.eql(u8, args[at], "help");
         if ((help or help_word) and exact != null and entries[exact.?].help != null) {
@@ -143,25 +147,21 @@ pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []c
                 continue;
             }
         }
-        if (exact) |i| {
+        if (fallback) |i| {
             const entry = entries[i];
-            if (entry.params.len == 0 and at < args.len) {
-                const text = try groupUsage(arena, entries, path, words.items, entry.name, description);
-                try err.print("unknown subcommand `{s}`\n\n{s}", .{ args[at], text });
-                try err.flush();
-                return .{ .status = 2 };
+            const raw = args[first + entry.path.len ..];
+            if (entry.params.len != 0 or raw.len == 0) {
+                const values = try arena.alloc(Value, entry.params.len);
+                if (values.len != 0) {
+                    const items = try arena.alloc(Value, raw.len);
+                    for (raw, items) |word, *value| value.* = .{ .text = word };
+                    values[0] = .{ .list = items };
+                }
+                return .{ .selected = .{ .index = i, .values = values } };
             }
-            const values = try arena.alloc(Value, entry.params.len);
-            if (values.len != 0) {
-                const raw = args[at..];
-                const items = try arena.alloc(Value, raw.len);
-                for (raw, items) |word, *value| value.* = .{ .text = word };
-                values[0] = .{ .list = items };
-            }
-            return .{ .selected = .{ .index = i, .values = values } };
         }
         const message = if (at == args.len) "missing subcommand" else try std.fmt.allocPrint(arena, "unknown subcommand `{s}`", .{args[at]});
-        const text = try groupUsage(arena, entries, path, words.items, null, description);
+        const text = try groupUsage(arena, entries, path, words.items, if (exact) |i| entries[i].name else null, description);
         try err.print("{s}\n\n{s}", .{message, text});
         try err.flush();
         return .{ .status = 2 };
@@ -169,12 +169,19 @@ pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []c
 }
 
 fn upper(w: *std.Io.Writer, name: []const u8) !void {
-    for (name) |c| try w.writeByte(std.ascii.toUpper(if (c == '_') '-' else c));
+    for (name) |c| try w.writeByte(std.ascii.toUpper(c));
 }
 
 fn option(w: *std.Io.Writer, name: []const u8) !void {
     try w.writeAll("--");
     for (name) |c| try w.writeByte(if (c == '_') '-' else c);
+}
+
+/// Whether `given` names the option `declared`: `-` and `_` are one letter.
+fn sameOption(given: []const u8, declared: []const u8) bool {
+    if (given.len != declared.len) return false;
+    for (given, declared) |a, b| if ((if (a == '_') '-' else a) != (if (b == '_') '-' else b)) return false;
+    return true;
 }
 
 fn isOption(param: ir.CliParam) bool {
@@ -358,13 +365,11 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
                     var words = std.mem.tokenizeAny(u8, form, " \t\r\n");
                     while (words.next()) |word| {
                         if (word[0] != '-') break;
-                        if (std.mem.eql(u8, flag, word)) break :search k;
+                        if (sameOption(flag, word)) break :search k;
                     }
                     continue;
                 }
-                var expected: std.Io.Writer.Allocating = .init(arena);
-                try option(&expected.writer, param.name);
-                if (std.mem.eql(u8, flag, expected.written())) break :search k;
+                if (!short and sameOption(flag[2..], param.name)) break :search k;
             } else return errorResult(err, try std.fmt.allocPrint(arena, "unknown argument at argv[{d}]: {s}", .{ i, flag }), help);
             if (values[index] != .missing and params[index].item == null) return errorResult(err, try std.fmt.allocPrint(arena, "duplicate argument at argv[{d}]: {s}", .{ i, flag }), help);
             const param = params[index];

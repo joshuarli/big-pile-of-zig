@@ -6058,3 +6058,16 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+# Recovered checked compatibility repairs (#212), exact paired witnesses.
+local/command-question-words	local:cases/command-question-words.xsh	[]
+local/status-equality	local:cases/status-equality.xsh	[]
+local/bpoz212-cli-dash	local:cases/bpoz212/cli-options.xsh	["--max-items=4","--run-n=5"]
+local/bpoz212-cli-underscore	local:cases/bpoz212/cli-options.xsh	["--max_items=4","--run_n=5"]
+local/bpoz212-cli-short	local:cases/bpoz212/cli-options.xsh	["-n4"]
+local/bpoz212-cli-unknown	local:cases/bpoz212/cli-options.xsh	["--run=4"]
+local/bpoz212-cli-help	local:cases/bpoz212/cli-options.xsh	["--help"]
+local/bpoz212-cli-fallback-arg	local:cases/bpoz212/cli-route.xsh	["todo","--nosuch"]
+local/bpoz212-cli-fallback-word	local:cases/bpoz212/cli-route.xsh	["todo"]
+local/bpoz212-cli-subcommand	local:cases/bpoz212/cli-route.xsh	["todo","sync"]
+local/bpoz212-cli-empty	local:cases/bpoz212/cli-route.xsh	[]
+local/bpoz212-cli-subcommand-help	local:cases/bpoz212/cli-route.xsh	["todo","--help"]
