@@ -1,0 +1,77 @@
+{
+  "work": "BPOZ-291",
+  "source": "a376338c5c983b7720216fadd9c4d91bacc89b13",
+  "tree": "dad370271fc863f079153df7c723fe9a5a544f1d",
+  "parent": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+  "parent_tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+  "source_manifest_sha256": "2795e640962c71a50826f4faecfb99f47be06cee96732a5d4b09053081296c75",
+  "independent_recursive_tree": "exact 22 expected modified/added paths; all pre/postimages and modes, no workflow/pin/parity edits; corrected Kind c0f516 preserved; exact fce four grep blobs, next-next pipeline excluded",
+  "sources": {
+    "ast.zig": "000863abc583727b871b3657d417b9bf51f96432",
+    "ir.zig": "c061c60edb077faf45e020606529cc0bc44d24da",
+    "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+    "xsht_grep_match.zig": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50",
+    "xsht_layout.zig": "63e525bda39f06eba28652d4bf51869892ddf127",
+    "xsht_syntax.zig": "f5b7c1cada44a14d4abafab82dcd5923623e9b78",
+    "xsht_grouping.zig": "46fd1b8e417945778d264ee3d6405fbda2015e4c"
+  },
+  "zig": {
+    "version": "0.17.1",
+    "sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "target": "x86_64-linux-musl",
+    "optimization": "Debug"
+  },
+  "runs": [
+    {
+      "argv": [
+        "zig",
+        "test",
+        "xsht_grep_match.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug"
+      ],
+      "status": 0,
+      "pass": 9,
+      "raw_log_sha256": "03ba5c868cac6e0cd47c787e2c4b0d22d52b779f2ddf51994fc2e3eb687ca489",
+      "raw_log_identical_to_prior_receipt": "3a006ff6e6f03d8bd05df4a6cc09f3064f78215a",
+      "raw_log_blob": "89e2e2db0167638b4bbf0f84066b5a3d4f602998"
+    },
+    {
+      "argv": [
+        "zig",
+        "test",
+        "baseline.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug"
+      ],
+      "status": 0,
+      "pass": 10,
+      "raw_log_sha256": "d48f7a2baf913776b06ffe3eeebf37b7e0980a6221ef647610dad9c21bff6980",
+      "raw_log_identical_to_prior_receipt": "4a7fa2f0019efb0733d7702fcfa1931e248ff705",
+      "raw_log_blob": "5e65c93150964ed7ade4fefc3b03a21d7a81aba1"
+    },
+    {
+      "argv": [
+        "zig",
+        "test",
+        "negative.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug"
+      ],
+      "status": 0,
+      "pass": 2,
+      "raw_log_sha256": "728f282297adec58e27e2ae69bebb09c19361de1bd7be758d5554788748896ae",
+      "raw_log_identical_to_prior_receipt": "4a7fa2f0019efb0733d7702fcfa1931e248ff705",
+      "raw_log_blob": "fed8ebba4c918e17ff4371ab2d7f6712cc579c39"
+    }
+  ],
+  "scope": "pure matcher/layout source recompile only, no full formatter sameProgram, parser, CLI, product, canonical gate or live workflow qualification",
+  "review": "New TextPattern AST structural variant remains refused by grep default, formatter text guard compares exact written bytes and alias. Exact prior source scope fixtures/oracles remain unchanged, no authority or production claims."
+}
