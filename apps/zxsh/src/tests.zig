@@ -34876,3 +34876,20 @@ test "record pattern duplicate captures keep only diagnostic scope" {
         }
     }
 }
+
+test "structural pipe continuation retains checked alternative bindings" {
+    const accepted = "let result = match [7, 9] { [value, 1] |\n  [1, value] | # comment\n  [value, 9] => value, else => 0 }\n";
+    const rejected = "let result = match [7,9] { [value,1] |\n [1,other] => value, else => 0 }\n";
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const checked = try zxsh.prepare(state.allocator(), "pipe.xsh", accepted, .check);
+    try testing.expect(checked == .program);
+    const invalid = try zxsh.prepare(state.allocator(), "pipe.xsh", rejected, .check);
+    try testing.expect(invalid == .rejected);
+    try testing.expectEqual(@as(usize, 1), invalid.rejected.diagnostics.len);
+    const finding = invalid.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.pattern-alternative-binding", finding.code);
+    try testing.expectEqualStrings("[1,other]", rejected[finding.span.start..finding.span.end]);
+    try testing.expectEqual(@as(u32, 40), finding.span.start);
+    try testing.expectEqual(@as(u32, 49), finding.span.end);
+}

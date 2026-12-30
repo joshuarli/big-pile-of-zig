@@ -2880,6 +2880,7 @@ const Parser = struct {
                 while (self.tok.tag == .pipe) {
                     const pipe = self.tok.span;
                     self.advance();
+                    self.skipNewlines();
                     last_outer_alternative = self.tok.span;
                     const next_pattern: ast.StructuralPattern = if (self.tok.tag == .lbracket)
                         .{ .list = try self.parseListPattern(.match_arm) }
@@ -10013,5 +10014,35 @@ test "an ungrouped simple alternative alias does not bind earlier alternatives" 
             try std.testing.expectEqualStrings("pattern alternatives must bind the same names with identical resolved types", finding.label);
             try std.testing.expectEqualStrings(span, case.source[finding.span.start..finding.span.end]);
         } else try std.testing.expectEqual(@as(usize, 0), diagnostics.items.items.len);
+    }
+}
+
+test "structural alternatives continue only after a consumed pipe" {
+    const cases = [_]struct { source: []const u8, accepted: bool, count: usize }{
+        .{ .source = "let result = match [7, 9] { [value, 1] | [1, value] | [value, 9] => value, else => 0 }\n", .accepted = true, .count = 3 },
+        .{ .source = "let result = match [7, 9] { [value, 1] |\n  [1, value] | # comment\n  [value, 9] => value, else => 0 }\n", .accepted = true, .count = 3 },
+        .{ .source = "let result = match [3, 4] { (\n[value, 1] |\n[1, value] |\n[3, value]\n) as original => value + original.len(), else => 0 }\n", .accepted = true, .count = 3 },
+        .{ .source = "let result = match [7,9] { [value,1] |\n else => 0 }\n", .accepted = false, .count = 0 },
+        .{ .source = "let result = match [7,9] { [value,1]\n | [1,value] => value, else => 0 }\n", .accepted = false, .count = 0 },
+        .{ .source = "let result = match [7,9] { [value,1] |\n | [1,value] => value, else => 0 }\n", .accepted = false, .count = 0 },
+        .{ .source = "let result = match [7,9] { [value,1] |\n [1,other] => value, else => 0 }\n", .accepted = true, .count = 2 },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const source = try Source.init(state.allocator(), "alternative.xsh", case.source);
+        var diagnostics: diag.List = .{ .arena = state.allocator() };
+        const program = try parse(state.allocator(), source, &diagnostics);
+        if (!case.accepted) {
+            try std.testing.expect(diagnostics.items.items.len != 0);
+            continue;
+        }
+        try std.testing.expectEqual(@as(usize, 0), diagnostics.items.items.len);
+        const value = program.stmts[0].kind.let.value;
+        try std.testing.expect(value.kind == .scalar_match);
+        const pattern = value.kind.scalar_match.arms[0].structural_pattern.?;
+        try std.testing.expect(pattern == .alternation);
+        try std.testing.expectEqual(case.count, pattern.alternation.patterns.len);
+        for (pattern.alternation.patterns) |alternative| try std.testing.expect(alternative == .list);
     }
 }
