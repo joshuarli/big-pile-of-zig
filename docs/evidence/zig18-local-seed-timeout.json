@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "status": "UNEXPLAINED_LOCAL_TIMEOUT",
+  "driver": "89c7f7cd4125191079e4c737038c5b5e6aac4001",
+  "development_toolchain": {
+    "version": "0.18.0-dev.2026+93ba569b8",
+    "archive_bytes": 57622228,
+    "archive_sha256": "261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab",
+    "native_version_execution": "passed"
+  },
+  "tiny_local_control": {
+    "input": "Synthetic local tar with seed_probe 0.1.0 fingerprint e356763abdeccc76, build.zig exposing marker.txt via named lazy path, and independent seed_consumer 0.1.0 fingerprint f9a6b549f83ca2d9.",
+    "command": "zig fetch --pkg-dir <isolated-empty-package-root> --save-exact=seed <local-synthetic-donor.tar.gz>",
+    "bounded_seconds": 90,
+    "exit_status": 124,
+    "stdout": "",
+    "stderr": "",
+    "manifest_generated": false,
+    "lookup_reached": false
+  },
+  "prior_local_aro": {
+    "archive_sha256": "52846b9446b81326f71c055db28a97c6cdd0ed0e5b97d27c319c8f6cb014f4c4",
+    "command": "zig fetch <local-checksum-admitted-aro.tar.gz>",
+    "bounded_seconds": 120,
+    "exit_status": 124,
+    "stdout": "",
+    "stderr": ""
+  },
+  "source_seam": {
+    "archive_checked": true,
+    "maker": "Exact development Maker.zig build/fetch accept ZIG_LOCAL_PKG_DIR and --pkg-dir; plain fetch has local_storage null, save mode instantiates local storage, and hash is emitted in no-save mode only. Save mode records computed hash in scratch manifest. Exact Maker/Fetch URL cache-hit and local resource cache-store use the same package root and package hash.",
+    "correction": "Reviewed driver 89c7 uses separate scratch --save-exact roots, actual generated hash checks and one shared explicit dev package directory, with no remote access."
+  },
+  "hosted_proof": {
+    "run_id": 52675143876,
+    "branch": "proof/zig18-pinned-provider-configurer",
+    "status_at_record": "queued",
+    "prior_ref_absent": true,
+    "prior_run_count": 0,
+    "activation_count": 1
+  },
+  "disposition": "Both local timeout causes remain unexplained; do not call environment-only and do not claim a dev package hash or successful offline lookup. The one authorized bounded hosted run is the next evidence, not a retry loop. No compiler pin or package score changes."
+}
