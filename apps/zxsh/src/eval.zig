@@ -15904,6 +15904,7 @@ const Machine = struct {
         // Keep the two named duplicate sources and poll record list explicit.
         const fd_number: ?i64 = fd: {
             if (call == .unix_dup_fd or call == .unix_duplicate_fd) break :fd args.int(0);
+            if (call == .unix_wait_pid1_event) break :fd args.optionalInt(1);
             for (call.signature().params, 0..) |param, index| {
                 if (std.mem.eql(u8, param.name, "fd"))
                     break :fd if (args.get(index)) |value| value.int else 0;
@@ -16002,10 +16003,10 @@ const Machine = struct {
             }
             return null;
         }
-        // Existing notify_close truncates nonnegative raw integers. Check
-        // the same identity before the dispatcher can perform that close.
+        // Existing notify operations truncate nonnegative raw integers.
+        // Check the same identity before their original dispatch.
         const number_arg = fd_number orelse return null;
-        const fd: i32 = if (call == .unix_notify_close and number_arg >= 0)
+        const fd: i32 = if ((call == .unix_notify_close or call == .unix_notify_ready) and number_arg >= 0)
             @truncate(number_arg)
         else
             std.math.cast(i32, number_arg) orelse return null;

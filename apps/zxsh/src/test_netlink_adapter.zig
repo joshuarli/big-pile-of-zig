@@ -37,21 +37,23 @@ pub const State = struct {
 
     pub fn access(self: *State, fd: i32) Access {
         if (self.carriers.get(fd)) |carrier| {
-            if (carrier.pin < 0) {
-                // A closed carrier's number is stale until the kernel
-                // actually reuses it for a different, unrelated descriptor.
-                if (std.c.fcntl(fd, std.c.F.GETFD) < 0 or matches(fd, carrier.identity)) return .stale;
-                return .unrelated;
+            if (carrier.pin >= 0) {
+                if (!matches(fd, carrier.identity) or !matches(carrier.pin, carrier.identity)) return .stale;
+                const socket = self.registry.lookup(fd, carrier.identity) orelse return .stale;
+                return .{ .recorded = socket };
             }
-            if (!matches(fd, carrier.identity) or !matches(carrier.pin, carrier.identity)) return .stale;
-            const socket = self.registry.lookup(fd, carrier.identity) orelse return .stale;
-            return .{ .recorded = socket };
         }
         var items = self.carriers.valueIterator();
         while (items.next()) |carrier| {
-            // Even if an out-of-band close replaced a hidden pin, do not
-            // treat the recorded private number as an ordinary descriptor.
+            // A private pin may reuse an older normally closed exposed
+            // descriptor. It wins over that tombstone, and even if an
+            // out-of-band close replaced it, never falls through.
             if (carrier.pin == fd) return .private;
+        }
+        if (self.carriers.get(fd)) |carrier| {
+            // A closed carrier's number is stale until the kernel
+            // actually reuses it for a different, unrelated descriptor.
+            if (std.c.fcntl(fd, std.c.F.GETFD) < 0 or matches(fd, carrier.identity)) return .stale;
         }
         return .unrelated;
     }
@@ -335,4 +337,35 @@ test "recorded carrier private pin does not fall through after out-of-band reuse
     state.deinit();
     state = State.init(testing.allocator);
     try testing.expect(matches(unrelated, other));
+}
+
+test "recorded carrier private pin wins over an older closed exposed number" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var state = State.init(testing.allocator);
+    defer state.deinit();
+    state.mutex.lockUncancelable(testing.io);
+    defer state.mutex.unlock(testing.io);
+    // Deliberately leave a lower numeric gap so a later carrier's private
+    // duplicate can reuse the earlier carrier's exposed tombstone.
+    const raw = linux.memfd_create("xsh-netlink-gap-control", linux.MFD.CLOEXEC);
+    try testing.expect(linux.errno(raw) == .SUCCESS);
+    const gap: i32 = @intCast(raw);
+    var gap_open = true;
+    defer if (gap_open) {
+        _ = std.c.close(gap);
+    };
+    const first = (try state.open(16, 0)).fd;
+    try testing.expect(first > gap);
+    try testing.expect(state.close(first) == .closed);
+    try testing.expect(state.access(first) == .stale);
+    _ = std.c.close(gap);
+    gap_open = false;
+    const second = (try state.open(16, 0)).fd;
+    try testing.expectEqual(gap, second);
+    try testing.expectEqual(first, state.carriers.get(second).?.pin);
+    try testing.expect(state.access(second) == .recorded);
+    try testing.expect(state.access(first) == .private);
+    try testing.expect(state.blocksReplacement(first));
+    try testing.expect(state.close(first) == .refused);
+    try testing.expect(state.close(second) == .closed);
 }
