@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "status": "held test-source only; known old donor red; not an executed Zig fuzz run",
+  "ticket": "BPOZ-335",
+  "parent": "8b0ea4c62c5fdf7ce8bc4af2779e6ac18e2d10dc",
+  "source": "dcfa9bebe30a7cf16a30059cff8c2f5759248c82",
+  "tree": "cb3cf6ab891dda001261ec82f21e48cdec159bde",
+  "path": "libs/posix-regex/test/fuzz.zig",
+  "base_blob": "15ad29bbf3ac73f37895fe05b2cb93c890e64a75",
+  "blob": "907e2e132f8a3c994d4157d0365f1e542a8ae6f0",
+  "sha256": "78f11aba977ab22e406777d0546b9c1207f4e7107cc4cfbe43736aa1e5e9f6c5",
+  "retained_preimages": [
+    "main",
+    "8d7129772282e167efe2ae3c9268d5d461d970e2",
+    "869b2d28e7cbee70d240b0de534050782d5ee188",
+    "codex/bpoz-335-regex-evidence",
+    "8192be671c042d1b694b2f07077ea10a600a6744"
+  ],
+  "source_review": {
+    "format": "Pinned local Zig0.17.1 fmt --stdin exit0, exact bytes; ast-check stdin exit0; neither command typechecks compiled test target.",
+    "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "future_gate": "Keep source-only test patch held. After corrected shared donor imported and qualified, execute existing normal test-unit-posix-regex and ReleaseSafe 100000-input fuzz for expanded generator via repository launcher. Require exact eight fixed witnesses, six format controls, finite/nullable position controls, no skips, no weakened captures/anyPattern oracle; actual seeds and counts; no production pin change from diagnostic."
+  },
+  "diagnostic": {
+    "environment": "GNU libc 2.41, GNU grep 3.11, native local Linux x86-64, no device or network operations",
+    "fixed_cases": [
+      [
+        "x(^)*",
+        "x",
+        true,
+        0,
+        1
+      ],
+      [
+        "($|.*)^",
+        "ba",
+        true,
+        0,
+        0
+      ],
+      [
+        "($|a*)^",
+        "b",
+        true,
+        0,
+        0
+      ],
+      [
+        "((b{2})?.){2}.",
+        "abbb",
+        true,
+        0,
+        3
+      ],
+      [
+        "x\\(\\(^\\)\\)*",
+        "x",
+        false,
+        0,
+        1
+      ],
+      [
+        "\\(\\($\\)\\|.*\\)\\(^\\)",
+        "ba",
+        false,
+        0,
+        0
+      ],
+      [
+        "\\(\\($\\)\\|a*\\)\\(^\\)",
+        "b",
+        false,
+        0,
+        0
+      ],
+      [
+        "\\(\\(b\\{2\\}\\)\\?.\\)\\{2\\}.",
+        "abbb",
+        false,
+        0,
+        3
+      ]
+    ],
+    "actual_fixed": "8/8 GNU libc exact span, all grep exit0 with exact returned text or empty print for zero-length span",
+    "fixed_raw_digest": "9e618d3a517d4090df2fa932c94e4794f9bb9317889c788314c9d55eecec69c4",
+    "model": "Independent Python finite-position model diagnostic, not production code or Zig candidate proof. Generates its own deterministic random trees under same grammar; no claim Smith generates identical trees. First exploratory Python model mutated input sets by alias; corrected to pure copy/union before actual reported run. No source expectations were weakened.",
+    "command": "python - <<'PY'\nimport ctypes,random,hashlib,json\nC=ctypes.CDLL(None)\nclass M(ctypes.Structure): _fields_=[('s',ctypes.c_int),('e',ctypes.c_int)]\ndef gnu(p,s,e):\n b=(ctypes.c_long*512)(); rc=C.regcomp(ctypes.byref(b),p.encode(),e)\n if rc:return ['compile',rc]\n try:\n  m=M();r=C.regexec(ctypes.byref(b),s.encode(),1,ctypes.byref(m),0)\n  return [m.s,m.e] if r==0 else None if r==1 else ['execute',r]\n finally:C.regfree(ctypes.byref(b))\nR=random.Random(335)\ntags=['byte','any','set','start','end','group','star','plus','optional','counted','pair','either']\ndef make(d):\n t=R.choice(tags) if d else 'byte'\n if t=='byte':return t,R.choice('ab')\n if t=='set':return t,R.choice('ab'),R.choice([0,1])\n if t in ('any','start','end'):return t,\n if t=='group':return t,make(d-1)\n if t in ('star','plus','optional'):return t,('group',make(d-1))\n if t=='counted':\n  lo=R.randrange(4);hi=R.choice([None,*range(lo,4)]);return t,('group',make(d-1)),lo,hi\n if t=='pair':\n  return t,*[('group',a) if a[0]=='either' else a for a in (make(d-1),make(d-1))]\n return t,make(d-1),make(d-1)\ndef write(n,e):\n t,*a=n;esc='' if e else '\\\\'\n if t=='byte':return a[0]\n if t=='any':return '.'\n if t=='set':return '['+('^' if a[1] else '')+a[0]+']'\n if t=='start':return '^' if e else r'\\(^\\)'\n if t=='end':return '$' if e else r'\\($\\)'\n if t=='group':return esc+'('+write(a[0],e)+esc+')'\n if t in ('star','plus','optional'):return write(a[0],e)+('*' if t=='star' else esc+('+' if t=='plus' else '?'))\n if t=='counted':\n  child,lo,hi=a;x=str(lo) if hi==lo else str(lo)+','+('' if hi is None else str(hi))\n  return write(child,e)+esc+'{'+x+esc+'}'\n if t=='pair':return ''.join(write(x,e) for x in a)\n return (esc+'|').join(write(x,e) for x in a)\ndef ends(n,s,fr):\n t,*a=n\n if t=='byte':return {i+1 for i in fr if i<len(s) and s[i]==a[0]}\n if t=='any':return {i+1 for i in fr if i<len(s)}\n if t=='set':return {i+1 for i in fr if i<len(s) and ((s[i]==a[0])!=a[1])}\n if t=='start':return {0}&fr\n if t=='end':return {len(s)}&fr\n if t=='group':return ends(a[0],s,fr)\n if t=='pair':return ends(a[1],s,ends(a[0],s,fr))\n if t=='either':return ends(a[1],s,fr)|ends(a[0],s,fr)\n if t=='optional':return fr|ends(a[0],s,fr)\n if t=='counted':child,lo,hi=a\n else:child=a[0];lo=0 if t=='star' else 1;hi=None\n cur=set(fr)\n for _ in range(lo):cur=ends(child,s,cur)\n out=set(cur)\n if hi is not None:\n  for _ in range(lo,hi):cur=ends(child,s,cur);out=out|cur\n else:\n  while True:\n   nxt=ends(child,s,out)\n   if nxt<=out:break\n   out=out|nxt\n return out\ndef wanted(n,s):\n for i in range(len(s)+1):\n  to=ends(n,s,{i})\n  if to:return [i,max(to)]\n return None\ndef stats(n,anc=False):\n t,*a=n\n found={'nested_anchor':int(anc and t in ('start','end')),'counted':int(t=='counted'),'counted_nested':int(anc and t=='counted'),'counted_exact':int(a[1]==a[2]) if t=='counted' else 0,'counted_open':int(a[2] is None) if t=='counted' else 0}\n sub=anc or t in ('star','plus','optional','counted','either')\n for x in a:\n  if isinstance(x,tuple):\n   for k,v in stats(x,sub).items():found[k]+=v\n return found\nD=hashlib.sha256();counts={};bad=[];total_bad=0\nfor k in range(8192):\n n=make(4);s=''.join(R.choice('aabbc') for _ in range(R.randrange(13)));w=wanted(n,s)\n for k,v in stats(n).items():counts[k]=counts.get(k,0)+v\n for e in (0,1):\n  p=write(n,e);g=gnu(p,s,e);D.update(json.dumps([p,s,e,w,g],separators=(',',':')).encode()+b'\\n')\n  if w!=g:\n   total_bad+=1\n   if len(bad)<10:bad.append([p,s,e,w,g,n])\nprint(json.dumps({'trees':8192,'rows':16384,'coverage':counts,'digest':D.hexdigest(),'total_mismatches':total_bad,'sample':bad},ensure_ascii=True))\nPY",
+    "actual_result": {
+      "trees": 8192,
+      "rows": 16384,
+      "coverage": {
+        "nested_anchor": 1969,
+        "counted": 1851,
+        "counted_nested": 959,
+        "counted_exact": 585,
+        "counted_open": 619
+      },
+      "digest": "e394a884d2c1bf063f782831729aa5ee0078cf9176afab0c1ac53489ee76b9c2",
+      "total_mismatches": 0,
+      "sample": []
+    }
+  },
+  "limits": "No matcher/donor change or production work. No CI, PR, Zig compiled/native fuzz or 100K target was run. Existing shared donor remains unqualified."
+}
