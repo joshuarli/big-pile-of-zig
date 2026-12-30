@@ -5230,6 +5230,28 @@ const Machine = struct {
         return result;
     }
 
+    fn captureTextPattern(self: *Machine, plan: @import("text_pattern_plan.zig").Plan, subject: []const u8, fields: []const ir.types.Field) Error!Slot {
+        const leaf = @import("text_pattern.zig");
+        if (!(plan.pattern.matches(subject) catch false)) return .none;
+        const captured = try self.heap.alloc(leaf.Capture, plan.pattern.holes.len);
+        defer self.heap.free(captured);
+        if (!(plan.pattern.captureInto(subject, captured) catch false)) return .none;
+        const values = try self.heap.alloc(Slot, fields.len);
+        defer self.heap.free(values);
+        @memset(values, .none);
+        defer for (values) |value| self.release(value);
+        for (captured, 0..) |value, hole| {
+            const field = plan.field(hole);
+            if (field == ir.none) continue;
+            values[field] = switch (value) {
+                .text => |bytes| try self.ownStr(try self.heap.dupe(u8, bytes)),
+                .integer => |number| .{ .int = number },
+                .float => |number| .{ .float = number },
+            };
+        }
+        return .{ .record = try self.newRecord(fields, values) };
+    }
+
     fn newRecord(self: *Machine, names: []const ir.types.Field, values: []const Slot) Error!*RecordObj {
         const record = try self.heap.create(RecordObj);
         errdefer self.heap.destroy(record);
@@ -29001,6 +29023,22 @@ const Machine = struct {
                     },
                     else => unreachable,
                 } },
+                .text_pattern_test, .text_pattern_capture => {
+                    const plan = @import("text_pattern_plan.zig").decode(self.p.strings, self.p.extra, inst.c).?;
+                    const subject = s[inst.b];
+                    if (inst.op == .text_pattern_test) {
+                        const matched = subject == .str and (plan.pattern.matches(subject.str.bytes) catch false);
+                        self.store(&s[inst.a], .{ .boolean = matched });
+                    } else if (subject != .str) {
+                        self.store(&s[inst.a], .none);
+                    } else {
+                        const ty = self.p.slot_types[f.slots.start + inst.a];
+                        const view: ir.types.View = .{ .descs = self.p.types };
+                        const fields = view.desc(view.present(ty)).record;
+                        const captured = try self.captureTextPattern(plan, subject.str.bytes, fields);
+                        self.store(&s[inst.a], captured);
+                    }
+                },
                 .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
                 .is_result_fail => s[inst.a] = .{ .boolean = s[inst.b] == .result_fail },
                 .process_script_path => {

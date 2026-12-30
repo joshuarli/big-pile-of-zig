@@ -2352,6 +2352,8 @@ test {
     _ = @import("coverage_child_wire.zig");
     _ = @import("coverage_child_events.zig");
     _ = @import("coverage_child_plan.zig");
+    _ = @import("text_pattern.zig");
+    _ = @import("text_pattern_plan.zig");
     _ = @import("xsht_trace.zig");
     _ = @import("profile_compare.zig");
     _ = @import("profile_compare_cli.zig");
@@ -34378,5 +34380,178 @@ test "runtime call defaults preflight lexical captures across call routes" {
         try testing.expectEqual(case.status, ran.status);
         try testing.expectEqualStrings(case.stdout, ran.stdout);
         try testing.expectEqualStrings(case.stderr, ran.stderr);
+    }
+}
+
+test "text patterns execute frozen reference assertions" {
+    const cases = [_]struct { name: []const u8, source: []const u8 }{
+        .{ .name = "test_text_pattern_binds_each_hole_to_the_shortest_text", .source = "type Setting = {key: Str, value: Str}\n\npure setting(line: Str) -> Setting? {\n  if let f\"{key}={value}\" = line {\n    return {key, value}\n  }\n\n  null\n}\n\n\npure describe(line: Str) -> Str {\n  match line {\n    f\"#define {name} {body}\" => f\"define {name} [{body}]\"\n    f\"#include <{header}>\" => f\"include {header}\"\n    f\"{{{inner}}}\" => f\"braced {inner}\"\n    f\"port {n:d}\" => f\"port {n + 1}\"\n    f\"mask {bits:x} {perm:o} {flags:b}\" => f\"mask {bits} {perm} {flags}\"\n    f\"load {one:f} {five:e} {fifteen:g}\" => f\"load {one + five + fifteen}\"\n    f\"{word:s}!\" => f\"shout {word}\"\n    \"exact\" => \"exact\"\n    else => \"other\"\n  }\n}\n\n\nassert setting(\"a=b=c\") == {key: \"a\", value: \"b=c\"}\nassert setting(\"PATH=/bin:/usr/bin\") == {key: \"PATH\", value: \"/bin:/usr/bin\"}\nassert setting(\"EMPTY=\") == {key: \"EMPTY\", value: \"\"}\nassert setting(\"=only\") == {key: \"\", value: \"only\"}\nassert setting(\"no separator\") == null\n\nassert describe(\"#define MAX 4 + 4\") == \"define MAX [4 + 4]\"\nassert describe(\"#include <stdio.h>\") == \"include stdio.h\"\nassert describe(\"{x}\") == \"braced x\"\nassert describe(\"exact\") == \"exact\"\nassert describe(\"exactly\") == \"other\"\nprint \"ok\"\n" },
+        .{ .name = "test_text_pattern_matches_the_whole_text", .source = "let name = \"a.txt.txt\"\nif let f\"{stem}.txt\" = name {\n  assert stem == \"a.txt\"\n} else {\n  assert false, \"the suffix is the end of the text\"\n}\n\nassert name is f\"{_}.txt\"\nassert ! (name is f\"{_}.tx\")\nassert ! (name is f\"b{_}\")\nassert ! (\"ab\" is f\"ab{_}ba\")\nassert \"abba\" is f\"ab{_}ba\"\nassert \"naïve café\" is f\"{_}ï{_} caf{_}\"\nprint \"ok\"\n" },
+        .{ .name = "test_typed_holes_convert_or_do_not_match", .source = "pure describe(line: Str) -> Str {\n  match line {\n    f\"#define {name} {body}\" => f\"define {name} [{body}]\"\n    f\"#include <{header}>\" => f\"include {header}\"\n    f\"{{{inner}}}\" => f\"braced {inner}\"\n    f\"port {n:d}\" => f\"port {n + 1}\"\n    f\"mask {bits:x} {perm:o} {flags:b}\" => f\"mask {bits} {perm} {flags}\"\n    f\"load {one:f} {five:e} {fifteen:g}\" => f\"load {one + five + fifteen}\"\n    f\"{word:s}!\" => f\"shout {word}\"\n    \"exact\" => \"exact\"\n    else => \"other\"\n  }\n}\n\n\nassert describe(\"port 8080\") == \"port 8081\"\nassert describe(\"port -007\") == \"port -6\"\nassert describe(\"port 80a\") == \"other\"\nassert describe(\"port \") == \"other\"\nassert describe(\"port 9223372036854775808\") == \"other\"\nassert describe(\"mask ff 0o17 -0b101\") == \"mask 255 15 -5\"\nassert describe(\"mask fg 17 1\") == \"other\"\nassert describe(\"load 0.5 1e1 -2\") == \"load 8.5\"\nassert describe(\"load 0.5 nan 2\") == \"other\"\nassert describe(\"hey!\") == \"shout hey\"\nprint \"ok\"\n" },
+        .{ .name = "test_a_failed_conversion_moves_to_the_next_arm", .source = "let outcome = match \"id=seven\" {\n  f\"id={n:d}\" => f\"number {n}\",\n  f\"id={text}\" => f\"text {text}\",\n  else => \"none\",\n}\n\nassert outcome == \"text seven\"\nprint \"ok\"\n" },
+        .{ .name = "test_text_pattern_binds_in_while_let_and_guard_let", .source = "var rest = \"a,b,c\"\nlet seen = collect {\n  while let f\"{head},{tail}\" = rest {\n    yield head\n    rest = tail\n  }\n}\n\nassert seen == [\"a\", \"b\"]\nassert rest == \"c\"\n\nlet found: Str? = \"v1.2\"\nlet version = if let f\"v{major:d}.{minor:d}\" = found { major * 10 + minor } else { 0 }\n\nassert version == 12\nprint \"ok\"\n" },
+        .{ .name = "test_text_pattern_joins_alternatives_and_aliases", .source = "let label = match \"KEY: value\" {\n  (f\"{key}: {value}\" | f\"{key}={value}\") as line => f\"{key}/{value}/{line}\",\n  \"\" => \"empty\",\n  else => \"none\",\n}\n\nassert label == \"KEY/value/KEY: value\"\nprint \"ok\"\n" },
+        .{ .name = "test_literal_statement_match_preserves_selection_and_loop_transfers: pure assertions", .source = "pure literal_statement_label(line: Str) -> Str {\n  match line {\n    \"ready\" => \"ready\"\n    \"queued\" => \"queued\"\n    else => \"other\"\n  }\n}\n\n\npure literal_statement_flow(items: List[Str]) -> List[Str] {\n  collect {\n    for item in items {\n      match item {\n        \"skip\" => continue\n        \"stop\" => { yield item; break }\n        else => yield item\n      }\n      yield \"after\"\n    }\n  }\n}\n\n\nproc propagated_text_match(input: Result[Str]) [error] -> Result[Str] {\n  var label = \"unset\"\n  match input? {\n    \"ready\" => label = \"ready\"\n    else => label = \"other\"\n  }\n  Ok(label)\n}\n\n\nassert literal_statement_label(\"ready\") == \"ready\"\nassert literal_statement_label(\"other\") == \"other\"\nassert literal_statement_flow([\"skip\", \"seen\", \"stop\", \"late\"]) == [\"seen\", \"after\", \"stop\"]\nassert propagated_text_match(Ok(\"ready\")) == Ok(\"ready\")\nprint \"ok\"\n" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("text-pattern witness {s}\n", .{case.name});
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings("ok\n", ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+    }
+}
+
+test "text patterns preserve reference rejections" {
+    const cases = [_]struct { name: []const u8, source: []const u8, code: []const u8 }{
+        .{ .name = "test_text_pattern_rejects_what_it_cannot_compile", .source = "pure probe(line: Str, count: Int) -> Str {\n  if let f\"{a}{b}\" = line {\n    return a + b\n  }\n\n  if let f\"{n:>5}\" = line {\n    return n\n  }\n\n  if let f\"{n:05d} {m:q}\" = line {\n    return f\"{n}{m}\"\n  }\n\n  if let f\"{n:d}\" = count {\n    return f\"{n}\"\n  }\n\n  line\n}\n\nprint ${probe(\"x\", 1)}\n", .code = "check.text-pattern" },
+        .{ .name = "test_text_pattern_hole_is_a_name", .source = "let line = \"a=b\"\nif let f\"{line.trim()}={value}\" = line {\n  print $value\n}\nif let f\"{}={value}\" = line {\n  print $value\n}\n", .code = "parse.text-pattern-hole" },
+        .{ .name = "test_text_pattern_binds_each_name_once_and_nothing_in_a_test", .source = "let line = \"a-a\"\nif let f\"{same}-{same}\" = line {\n  print $same\n}\nif line is f\"{bound}-{_}\" {\n  print \"bound\"\n}\n", .code = "check.pattern-binding" },
+        .{ .name = "test_text_pattern_never_covers_a_match", .source = "pure whole(line: Str) -> Str {\n  match line {\n    f\"{all}\" => all\n  }\n}\n\nprint ${whole(\"x\")}\n", .code = "check.match-value-exhaustive" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("text-pattern rejection {s}\n", .{case.name});
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        try expectDiagnostic(state.allocator(), case.source, case.code);
+    }
+}
+
+test "text patterns keep dynamic and optional subjects, aliases and failed captures distinct" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let absent: Str? = null
+        \\assert ! (absent is f"{_}")
+        \\let scalar: Any = 42
+        \\assert ! (scalar is f"{_}")
+        \\let valid: Any = "12"
+        \\assert valid is f"{_:d}"
+        \\assert ! ("12x" is f"{_:d}")
+        \\assert "literal" is f"literal"
+        \\let selected = match "b=a" { (f"{a}: {b}" | f"{b}={a}") as whole => f"{a}/{b}/{whole}", else => "no" }
+        \\assert selected == "a/b/b=a"
+        \\proc subject() [io] -> Str { print "read"; return "x=7" }
+        \\let key = "outside"
+        \\if let f"{key}={number:d}" = subject() { assert key == "x"; assert number == 7 }
+        \\assert key == "outside"
+        \\if let f"{key}={number:d}" = "wrong=oh" { assert false }
+        \\assert key == "outside"
+        \\print "ok"
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("read\nok\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try expectDiagnostic(arena, "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{a:d}\" => \"yes\", else => \"no\" }\n", "check.pattern-alternative-binding");
+    try expectDiagnostic(arena, "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{b}\" => \"yes\", else => \"no\" }\n", "check.pattern-alternative-binding");
+    try expectDiagnostic(arena, "let line: Str? = \"x\"\nlet result = match line { f\"{a}\" as all => all + a, else => \"no\" }\n", "check.operator-type");
+}
+
+test "text pattern capture releases every partial allocation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\let source = "first=second:42"
+        \\let result = if let f"{a}={b}:{n:d}" = source { f"{a}/{b}/{n}" } else { "bad" }
+        \\assert result == "first/second/42"
+        \\assert ! ("bad=partial:no" is f"{_}={_}:{_:d}")
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "text pattern verifier rejects malformed encoded plans and wrong slots" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "let s = \"hi=3\"\nlet n = 4\nif let f\"{key}={value:d}\" = s { print $key $value }\nassert s is f\"{_}={_:d}\"\nassert n == 4\n");
+    var m = try Mutable.init(arena, p);
+    const capture = m.find(0, .text_pattern_capture);
+    const test_at = m.find(0, .text_pattern_test);
+    const plan = m.code[capture].c;
+    m.extra[plan] = ir.none;
+    try expectRejected(arena, m.program(), "bad text pattern plan");
+    m = try Mutable.init(arena, p);
+    m.extra[plan + 1] = ir.none;
+    try expectRejected(arena, m.program(), "bad text pattern plan");
+    m = try Mutable.init(arena, p);
+    m.extra[plan + 5] = m.extra[plan + 3];
+    try expectRejected(arena, m.program(), "duplicate or unknown text pattern field");
+    m = try Mutable.init(arena, p);
+    m.extra[plan + 4] = m.extra[plan + 6];
+    try expectRejected(arena, m.program(), "wrong text pattern field name or type");
+    m = try Mutable.init(arena, p);
+    m.code[capture].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad text pattern subject");
+    m = try Mutable.init(arena, p);
+    m.code[capture].a = m.code[capture].b;
+    try expectRejected(arena, m.program(), "bad text pattern capture result");
+    m = try Mutable.init(arena, p);
+    m.code[test_at].c = plan;
+    try expectRejected(arena, m.program(), "text pattern test binds a field");
+    m = try Mutable.init(arena, p);
+    const strings = try arena.dupe([]const u8, p.strings);
+    strings[m.extra[plan + 2]] = "\x00\xff";
+    m.base.strings = strings;
+    try expectRejected(arena, m.program(), "bad text pattern plan");
+}
+
+test "text pattern formatting preserves spellings and executable source" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const raw =
+        \\let line = "k=v\t1"
+        \\match   line {
+        \\  f"{key}={value}\t{n:d}"   =>   print $key $value $n
+        \\  f"{{{_}}}"=>print "braced"
+        \\  else => print "other"
+        \\}
+        \\
+    ;
+    const fmt = @import("xsht_format.zig");
+    const source = try zxsh.Source.init(arena, "t.xsh", raw);
+    const formatted = (try fmt.format(arena, source, 120)) orelse return error.TestUnexpectedResult;
+    try testing.expect(std.mem.find(u8, formatted, "  f\"{key}={value}\\t{n:d}\" => print $key $value $n\n") != null);
+    try testing.expect(std.mem.find(u8, formatted, "  f\"{{{_}}}\" => print \"braced\"\n") != null);
+    const stable = (try fmt.format(arena, try zxsh.Source.init(arena, "t.xsh", formatted), 120)) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(formatted, stable);
+    const ran = try runCounted(arena, formatted, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("k v 1\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "text pattern lint notes exact binding positions only and never rewrites" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var temp = testing.tmpDir(.{});
+    defer temp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const cases = [_]struct { source: []const u8, count: usize }{
+        .{ .source = "pure probe(line: Str) -> Str {\n  let parts = line.split(\"=\")\n  let key = parts[0]\n  let value = parts[1]\n  if line.starts_with(\"#define \") { return line.byte_slice(8, line.byte_len() - 8) }\n  key + value\n}\n", .count = 2 },
+        .{ .source = "pure probe(text: Str) -> Str {\n  let parts = text.split(\":\")\n  if parts.len() > 1 { return parts[0] + parts[1] }\n  if text.starts_with(\"é\") { return text.byte_slice(2, text.byte_len() - 2) }\n  \"\"\n}\n", .count = 2 },
+        .{ .source = "pure probe(text: Str) -> Str {\n  let parts = text.split(\":\")\n  let first = parts[0]\n  if first != \"\" { let parts = [\"x\",\"y\"]; return first + parts[1] }\n  first\n}\n", .count = 0 },
+        .{ .source = "pure probe(text: Str) -> Str {\n  let row = {text: \"wxyz\"}\n  if text.starts_with(\"ab\") { return row.text.byte_slice(2, 2) }\n  \"\"\n}\n", .count = 0 },
+        .{ .source = "pure probe(text: Str) -> Str {\n  if text.starts_with(\"ab\") { let text = \"wxyz\"; return text.byte_slice(2, 2) }\n  \"\"\n}\n", .count = 0 },
+    };
+    for (cases) |case| {
+        try temp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const quiet = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "lint", "case.xsh" }, .cwd = .{ .dir = temp.dir } });
+        try testing.expect(std.mem.find(u8, quiet.stderr, "lint.prefer-text-pattern") == null);
+        const linted = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "lint", "--only", "lint.prefer-text-pattern", "case.xsh" }, .cwd = .{ .dir = temp.dir } });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, linted.term);
+        try testing.expectEqual(case.count, std.mem.count(u8, linted.stderr, "note[lint.prefer-text-pattern]"));
+        const fixed = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-text-pattern", "case.xsh" }, .cwd = .{ .dir = temp.dir } });
+        try testing.expect(fixed.term == .exited and (fixed.term.exited == 0 or fixed.term.exited == 1));
+        try testing.expectEqualStrings(case.source, try temp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(1 << 20)));
     }
 }

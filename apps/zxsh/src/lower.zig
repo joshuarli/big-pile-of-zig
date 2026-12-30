@@ -8821,10 +8821,62 @@ const Lowerer = struct {
         try self.copyIfValue(dst, value, at);
     }
 
+    fn textPatternOperands(self: *Lowerer, alternative: check.TextPatternAlternative) Error!u32 {
+        const first: u32 = @intCast(self.strings.items.len);
+        try self.strings.appendSlice(self.arena, alternative.syntax.segments);
+        const tags = try self.arena.alloc(u8, alternative.kinds.len);
+        for (alternative.kinds, tags) |kind, *tag| tag.* = @backingInt(kind);
+        const tag_string = try self.string(tags);
+        var encoded: std.ArrayList(u32) = .empty;
+        try encoded.appendSlice(self.arena, &.{ first, tag_string });
+        for (alternative.fields, alternative.syntax.holes) |field, hole| {
+            try encoded.append(self.arena, field);
+            try encoded.append(self.arena, if (field == ir.none) ir.none else try self.string(self.source.slice(hole.name)));
+        }
+        return self.list(encoded.items);
+    }
+
+    /// Write one initialized Bool and (if needed) an optional capture
+    /// record, retaining the first successful alternative's result.
+    fn textPatternCondition(self: *Lowerer, value: u32, plan: check.TextPatternPlan, condition: u32) Error!?u32 {
+        const capture = if (plan.optional_record) |ty| try self.temp(ty) else null;
+        var success: std.ArrayList(u32) = .empty;
+        for (plan.alternatives, 0..) |alternative, index| {
+            const operands = try self.textPatternOperands(alternative);
+            if (capture) |slot| {
+                try self.emit(.{ .op = .text_pattern_capture, .a = slot, .b = value, .c = operands });
+                try self.emit(.{ .op = .is_null, .a = condition, .b = slot });
+                try self.emit(.{ .op = .not, .a = condition, .b = condition });
+            } else {
+                try self.emit(.{ .op = .text_pattern_test, .a = condition, .b = value, .c = operands });
+            }
+            if (index + 1 < plan.alternatives.len) {
+                const branch = self.here();
+                try success.append(self.arena, branch);
+                try self.emit(.{ .op = .branch, .a = condition, .c = branch + 1 });
+            }
+        }
+        for (success.items) |branch| self.body.items[branch].b = self.here();
+        return capture;
+    }
+
+    fn bindTextPattern(self: *Lowerer, plan: check.TextPatternPlan, optional: u32, at: Span) Error!void {
+        const ty = self.facts.table.view().present(plan.optional_record.?);
+        const record = try self.temp(ty);
+        const location = try self.span(at);
+        try self.emit(.{ .op = .unwrap, .a = record, .b = optional, .span = location });
+        for (self.facts.table.desc(ty).record, plan.bindings, 0..) |field, ref, index| {
+            const value = try self.temp(field.ty);
+            try self.emit(.{ .op = .field_get, .a = value, .b = record, .c = @intCast(index), .span = location });
+            try self.write(ref, value);
+        }
+    }
+
     fn structuralPatternCondition(self: *Lowerer, value: u32, pattern: ast.StructuralPattern, condition: u32, selected: ?u32) Error!void {
         switch (pattern) {
             .list => |items| try self.listPatternCondition(value, items, condition),
             .record => |record| try self.recordPatternCondition(value, record.fields, condition),
+            .text => unreachable, // Checked text plans follow the typed capture path.
             .alternation => |alternation| {
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 0 });
                 var successes: std.ArrayList(u32) = .empty;
@@ -9083,6 +9135,8 @@ const Lowerer = struct {
             return;
         }
         const condition = try self.temp(.bool);
+        var text_capture: ?u32 = null;
+        const text_plan = self.facts.if_text_patterns.get(stmt_node);
         switch (kind) {
             .list => |items| try self.listPatternCondition(value, items, condition),
             .error_variant => {
@@ -9094,15 +9148,12 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .enum_is, .a = condition, .b = value, .c = index })
             else
                 try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
-            .text => if (self.typeOf(pattern.value) == .str) {
-                try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
-            } else {
-                try self.emit(.{ .op = .is_type, .a = condition, .b = value, .c = @intFromEnum(ir.Type.str) });
-            },
+            .text => text_capture = try self.textPatternCondition(value, text_plan.?, condition),
         }
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = condition });
         const matched = self.here();
+        if (text_capture) |slot| try self.bindTextPattern(text_plan.?, slot, kind.text.span);
         if (kind == .list) try self.bindListPattern(value, kind.list, self.facts.list_pattern_bindings.get(stmt_node).?);
         if (kind == .error_variant) {
             const plan = self.facts.if_error_variants.get(stmt_node).?;
@@ -9139,11 +9190,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .unwrap, .a = item, .b = value, .span = try self.span(pattern.value.span) });
                     break :blk item;
                 },
-                .text => if (self.typeOf(pattern.value) == .str) value else blk: {
-                    const text = try self.temp(.str);
-                    try self.emit(.{ .op = .any_require, .a = text, .b = value, .span = try self.spanPair(pattern.value.span, pattern.value.span) });
-                    break :blk text;
-                },
+                .text => value,
             };
             if (capture) |ref| try self.write(ref, item);
             if (alias) |ref| try self.write(ref, item);
@@ -9375,6 +9422,8 @@ const Lowerer = struct {
             const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
             const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null or failure_facet) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
             const schema_match = if (self.facts.scalar_type_schema_tests.get(arm)) |result_type| try self.temp(result_type) else null;
+            const text_plan = self.facts.scalar_text_patterns.get(arm);
+            var text_capture: ?u32 = null;
             const list_plans = self.facts.scalar_list_alternatives.get(arm);
             const selected_alternative: ?u32 = if (list_plans) |plans| if (plans[0].len != 0) try self.temp(.int) else null else null;
             const branch: ?u32 = if (schema_match) |checked| test_schema: {
@@ -9404,6 +9453,14 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 break :test_type skip;
+            } else if (text_plan) |plan| text: {
+                const matches = try self.temp(.bool);
+                text_capture = try self.textPatternCondition(subject, plan, matches);
+                const at = self.here();
+                try self.emit(.{ .op = .branch, .a = matches, .b = at + 2, .c = at + 1 });
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                break :text skip;
             } else if (arm.structural_pattern != null) structural: {
                 // Even an exhaustive length partition must guard extraction
                 // by a complete match, particularly the final alternative.
@@ -9528,6 +9585,7 @@ const Lowerer = struct {
                 }
                 break :test_patterns skip;
             } else null;
+            if (text_capture) |slot| try self.bindTextPattern(text_plan.?, slot, arm.structural_pattern.?.spanValue());
             if (list_plans) |plans| {
                 if (selected_alternative) |selected|
                     try self.bindListAlternatives(subject, arm.structural_pattern.?.alternation.patterns, plans, selected, expression.span);
@@ -9535,7 +9593,7 @@ const Lowerer = struct {
                 const pattern = switch (arm.structural_pattern.?) {
                     .list => |items| items,
                     .alternation => |alternation| alternation.patterns[0].list,
-                    .record => unreachable,
+                    .record, .text => unreachable,
                 };
                 try self.bindListPattern(subject, pattern, bindings);
             }

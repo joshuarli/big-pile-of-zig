@@ -339,7 +339,7 @@ const Walk = struct {
     /// What stands after `is`, where a name alone is a type or a variant.
     fn testPattern(self: *Walk, item: *const syntax.Pattern) Error!void {
         switch (item.kind) {
-            .name => {},
+            .name, .text => {},
             .group => |inner| try self.testPattern(inner),
             .alternation => |choices| for (choices) |choice| try self.testPattern(choice),
             else => try self.pattern(item),
@@ -377,19 +377,40 @@ const Walk = struct {
         }
     }
 
-    /// `f"{name}-{other:03}"` as a pattern binds the names in its braces.
+    /// Text patterns define names only within actual, unescaped holes.
     fn textHoles(self: *Walk, span: Span) Error!void {
         const text = self.source[span.start..span.end];
         var index: usize = 0;
-        while (std.mem.indexOfScalarPos(u8, text, index, '{')) |open| {
-            if (open + 1 < text.len and text[open + 1] == '{') {
-                index = open + 2;
+        while (index < text.len) {
+            const c = text[index];
+            if (c == '\\') {
+                if (index + 1 < text.len and text[index + 1] == 'x') {
+                    index = @min(index + 4, text.len);
+                } else if (index + 2 < text.len and text[index + 1] == 'u' and text[index + 2] == '{') {
+                    const close = std.mem.findScalarPos(u8, text, index + 3, '}') orelse return;
+                    index = close + 1;
+                } else index = @min(index + 2, text.len);
                 continue;
             }
-            const close = std.mem.indexOfScalarPos(u8, text, open, '}') orelse return;
-            const hole = text[open + 1 .. close];
-            const name = hole[0 .. std.mem.indexOfAny(u8, hole, ": ") orelse hole.len];
-            if (name.len != 0) try self.define(name, .{ .start = @intCast(span.start + open), .end = @intCast(span.start + close + 1) });
+            if ((c == '{' or c == '}') and index + 1 < text.len and text[index + 1] == c) {
+                index += 2;
+                continue;
+            }
+            if (c != '{') {
+                index += 1;
+                continue;
+            }
+            const close = std.mem.findScalarPos(u8, text, index + 1, '}') orelse return;
+            const hole = text[index + 1 .. close];
+            const name_end = std.mem.findScalar(u8, hole, ':') orelse hole.len;
+            const head = hole[0..name_end];
+            const name = std.mem.trim(u8, head, " \t\r\n");
+            if (name.len != 0 and !std.mem.eql(u8, name, "_")) {
+                const start = span.start + index + 1 + (@intFromPtr(name.ptr) - @intFromPtr(head.ptr));
+                var lex = @import("lexer.zig").Lexer.init(self.source, @intCast(start), @intCast(start + name.len));
+                const token = lex.next();
+                if (token.tag == .ident and lex.next().tag == .eof) try self.define(name, .{ .start = @intCast(start), .end = @intCast(start + name.len) });
+            }
             index = close + 1;
         }
     }

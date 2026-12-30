@@ -30,7 +30,7 @@ const zxsh = @import("zxsh.zig");
 pub const Hash = std.crypto.hash.Blake3;
 
 pub const magic = "ZXSHPR09";
-pub const format_version: u32 = 9;
+pub const format_version: u32 = 10;
 pub const max_entry_bytes: usize = 64 * 1024 * 1024;
 pub const max_slice_len: u32 = 4 * 1024 * 1024;
 pub const max_decode_depth: u32 = 64;
@@ -2231,4 +2231,40 @@ test "prepared_cache digests the executable again when the file behind it change
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "new", .data = "first" });
     try tmp.dir.rename("new", tmp.dir, "exe", testing.io);
     try testing.expectEqual(first, recordedDigest(arena, dir, exe).?);
+}
+
+test "prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text = "let subject = \"key=42\"\nif let f\"{name}={amount:d}\" = subject { assert amount == 42; assert name == \"key\" }\nassert subject is f\"{_}={_:d}\"\n";
+    const loaded = try loader.alone(arena, "main.xsh", text);
+    const program = (try zxsh.prepareLoaded(arena, loaded, .run)).program;
+    const key: Key = .{
+        .dir = "",
+        .file_path = "",
+        .exe_digest = @splat(0x11),
+        .config_digest = @splat(0x22),
+        .entry_text = text,
+        .entry_text_digest = @splat(0x33),
+        .entry_canonical = "/main.xsh",
+    };
+    var entry: CachedEntry = .{ .source = program.source, .program = program.ir, .notes = program.notes, .manifest = &.{}, .absent_paths = &.{} };
+    const encoded = try encodeEntry(arena, key, entry);
+    const hit = try decodeAndValidate(arena, key, encoded, false);
+    try testing.expectEqualDeep(program.ir, hit.program);
+    const stale = try arena.dupe(u8, encoded);
+    stale[magic.len] = format_version - 1;
+    const payload_len = stale.len - Hash.digest_length;
+    Hash.hash(stale[0..payload_len], stale[payload_len..][0..Hash.digest_length], .{});
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, stale, false));
+    const extra = try arena.dupe(u32, program.ir.extra);
+    const offset = for (program.ir.code) |inst| {
+        if (inst.op == .text_pattern_capture) break inst.c;
+    } else return error.TestUnexpectedResult;
+    extra[offset] = ir.none;
+    entry.program.extra = extra;
+    const malformed = try encodeEntry(arena, key, entry);
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, malformed, false));
 }

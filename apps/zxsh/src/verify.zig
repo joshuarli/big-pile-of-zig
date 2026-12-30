@@ -2376,6 +2376,41 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .test_timeout => {
             if (pure or !s.table().isRecord(s.typeOf(inst.a) orelse return "bad test timeout context") or !s.is(inst.b, .duration)) return "bad test timeout";
         },
+        .text_pattern_test, .text_pattern_capture => {
+            const input = s.typeOf(inst.b) orelse return "bad text pattern subject";
+            const view = s.table();
+            if (input != .str and input != .any and !(view.isOptional(input) and view.present(input) == .str)) return "bad text pattern subject";
+            if (inst.d != ir.none) return "bad text pattern mode";
+            const plan = @import("text_pattern_plan.zig").decode(p.strings, p.extra, inst.c) orelse return "bad text pattern plan";
+            if (opcode == .text_pattern_test) {
+                if (!s.is(inst.a, .bool)) return "bad text pattern test result";
+                for (0..plan.pattern.holes.len) |hole| if (plan.field(hole) != ir.none) return "text pattern test binds a field";
+            } else {
+                const output = s.typeOf(inst.a) orelse return "bad text pattern capture result";
+                if (!view.isOptional(output) or !view.isRecord(view.present(output))) return "bad text pattern capture result";
+                const fields = view.desc(view.present(output)).record;
+                if (fields.len == 0) return "empty text pattern capture record";
+                const seen = try patterns.gpa.alloc(bool, fields.len);
+                defer patterns.gpa.free(seen);
+                @memset(seen, false);
+                var count: usize = 0;
+                for (plan.pattern.holes, 0..) |kind, hole| {
+                    const index = plan.field(hole);
+                    if (index == ir.none) continue;
+                    if (index >= fields.len or seen[index]) return "duplicate or unknown text pattern field";
+                    const field = fields[index];
+                    const ty: ir.Type = switch (kind) {
+                        .text => .str,
+                        .float => .float,
+                        else => .int,
+                    };
+                    if (field.ty != ty or !std.mem.eql(u8, field.name, plan.name(hole).?)) return "wrong text pattern field name or type";
+                    seen[index] = true;
+                    count += 1;
+                }
+                if (count != fields.len) return "incomplete text pattern capture record";
+            }
+        },
         .is_type => {
             const from = s.typeOf(inst.b) orelse return "bad is_type";
             if (!s.is(inst.a, .bool)) return "bad is_type";
@@ -2963,6 +2998,10 @@ fn captured(p: *const ir.Program, f: *const ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32) []const u32 {
     return switch (inst.op) {
+        .text_pattern_test, .text_pattern_capture => blk: {
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
         .glob_literal => &.{},
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_open => if (inst.d == ir.none) &.{} else operands(&p, inst.d).?,
@@ -3321,6 +3360,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
+        .text_pattern_test, .text_pattern_capture => inst.a,
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
         .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
         .run_pipeline_capture => if (inst.a == ir.none) null else inst.a,
