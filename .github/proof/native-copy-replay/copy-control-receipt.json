@@ -1,0 +1,153 @@
+{
+  "classification": "actual prior zero-native hardlink staging failure; source-only isolated verified-copy correction; 24 synthetic controls only; no native program execution",
+  "prior_run": 52693952471,
+  "prior_artifact": 18216894105,
+  "prior_archive_sha256": "bc0c45801bf26ede6b2ef66232cd96a431cdd617d62dbd6296f6d3e64cdafc7b",
+  "members": {
+    "mapper-applet.stderr": {
+      "sha256": "cce1ad0e388bc94dafb2e811fd3d69af741ec94ae8ce830f964a44f74b5e86dd",
+      "bytes": 141
+    },
+    "mapper-structural.stderr": {
+      "sha256": "39ce70186225d9ffc12da4678f0e406d976b1ef6a6e1a0ec18e59376628db161",
+      "bytes": 141
+    },
+    "core-runtime-summary.json": {
+      "sha256": "15910abc4bb68ed46543f2ad84e34a86a4c88bcdf9affd9570880b26c01edb39",
+      "bytes": 970
+    },
+    "checked-applet-controls.json": {
+      "sha256": "302aea229d0b3732001471e138d219bb6a6b788c1caf173e19344544f844b050",
+      "bytes": 14813
+    },
+    "module-direct.json": {
+      "sha256": "71511f307e252585539caed1e65fe8972b1eedb7fdeab45ed172ad1d95c557c8",
+      "bytes": 42547
+    },
+    "fused-focus.json": {
+      "sha256": "f309cb14180146ccb1afd84e200f66e208caffa58254f5922a86fe0a08a245fa",
+      "bytes": 42867
+    },
+    "rootfs-unit/unit.status": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    }
+  },
+  "original_product": 18217746645,
+  "original_product_artifact_sha256": "423dcb31e576e05f32d891b747f96ac96eb8e2e522229d87d2d46c013dc6b40d",
+  "source_preimage": "95010751685347df23dd0a6e31da2ad152a44d7c",
+  "source_postimage": "d29c5db1b4911d8f828d2b91244bf3cf4a87fe4d",
+  "synthetic_test_blob": "c0f925b7e9f2d0e520041dc2f3de0c4d7af55fd3",
+  "synthetic_log_sha256": "482b9d33f95180e9271214d80bb7f7b748faf193f4ee4461cce9bee0a036af79",
+  "synthetic_log": {
+    "classification": "actual synthetic regular-byte staging only; no execution of program or fixture; exact extracted AST functions",
+    "source_sha256": "9e27d5e13ec952df4e1fe76c814c884a8a633ed7f2461812483db0a293bd6517",
+    "uid": 1000,
+    "cap_eff": "0000000000000000",
+    "controls": [
+      {
+        "name": "readable-executable-copy-distinct-inode",
+        "status": "pass"
+      },
+      {
+        "name": "source-missing",
+        "status": "pass"
+      },
+      {
+        "name": "source-symlink",
+        "status": "pass"
+      },
+      {
+        "name": "source-ancestor-symlink",
+        "status": "pass"
+      },
+      {
+        "name": "source-nonexec",
+        "status": "pass"
+      },
+      {
+        "name": "source-directory",
+        "status": "pass"
+      },
+      {
+        "name": "source-fifo",
+        "status": "pass"
+      },
+      {
+        "name": "destination-existing-preserved",
+        "status": "pass"
+      },
+      {
+        "name": "destination-symlink-preserved",
+        "status": "pass"
+      },
+      {
+        "name": "destination-parent-symlink",
+        "status": "pass"
+      },
+      {
+        "name": "destination-nonprivate",
+        "status": "pass"
+      },
+      {
+        "name": "source-mutated-mid-copy-no-output",
+        "status": "pass"
+      },
+      {
+        "name": "source-replaced-mid-copy-no-output",
+        "status": "pass"
+      },
+      {
+        "name": "post-invocation-bytes",
+        "status": "pass"
+      },
+      {
+        "name": "post-invocation-removed",
+        "status": "pass"
+      },
+      {
+        "name": "post-invocation-symlink",
+        "status": "pass"
+      },
+      {
+        "name": "post-invocation-mode",
+        "status": "pass"
+      },
+      {
+        "name": "exact-triplet-private-staging",
+        "status": "pass"
+      },
+      {
+        "name": "missing-sibling-refusal",
+        "status": "pass"
+      },
+      {
+        "name": "dangling-helper-refusal",
+        "status": "pass"
+      },
+      {
+        "name": "no-fd-leak",
+        "status": "pass"
+      },
+      {
+        "name": "source-identity-unchanged",
+        "status": "pass"
+      },
+      {
+        "name": "bound-missing-helper-refusal",
+        "status": "pass"
+      },
+      {
+        "name": "pinned-triplet-and-nested-copy-refuse-unpinned-or-wrong-digest",
+        "status": "pass"
+      }
+    ]
+  },
+  "actual_prior_direct_green": {
+    "applet_expected_controls": 26,
+    "module_direct_rows": 24,
+    "fused_rows": 20,
+    "rootfs": 4
+  },
+  "new_replay": "only previously zero-executed native applet28, structural51, module7 and separate approved failed spread/cache scopes; no graph, unrun netfake/scratch holds, strict structural remains red for any unresolved known gap"
+}
