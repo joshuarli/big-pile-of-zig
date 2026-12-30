@@ -1,0 +1,164 @@
+[
+  {
+    "name": "nested",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "nested.json",
+      "--folded",
+      "nested.folded",
+      "nested.xsh"
+    ],
+    "status": 0,
+    "stdout": "5994000\n",
+    "stderr": "",
+    "source_sha256": "9338c5c200c7120a26d03d15428172b0e67e118edc24bfa668d48b5f6c5f7ad9",
+    "source_blob": "ceee746c54c21fd00a87226e773e0dca96657357",
+    "report_sha256": "109b24f413cd00259ea218802640df5bca4a46a2c7915ce3abc7fff22df54a20",
+    "folded_sha256": "585735343129ae28446406880a2532299add51128549fa18da7fb88b01f96e71"
+  },
+  {
+    "name": "stream",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "stream.json",
+      "--folded",
+      "stream.folded",
+      "stream.xsh"
+    ],
+    "status": 0,
+    "stdout": "3374997750003\n",
+    "stderr": "",
+    "source_sha256": "b1cb80348978245556142330abdd470cb2b39d222e009f10db4e1b6a91dc7e35",
+    "source_blob": "d37fff0ea8a331c36b5e53b83ebddd929f15bab1",
+    "report_sha256": "1c7ada366c5a68867726f3a87aa8476d97bbd59b52098d9346cafb6981471530",
+    "folded_sha256": "7a6645c74ccb09f42b27e2981c4e3c86bdcc625c8ac46bffa069f5f0ec1837c0"
+  },
+  {
+    "name": "external",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "external.json",
+      "--folded",
+      "external.folded",
+      "external.xsh"
+    ],
+    "status": 0,
+    "stdout": "4\n",
+    "stderr": "",
+    "source_sha256": "8de3827054000ecc713c8bd53700331fadf756d042a7c523637e0c3db41386d8",
+    "source_blob": "b100e3c699e999111ad84a781daa9691c25db9ad",
+    "report_sha256": "473dcff939fabe5d55fc86c4027ae324a9d258ac6229d76816d57cdc7c09d5d4",
+    "folded_sha256": "4f3b400805a6236b93b8f3427988b4de9d80d981f6c87cd29327388db09126e6"
+  },
+  {
+    "name": "interrupted",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "interrupted.json",
+      "--folded",
+      "interrupted.folded",
+      "interrupted.xsh"
+    ],
+    "status": 3,
+    "stdout": "",
+    "stderr": "err[runtime.error]: stream stage `par-map` item 0 failed: division by zero\n  interrupted.xsh:2:44\n    let _ = [1, 2] |> par-map(jobs: 2) { |i| 1 / (i - i) } |> collect()\n                                             ^^^^^^^^^^^\nerr: division-by-zero: stream stage `par-map` item 0 failed: division by zero\nexecutable: /tmp/dot-zxsh-storage.imlTmJ/rust-bin/xsht\nat interrupted.xsh:2:44-2:55\n",
+    "source_sha256": "018da57fe9b5c292886441f2516677764dc0b32d4c91b438d8ff3f08fa9fa909",
+    "source_blob": "b5feb49c3220e5651572679e53419cdb4cc2facd",
+    "report_sha256": "b2c852cb35be46310fd55f73e27fea50943766878773e328c0d040b5716e4a20",
+    "folded_sha256": "c9ad2be2b87a1313fd285bf127986ed0cf62d72b1d9c18428ef01bcaeb8bd4e8"
+  },
+  {
+    "name": "branch",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "branch.json",
+      "branch.xsh"
+    ],
+    "status": 0,
+    "stdout": "32768\n",
+    "stderr": "",
+    "source_sha256": "9f0aeac0e7c8b15fd57bd71ea3a84ab4563128a08a17a0e2fcd322ee6edbe8aa",
+    "source_blob": "deebde634f588a5a02eff64e29267135e2a822c5",
+    "report_sha256": "2e968c04a5d5415b9cded4382fc6d86ac9f360c93610d91eb94111443ac05836"
+  },
+  {
+    "name": "nonzero",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "nonzero.json",
+      "--folded",
+      "nonzero.folded",
+      "nonzero.xsh"
+    ],
+    "status": 4,
+    "stdout": "hello\n",
+    "stderr": "",
+    "source_sha256": "0807a6be34fa7d8c4537f6a552ff038dc9f74c63fc83d309547f50dde80c3fbd",
+    "source_blob": "39266fd2e235e4295fe7a4184f2df4f99cfb46af",
+    "report_sha256": "7067a9437621f50ccb0bf77ca8f0b401302a57e7add993d8d30f365c1b9d8052",
+    "folded_sha256": "67ea2c2c95720ded34af108250e170734626d9815efbeb93e0b78a91cbd129f0"
+  },
+  {
+    "name": "folded-full",
+    "args": [
+      "profile",
+      "--quiet",
+      "--folded",
+      "/dev/full",
+      "nested.xsh"
+    ],
+    "status": 4,
+    "stdout": "5994000\n",
+    "stderr": "xsht profile: failed to write '/dev/full': No space left on device (os error 28)\n"
+  },
+  {
+    "name": "json-full",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "/dev/full",
+      "nonzero.xsh"
+    ],
+    "status": 4,
+    "stdout": "hello\n",
+    "stderr": "xsht profile: failed to write '/dev/full': Io: No space left on device (os error 28)\n"
+  },
+  {
+    "name": "compare-incomplete",
+    "args": [
+      "profile",
+      "--compare",
+      "branch.json",
+      "branch.json"
+    ],
+    "status": 3,
+    "stdout": "profile comparison: exclusive ns  inclusive ns  calls  site\n+0 +0 +0 print branch.xsh matched\n+0 +0 +0 branch branch.xsh matched\nprofile comparison: inconclusive\n  base profile is incomplete or missing completeness\n  base profile has dropped or unknown attribution\n  new profile is incomplete or missing completeness\n  new profile has dropped or unknown attribution\n",
+    "stderr": ""
+  },
+  {
+    "name": "json-full-original-zero-workload",
+    "args": [
+      "profile",
+      "--quiet",
+      "--json",
+      "/dev/full",
+      "output.xsh"
+    ],
+    "status": 4,
+    "stdout": "42\n",
+    "stderr": "xsht profile: failed to write '/dev/full': Io: No space left on device (os error 28)\n"
+  }
+]

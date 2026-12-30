@@ -1,0 +1,36 @@
+{
+  "candidate_source": "b1491f823babb990bca1e709799f56871f3aa160",
+  "candidate_tree": "88c6021ada04e2f6211f501af8a93adfe304dc70",
+  "rust_source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "rust_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "native_outcome_artifacts": [
+    18160933269,
+    18162302390
+  ],
+  "profile_output_blob": "572ad4276feab64b376f78c598769d1ce9319e95",
+  "profile_module_blob": "a74317fc84d5219464772a45920f8becad4e7ab1",
+  "profile_parallel_blob": "224a83f69e6377ece3976ed3287269ab331a0ac4",
+  "raw_files": {
+    "interrupted.json": "b2c852cb35be46310fd55f73e27fea50943766878773e328c0d040b5716e4a20",
+    "runs.json": "621d291d5de2c75ae14d7ef7919cdcc4b263ef38a0ff309890c52037b6f71a65",
+    "nonzero.xsh": "0807a6be34fa7d8c4537f6a552ff038dc9f74c63fc83d309547f50dde80c3fbd",
+    "stream.xsh": "b1cb80348978245556142330abdd470cb2b39d222e009f10db4e1b6a91dc7e35",
+    "nonzero.folded": "67ea2c2c95720ded34af108250e170734626d9815efbeb93e0b78a91cbd129f0",
+    "nonzero.json": "7067a9437621f50ccb0bf77ca8f0b401302a57e7add993d8d30f365c1b9d8052",
+    "stream.json": "1c7ada366c5a68867726f3a87aa8476d97bbd59b52098d9346cafb6981471530",
+    "nested.xsh": "9338c5c200c7120a26d03d15428172b0e67e118edc24bfa668d48b5f6c5f7ad9",
+    "interrupted.folded": "c9ad2be2b87a1313fd285bf127986ed0cf62d72b1d9c18428ef01bcaeb8bd4e8",
+    "external.json": "473dcff939fabe5d55fc86c4027ae324a9d258ac6229d76816d57cdc7c09d5d4",
+    "branch.json": "2e968c04a5d5415b9cded4382fc6d86ac9f360c93610d91eb94111443ac05836",
+    "interrupted.xsh": "018da57fe9b5c292886441f2516677764dc0b32d4c91b438d8ff3f08fa9fa909",
+    "output.xsh": "852d7d1662aadcaf8aaaf2249ea6e3f613a4c7fc04c063ccd0961cb114f71954",
+    "branch.xsh": "9f0aeac0e7c8b15fd57bd71ea3a84ab4563128a08a17a0e2fcd322ee6edbe8aa",
+    "stream.folded": "7a6645c74ccb09f42b27e2981c4e3c86bdcc625c8ac46bffa069f5f0ec1837c0",
+    "external.folded": "4f3b400805a6236b93b8f3427988b4de9d80d981f6c87cd29327388db09126e6",
+    "nested.json": "109b24f413cd00259ea218802640df5bca4a46a2c7915ce3abc7fff22df54a20",
+    "nested.folded": "585735343129ae28446406880a2532299add51128549fa18da7fb88b01f96e71",
+    "external.xsh": "8de3827054000ecc713c8bd53700331fadf756d042a7c523637e0c3db41386d8",
+    "README.md": "6dd0f8e43b873a87b114ab04719348f49ba526adb3089cca704e32c4aebf73ab"
+  },
+  "disposition": "held runtime integration; reference actual report evidence and source-bound acceptance architecture only"
+}
