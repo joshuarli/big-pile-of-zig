@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "scope": "Hold-only BPOZ-342 diagnostic, no build, release, retime, policy waiver, or quiet-host presumption",
+  "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "model_sha256": "ac0e8f4b009e1cbab8c1738479cace69a7ba1b924bb59ecbb8ffefc398f35b37",
+  "archives": {
+    "acf": {
+      "id": 18159448214,
+      "bytes": 58842529,
+      "sha256": "4b8e14327b61296702c50b5691d9974e5401e12881ad8cd0a50c0abfc0539957"
+    },
+    "f95": {
+      "id": 18150893484,
+      "bytes": 57833898,
+      "sha256": "443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901"
+    },
+    "rust": {
+      "id": 17962940897,
+      "bytes": 48601123,
+      "sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5"
+    },
+    "diagnostic": {
+      "id": 18168005644,
+      "bytes": 58885067,
+      "sha256": "fcff8b58447d43dd580f315eb22ee9fd4ba636c7969e83f1ccbf2b1969459d7c"
+    }
+  },
+  "binaries": {
+    "acf": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+    "f95": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+    "rust": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "diagnostic": "fd9c8172f38559e76309691edaaa3acd7e9c370e46cabbfbe2b6525f56dd9f39"
+  },
+  "prior_raw": [
+    {
+      "id": 18162082599,
+      "bytes": 118439,
+      "sha256": "3edbac0c049100cfbd333c2fc67f1b7a70fc024c4dd6ae97cc18fba64f6cca57",
+      "observation": "exact ending status 0 first-only under 7177-script gate"
+    },
+    {
+      "id": 18164526444,
+      "bytes": 12312,
+      "sha256": "b0c312b8ca4f7146460480a230abda7e4159847f77b99d99ac489c24a2f4477e",
+      "observation": "unmodified acf 2/24 wrong; f95 and Rust 0/24 each"
+    },
+    {
+      "id": 18166214132,
+      "bytes": 17591,
+      "sha256": "22545d8e93e6bb287c970530710cbd6059f8d09e2fd3a334db829116a96b2b45",
+      "observation": "acf 1/24 and diag-unarmed 1/24 wrong; diag-armed 0/24"
+    }
+  ]
+}
