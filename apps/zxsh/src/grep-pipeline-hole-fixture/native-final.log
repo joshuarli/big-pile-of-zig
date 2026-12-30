@@ -1,0 +1,12 @@
+1/11 xsht_grep_match.test.written argument order and splice identity are distinct...OK
+2/11 xsht_grep_match.test.metavariable repetition uses byte identity, not numeric equivalence...OK
+3/11 xsht_grep_match.test.guarded selector, spliced list and record label identity...OK
+4/11 xsht_grep_match.test.replacement recursively expands record values but preserves selector surface...OK
+5/11 xsht_grep_match.test.list pattern aliases are not silently matched as plain syntax...OK
+6/11 xsht_grep_match.test.unsupported structured list elements cannot be equal by tag alone...OK
+7/11 xsht_grep_match.test.written scope leaf retains the actual b293 nested context template bytes...OK
+8/11 xsht_grep_match.test.resource names bind only their written name span and resource rewrite is held...OK
+9/11 xsht_grep_match.test.written named pipeline hole binds only explicit operands and preserves UTF8...OK
+10/11 xsht_grep_match.test.written pipeline result and optional receiver boundaries retain reference final bytes...OK
+11/11 source.test.scalar offsets agree with decoding from either end...OK
+All 11 tests passed.

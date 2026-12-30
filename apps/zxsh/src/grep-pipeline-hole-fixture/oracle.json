@@ -1,0 +1,147 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "prior_oracle": "240a60522163c35ebe915375379e763f55105725",
+  "cases": [
+    {
+      "after": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "command": "grep",
+      "name": "hole-named",
+      "path": "hole-named.xsh",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "source": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-named.xsh:1:let text = \"é\" |> render(\"[\", value: _)\n1 match\n"
+    },
+    {
+      "after": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "command": "grep",
+      "name": "hole-wrong-label",
+      "path": "hole-wrong-label.xsh",
+      "query": "INPUT |> render(PREFIX, alternate: _)",
+      "source": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "status": 1,
+      "stderr": "",
+      "stdout": "0 matches\n"
+    },
+    {
+      "after": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "command": "refactor",
+      "desugar": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "let text = \"é\" |> render(\"[\", value: _)\n"
+      },
+      "name": "hole-same",
+      "path": "hole-same.xsh",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "replacement": "INPUT |> render(PREFIX, value: _)",
+      "source": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-same.xsh:1: let text = \"é\" |> render(\"[\", value: _)\n      -> \"é\" |> render(\"[\", value: _)\n1 change\n"
+    },
+    {
+      "after": "let value = \"3\" |> parse(_, radix: 10)?\n",
+      "command": "refactor",
+      "desugar": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "let value = \"3\" |> parse(_, radix: 10)?\n"
+      },
+      "name": "hole-result",
+      "path": "hole-result.xsh",
+      "query": "INPUT |> parse(_, radix: RADIX)?",
+      "replacement": "INPUT |> parse(_, radix: RADIX)?",
+      "source": "let value = \"3\" |> parse(_, radix: 10)?\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-result.xsh:1: let value = \"3\" |> parse(_, radix: 10)?\n      -> \"3\" |> (parse(_, radix: 10))?\n1 change\n"
+    },
+    {
+      "after": "let value = \"a\" |> maybe?.replace(_, \"b\")\n",
+      "command": "refactor",
+      "desugar": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "let value = \"a\" |> maybe?.replace(_, \"b\")\n"
+      },
+      "name": "hole-optional",
+      "path": "hole-optional.xsh",
+      "query": "INPUT |> RECEIVER?.replace(_, OTHER)",
+      "replacement": "INPUT |> RECEIVER?.replace(_, OTHER)",
+      "source": "let value = \"a\" |> maybe?.replace(_, \"b\")\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-optional.xsh:1: let value = \"a\" |> maybe?.replace(_, \"b\")\n      -> \"a\" |> (maybe)?.replace(_, \"b\")\n1 change\n"
+    },
+    {
+      "name": "hole-position",
+      "source": "let text = \"é\" |> render(_, value: \"[\")\n",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "path": "hole-position.xsh",
+      "command": "grep",
+      "status": 0,
+      "stdout": "hole-position.xsh:1:let text = \"é\" |> render(_, value: \"[\")\n1 match\n",
+      "stderr": "",
+      "after": "let text = \"é\" |> render(_, value: \"[\")\n"
+    },
+    {
+      "name": "hole-implicit",
+      "source": "let text = \"é\" |> render(\"[\")\n",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "path": "hole-implicit.xsh",
+      "command": "grep",
+      "status": 1,
+      "stdout": "0 matches\n",
+      "stderr": "",
+      "after": "let text = \"é\" |> render(\"[\")\n"
+    },
+    {
+      "name": "hole-ordinary-call",
+      "source": "let text = render(\"[\", value: \"é\")\n",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "path": "hole-ordinary-call.xsh",
+      "command": "grep",
+      "status": 1,
+      "stdout": "0 matches\n",
+      "stderr": "",
+      "after": "let text = render(\"[\", value: \"é\")\n"
+    },
+    {
+      "name": "hole-result-boundary",
+      "source": "let value = \"3\" |> parse(_, radix: 10)\n",
+      "query": "INPUT |> parse(_, radix: RADIX)?",
+      "path": "hole-result-boundary.xsh",
+      "command": "grep",
+      "status": 1,
+      "stdout": "0 matches\n",
+      "stderr": "",
+      "after": "let value = \"3\" |> parse(_, radix: 10)\n"
+    },
+    {
+      "name": "hole-optional-boundary",
+      "source": "let value = \"a\" |> maybe.replace(_, \"b\")\n",
+      "query": "INPUT |> RECEIVER?.replace(_, OTHER)",
+      "path": "hole-optional-boundary.xsh",
+      "command": "grep",
+      "status": 1,
+      "stdout": "0 matches\n",
+      "stderr": "",
+      "after": "let value = \"a\" |> maybe.replace(_, \"b\")\n"
+    },
+    {
+      "name": "hole-position-refactor",
+      "source": "let text = \"é\" |> render(_, value: \"[\")\n",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "replacement": "INPUT |> render(PREFIX, value: _)",
+      "command": "refactor",
+      "path": "hole-position-refactor.xsh",
+      "status": 0,
+      "stdout": "hole-position-refactor.xsh:1: let text = \"é\" |> render(_, value: \"[\")\n      -> \"é\" |> render(_, value: \"[\")\n1 change\n",
+      "stderr": "",
+      "after": "let text = \"é\" |> render(_, value: \"[\")\n"
+    }
+  ]
+}

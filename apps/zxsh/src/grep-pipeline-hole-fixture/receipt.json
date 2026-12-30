@@ -1,0 +1,39 @@
+{
+  "work": "BPOZ-291",
+  "basis": "fce35c70ce76d25d317e725969a22316e02de7c7",
+  "basis_tree": "7258a44aad49f34e0fc04b191ae3d38367c51c57",
+  "rust_reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "rust_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "preimage_matcher": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50",
+  "preimage_grep": "5c24659880605ab6efd4cb9eab4bb9c548c2b268",
+  "postimage_matcher": "4d41b0cf0c102353adc27b34c5c6295bbd71f441",
+  "postimage_grep": "fde4d4d379ae00869739d3b711d415a9a29c0535",
+  "parser_source_blob": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e",
+  "native_inputs": {
+    "ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+    "xsht_grep_match.zig": "4d41b0cf0c102353adc27b34c5c6295bbd71f441"
+  },
+  "zig": {
+    "version": "0.17.1",
+    "sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "target": "x86_64-linux-musl",
+    "optimization": "Debug"
+  },
+  "native_command": "zig test xsht_grep_match.zig -target x86_64-linux-musl -O Debug",
+  "status": 0,
+  "passed": 11,
+  "native_log_sha256": "73df68a8da2c3a04e973c003de18dbc6c87543ae7a7b06a937fced1ebc0457a0",
+  "oracle_sha256": "6956eba08c7315f537cda2059767696fc56edd43c576d070df8aa0db0a65e829",
+  "held_cross_placement": [
+    "hole-position",
+    "hole-position-refactor"
+  ],
+  "held_intermediate_stdout": [
+    "hole-result",
+    "hole-optional"
+  ],
+  "qualification": "source-bound native matcher leaf, full parser and product tests pending; no graph or live CI activation"
+}

@@ -292,3 +292,53 @@ test "written scopes match statement and value positions with exact b293 refacto
         }
     }
 }
+
+test "written value pipeline hole matching preserves exact b293 final source" {
+    const testing = std.testing;
+    const Evidence = struct {
+        cases: []const struct {
+            name: []const u8,
+            path: []const u8,
+            source: []const u8,
+            query: []const u8,
+            command: []const u8,
+            replacement: ?[]const u8 = null,
+            status: i32,
+            stdout: []const u8,
+            stderr: []const u8,
+            after: []const u8,
+            desugar: ?struct { status: i32, stdout: []const u8, stderr: []const u8 } = null,
+        },
+        reference: []const u8,
+        xsht: []const u8,
+        prior_oracle: []const u8,
+    };
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const evidence = try std.json.parseFromSliceLeaky(Evidence, arena, @embedFile("grep-pipeline-hole-fixture/oracle.json"), .{});
+    try testing.expectEqualStrings("b29303014216eda9e3ec3625f37d1b89d9003c34", evidence.reference);
+    for (evidence.cases) |case| {
+        const source = try zxsh.Source.init(arena, case.path, case.source);
+        const pattern = try parse(arena, case.query);
+        try testing.expect(pattern == .expression);
+        const offsets = try matches(arena, pattern, source);
+        // Reference cross-placement matching is deliberately held; accepting
+        // the synthetic hidden name as a metavariable would be unsound.
+        const cross_placement = std.mem.eql(u8, case.name, "hole-position") or std.mem.eql(u8, case.name, "hole-position-refactor");
+        const count: usize = @intFromBool(case.status == 0 and !cross_placement);
+        try testing.expectEqual(count, offsets.len);
+        if (offsets.len != 0) try testing.expectEqual(@as(u32, 1), source.position(offsets[0]).line);
+        if (case.replacement) |replacement| {
+            const edits = try replacements(arena, pattern, replacement, source);
+            try testing.expectEqual(count, edits.len);
+            if (count == 0) continue;
+            const rewritten = (try @import("handler_tools.zig").applyEdits(arena, case.source, edits)) orelse return error.TestUnexpectedResult;
+            try testing.expectEqualStrings(case.after, rewritten);
+            const after = try zxsh.Source.init(arena, case.path, rewritten);
+            var diagnostics: zxsh.diag.List = .{ .arena = arena };
+            _ = try zxsh.parser.parseFile(arena, after, after.files[0], 0, &diagnostics);
+            try testing.expect(!diagnostics.has());
+        }
+    }
+}

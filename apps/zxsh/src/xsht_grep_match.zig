@@ -23,6 +23,7 @@ pub fn supported(node: *const ast.Expr) bool {
         .paren, .@"try" => |inner| supported(inner),
         .unary => |unary| supported(unary.operand),
         .scope => |scope| supportedScope(scope),
+        .block => if (writtenPipeline(node)) |pipeline| supported(pipeline.input) and supported(pipeline.stage) else false,
         .scalar_match => |m| m.pattern_test and supported(m.subject) and supportedPatternArms(m.arms),
         .retry_delays => |r| supported(r.delays) and r.selector_facet == null and
             (if (r.selector) |s| supported(s) else true) and
@@ -32,6 +33,93 @@ pub fn supported(node: *const ast.Expr) bool {
             (if (singleExpression(r.body)) |e| supported(e) else false),
         else => false,
     };
+}
+
+// A value pipeline is parsed into a synthetic binding and a stage expression.
+// Only an explicit written hole is admitted here: an implicitly inserted
+// receiver or argument owns the two-byte operator span, not the "_" span.
+const pipeline_name = "\x00pipeline-input";
+const WrittenPipeline = struct {
+    input: *const ast.Expr,
+    stage: *const ast.Expr,
+    operator: Span,
+    hole: Span,
+    ordinal: usize,
+    label: ?[]const u8,
+
+    fn written(self: WrittenPipeline, source: []const u8) bool {
+        return std.mem.eql(u8, textAt(source, self.operator) orelse return false, "|>") and
+            std.mem.eql(u8, textAt(source, self.hole) orelse return false, "_");
+    }
+};
+
+fn sameRange(a: Span, b: Span) bool {
+    return a.start == b.start and a.end == b.end;
+}
+
+fn pipelineName(value: *const ast.Expr) bool {
+    return value.kind == .name and std.mem.eql(u8, value.kind.name, pipeline_name);
+}
+
+fn writtenPipeline(node: *const ast.Expr) ?WrittenPipeline {
+    if (!node.isValueCallPipeline()) return null;
+    const block = node.kind.block;
+    const first = block.stmts[0];
+    const binding = first.kind.let;
+    const input = binding.value;
+    const last = block.stmts[1];
+    const stage = last.kind.expr;
+    const operator = binding.name_span;
+    if (!std.mem.eql(u8, binding.name orelse return null, pipeline_name) or
+        binding.mutable or binding.constant or binding.exported or binding.ty != null or binding.fields != null or
+        !sameRange(first.span, input.span) or !sameRange(last.span, stage.span) or
+        !sameRange(block.span, node.span) or !sameRange(node.span, input.span.join(stage.span)) or
+        operator.start < input.span.end or operator.end > stage.span.start or
+        operator.end < operator.start or operator.len() != 2) return null;
+
+    const call = if (stage.kind == .@"try") stage.kind.@"try" else stage;
+    const positional, const named = switch (call.kind) {
+        .call => |direct| .{ direct.args, direct.named },
+        .method => |method| blk: {
+            if (pipelineName(method.receiver) or method.conversion or method.indexed_call) return null;
+            break :blk .{ method.args, method.named };
+        },
+        else => return null,
+    };
+    var args: Arguments = .{ .positional = positional, .named = named };
+    var found: ?WrittenPipeline = null;
+    var ordinal: usize = 0;
+    while (args.next()) |arg| : (ordinal += 1) {
+        const value = arg.value();
+        if (!pipelineName(value)) continue;
+        if (found != null or (arg != .positional and arg != .named) or
+            value.span.end < value.span.start or value.span.len() != 1 or
+            value.span.start < call.span.start or value.span.end > call.span.end or value.shorthand_span != null)
+            return null;
+        found = .{
+            .input = input,
+            .stage = stage,
+            .operator = operator,
+            .hole = value.span,
+            .ordinal = ordinal,
+            .label = if (arg == .named) arg.named.name else null,
+        };
+    }
+    return found;
+}
+
+fn matchPipeline(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindings, pattern: *const ast.Expr, target: *const ast.Expr) std.mem.Allocator.Error!bool {
+    const left = writtenPipeline(pattern) orelse return false;
+    const right = writtenPipeline(target) orelse return false;
+    // Do not bind a metavariable to a synthetic input or relocate a hole.
+    // The pinned reference also has a separately held cross-placement
+    // matching rule; claiming it from lowered arguments could rewrite "_"
+    // into a second hole or turn a present value into a placeholder.
+    if (!right.written(source) or left.ordinal != right.ordinal or
+        (left.label == null) != (right.label == null)) return false;
+    if (left.label) |label| if (!std.mem.eql(u8, label, right.label.?)) return false;
+    return try matchNode(arena, source, bindings, left.input, right.input) and
+        try matchNode(arena, source, bindings, left.stage, right.stage);
 }
 
 fn singleExpression(block: *const ast.Block) ?*const ast.Expr {
@@ -232,6 +320,7 @@ pub fn matchNode(arena: std.mem.Allocator, source: []const u8, bindings: ?*Bindi
         .error_context => |context| try matchNode(arena, source, bindings, context.label, target.kind.error_context.label) and
             try matchNode(arena, source, bindings, singleExpression(context.body) orelse return false, singleExpression(target.kind.error_context.body) orelse return false),
         .scope => |scope| try matchScope(arena, source, bindings, scope, target.kind.scope),
+        .block => try matchPipeline(arena, source, bindings, pattern, target),
         .scalar_match => |m| target.kind.scalar_match.pattern_test and
             try matchNode(arena, source, bindings, m.subject, target.kind.scalar_match.subject) and
             try matchPatternArms(arena, source, bindings, m.arms, target.kind.scalar_match.arms),
@@ -494,9 +583,23 @@ fn textAt(text: []const u8, span: @import("source.zig").Span) ?[]const u8 {
     return text[span.start..span.end];
 }
 
+fn renderPipeline(arena: std.mem.Allocator, node: *const ast.Expr, template: []const u8, bindings: *const Bindings, target: []const u8) std.mem.Allocator.Error!?[]const u8 {
+    const pipeline = writtenPipeline(node) orelse return null;
+    if (!pipeline.written(template)) return null;
+    var edits: std.ArrayList(Edit) = .empty;
+    if (!try addChild(arena, &edits, pipeline.input, template, bindings, target)) return null;
+    // The native refactor route installs the replacement directly. Keep
+    // the authored result/optional boundary rather than emitting the
+    // Rust CLI's presentation-only parentheses into the file.
+    const stage = (try renderTemplate(arena, pipeline.stage, template, bindings, target)) orelse return null;
+    try edits.append(arena, .{ .start = pipeline.stage.span.start, .end = pipeline.stage.span.end, .text = stage });
+    return applyChildren(arena, node, template, edits.items);
+}
+
 pub fn renderTemplate(arena: std.mem.Allocator, node: *const ast.Expr, template: []const u8, bindings: *const Bindings, target: []const u8) std.mem.Allocator.Error!?[]const u8 {
     const original = textAt(template, node.span) orelse return null;
     switch (node.kind) {
+        .block => return renderPipeline(arena, node, template, bindings, target),
         .name => |name| {
             if (!metaName(name)) return original;
             const value = bindings.get(name) orelse return null;
@@ -735,4 +838,143 @@ test "resource names bind only their written name span and resource rewrite is h
     try testing.expectEqualStrings("fs.lock(dir)?", textAt(written, bindings.get("EXPR").?).?);
     try testing.expectEqualStrings("1", textAt(written, bindings.get("BODY").?).?);
     try testing.expect((try renderTemplate(arena, &query, template, &bindings, written)) == null);
+}
+
+// The leaf controls construct precisely the AST shape and source spans written
+// by parser.parseValueCallPipeline. They do not claim a full parser/CLI test.
+const HoleFixture = struct {
+    fn expr(arena: std.mem.Allocator, span: Span, kind: ast.Expr.Kind) !*ast.Expr {
+        const value = try arena.create(ast.Expr);
+        value.* = .{ .id = 0, .span = span, .kind = kind };
+        return value;
+    }
+
+    fn token(arena: std.mem.Allocator, text: []const u8, token_text: []const u8) !*ast.Expr {
+        const span = exactSpan(text, token_text);
+        if (std.mem.eql(u8, token_text, "_")) return expr(arena, span, .{ .name = pipeline_name });
+        if (token_text[0] == '"') return expr(arena, span, .{ .string = token_text[1 .. token_text.len - 1] });
+        if (std.ascii.isDigit(token_text[0])) return expr(arena, span, .{ .int = try std.fmt.parseInt(i64, token_text, 10) });
+        return expr(arena, span, .{ .name = token_text });
+    }
+
+    fn named(arena: std.mem.Allocator, text: []const u8, label: []const u8, value_text: []const u8) !ast.NamedArg {
+        const value = try token(arena, text, value_text);
+        const label_span = exactSpan(text, label);
+        return .{ .name = label, .name_span = label_span, .value = value, .span = label_span.join(value.span) };
+    }
+
+    fn stmt(arena: std.mem.Allocator, span: Span, kind: ast.Stmt.Kind) !*ast.Stmt {
+        const statement = try arena.create(ast.Stmt);
+        statement.* = .{ .span = span, .kind = kind };
+        return statement;
+    }
+
+    fn pipeline(arena: std.mem.Allocator, text: []const u8, input_text: []const u8, call: *ast.Expr, propagate: bool) !*ast.Expr {
+        const input = try token(arena, text, input_text);
+        var stage = call;
+        if (propagate) {
+            stage = try expr(arena, .{ .start = call.span.start, .end = call.span.end + 1 }, .{ .@"try" = call });
+            stage.propagation_span = stage.span;
+        }
+        const operator = exactSpan(text, "|>");
+        const first = try stmt(arena, input.span, .{ .let = .{ .mutable = false, .constant = false, .pipeline_input = true, .name = pipeline_name, .name_span = operator, .ty = null, .value = input } });
+        const last = try stmt(arena, stage.span, .{ .expr = stage });
+        const block = try arena.create(ast.Block);
+        block.* = .{ .span = input.span.join(stage.span), .stmts = try arena.dupe(*ast.Stmt, &.{ first, last }) };
+        return expr(arena, block.span, .{ .block = block });
+    }
+
+    fn direct(arena: std.mem.Allocator, text: []const u8, input: []const u8, callee: []const u8, positional: []const u8, label: []const u8, named_value: []const u8, propagate: bool) !*ast.Expr {
+        const name = exactSpan(text, callee);
+        const end = std.mem.lastIndexOfScalar(u8, text, ')').? + 1;
+        const call = try expr(arena, .{ .start = name.start, .end = @intCast(end) }, .{ .call = .{
+            .callee = callee,
+            .callee_span = name,
+            .args = try arena.dupe(*ast.Expr, &.{try token(arena, text, positional)}),
+            .named = try arena.dupe(ast.NamedArg, &.{try named(arena, text, label, named_value)}),
+        } });
+        return pipeline(arena, text, input, call, propagate);
+    }
+
+    fn method(arena: std.mem.Allocator, text: []const u8, input: []const u8, receiver_text: []const u8, other: []const u8, guarded: bool) !*ast.Expr {
+        const receiver = try token(arena, text, receiver_text);
+        const method_span = exactSpan(text, "replace");
+        const call_span: Span = .{ .start = receiver.span.start, .end = @intCast(std.mem.lastIndexOfScalar(u8, text, ')').? + 1) };
+        var receiver_expr = receiver;
+        if (guarded) {
+            receiver_expr = try expr(arena, .{ .start = receiver.span.start, .end = receiver.span.end + 1 }, .{ .@"try" = receiver });
+            receiver_expr.propagation_span = receiver_expr.span;
+            receiver_expr.guarded_method_span = call_span;
+        }
+        const call = try expr(arena, call_span, .{ .method = .{
+            .receiver = receiver_expr,
+            .name = "replace",
+            .name_span = method_span,
+            .args = try arena.dupe(*ast.Expr, &.{ try token(arena, text, "_"), try token(arena, text, other) }),
+        } });
+        return pipeline(arena, text, input, call, false);
+    }
+};
+
+test "written named pipeline hole binds only explicit operands and preserves UTF8" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const query_text = "INPUT |> render(PREFIX, value: _)";
+    const target = "let text = \"é\" |> render(\"[\", value: _)\n";
+    const query = try HoleFixture.direct(arena, query_text, "INPUT", "render", "PREFIX", "value", "_", false);
+    const actual = try HoleFixture.direct(arena, target, "\"é\"", "render", "\"[\"", "value", "_", false);
+    var bindings: Bindings = .empty;
+    try std.testing.expect(supported(query));
+    try std.testing.expect(try matchNode(arena, target, &bindings, query, actual));
+    try std.testing.expectEqualStrings("\"é\"", textAt(target, bindings.get("INPUT").?).?);
+    try std.testing.expectEqualStrings("\"[\"", textAt(target, bindings.get("PREFIX").?).?);
+    try std.testing.expectEqual(@as(usize, 2), bindings.count());
+    try std.testing.expectEqualStrings("\"é\" |> render(\"[\", value: _)", (try renderTemplate(arena, query, query_text, &bindings, target)).?);
+    const wrong = "INPUT |> render(PREFIX, alternate: _)";
+    const wrong_query = try HoleFixture.direct(arena, wrong, "INPUT", "render", "PREFIX", "alternate", "_", false);
+    try std.testing.expect(!try matchNode(arena, target, null, wrong_query, actual));
+    const swapped = "let text = \"é\" |> render(_, value: \"[\")\n";
+    const swapped_target = try HoleFixture.direct(arena, swapped, "\"é\"", "render", "_", "value", "\"[\"", false);
+    // Actual b293 cross-placement matching is a separately held rule.
+    try std.testing.expect(!try matchNode(arena, swapped, null, query, swapped_target));
+    try std.testing.expect(!try matchNode(arena, target, null, query, actual.kind.block.stmts[1].kind.expr));
+    const hole = actual.kind.block.stmts[1].kind.expr.kind.call.named[0].value;
+    const written_span = hole.span;
+    hole.span = exactSpan(target, "|>");
+    try std.testing.expect(!supported(actual)); // Implicit/synthetic operator span.
+    hole.span = written_span;
+    var forged = try arena.dupe(u8, target);
+    forged[written_span.start] = 'x';
+    try std.testing.expect(!try matchNode(arena, forged, null, query, actual));
+    actual.kind.block.stmts[0].kind.let.pipeline_input = false;
+    try std.testing.expect(!supported(actual)); // Ordinary two-statement block.
+}
+
+test "written pipeline result and optional receiver boundaries retain reference final bytes" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const result_query = "INPUT |> parse(_, radix: RADIX)?";
+    const result_target = "let value = \"3\" |> parse(_, radix: 10)?\n";
+    const query = try HoleFixture.direct(arena, result_query, "INPUT", "parse", "_", "radix", "RADIX", true);
+    const actual = try HoleFixture.direct(arena, result_target, "\"3\"", "parse", "_", "radix", "10", true);
+    var bindings: Bindings = .empty;
+    try std.testing.expect(supported(query));
+    try std.testing.expect(try matchNode(arena, result_target, &bindings, query, actual));
+    try std.testing.expectEqualStrings("\"3\" |> parse(_, radix: 10)?", (try renderTemplate(arena, query, result_query, &bindings, result_target)).?);
+    const bare = "let value = \"3\" |> parse(_, radix: 10)\n";
+    const bare_actual = try HoleFixture.direct(arena, bare, "\"3\"", "parse", "_", "radix", "10", false);
+    try std.testing.expect(!try matchNode(arena, bare, null, query, bare_actual));
+    const optional_query = "INPUT |> RECEIVER?.replace(_, OTHER)";
+    const optional_target = "let value = \"a\" |> maybe?.replace(_, \"b\")\n";
+    const q = try HoleFixture.method(arena, optional_query, "INPUT", "RECEIVER", "OTHER", true);
+    const t = try HoleFixture.method(arena, optional_target, "\"a\"", "maybe", "\"b\"", true);
+    bindings.clearRetainingCapacity();
+    try std.testing.expect(supported(q));
+    try std.testing.expect(try matchNode(arena, optional_target, &bindings, q, t));
+    try std.testing.expectEqualStrings("\"a\" |> maybe?.replace(_, \"b\")", (try renderTemplate(arena, q, optional_query, &bindings, optional_target)).?);
+    const bare_optional = "let value = \"a\" |> maybe.replace(_, \"b\")\n";
+    const u = try HoleFixture.method(arena, bare_optional, "\"a\"", "maybe", "\"b\"", false);
+    try std.testing.expect(!try matchNode(arena, bare_optional, null, q, u));
 }
