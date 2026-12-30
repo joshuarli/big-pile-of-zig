@@ -2930,7 +2930,7 @@ def promote_native(target: str, names: list[str]) -> int:
     if not re.fullmatch('[0-9a-f]{40}', revision):
         raise ValueError('invalid qualification revision')
     git(ROOT, 'merge-base', '--is-ancestor', revision, 'HEAD')
-    git(ROOT, 'diff', '--exit-code', '--quiet', revision, 'HEAD', '--', '.', ':!docs', ':!TODO.md', ':!scripts/zxsh-parity.py')
+    git(ROOT, 'diff', '--exit-code', '--quiet', revision, 'HEAD', '--', '.', ':!docs', ':!TODO.md', ':!work', ':!scripts/zxsh-parity.py')
     reference = reference_binary(target, build_xsht=True, build_helper=True).resolve()
     tool = Path(runs[0]['candidate']['path'])
     if tool.name != 'zxsht' or not tool.resolve().is_relative_to(ROOT / '.zig-cache') or tool != tool.resolve():

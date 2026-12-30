@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-289"
+  },
+  "title": "Inferred-type forms the corpus uses are refused",
+  "priority": "P2",
+  "state": "open",
+  "problem": "In the Linux frontier at f08f543d, 38 files carry these labels. The largest groups are an assignment whose target type could not be checked (11 files), dynamic module signatures (10) and value types (8), a var store involving an inferred type (3), an inferred return type (3), named argument spreads (3), an inferred value in nullable storage (2) and a value conditional with no completing branch (2). `tests/xsh/full-inference-bodies.xsh` alone carries about 20 rarer inference labels. `tests/xsh/typed-callable-verifier.xsh` is still refused as a whole. Also open, from `tests/xsh/verifier-corpus-witnesses.xsh`: `if let _ = path` does not narrow the tested path, two untyped empty lists do not compare equal, and `Err(...) ?? { |failure| ... }` does not take its type from the fallback. Diagnostics name an error variant type `E` where Rust writes `E.Failed`. From the lint tests: `export let public_api = helper`, where `helper` names a function, is refused and also gives false `check.unresolved-name` errors (one test of `tests/xsh/lint-dead-code.xsh`), and one test of `tests/xsh/lint-callables.xsh` fails on a nested refusal that has not been identified. Where: apps/zxsh/src/check.zig, infer.zig, lower.zig.",
+  "recommendation": "Group the labels by the inference rule behind them (bounded checking problem, nullable storage, module signatures), read Rust's src/sema/constraints.rs for each, and implement them in order of tests unblocked. Prove paired cases against Rust first. Close when no file in `apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740…/frontier.tsv` carries these labels and the tests they hid match Rust or are refused under a label another ticket owns.",
+  "scope": [
+    "apps/zxsh/src/check.zig"
+  ]
+}

@@ -50,7 +50,7 @@ libc instead of raw system calls and links with mold as a static PIE.
 
 Repomod inventories four workflows and seven composite actions in the archived
 Buildlib tree. It then checks language tags with the XSH tag deliberately omitted
-to exercise a warning. Buildlib's CI filter maps `TODO.md` through its checked-in
+to exercise a warning. Buildlib's CI filter maps `work/tickets/` through its checked-in
 path table and reports a failed `ci-filter` dependency from `CI_NEEDS`. Every
 invocation checks status and both output streams, including the expected exit 1.
 

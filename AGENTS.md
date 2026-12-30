@@ -9,7 +9,7 @@
 - New code that allocates comes with an allocation-failure test
   (`docs/testing.md`). Zig conventions and the 0.18 lane are in
   `docs/zig-modernization.md`.
-- Open work is in `TODO.md`, managed with the `todo` CLI.
+- Open work is in `work/tickets/`, one record per ticket. Change them with [usr intake](https://github.com/joshuarli/usr/blob/main/tools/work/README.md#ticket-intake).
 - "Continue the campaign" means the loop in `docs/roadmap.md`, section
   "Working the campaign". Follow its sequence, import procedure, definition of
   done and stop rules.

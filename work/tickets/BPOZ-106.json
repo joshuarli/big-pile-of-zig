@@ -1,0 +1,17 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-106"
+  },
+  "title": "libs/sys lacks XSH's partition writers, block-device discovery and supervisor loop",
+  "priority": "P3",
+  "state": "open",
+  "problem": "libs/sys carries wire layouts and validation for device storage commands but no partition writers, fake-fixture replay or block-device discovery, and the Landlock/PID1 helpers do not fork, exec or own the supervisor's wait loop. At f08f543d zxsh still refuses the calls that need them, among them `linux.blockdev_info`, `linux.block_signatures`, `linux.mkswap`, `linux.loop_attach` and `linux.mount` in core/tests/test-storage.xsh and tests/xsh/stdlib/linux_block_control.xsh. Where: libs/sys/README.md (Differences from XSH); libs/sys/src.",
+  "recommendation": "Implement the operations the zxsh target's Linux scenarios call, cross-compiled and fixture-tested from macOS, and close runtime evidence on a real Linux host with the named capability.",
+  "scope": [
+    "libs/sys/README.md",
+    "libs/sys/src"
+  ]
+}
