@@ -1,0 +1,673 @@
+{
+  "reference_revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "mode": {
+    "status": 0,
+    "stdout": "",
+    "stderr": "",
+    "permissions": {
+      "default": "0o755",
+      "private": "0o700"
+    },
+    "source_sha256": "fb0ae3a49779e7cf735409f103cfbba5935c40ac9e2857facbcdb782683dfe77",
+    "source": "proc witness() [fs,error] {\n  p\"default\".mkdir()\n  let root = fs.open_root(p\".\")?\n  defer { root.close() }\n  root.mkdir(p\"private\".require()?, mode: 0o700)\n}\nwitness()\n"
+  },
+  "rows": [
+    {
+      "id": "single",
+      "source": "let line = \"abc\"\nif let f\"{n:>5}\" = line { print \"matched\" }\n",
+      "sha256": "d9e89cd9f11a41ced9eadf36d731fe869af21a937cdb1508a6630436e89b8e87",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `>5` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 15,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 15,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `>5` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":15,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "zeros",
+      "source": "let line = \"abc\"\nif let f\"{n:05d}\" = line { print \"matched\" }\n",
+      "sha256": "4a7275612caf65b1b31942ef158208276ffc4cf71e5f14f5d9d349a454b5950f",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `05d` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 16,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 16,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `05d` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":16,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":16,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "invalid-letter",
+      "source": "let line = \"abc\"\nif let f\"{m:q}\" = line { print \"matched\" }\n",
+      "sha256": "70083311e29c3e2258440d972efed3f7192de38b39e7ea556f531e6fcf43876b",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `q` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 14,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 14,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `q` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+    },
+    {
+      "id": "long",
+      "source": "let line = \"abc\"\nif let f\"{length:>5}\" = line { print \"matched\" }\n",
+      "sha256": "ca9fc1247f13b01e139f4d2a5290b477f347b6818a52e6965d6c460b74cb1d45",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `>5` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 20,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 20,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `>5` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":20,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":20,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "whitespace",
+      "source": "let line = \"abc\"\nif let f\"{  length  :  >5  }\" = line { print \"matched\" }\n",
+      "sha256": "ecd42fca55e4e51bbc7a77385ea5b172397481c239ee2136d43af36d71b2d1ca",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `>5` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 28,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 28,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `>5` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":28,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "unicode-spec",
+      "source": "let line = \"abc\"\nif let f\"{n:雪}\" = line { print \"matched\" }\n",
+      "sha256": "19278b837dcc722edc081e150f5d2f048e47729d55c1f139532ca728c61d4618",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `雪` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 14,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 14,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `雪` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "unicode-prefix",
+      "source": "let line = \"abc\"\nif let f\"雪é{long_name:ø}\" = line { print \"matched\" }\n",
+      "sha256": "ebce877c48d6a7f05581f665b730d6256d2beffefb451b97da2d991ec23a4431",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `ø` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 13,
+          "end_line": 2,
+          "end_column": 24,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 13,
+              "end_line": 2,
+              "end_column": 24,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `ø` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":13,\"end_line\":2,\"end_column\":24,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":13,\"end_line\":2,\"end_column\":24,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+    },
+    {
+      "id": "float-width",
+      "source": "let line = \"abc\"\nif let f\"{distance:.3f}\" = line { print \"matched\" }\n",
+      "sha256": "9f54cca261118724c818be10e2e80f681438f7b11038d012c2e08cf2aae93f6c",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `.3f` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 23,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 23,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `.3f` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":23,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":23,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "align",
+      "source": "let line = \"abc\"\nif let f\"{n:^7}\" = line { print \"matched\" }\n",
+      "sha256": "ab46cf32c1c816aeba9d82667424fbfa51ab6984b4e65ba475183917d17aa300",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `^7` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 15,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 15,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `^7` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":15,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "sign",
+      "source": "let line = \"abc\"\nif let f\"{n:+d}\" = line { print \"matched\" }\n",
+      "sha256": "0269f693d94446db936091729eb1c4e506311e7a30a3cfbdff28827bf39eee9b",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `+d` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 15,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 15,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `+d` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":15,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+    },
+    {
+      "id": "prefix",
+      "source": "let line = \"abc\"\nif let f\"x{n:#x}\" = line { print \"matched\" }\n",
+      "sha256": "5795a833bb7ac1a4d88101cd3e45015bb2bd79f9eece3d5966a450e75333f7d0",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "parse.fmt-interpolation-comment",
+          "severity": "error",
+          "message": "comments are not allowed inside an f-string interpolation",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 14,
+          "end_line": 2,
+          "end_column": 17,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 14,
+              "end_line": 2,
+              "end_column": 17,
+              "text": "comment inside `{...}`"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"parse.fmt-interpolation-comment\",\"severity\":\"error\",\"message\":\"comments are not allowed inside an f-string interpolation\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":14,\"end_line\":2,\"end_column\":17,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":14,\"end_line\":2,\"end_column\":17,\"text\":\"comment inside `{...}`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+    },
+    {
+      "id": "fill",
+      "source": "let line = \"abc\"\nif let f\"{n:*^9}\" = line { print \"matched\" }\n",
+      "sha256": "092a37ab856ed41a2432e0ec4f2b5b5da493ce90851dc99a8fd2af0c83d65f39",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `*^9` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 16,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 16,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `*^9` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":16,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":16,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "escaped-prefix",
+      "source": "let line = \"abc\"\nif let f\"{{é}}{n:q}\" = line { print \"matched\" }\n",
+      "sha256": "efab777291c2951b460d12e6fe1743a5afd762141557d52131df3c2ad6436617",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `q` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 16,
+          "end_line": 2,
+          "end_column": 19,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 16,
+              "end_line": 2,
+              "end_column": 19,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `q` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":19,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":19,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "discard",
+      "source": "let line = \"abc\"\nif let f\"{_:q}\" = line { print \"matched\" }\n",
+      "sha256": "f8dd04890a738d2d14f0638c9cb0f8e8bc725c6755d8e044ee6cbfa00d37c055",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "unsupported spec `q` in a text pattern hole",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 14,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 14,
+              "text": "a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`"
+            }
+          ],
+          "notes": [
+            "a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"unsupported spec `q` in a text pattern hole\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"text\":\"a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\"}],\"notes\":[\"a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "adjacent-typed",
+      "source": "let line = \"abc\"\nif let f\"{a:d}{b:x}\" = line { print \"matched\" }\n",
+      "sha256": "0d5e13248a8bc31d41ca9fbee970868bf69298678ebeba4e081889b3ab38d9e7",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "two holes of a text pattern have no text between them",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 16,
+          "end_line": 2,
+          "end_column": 19,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 16,
+              "end_line": 2,
+              "end_column": 19,
+              "text": "where the hole before this one ends is ambiguous"
+            }
+          ],
+          "notes": [
+            "write the text that separates them, or match one hole and split it afterwards"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"two holes of a text pattern have no text between them\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":19,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":16,\"end_line\":2,\"end_column\":19,\"text\":\"where the hole before this one ends is ambiguous\"}],\"notes\":[\"write the text that separates them, or match one hole and split it afterwards\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "adjacent-unspec",
+      "source": "let line = \"abc\"\nif let f\"{a}{b}\" = line { print \"matched\" }\n",
+      "sha256": "302f2ed00bca725efc9005a8a1ff432651601b63a430da33528f7917114ed253",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "check.text-pattern",
+          "severity": "error",
+          "message": "two holes of a text pattern have no text between them",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 14,
+          "end_line": 2,
+          "end_column": 15,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 14,
+              "end_line": 2,
+              "end_column": 15,
+              "text": "where the hole before this one ends is ambiguous"
+            }
+          ],
+          "notes": [
+            "write the text that separates them, or match one hole and split it afterwards"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"check.text-pattern\",\"severity\":\"error\",\"message\":\"two holes of a text pattern have no text between them\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":14,\"end_line\":2,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":14,\"end_line\":2,\"end_column\":15,\"text\":\"where the hole before this one ends is ambiguous\"}],\"notes\":[\"write the text that separates them, or match one hole and split it afterwards\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    },
+    {
+      "id": "valid",
+      "source": "let line = \"abc\"\nif let f\"{long_name:d}\" = line { print \"matched\" }\n",
+      "sha256": "13622f0b88480a3f43330a5b21614d2a4425f58bbce7c25d3519be0d01b15197",
+      "status": 0,
+      "diagnostics": [],
+      "raw_stdout": "",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+    },
+    {
+      "id": "empty",
+      "source": "let line = \"abc\"\nif let f\"{n: }\" = line { print \"matched\" }\n",
+      "sha256": "be85d7be2f14b5886c7dec794a008f4a409879d86ec5b187350e38d29853a04a",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "parse.text-pattern-hole",
+          "severity": "error",
+          "message": "a text pattern hole is a name, optionally with a spec",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 14,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 14,
+              "text": "write `{name}`, `{_}`, or `{name:SPEC}`"
+            }
+          ],
+          "notes": [
+            "a hole binds the text it matches; it does not evaluate an expression"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"parse.text-pattern-hole\",\"severity\":\"error\",\"message\":\"a text pattern hole is a name, optionally with a spec\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":14,\"text\":\"write `{name}`, `{_}`, or `{name:SPEC}`\"}],\"notes\":[\"a hole binds the text it matches; it does not evaluate an expression\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+    },
+    {
+      "id": "invalid-name",
+      "source": "let line = \"abc\"\nif let f\"{a+b:q}\" = line { print \"matched\" }\n",
+      "sha256": "4ed2a8ccce45262920d4b3ace2e5e1a85701e4b2de826656f15a9aab547be057",
+      "status": 2,
+      "diagnostics": [
+        {
+          "code": "parse.text-pattern-hole",
+          "severity": "error",
+          "message": "a text pattern hole is a name, optionally with a spec",
+          "file": "/dev/stdin",
+          "start_line": 2,
+          "start_column": 11,
+          "end_line": 2,
+          "end_column": 16,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 2,
+              "start_column": 11,
+              "end_line": 2,
+              "end_column": 16,
+              "text": "write `{name}`, `{_}`, or `{name:SPEC}`"
+            }
+          ],
+          "notes": [
+            "a hole binds the text it matches; it does not evaluate an expression"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ],
+      "raw_stdout": "{\"code\":\"parse.text-pattern-hole\",\"severity\":\"error\",\"message\":\"a text pattern hole is a name, optionally with a spec\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":16,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":11,\"end_line\":2,\"end_column\":16,\"text\":\"write `{name}`, `{_}`, or `{name:SPEC}`\"}],\"notes\":[\"a hole binds the text it matches; it does not evaluate an expression\"],\"helps\":[],\"fixes\":[]}\n",
+      "raw_stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n"
+    }
+  ]
+}

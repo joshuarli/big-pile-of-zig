@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "source": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+  "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+  "driver_parent": "353757843581da337ca53778c8256709bf1541b6",
+  "original_run": 52693952471,
+  "raw_focused_artifact": {
+    "id": 18216894105,
+    "sha256": "bc0c45801bf26ede6b2ef66232cd96a431cdd617d62dbd6296f6d3e64cdafc7b",
+    "crc_entries": 975
+  },
+  "product": {
+    "id": 18217746645,
+    "hashes": {
+      "zxsh": "6e61f10792313be65305045abb19f258498aba3ed5df9fea9aea45fb9702d04b",
+      "zxsht": "dc8dd3daa03f9a32d294afff42dda11c272cede3f60475b901de73c707af6e3c",
+      "helper": "fe0eaa18e7b8a11eca55fe386276f1f7e4e11128395c0d541a3cfe32d5626cff"
+    }
+  },
+  "spread": {
+    "prior_status": 1,
+    "prior_actual_rows": 0,
+    "exception": "KeyError sha256 before case loop",
+    "receipt_blob": "8474d85afded194f63374471ec861194e1db4001",
+    "known_legacy_missing": {
+      "positive": 3,
+      "negative": 24,
+      "refusal": 1
+    },
+    "corrected_reconstruction": {
+      "actual_inert_rows": 85,
+      "checksums_matched": 85,
+      "strict": 78,
+      "refusal_only": 6,
+      "characterized_hold": 1,
+      "mutations_refused": 8
+    },
+    "pending": "Same-product actual spread85 replay only; no qualification inferred from reconstruction"
+  },
+  "text": {
+    "prior_native": 13,
+    "required_lint": 5,
+    "direct_strict_match": 53,
+    "direct_required": 54,
+    "real_open": "original-08 unsupported-spec start columns three one-byte right; no normalization or waiver",
+    "parser_source": {
+      "sha": "d27f85c81131a54caec39b42fdf0d00779141530",
+      "tree": "ce3ae4ee4545502d4ebf53069196686f454c3961"
+    },
+    "parser_blob": "3c3328ffe371a2e4ee8c09c6fcaaaaea1a2c8d7e",
+    "parser_ast_check": "pinned Zig 0.17.1 SHA54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35 status0; no linked build",
+    "typed_adjacent_hole_hold": "Separate preexisting diagnostic span scope not changed.",
+    "actual_reference_controls": 19,
+    "cache": {
+      "original": "original-01",
+      "prior_outputs": "all four status0 stdout ok; off disabled, cold miss, warm miss, zero files",
+      "cause": "Path.mkdir() default0755; current cache admission requires private group/other zero; rooted mkdir private0700 actual b293 witnessed",
+      "correction": "explicit rooted mode0700 and exact mode before/after; cache-only default false, actual helper syntax/help status0",
+      "pending": "Same-product artifact-only cache original-01, off/miss/hit and unchanged cache bytes; no native/direct/lint repetition"
+    }
+  },
+  "peer": "Independent source and proof review approved exact parser3c3328ff/direct b4b0a4c9/text f81db6fb; no product acceptance.",
+  "scope": "Inert source and proof only; workflow activation prohibited until coordinator review. No canonical ratchet, source promotion, reference or CI changes."
+}

@@ -172,7 +172,10 @@ proc cache_replay(row: Row, root: Path, receipt: Path, rust: Path, zxsh: Path, r
   let reference = observe(rust, [entry.display()], root, rust_env)?
   raw(receipt / "rust-off", reference)
   let cache = root / "cache"
-  cache.mkdir()
+  let cache_parent = fs.open_root(root)?
+  defer { cache_parent.close() }
+  cache_parent.mkdir(p"cache".require()?, mode: 0o700)
+  assert cache.metadata()?.mode.bit_and(0o7777) == 0o700, "prepared cache must be private"
   assert (fs.children(cache)? |> collect()).is_empty()
   let off_profile = root / "off.json"
   let off = observe(zxsh, [entry.display()], root, zig_env.set("ZXSH_PREP_PROFILE_FILE", off_profile.display()))?
@@ -193,8 +196,9 @@ proc cache_replay(row: Row, root: Path, receipt: Path, rust: Path, zxsh: Path, r
   fp"{receipt}/warm-cache.json".write(json.encode(after)?)
   must_hash(entry, row.sha256)
   let ok = normalized(reference, entry) == row.expected and normalized(off, entry) == row.expected and normalized(cold, entry) == row.expected and normalized(warm, entry) == row.expected and off_status == "disabled" and cold_status == "miss" and warm_status == "hit" and before == after and (before |> any .name.ends_with(".zxshprep"))
-  fp"{receipt}/result.json".write(json.encode({ok: ok, off: off_status, cold: cold_status, unchanged: warm_status, cache_files: before.len(), unchanged_bytes: before == after})?)
-  ok
+  let cache_mode = cache.metadata()?.mode.bit_and(0o7777)
+  fp"{receipt}/result.json".write(json.encode({ok: ok and cache_mode == 0o700, off: off_status, cold: cold_status, unchanged: warm_status, cache_files: before.len(), unchanged_bytes: before == after, cache_mode: cache_mode})?)
+  ok and cache_mode == 0o700
 }
 
 pure note_count(result: Ran) -> Int {
@@ -236,7 +240,7 @@ proc lint_row(row: LintRow, work: Path, receipt: Path, rust: Path, zxsht: Path, 
   {id: row.id, disposition: row.disposition, calibrated: calibrated, matched: matched, rust_notes: na, candidate_notes: nb, unchanged: unchanged}
 }
 
-proc gate(candidate: Path, reference: Path, manifest_path: Path, fixture: Path, output: Path, revision: Str, tree: Str, products: Products) {
+proc gate(candidate: Path, reference: Path, manifest_path: Path, fixture: Path, output: Path, revision: Str, tree: Str, products: Products, cache_only: Bool) {
   let candidate = candidate.resolve()?
   let reference = reference.resolve()?
   let zxsh = candidate / "zxsh"
@@ -287,6 +291,27 @@ proc gate(candidate: Path, reference: Path, manifest_path: Path, fixture: Path, 
   let work = workdir.host_path()?
   let rust_env = fresh_env(work / "rust-env", rust, xsht, rust_helper)?
   let zig_env = fresh_env(work / "zig-env", zxsh, zxsht, helper)?
+  if cache_only {
+    assert manifest.cache_row == "original-01"
+    let selected = collect {
+      for row in manifest.direct { if row.id == manifest.cache_row { yield row } }
+    }
+    assert selected.len() == 1 and selected[0].expected.status == 0
+    let cache_ok = cache_replay(selected[0], work / "cache-work", output / "cache", rust, zxsh, rust_env, zig_env)?
+    must_hash(zxsh, products.zxsh)
+    must_hash(zxsht, products.zxsht)
+    must_hash(helper, products.helper)
+    must_hash(rust, manifest.reference.xsh)
+    must_hash(xsht, manifest.reference.xsht)
+    must_hash(rust_helper, manifest.reference.helper)
+    must_hash(fixture, manifest.reference.fixture_sha256)
+    must_hash(manifest_path, MANIFEST_SHA)
+    let clean = run.capture --text git status --porcelain --untracked-files=all
+    assert clean.status.ok and clean.stdout == ""
+    fp"{output}/result.json".write(json.encode({source: revision, tree: tree, products: products, cache_only: true, cache_row: manifest.cache_row, cache_ok: cache_ok, original_native_repeated: false, direct_repeated: false, lint_repeated: false})?)
+    assert cache_ok, "prepared cache subset failed; inspect raw receipts"
+    return Ok()
+  }
   let rust_native = native_suite(work / "rust-native", output / "rust-native", fixture, manifest.reference.fixture_sha256, manifest.native_ids, xsht, rust_env)?
   let zig_native = native_suite(work / "candidate-native", output / "candidate-native", fixture, manifest.reference.fixture_sha256, manifest.native_ids, zxsht, zig_env)?
   let native_ok = native_passed(rust_native, manifest.native_ids) and native_passed(zig_native, manifest.native_ids)
@@ -330,6 +355,6 @@ proc gate(candidate: Path, reference: Path, manifest_path: Path, fixture: Path, 
   Ok()
 }
 
-cli main(candidate: Path, reference: Path, manifest: Path, fixture: Path, output: Path, revision: Str, tree: Str, zxsh_sha256: Str, zxsht_sha256: Str, helper_sha256: Str) {
-  gate(candidate, reference, manifest, fixture, output, revision, tree, {zxsh: zxsh_sha256, zxsht: zxsht_sha256, helper: helper_sha256})
+cli main(candidate: Path, reference: Path, manifest: Path, fixture: Path, output: Path, revision: Str, tree: Str, zxsh_sha256: Str, zxsht_sha256: Str, helper_sha256: Str, cache_only: Bool = false) {
+  gate(candidate, reference, manifest, fixture, output, revision, tree, {zxsh: zxsh_sha256, zxsht: zxsht_sha256, helper: helper_sha256}, cache_only)
 }

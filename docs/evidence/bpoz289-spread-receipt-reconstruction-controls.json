@@ -1,0 +1,49 @@
+{
+  "exact_receipt_blob": "8474d85afded194f63374471ec861194e1db4001",
+  "rows": 85,
+  "strict": 78,
+  "refusal_only": 6,
+  "characterized": 1,
+  "controls": [
+    {
+      "id": "missing_reorder",
+      "refused": true,
+      "reason": "legacy spread digest identity/order"
+    },
+    {
+      "id": "new_missing",
+      "refused": true,
+      "reason": "unexpected missing legacy spread digest"
+    },
+    {
+      "id": "unexpected_legacy_explicit",
+      "refused": true,
+      "reason": "unexpected explicit legacy spread digest"
+    },
+    {
+      "id": "duplicate_identity",
+      "refused": true,
+      "reason": "duplicate spread identity"
+    },
+    {
+      "id": "missing_row",
+      "refused": true,
+      "reason": "spread denominator"
+    },
+    {
+      "id": "legacy_id_changed",
+      "refused": true,
+      "reason": "unexpected missing legacy spread digest"
+    },
+    {
+      "id": "legacy_source_changed",
+      "refused": true,
+      "reason": "source checksum"
+    },
+    {
+      "id": "existing_digest_source_changed",
+      "refused": true,
+      "reason": "source checksum"
+    }
+  ]
+}

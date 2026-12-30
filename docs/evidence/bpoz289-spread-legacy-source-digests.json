@@ -1,0 +1,142 @@
+[
+  {
+    "group": "positive_controls",
+    "id": "find-receiver-mutation",
+    "sha256": "b34f32ef7e0e0501868eec5bc04798f44dcf84b5af2ada055db559848edd0922"
+  },
+  {
+    "group": "positive_controls",
+    "id": "find-start-snapshot",
+    "sha256": "4d9f195e119f3b400456b308eea3a52c933d1000f103a158890a5bd11484ea01"
+  },
+  {
+    "group": "positive_controls",
+    "id": "find-start-default",
+    "sha256": "318d87c484aa52a90f05340c32cf59aa16930f32786a86eab9287fbf0273bf47"
+  },
+  {
+    "group": "negative_controls",
+    "id": "unknown-plus-missing",
+    "sha256": "f7d5ec19343a32e5750c37787d578772d13d8fdca8a28d01a9a1900d98529d5d"
+  },
+  {
+    "group": "negative_controls",
+    "id": "duplicate-plus-missing",
+    "sha256": "ea6cf74edee97e9ea0c2a3fd421b9915fee2314928ab2406f0e7367639028ae7"
+  },
+  {
+    "group": "negative_controls",
+    "id": "unknown-after-valid",
+    "sha256": "5668c3891eca08b9c5c525de89736eff3755a032957db282f66faf2722a9ae44"
+  },
+  {
+    "group": "negative_controls",
+    "id": "named-after-spread-dup",
+    "sha256": "1568db1783f42a150ad1f7ebf6c41ebd56718442ecf7a61149a7dc65b381115c"
+  },
+  {
+    "group": "negative_controls",
+    "id": "unknown-explicit",
+    "sha256": "59f17f129ab179499c019515ea11de7ba07dc71c425e3e992d61c41090595841"
+  },
+  {
+    "group": "negative_controls",
+    "id": "mixed-plain-splice",
+    "sha256": "acf7f8d57f84243c9b510a792c78226cea84663ec276c0787f0fcd85d5a81699"
+  },
+  {
+    "group": "negative_controls",
+    "id": "wrong-any-field",
+    "sha256": "864754a05261089e1fa724ebdeb92f2271acb75a4b873910dd30c6545d374ec4"
+  },
+  {
+    "group": "negative_controls",
+    "id": "native-pos-after-spread",
+    "sha256": "8106bdccfde4c8a3cfe3d4eed4fb4cc48f2853ffc0276d57b578109a6129c455"
+  },
+  {
+    "group": "negative_controls",
+    "id": "native-unknown-plus-known",
+    "sha256": "dda28ec0f398d986e71f1a7c8fef07ef800823c2704e02f92473d1784d811556"
+  },
+  {
+    "group": "negative_controls",
+    "id": "native-unknown-explicit",
+    "sha256": "6c7b7db8a7c7975d0a0dca1c98f6d86ccafc2cf5423cb3a9e60da9563a35ce6a"
+  },
+  {
+    "group": "negative_controls",
+    "id": "find-missing",
+    "sha256": "0e6fa9afeb905b899d2ea9be1c1958fc975d8536cb66b31a5ccda55e166591dc"
+  },
+  {
+    "group": "negative_controls",
+    "id": "find-wrong-start",
+    "sha256": "8c15878d44fc6169588dcb6626cec03d0f6edcf73be758c77e16a51cf841032b"
+  },
+  {
+    "group": "negative_controls",
+    "id": "find-optional",
+    "sha256": "f8ae6dfe19d96050cd10bf87f96d79b3e2130f51d61e354ce3b1eb3a223db3d3"
+  },
+  {
+    "group": "negative_controls",
+    "id": "find-unknown",
+    "sha256": "b37f02aa4d83e996e2df35eb2dbac828da3e13a254a970caf3ab6ee1f21cc383"
+  },
+  {
+    "group": "negative_controls",
+    "id": "prefix-duplicate",
+    "sha256": "97e59b2b2adc6b21a08472cae3ddb33cbf78bb78431118f88dc492649bf04bb3"
+  },
+  {
+    "group": "negative_controls",
+    "id": "find-duplicate",
+    "sha256": "c933668995da32b56b1ed13f1d928455fd337180f4d3d75d1219c53e1d61394a"
+  },
+  {
+    "group": "negative_controls",
+    "id": "prefix-explicit-unknown",
+    "sha256": "9dcafc33ae114d294965a9340ec0c65d6f929731d3917a6721003ab2c7751756"
+  },
+  {
+    "group": "negative_controls",
+    "id": "prefix-pos-after-spread",
+    "sha256": "4bd48ec8f2a8bdae6a949a89844fa1cd2b3486acf6c0ea68874589af6e39e66c"
+  },
+  {
+    "group": "negative_controls",
+    "id": "prefix-duplicate-spreads",
+    "sha256": "ab3d013fcd4ed7dd8cd0785bdf4e69ca054b40acb183323d4280b5587ef2edfb"
+  },
+  {
+    "group": "negative_controls",
+    "id": "prefix-duplicate-explicit-after",
+    "sha256": "c25889a3a22f79a3e1f796d93e2b28885083d0c6acbfec365d31710c08f75ce0"
+  },
+  {
+    "group": "negative_controls",
+    "id": "prefix-wrong-before",
+    "sha256": "67c395a4342de28c724943467a17dc93287089f2300c414bc588fbef89370c1e"
+  },
+  {
+    "group": "negative_controls",
+    "id": "find-explicit-unknown",
+    "sha256": "5de5bebf20c3f5186bdebc186ac539c680cb7d0c4b5fe3997ee4ecd3caecc2da"
+  },
+  {
+    "group": "negative_controls",
+    "id": "prefix-wide-unknown",
+    "sha256": "70136f9d365703d729a019392a2e631cf54b4bc5f0337764068f361e7a9e2711"
+  },
+  {
+    "group": "negative_controls",
+    "id": "find-pos-after-spread",
+    "sha256": "180fbb214ce3fc2e480beeace5a44c72310718a0c9307fe5c7c2b2cc1e700608"
+  },
+  {
+    "group": "preserved_refusal_only_holds",
+    "id": "too-many-positional",
+    "sha256": "5e08ce3eaf9bc84f1c032d08344b633e5e5767e0c5537e95a6d5916e0c0214d0"
+  }
+]

@@ -67,17 +67,60 @@ def diagnostic_codes_labels(text):
     return codes, labels
 
 
+MISSING_SPREAD_DIGESTS = {
+    ('positive_controls', 'find-receiver-mutation'): 'b34f32ef7e0e0501868eec5bc04798f44dcf84b5af2ada055db559848edd0922',
+    ('positive_controls', 'find-start-snapshot'): '4d9f195e119f3b400456b308eea3a52c933d1000f103a158890a5bd11484ea01',
+    ('positive_controls', 'find-start-default'): '318d87c484aa52a90f05340c32cf59aa16930f32786a86eab9287fbf0273bf47',
+    ('negative_controls', 'unknown-plus-missing'): 'f7d5ec19343a32e5750c37787d578772d13d8fdca8a28d01a9a1900d98529d5d',
+    ('negative_controls', 'duplicate-plus-missing'): 'ea6cf74edee97e9ea0c2a3fd421b9915fee2314928ab2406f0e7367639028ae7',
+    ('negative_controls', 'unknown-after-valid'): '5668c3891eca08b9c5c525de89736eff3755a032957db282f66faf2722a9ae44',
+    ('negative_controls', 'named-after-spread-dup'): '1568db1783f42a150ad1f7ebf6c41ebd56718442ecf7a61149a7dc65b381115c',
+    ('negative_controls', 'unknown-explicit'): '59f17f129ab179499c019515ea11de7ba07dc71c425e3e992d61c41090595841',
+    ('negative_controls', 'mixed-plain-splice'): 'acf7f8d57f84243c9b510a792c78226cea84663ec276c0787f0fcd85d5a81699',
+    ('negative_controls', 'wrong-any-field'): '864754a05261089e1fa724ebdeb92f2271acb75a4b873910dd30c6545d374ec4',
+    ('negative_controls', 'native-pos-after-spread'): '8106bdccfde4c8a3cfe3d4eed4fb4cc48f2853ffc0276d57b578109a6129c455',
+    ('negative_controls', 'native-unknown-plus-known'): 'dda28ec0f398d986e71f1a7c8fef07ef800823c2704e02f92473d1784d811556',
+    ('negative_controls', 'native-unknown-explicit'): '6c7b7db8a7c7975d0a0dca1c98f6d86ccafc2cf5423cb3a9e60da9563a35ce6a',
+    ('negative_controls', 'find-missing'): '0e6fa9afeb905b899d2ea9be1c1958fc975d8536cb66b31a5ccda55e166591dc',
+    ('negative_controls', 'find-wrong-start'): '8c15878d44fc6169588dcb6626cec03d0f6edcf73be758c77e16a51cf841032b',
+    ('negative_controls', 'find-optional'): 'f8ae6dfe19d96050cd10bf87f96d79b3e2130f51d61e354ce3b1eb3a223db3d3',
+    ('negative_controls', 'find-unknown'): 'b37f02aa4d83e996e2df35eb2dbac828da3e13a254a970caf3ab6ee1f21cc383',
+    ('negative_controls', 'prefix-duplicate'): '97e59b2b2adc6b21a08472cae3ddb33cbf78bb78431118f88dc492649bf04bb3',
+    ('negative_controls', 'find-duplicate'): 'c933668995da32b56b1ed13f1d928455fd337180f4d3d75d1219c53e1d61394a',
+    ('negative_controls', 'prefix-explicit-unknown'): '9dcafc33ae114d294965a9340ec0c65d6f929731d3917a6721003ab2c7751756',
+    ('negative_controls', 'prefix-pos-after-spread'): '4bd48ec8f2a8bdae6a949a89844fa1cd2b3486acf6c0ea68874589af6e39e66c',
+    ('negative_controls', 'prefix-duplicate-spreads'): 'ab3d013fcd4ed7dd8cd0785bdf4e69ca054b40acb183323d4280b5587ef2edfb',
+    ('negative_controls', 'prefix-duplicate-explicit-after'): 'c25889a3a22f79a3e1f796d93e2b28885083d0c6acbfec365d31710c08f75ce0',
+    ('negative_controls', 'prefix-wrong-before'): '67c395a4342de28c724943467a17dc93287089f2300c414bc588fbef89370c1e',
+    ('negative_controls', 'find-explicit-unknown'): '5de5bebf20c3f5186bdebc186ac539c680cb7d0c4b5fe3997ee4ecd3caecc2da',
+    ('negative_controls', 'prefix-wide-unknown'): '70136f9d365703d729a019392a2e631cf54b4bc5f0337764068f361e7a9e2711',
+    ('negative_controls', 'find-pos-after-spread'): '180fbb214ce3fc2e480beeace5a44c72310718a0c9307fe5c7c2b2cc1e700608',
+    ('preserved_refusal_only_holds', 'too-many-positional'): '5e08ce3eaf9bc84f1c032d08344b633e5e5767e0c5537e95a6d5916e0c0214d0',
+}
+
+
 def spread_rows(receipt):
     rows = []
+    missing = []
     for key, kind in (("positive_controls","strict"),("negative_controls","strict"),("runtime_controls","strict"),("preserved_refusal_only_holds","refusal-only")):
         for row in receipt[key]:
-            rows.append((key, row["id"], kind, row["source"], row["sha256"], expected(row), None))
+            identity = (key, row["id"])
+            if "sha256" in row:
+                req(identity not in MISSING_SPREAD_DIGESTS, "unexpected explicit legacy spread digest")
+                source_digest = row["sha256"]
+            else:
+                req(identity in MISSING_SPREAD_DIGESTS, "unexpected missing legacy spread digest")
+                missing.append(identity)
+                source_digest = MISSING_SPREAD_DIGESTS[identity]
+            rows.append((key, row["id"], kind, row["source"], source_digest, expected(row), None))
+    req(missing == list(MISSING_SPREAD_DIGESTS), "legacy spread digest identity/order")
     for key, kind in (("strict_negative_controls","strict"),("refusal_only_holds","refusal-only")):
         for row in receipt["poison_followup"][key]:
             rows.append(("poison-"+key,row["id"],kind,row["source"],row["sha256"],expected(row),None))
     for row in receipt["find_integer_followup"]["actual_b293_peer_controls"]["rows"]:
         kind = "characterized-hold" if row["name"] == "uint-ordinary" else "strict"
         rows.append(("find",row["name"],kind,row["source"],row["source_sha256"],row["run"],row["check"]))
+    req(len({(r[0], r[1]) for r in rows}) == len(rows), "duplicate spread identity")
     req(len(rows)==85 and sum(r[2]=="strict" for r in rows)==78 and sum(r[2]=="refusal-only" for r in rows)==6 and sum(r[2]=="characterized-hold" for r in rows)==1,"spread denominator")
     return rows
 

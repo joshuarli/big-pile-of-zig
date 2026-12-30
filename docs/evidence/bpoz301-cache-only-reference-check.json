@@ -1,0 +1,12 @@
+{
+  "check": {
+    "status": 0,
+    "stdout": "",
+    "stderr": "xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.02s, check 0.02s, lower 0.01s)\n"
+  },
+  "help": {
+    "status": 0,
+    "stdout": "Inert BPOZ-301 text-pattern focused product replay. No build, promotion, or pin update.\nInvoke only from the coordinator's admitted shared graph, with the frozen b293 products.\n\nusage: text-pattern-replay CANDIDATE REFERENCE MANIFEST FIXTURE OUTPUT REVISION TREE ZXSH_SHA256 ZXSHT_SHA256 HELPER_SHA256 [OPTIONS]\n\narguments:\n  CANDIDATE  Path\n  REFERENCE  Path\n  MANIFEST  Path\n  FIXTURE  Path\n  OUTPUT  Path\n  REVISION  Str\n  TREE  Str\n  ZXSH_SHA256  Str\n  ZXSHT_SHA256  Str\n  HELPER_SHA256  Str\n\noptions:\n  --cache-only  Bool, default: false\n  -h, --help  show this help\n",
+    "stderr": ""
+  }
+}
