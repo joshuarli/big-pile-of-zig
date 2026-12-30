@@ -2,18 +2,17 @@
 set -euo pipefail
 # Inert template: all producer facts must be filled from independently
 # admitted actual focus artifact bytes. Never use defaults or previous products.
-[[ '18177450569' =~ ^[1-9][0-9]*$ && '53587490' =~ ^[1-9][0-9]*$ &&
-   '52594626106' =~ ^[1-9][0-9]*$ && '1' =~ ^[1-9][0-9]*$ &&
-   'GitHub Actions 1000075576' =~ ^GitHub\ Actions\ [0-9]+$ &&
-   '79160328' =~ ^[1-9][0-9]*$ && '94454480' =~ ^[1-9][0-9]*$ &&
-   '4720152' =~ ^[1-9][0-9]*$ ]] || { echo 'unbound graph producer identity' >&2; exit 2; }
-for digest in '8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca' '6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4' 'a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc' '9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27'; do
+[[ '18214623916' =~ ^[1-9][0-9]*$ && '53586155' =~ ^[1-9][0-9]*$ &&
+   '52684470541' =~ ^[1-9][0-9]*$ && '1' =~ ^[1-9][0-9]*$ &&
+   '79213440' =~ ^[1-9][0-9]*$ && '94507992' =~ ^[1-9][0-9]*$ &&
+   '4744896' =~ ^[1-9][0-9]*$ ]] || { echo 'unbound graph producer identity' >&2; exit 2; }
+for digest in '961ca385573db3ca99215a5abf1987cea805ac0ca4468b5909b7eeba3350897b' '71232dc7c8099f20d95e01207c5ab0bd064ae5313761c65926d93d3ebfc34935' 'd9589519a239243bc427b1ed6b9943d396ad04225ee3e72f84643788f2cdc775' 'b40829a5bc10c040b83b070e4d5b7a93e4099ee866899767dbe679609a620b21'; do
     [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo 'unbound graph producer digest' >&2; exit 2; }
 done
 phase=$1
 mode=$2
 case "$phase" in
-    prepare) test "$#" -eq 5; source=$3; archive=$4; candidate_archive=$5 ;;
+    prepare) test "$#" -eq 8; source=$3; archive=$4; candidate_archive=$5; unit_archive=$6; producer_job=$7; producer_admission=$8 ;;
     native|remaining|cleanup) test "$#" -eq 2 ;;
     *) exit 2 ;;
 esac
@@ -58,8 +57,8 @@ mv "$source" "$root/bpoz"
 mkdir -p "$root"/{evidence,tools,home}
 cd "$root/bpoz"
 revision=$(git rev-parse HEAD)
-test "$revision" = 21fb08eb848e0fc3548d9dfe408572c57c458b8e
-test "$(git rev-parse HEAD^{tree})" = 7927e3bab817df875b81b21988c4e57bb06bc8f7
+test "$revision" = 6658d2f9d2384dc03c78796000cd37fecef5ead4
+test "$(git rev-parse HEAD^{tree})" = 1eed10b16dc15b8e25201d6faeea6d81782d58b1
 test -z "$(git status --porcelain --untracked-files=all)"
 test "$(jq -r .target apps/zxsh/compat/pins.json)" = "$target"
 reference=apps/zxsh/compat/inventory/linux-x86-64-musl/$target/reference.json
@@ -88,66 +87,25 @@ printf '%s\n' "$digest" >"$root/evidence/reference.archive.sha256"
 cp "$reference" "$root/evidence/reference-receipt.json"
 cp "$(dirname "$reference")/tests.tsv" "$root/evidence/reference-tests.tsv"
 
-# Both fresh execution runners authenticate the original graph-built ZIP.
-candidate_zip_sha=8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca
-test "$(wc -c <"$candidate_archive")" = 53587490
-printf '%s  %s\n' "$candidate_zip_sha" "$candidate_archive" | sha256sum -c -
-# Refuse a duplicate, unexpected, truncated or substituted ZIP member;
-# the original producer uploaded exactly these regular root paths.
-python3 -I - "$candidate_archive" <<'ZIP_ADMISSION'
-import sys, zipfile
-members = {"products/zxsh": int("79160328"),
-           "products/zxsht": int("94454480"),
-           "products/xsh-test-helper": int("4720152")}
-expected = set(members) | {"product.json", "products.sha256", "product-abi.log",
-                           "bpoz", "fixture", "host", "reference-receipt.json",
-                           "reference.archive.sha256", "build.log", "gates.tsv", "build-only.txt"}
-with zipfile.ZipFile(sys.argv[1]) as archive:
-    names = archive.namelist()
-    assert len(names) == len(expected) and set(names) == expected
-    assert all(not member.is_dir() for member in archive.infolist())
-    assert archive.testzip() is None
-    for path, size in members.items():
-        assert archive.getinfo(path).file_size == size, path
-ZIP_ADMISSION
-printf '%s\n' "$candidate_zip_sha" >"$root/evidence/producer-artifact.sha256"
-printf '%s\n' 18177450569 >"$root/evidence/producer-artifact.id"
-printf '%s\n' 53587490 >"$root/evidence/producer-artifact.bytes"
-unzip -p "$candidate_archive" product.json >"$root/evidence/producer-product.json"
-unzip -p "$candidate_archive" product-abi.log >"$root/evidence/producer-product-abi.log"
-unzip -p "$candidate_archive" products.sha256 >"$root/evidence/producer-products.sha256"
-unzip -p "$candidate_archive" fixture >"$root/evidence/producer-fixture"
-unzip -p "$candidate_archive" host >"$root/evidence/producer-host"
-unzip -p "$candidate_archive" gates.tsv >"$root/evidence/producer-gates.tsv"
-unzip -p "$candidate_archive" build-only.txt >"$root/evidence/producer-build-only.txt"
-unzip -p "$candidate_archive" build.log >"$root/evidence/producer-build.log"
-test "$(cat "$root/evidence/producer-gates.tsv")" = $'build\t0'
-test "$(cat "$root/evidence/producer-build-only.txt")" = 'GRAPH BUILD: exact isolated recovered command/status/CLI source, one graph-built product for named focused checks only; no broad qualification.'
-test "$(unzip -p "$candidate_archive" bpoz)" = "$revision"
-test "$(unzip -p "$candidate_archive" reference.archive.sha256)" = 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5
-unzip -p "$candidate_archive" reference-receipt.json | cmp "$reference" -
-jq -e --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" --arg pin "$target" '
- .revision == $revision and .tree == $tree and .reference == $pin and
- .install_path == "/srv/bpoz-q/bpoz/zig-out/bin" and .target == "x86_64-linux-musl" and
- .optimize == "ReleaseSafe" and .native_tests == true and .run == "52594626106" and
- .attempt == "1" and .mode == "first" and .runner == "GitHub Actions 1000075576"
-' "$root/evidence/producer-product.json" >/dev/null
-test "$(cat "$root/evidence/producer-product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
-mkdir -p zig-out/bin "$root/evidence/products"
+# Admit both original focused artifacts and exact GitHub producer job;
+# no candidate build or invented old producer schema.
+python3 -I -B "$producer_admission" "$candidate_archive" "$unit_archive" "$producer_job" "$root"
+test "$(jq -er .runner_name "$root/evidence/producer-job.json")" != "${RUNNER_NAME:?}"
+test "${GITHUB_RUN_ID:?}" != 52684470541
+test "$(hostname)" != runnervmee2he
+mkdir -p zig-out/bin
 for name in zxsh zxsht xsh-test-helper; do
-    unzip -p "$candidate_archive" "products/$name" >"$root/evidence/products/$name"
     install -m 755 "$root/evidence/products/$name" "zig-out/bin/$name"
     chmod 755 "$root/evidence/products/$name"
 done
 (cd "$root/evidence/products"; sha256sum zxsh zxsht xsh-test-helper) >"$root/evidence/products.sha256"
 cmp "$root/evidence/products.sha256" "$root/evidence/producer-products.sha256"
 cmp "$root/evidence/products.sha256" - <<'HASHES'
-6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4  zxsh
-a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc  zxsht
-9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27  xsh-test-helper
+71232dc7c8099f20d95e01207c5ab0bd064ae5313761c65926d93d3ebfc34935  zxsh
+d9589519a239243bc427b1ed6b9943d396ad04225ee3e72f84643788f2cdc775  zxsht
+b40829a5bc10c040b83b070e4d5b7a93e4099ee866899767dbe679609a620b21  xsh-test-helper
 HASHES
 (cd zig-out/bin; sha256sum -c "$root/evidence/products.sha256")
-
 
 clone_exact() {
     local project=$1 commit=$2 out=$3
@@ -212,8 +170,8 @@ else
     fixture_identity
     test "$(docker inspect --format '{{.State.Running}}' "$fixture")" = true
     revision=$(git -c "safe.directory=$PWD" rev-parse HEAD)
-    test "$revision" = 21fb08eb848e0fc3548d9dfe408572c57c458b8e
-    test "$(git -c "safe.directory=$PWD" rev-parse HEAD^{tree})" = 7927e3bab817df875b81b21988c4e57bb06bc8f7
+    test "$revision" = 6658d2f9d2384dc03c78796000cd37fecef5ead4
+    test "$(git -c "safe.directory=$PWD" rev-parse HEAD^{tree})" = 1eed10b16dc15b8e25201d6faeea6d81782d58b1
     test "$revision" = "$(cat "$root/evidence/bpoz")"
     reference=apps/zxsh/compat/inventory/linux-x86-64-musl/$target/reference.json
     test "$(jq -r .target apps/zxsh/compat/pins.json)" = "$target"
@@ -301,7 +259,7 @@ gate() {
 }
 if [[ "$phase" == prepare ]]; then
 # Admission is not a local build. Restored bytes are exactly the graph-built
-# product from run 52594626106; independent fixture ABI is checked below.
+# product from run 52684470541; independent fixture ABI is checked below.
 bin="$(realpath zig-out/bin)"
 gate artifact-admission bash -euc 'cd "$1"; sha256sum -c "$2"' verify-built-artifact "$bin" "$evidence/products.sha256"
 if ! grep -qx $'artifact-admission\t0' "$evidence/gates.tsv"; then
@@ -316,7 +274,7 @@ jq -n --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     --arg runner "${RUNNER_NAME:-unknown}" --arg run "${GITHUB_RUN_ID:-unknown}" \
     --arg attempt "${GITHUB_RUN_ATTEMPT:-unknown}" --arg mode "$mode" \
     '{revision:$revision,tree:$tree,reference:$pin,install_path:$install_path,target:"x86_64-linux-musl",
-      optimize:"ReleaseSafe",native_tests:true,origin:"restored-exact-build-artifact",producer_artifact:18177450569,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
+      optimize:"ReleaseSafe",native_tests:true,origin:"restored-exact-build-artifact",producer_artifact:18214623916,runner:$runner,run:$run,attempt:$attempt,mode:$mode}' \
     >"$evidence/product.json"
     (cd "$bin"; sha256sum -c "$evidence/products.sha256")
     # Early artifact has actually passed the same ELF/musl checks used by
@@ -335,7 +293,7 @@ jq -e --arg revision "$revision" --arg tree "$(git rev-parse HEAD^{tree})" \
     '.revision == $revision and .tree == $tree and .reference == $pin and .install_path == $install_path and
      .runner == $runner and .run == $run and .attempt == $attempt and .mode == $mode and
      .target == "x86_64-linux-musl" and .optimize == "ReleaseSafe" and .native_tests == true and
-     .origin == "restored-exact-build-artifact" and .producer_artifact == 18177450569' \
+     .origin == "restored-exact-build-artifact" and .producer_artifact == 18214623916' \
     "$evidence/product.json" >/dev/null
 (cd "$bin"; sha256sum -c "$evidence/products.sha256")
 (cd "$evidence/products"; sha256sum -c "$evidence/products.sha256")

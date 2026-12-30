@@ -38,20 +38,19 @@ def require(ok, reason):
 
 # Template refuses unbound producer facts before any qualification read.
 # All replacements come from one independently verified actual focus artifact.
-producer_identity = ("18177450569", "52594626106", "1",
-                     "53587490", "79160328",
-                     "94454480", "4720152")
-require(all(re.fullmatch("[1-9][0-9]*", value) for value in producer_identity)
-        and re.fullmatch(r"GitHub Actions [0-9]+", "GitHub Actions 1000075576"),
+producer_identity = ("18214623916", "52684470541", "1",
+                     "53586155", "79213440",
+                     "94507992", "4744896")
+require(all(re.fullmatch("[1-9][0-9]*", value) for value in producer_identity),
         "unbound graph producer identity")
 require(all(re.fullmatch("[0-9a-f]{64}", value) for value in (
-    "8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca", "6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4",
-    "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc", "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27")),
+    "961ca385573db3ca99215a5abf1987cea805ac0ca4468b5909b7eeba3350897b", "71232dc7c8099f20d95e01207c5ab0bd064ae5313761c65926d93d3ebfc34935",
+    "d9589519a239243bc427b1ed6b9943d396ad04225ee3e72f84643788f2cdc775", "b40829a5bc10c040b83b070e4d5b7a93e4099ee866899767dbe679609a620b21")),
     "unbound graph producer digests")
-PRODUCER_ID = int("18177450569")
-PRODUCER_SIZES = {"zxsh": int("79160328"),
-                  "zxsht": int("94454480"),
-                  "xsh-test-helper": int("4720152")}
+PRODUCER_ID = int("18214623916")
+PRODUCER_SIZES = {"zxsh": int("79213440"),
+                  "zxsht": int("94507992"),
+                  "xsh-test-helper": int("4744896")}
 
 
 def sha(path):
@@ -81,12 +80,109 @@ def gate_statuses(run, wanted):
 def products(run, early, expected_revision, expected_tree, mode, statuses):
     # Hash actual executable bytes from the early artifact, then bind the
     # later gate report and every per-gate hash snapshot to that artifact.
+    producer_members = {
+            "producer-product.json": [
+                    816,
+                    "91dff873fa35c4809f86955fa3cb10bd0bf61b2c92eaa6aca5fd4c0b4a7e3fa6"
+            ],
+            "producer-products.sha256": [
+                    225,
+                    "5027de69942ed837e7842947ae5574e275176ae1dd45b45217642e125f1de7c9"
+            ],
+            "producer-zxsh.elf": [
+                    2710,
+                    "80b33c675230b0579c79a6f6fcf47b7be1cb99c4594cde364cc6eebc55b84a74"
+            ],
+            "producer-zxsht.elf": [
+                    2710,
+                    "0bcaff50b417206ec6529954b1fe35fd46b831841a9841044c0bd56ca7a93c55"
+            ],
+            "producer-xsh-test-helper.elf": [
+                    2351,
+                    "b7912730b6baae6769c8b40e26e7c883879b48e55c16c79b067dc924fbadd1c6"
+            ],
+            "producer-unit-actual-test-selection.txt": [
+                    103,
+                    "54024069a6c61ad55f9b4d65c4980874128ad90b0b5f84bdcb378b284f06a4e0"
+            ],
+            "producer-unit-driver-identities": [
+                    82,
+                    "932371305e44a6f031762a77e8eae28fcd1227925b55425870cf8070404fd62d"
+            ],
+            "producer-unit-generated-test-paths.zig": [
+                    699,
+                    "28b92872eb505c7032553df582a46c70d454261bd19768269516aaad90fd9f6c"
+            ],
+            "producer-unit-generated-zxsh-options.zig": [
+                    122,
+                    "0b0c57ce06c9e3b9b9c19fc90583c1201e40b9df296ea4c51f7d36c30c5678e4"
+            ],
+            "producer-unit-host": [
+                    106,
+                    "06f25083b05db3a69bcf2bc118f00a44bb06ffca2a63780e9d3720a7d5e9576a"
+            ],
+            "producer-unit-identity": [
+                    105,
+                    "3b571455c0d877f73c06e4deeb36c52e5f91eebdbf8e5fefdcf3c5ab1ef838c7"
+            ],
+            "producer-unit-product-retention.json": [
+                    710,
+                    "7e5ba2987d71557509a29d6807e77a1b4657ca94a34ff8d66f249d4450251a86"
+            ],
+            "producer-unit-source-identities": [
+                    246,
+                    "c78469198b23a983c7ff6825bed53919fd960f8a0be18e009672a669c0d422f0"
+            ],
+            "producer-unit-toolchain-binary": [
+                    175,
+                    "977b6cfd2ea15e1fe50632a42c4e224301030028abdfbc1590c1da4d4e8894f8"
+            ],
+            "producer-unit-unit-admission.json": [
+                    17484,
+                    "50479137a0cb93ef228129a7334ada5121bebfe5fc3f4f64ab641354a22b1253"
+            ],
+            "producer-unit-unit-retention.json": [
+                    740,
+                    "e1660c9e8ff88418d771e5e3a44bad402e00d62635ca5082fdd1a69fe533576b"
+            ],
+            "producer-unit-unit.command": [
+                    279,
+                    "3e002225772cea84c0de814c99e5a5520f911a19424d25e5708addaaa189b2a4"
+            ],
+            "producer-unit-unit.elf": [
+                    2699,
+                    "681eac34989c5094cdc27c44c9a4724ab3d6104f13ec7589d1542e78a7d32517"
+            ],
+            "producer-unit-unit.log": [
+                    45356,
+                    "bee5a887fd3f9daf8112f71a50bce7723b1b5cbcd73102c55494cc6c92f1cf49"
+            ],
+            "producer-unit-unit.status": [
+                    2,
+                    "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            ],
+            "producer-unit-verifier-sha256": [
+                    118,
+                    "be42e1754a0f3a3bb7282c03dd0ae3861f265e5b23f92a08d015d76b29e85906"
+            ],
+            "producer-unit-verifier.status": [
+                    2,
+                    "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            ],
+            "producer-unit-zig-version": [
+                    7,
+                    "cd81ec19767ffb807bada6d48578a18d77a29adb394e09e9cdfcd5ea9eebb6a2"
+            ]
+    }
+    producer_ids = ("producer-artifact.id","producer-artifact.bytes","producer-artifact.sha256",
+                    "producer-unit-artifact.id","producer-unit-artifact.bytes","producer-unit-artifact.sha256","producer-job.json")
     for name in ("product.json","products.sha256","product-abi.log","bpoz","fixture","host",
-                 "reference-receipt.json","reference.archive.sha256","producer-product.json",
-                 "producer-product-abi.log","producer-products.sha256","producer-artifact.sha256",
-                 "producer-artifact.id","producer-artifact.bytes","producer-fixture","producer-host",
-                 "producer-gates.tsv","producer-build-only.txt","producer-build.log"):
+                 "reference-receipt.json","reference.archive.sha256",*producer_members,*producer_ids):
         require((early/name).read_bytes() == (run/name).read_bytes(), f"{run}: early product receipt differs: {name}")
+    for name,(size,digest) in producer_members.items():
+        value=early/name
+        require(value.is_file() and not value.is_symlink() and value.stat().st_size==size and sha(value)==digest,
+                f"{run}: original focused receipt differs: {name}")
     require((early/"product-abi.log").read_text().strip() == "static Linux x86-64; zxsh and zxsht musl verified",
             f"{run}: early native ABI admission missing")
     meta = read(early / 'product.json')
@@ -98,35 +194,36 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(all(meta[k] and meta[k] != 'unknown' for k in ('runner','run','attempt')), f'{run}: missing independent runner identity')
     require(meta['install_path'] == '/srv/bpoz-q/bpoz/zig-out/bin', f'{run}: wrong source build install path')
     producer = read(early / 'producer-product.json')
-    require(producer == {"revision": expected_revision, "tree": expected_tree, "reference": TARGET,
-                         "install_path": "/srv/bpoz-q/bpoz/zig-out/bin", "target": "x86_64-linux-musl",
-                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000075576",
-                         "run": "52594626106", "attempt": "1", "mode": "first"},
+    require(producer["revision"] == expected_revision and producer["tree"] == expected_tree and
+            producer["reference"] == TARGET and producer["target"] == "x86_64-linux-musl" and
+            producer["optimize"] == "ReleaseSafe" and producer["native_tests"] is True and
+            producer["origin"] == "actual emitted test-focused graph prerequisites" and
+            producer["state"] == "not release or native qualification" and producer["raw_graph_status"] == 0,
             f'{run}: frozen producer metadata differs')
-    require((early/'producer-artifact.id').read_text().strip() == str(PRODUCER_ID) and
-            (early/'producer-artifact.bytes').read_text().strip() == "53587490" and
-            (early/'producer-artifact.sha256').read_text().strip() ==
-            '8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca',
-            f'{run}: wrong frozen build archive')
-    require((early/'producer-product-abi.log').read_text().strip() ==
-            'static Linux x86-64; zxsh and zxsht musl verified',
-            f'{run}: original graph-build ABI missing')
-    require((early/'producer-gates.tsv').read_text() == 'build\t0\n' and
-            (early/'producer-build-only.txt').read_text().strip() ==
-            'GRAPH BUILD: exact isolated recovered command/status/CLI source, one graph-built product for named focused checks only; no broad qualification.',
-            f'{run}: original exact graph-build status missing')
+    for stem,expected in (("producer-artifact",("18214623916","53586155","961ca385573db3ca99215a5abf1987cea805ac0ca4468b5909b7eeba3350897b")),
+                          ("producer-unit-artifact",("18214973022","23048159","f1b2c8a71f1d0ff7116df3502598ef99e6ad68181150ee40b54aa451cec9b0d4"))):
+        for suffix,value in zip(("id","bytes","sha256"),expected):
+            require((early/f"{stem}.{suffix}").read_text().strip()==value,f'{run}: wrong frozen archive {stem}')
+    job=read(early/"producer-job.json")
+    require(job.keys()=={"id","run_id","run_attempt","runner_name","runner_id","head_sha","status","conclusion","name"} and
+            job["id"]==163046187730 and job["run_id"]==52684470541 and job["run_attempt"]==1 and
+            job["head_sha"]=="1930630e3b2d6b45558afd28a855d35531a0e8b2" and job["status"]=="completed" and
+            job["conclusion"]=="success" and job["name"]=="unit" and
+            isinstance(job["runner_id"],int) and job["runner_id"]>0 and
+            re.fullmatch(r"GitHub Actions [0-9]+",job["runner_name"]),f'{run}: wrong actual producer job identity')
+    require(meta["run"]!=str(job["run_id"]) and meta["runner"]!=job["runner_name"] and
+            (early/"host").read_text().split()[1]!="runnervmee2he",
+            f'{run}: frozen producer is not an independent fresh executor')
     require((early/'producer-products.sha256').read_bytes() == (run/'products.sha256').read_bytes(),
             f'{run}: restored product differs from original graph build')
-    require(meta['run'] != producer['run'] and meta['runner'] != producer['runner'],
-            f'{run}: frozen producer is not an independent fresh executor')
     names = ('zxsh', 'zxsht', 'xsh-test-helper')
     entries = [line.split() for line in (run / 'products.sha256').read_text().splitlines()]
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
     hashes = {name: value for value,name in entries}
     require(hashes == {
-        "zxsh":"6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4",
-        "zxsht":"a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc",
-        "xsh-test-helper":"9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"},
+        "zxsh":"71232dc7c8099f20d95e01207c5ab0bd064ae5313761c65926d93d3ebfc34935",
+        "zxsht":"d9589519a239243bc427b1ed6b9943d396ad04225ee3e72f84643788f2cdc775",
+        "xsh-test-helper":"b40829a5bc10c040b83b070e4d5b7a93e4099ee866899767dbe679609a620b21"},
         f'{run}: actual product hashes differ from frozen candidate')
     for name in names:
         product = early / 'products' / name
@@ -224,8 +321,8 @@ def passing(compat, revision):
 root, first, second, first_products, second_products, output = map(Path, sys.argv[1:])
 expected_revision = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
 expected_tree = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD^{tree}"],text=True).strip()
-require(expected_revision == "21fb08eb848e0fc3548d9dfe408572c57c458b8e" and
-        expected_tree == "7927e3bab817df875b81b21988c4e57bb06bc8f7", "wrong isolated recovered #212 source")
+require(expected_revision == "6658d2f9d2384dc03c78796000cd37fecef5ead4" and
+        expected_tree == "1eed10b16dc15b8e25201d6faeea6d81782d58b1", "wrong isolated recovered #212 source")
 BPOZ328 = "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home"
 old_open_counts = {"unsupported":1072,"differ":87,"spurious":4}
 base_statuses = {"artifact-admission","native","frontier"}
@@ -235,6 +332,8 @@ first_status = gate_statuses(first, base_statuses | first_extras)
 second_status = gate_statuses(second, base_statuses | second_extras)
 a_meta,a_bins = products(first,first_products,expected_revision,expected_tree,"first",first_status)
 b_meta,b_bins = products(second,second_products,expected_revision,expected_tree,"second",second_status)
+require((first_products/"producer-job.json").read_bytes()==(second_products/"producer-job.json").read_bytes(),
+        "independent executors disagree on exact producer job identity")
 require(a_bins == b_bins and (a_meta["runner"] != b_meta["runner"]) and
         (a_meta["run"],a_meta["attempt"]) == (b_meta["run"],b_meta["attempt"]), "independent execution provenance or frozen product mismatch")
 compat = root / "apps" / "zxsh" / "compat"
