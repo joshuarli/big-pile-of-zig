@@ -1,0 +1,3296 @@
+{
+  "schema": "bpoz.zxsh.next-shared-plan.v2",
+  "status": "INERT_REVIEW_ONLY_NO_WORKFLOW_NO_EXECUTION",
+  "candidate": {
+    "source": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+    "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+    "anchor_registration": "532c86a676f61c8716cbf2425205efec6081db63",
+    "anchor_registration_tree": "96f6195767d9b0112e8b53b10da75167eb3a10db",
+    "chain": [
+      {
+        "ref": "e71d5b04bacec9d0e875aef620fe13a2eb9a630d",
+        "tree": "222dceb584d1aedb8d0bfb77223b96afa218dc05",
+        "parent": "532c86a676f61c8716cbf2425205efec6081db63",
+        "paths": [
+          "apps/zxsh/src/check.zig",
+          "apps/zxsh/src/lower.zig",
+          "apps/zxsh/src/tests.zig"
+        ]
+      },
+      {
+        "ref": "904ce5ea72cad0e34083e3665ec7cf0ecec08014",
+        "tree": "55884610d9d21641f7d6eed55761e9c8210521bd",
+        "parent": "e71d5b04bacec9d0e875aef620fe13a2eb9a630d",
+        "paths": [
+          "apps/zxsh/src/check.zig",
+          "apps/zxsh/src/tests.zig"
+        ]
+      },
+      {
+        "ref": "c71a4bf5ea37fc099a85fd4ec51b70603d2ee112",
+        "tree": "b0d10ca6e384bb7b41ceb46caac81d64eb5a4b43",
+        "parent": "904ce5ea72cad0e34083e3665ec7cf0ecec08014",
+        "paths": [
+          "apps/zxsh/src/lower.zig",
+          "apps/zxsh/src/tests.zig"
+        ]
+      },
+      {
+        "ref": "c0b823fe589788f4416a5acd48d9196b293e6223",
+        "tree": "923dffd8c89ac39486a0fc190d4d922b2d1b264a",
+        "parent": "c71a4bf5ea37fc099a85fd4ec51b70603d2ee112",
+        "paths": [
+          "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+          "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+          "apps/zxsh/parity/selection.tsv",
+          "apps/zxsh/src/parser.zig",
+          "apps/zxsh/src/tests.zig"
+        ]
+      },
+      {
+        "ref": "327f77c8f7f457bfcf084a00d4be35aebb016162",
+        "tree": "271786c792485de1dadd4e858f2ca4e8a9f5a34a",
+        "parent": "c0b823fe589788f4416a5acd48d9196b293e6223",
+        "paths": [
+          "apps/zxsh/src/check.zig",
+          "apps/zxsh/src/parser.zig",
+          "apps/zxsh/src/tests.zig"
+        ]
+      },
+      {
+        "ref": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+        "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+        "parent": "327f77c8f7f457bfcf084a00d4be35aebb016162",
+        "paths": [
+          "apps/zxsh/src/parser.zig",
+          "apps/zxsh/src/tests.zig"
+        ]
+      }
+    ],
+    "scope": "Existing next22 text/netfake/grep + closed spread + repeat/grouped accept + structural diagnostic/pipe slices. Excludes private proc return inference, selected coverage runtime/sidecar/helper, D1, #212 even though focused proof green pending independent admission, any production pin/ratchet/default/release changes. No current graph activation."
+  },
+  "parent_plan": {
+    "commit": "4619f856d086fdbb60c49d1ca349a679f4354a4c",
+    "path": "docs/evidence/zxsh-next-shared-acceptance-plan.json",
+    "blob": "66a9a5a11aec6a3f5f3552dc0692e8c681249f58",
+    "inherit": "All gates, raw exact outcomes, fixture ownership, proofs and holds not explicitly superseded below remain mandatory. Prior file is immutable; this is a future proof map, not a workflow."
+  },
+  "actual_prior_products": {
+    "source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+    "tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+    "artifact": 18212781263,
+    "verification_native_tests": true,
+    "mapper": {
+      "commit": "a99d749508520f62d72d8cebfd0be0602f303d28",
+      "blob": "95010751685347df23dd0a6e31da2ad152a44d7c",
+      "receipt_commit": "baac51258",
+      "receipt_path": "docs/evidence/zxsh-781-retained-mapper-52686468565.json",
+      "receipt_blob": "375472072fd86e4bceb31c99286a5a229bc33716",
+      "classification": "PARTIAL_REPLAY actual source-bound proof, no release/ratchet/pin/merge; no rerun",
+      "scope_notes": [
+        "module 4 exact match, 3 previous unsupported held with actual pinned reference execution; no environment or protected outcome loss claimed beyond these exact IDs",
+        "structural all25 default and3 in-place passed including original default frame; 45/51 total; five true unsupported and one diagnostic mismatch remain",
+        "applet all28 original native passed",
+        "ordinary toolchain fixture unchanged, product/reference SHA unchanged, no rebuild",
+        "structural actual native outer four invocations; general comparator only ran required nested reference executions, no blanket per-case reference execution claim",
+        "all original scope denominators preserved; no source edits, checks weakened, or retry"
+      ],
+      "remaining_structural": {
+        "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": {
+          "verdict": "unsupported",
+          "classification": "unsupported open record in a list pattern: conservative match exhaustiveness"
+        },
+        "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": {
+          "verdict": "unsupported",
+          "classification": "unsupported stream call before stream execution: checker does not reach intended subject rejection"
+        },
+        "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": {
+          "verdict": "unsupported",
+          "classification": "unsupported nominal alias inferred-return match"
+        },
+        "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives": {
+          "verdict": "differ",
+          "classification": "different: duplicate record-field binding reports check.duplicate-name; original assertion requires check.pattern- diagnostics"
+        },
+        "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": {
+          "verdict": "unsupported",
+          "classification": "unsupported dynamic match with resolved type alias alternatives"
+        },
+        "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe": {
+          "verdict": "unsupported",
+          "classification": "unsupported scalar list match with trailing pipe alternatives"
+        }
+      },
+      "raw_artifact": 18214142009,
+      "raw_sha256": "b80c0b3c5a5bee99fcbfc40a180a2491d20b306c20f5560dc03f5a9b52710014"
+    },
+    "note": "Prior artifact and mapper replay not current source proof. Use reviewed proof-only mapper copy (no candidate source mutation or broad harness relaxation), exact private scoped root and picker, readback before and after. Ordinary fixture only. Prior module 4 match/3 explicit unsupported and applet28 pass; structural45/51 (5 unsupported/1 differ). All original IDs preserved."
+  },
+  "source_binding": {
+    "old_actual_47": [
+      {
+        "path": "apps/zxsh/src/check.zig",
+        "blob": "dcc6174e224501519b00fdd705ed17518ae8c801",
+        "new": "658ed9d7648c6db22e637d1b8749f0e91f421788"
+      },
+      {
+        "path": "apps/zxsh/src/eval.zig",
+        "blob": "bb0c5be79dd9ea2135b58899580e76357e1d4192",
+        "new": "9da4f3a99f42c75f9014ebc2767f15686d72d25a"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/broad-ok-diagnostic-span.xsh",
+        "blob": "8f3dcf84b8630067b1acd036977487e631a53bd9",
+        "new": "8f3dcf84b8630067b1acd036977487e631a53bd9"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/loop-literal-empty-reachability.xsh",
+        "blob": "2a968d8b58308da3caa0dfe035b7d6ba82848868",
+        "new": "2a968d8b58308da3caa0dfe035b7d6ba82848868"
+      },
+      {
+        "path": "apps/zxsh/src/ir.zig",
+        "blob": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+        "new": "c061c60edb077faf45e020606529cc0bc44d24da"
+      },
+      {
+        "path": "apps/zxsh/src/lower.zig",
+        "blob": "7a565706a8418fa0e975cfdc8faf04d61ef14b5f",
+        "new": "cacac54a378d85052568cbdfafe42c4004f08f9b"
+      },
+      {
+        "path": "apps/zxsh/src/tests.zig",
+        "blob": "2cbef3de8544d7bb4e70fd16e67c099cd1128cf2",
+        "new": "0832a15d88e319462d601ecb5d74517ea6cf91e4"
+      },
+      {
+        "path": "apps/zxsh/src/verify.zig",
+        "blob": "d8abea052c6eebe02fd0182c9e2525f09e66181b",
+        "new": "028cfcd57928a056386b476abbe345f59e846955"
+      },
+      {
+        "path": "apps/zxsh/src/checked_leaf_cache.zig",
+        "blob": "ba88265515521bdcc7a524c42488193dcb413575",
+        "new": "ba88265515521bdcc7a524c42488193dcb413575"
+      },
+      {
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "blob": "a2b86f39d97eff529bae69724764c299a81e711b",
+        "new": "d6d9c34b8dda9121af36eb970c594fb44311668a"
+      },
+      {
+        "path": "apps/zxsh/src/zxsh.zig",
+        "blob": "8a5d19045f604e5cd39692c8aae25a8972f1b528",
+        "new": "8a5d19045f604e5cd39692c8aae25a8972f1b528"
+      },
+      {
+        "path": "apps/zxsh/compat/pins.json",
+        "blob": "dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f",
+        "new": "dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f"
+      },
+      {
+        "path": "apps/zxsh/parity/selection.tsv",
+        "blob": "f4ea34aed0786063657e3522c9a5e2171b3c42b8",
+        "new": "6b3a60f45f1b5997b373039626e3a50eaf9e5a24"
+      },
+      {
+        "path": "apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json",
+        "blob": "b5f45051eeedbee20fa6068af67b32e9cb25efe5",
+        "new": "b5f45051eeedbee20fa6068af67b32e9cb25efe5"
+      },
+      {
+        "path": "apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv",
+        "blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+        "new": "591834f76a56640ff6cf6a6f50c30cb811718e71"
+      },
+      {
+        "path": "apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt",
+        "blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae",
+        "new": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae"
+      },
+      {
+        "path": "apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740ab1fb218bad6ec161c96edbfda9d99c8/passing.txt",
+        "blob": "311b2cde0a4e3335fe857589c47cc95063021231",
+        "new": "311b2cde0a4e3335fe857589c47cc95063021231"
+      },
+      {
+        "path": "apps/zxsh/src/worker_retirement.zig",
+        "blob": "64726c3f47a712e94bd76a14f16cb6c04e98f5be",
+        "new": "64726c3f47a712e94bd76a14f16cb6c04e98f5be"
+      },
+      {
+        "path": "scripts/zxsh-parity.py",
+        "blob": "988265f0f05d2799a541b7cf8eca67edb8815bba",
+        "new": "988265f0f05d2799a541b7cf8eca67edb8815bba"
+      },
+      {
+        "path": "apps/zxsh/build.zig",
+        "blob": "468e2404e827ccf3b65becdce75c5677fea2eb99",
+        "new": "468e2404e827ccf3b65becdce75c5677fea2eb99"
+      },
+      {
+        "path": "apps/zxsh/src/loader.zig",
+        "blob": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+        "new": "507dfa92540b8efd15fd9c8068b2835691ff3f66"
+      },
+      {
+        "path": "apps/zxsh/src/main_xsht.zig",
+        "blob": "d1d869206976b5b22d75ac8b77bc0605998dcd09",
+        "new": "d1d869206976b5b22d75ac8b77bc0605998dcd09"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_module_graph.zig",
+        "blob": "1199fe7f1a9f865af12e26b37947eebfa9d31f73",
+        "new": "1199fe7f1a9f865af12e26b37947eebfa9d31f73"
+      },
+      {
+        "path": "libs/rootfs/src/confine.zig",
+        "blob": "8bd4f030a3dd8afa990bf78cd9e165e1bceafd29",
+        "new": "8bd4f030a3dd8afa990bf78cd9e165e1bceafd29"
+      },
+      {
+        "path": "tests/gates/zxsh-module-graph/module-graph.xsh",
+        "blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e",
+        "new": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz339/equality-context/exact-shape-test.xsh",
+        "blob": "6e7f139335630dd1212ffa112362602fd1ac2e91",
+        "new": "6e7f139335630dd1212ffa112362602fd1ac2e91"
+      },
+      {
+        "path": "apps/zxsh/src/coverage-child-wire-fixture/child.xsh.txt",
+        "blob": "09e5f42d75066d0f9726a81add234bf138a3f751",
+        "new": "09e5f42d75066d0f9726a81add234bf138a3f751"
+      },
+      {
+        "path": "apps/zxsh/src/coverage-child-wire-fixture/counted-v1.jsonl",
+        "blob": "8fb069185d1482fcb7bbe572e8c0ded4d31f9f57",
+        "new": "8fb069185d1482fcb7bbe572e8c0ded4d31f9f57"
+      },
+      {
+        "path": "apps/zxsh/src/coverage-child-wire-fixture/legacy.jsonl",
+        "blob": "f23eba145ca26b6c1e99d61219165f292d25585e",
+        "new": "f23eba145ca26b6c1e99d61219165f292d25585e"
+      },
+      {
+        "path": "apps/zxsh/src/coverage-child-wire-fixture/stale-reader.jsonl",
+        "blob": "f23eba145ca26b6c1e99d61219165f292d25585e",
+        "new": "f23eba145ca26b6c1e99d61219165f292d25585e"
+      },
+      {
+        "path": "apps/zxsh/src/coverage_child_events.zig",
+        "blob": "471b1c4dd014f0ad84668073873c51f8f666cabf",
+        "new": "471b1c4dd014f0ad84668073873c51f8f666cabf"
+      },
+      {
+        "path": "apps/zxsh/src/coverage_child_plan.zig",
+        "blob": "643c651cacb3e2ff9fce338c3f75cccdf0b8177b",
+        "new": "643c651cacb3e2ff9fce338c3f75cccdf0b8177b"
+      },
+      {
+        "path": "apps/zxsh/src/coverage_child_run.zig",
+        "blob": "2cb8ea560119c222d18f3a3650b2aa9514846ba6",
+        "new": "2cb8ea560119c222d18f3a3650b2aa9514846ba6"
+      },
+      {
+        "path": "apps/zxsh/src/coverage_child_wire.zig",
+        "blob": "1b2f66a3909f527052cd496daef479f0c73b3898",
+        "new": "1b2f66a3909f527052cd496daef479f0c73b3898"
+      },
+      {
+        "path": "apps/zxsh/src/coverage_sites.zig",
+        "blob": "c0f516a787a7b070529dd61b88ad254a8853e3ac",
+        "new": "c0f516a787a7b070529dd61b88ad254a8853e3ac"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_trace.zig",
+        "blob": "07c778fdc7bf92ce7bda37ff074c791088ca7234",
+        "new": "07c778fdc7bf92ce7bda37ff074c791088ca7234"
+      },
+      {
+        "path": "apps/zxsh/src/Coverage.zig",
+        "blob": "6589853edfdcff999b240e6153706667b60de1f2",
+        "new": "6589853edfdcff999b240e6153706667b60de1f2"
+      },
+      {
+        "path": "apps/zxsh/src/runner_scratch.zig",
+        "blob": "044550dd976c12f126f2d971b6d503bb182abbab",
+        "new": "044550dd976c12f126f2d971b6d503bb182abbab"
+      },
+      {
+        "path": "apps/zxsh/src/scratch_unit_tests.zig",
+        "blob": "9c81f632c3e7adf56398ebeb4bb34f4a81884a98",
+        "new": "9c81f632c3e7adf56398ebeb4bb34f4a81884a98"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_discovery.zig",
+        "blob": "7b21e927bd1b8f2ddea854296f2a0613d3785369",
+        "new": "7b21e927bd1b8f2ddea854296f2a0613d3785369"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_test_options.zig",
+        "blob": "17fe56982576805235588dda821b1bd5474f3215",
+        "new": "17fe56982576805235588dda821b1bd5474f3215"
+      },
+      {
+        "path": "libs/process/build.zig",
+        "blob": "a7bfd7219c270d3dacbafd38cc6deceede794c1a",
+        "new": "a7bfd7219c270d3dacbafd38cc6deceede794c1a"
+      },
+      {
+        "path": "libs/process/src/post_fork.zig",
+        "blob": "074f172e0c0c58cb7b7da0fc0ba18ebd2d0ce953",
+        "new": "074f172e0c0c58cb7b7da0fc0ba18ebd2d0ce953"
+      },
+      {
+        "path": "libs/process/src/root.zig",
+        "blob": "482821cf79caad977da931161384ea600734066c",
+        "new": "482821cf79caad977da931161384ea600734066c"
+      },
+      {
+        "path": "libs/process/tests/post_fork.zig",
+        "blob": "4af3e81593c5600d47051f09ed10db55f5639b5d",
+        "new": "4af3e81593c5600d47051f09ed10db55f5639b5d"
+      },
+      {
+        "path": "libs/walk/src/owned_directory.zig",
+        "blob": "d2ef40eddaa38f8e71bb6bf7523b4736bc6efd5d",
+        "new": "d2ef40eddaa38f8e71bb6bf7523b4736bc6efd5d"
+      },
+      {
+        "path": "libs/walk/src/xsh.zig",
+        "blob": "f20fdcdb4b0a200bdadb7654d1e5e47fd0641ef6",
+        "new": "f20fdcdb4b0a200bdadb7654d1e5e47fd0641ef6"
+      }
+    ],
+    "new_15_plus_9": [
+      {
+        "path": "apps/zxsh/src/ast.zig",
+        "blob": "000863abc583727b871b3657d417b9bf51f96432"
+      },
+      {
+        "path": "apps/zxsh/src/grep-scope-fixture/README.md",
+        "blob": "98690c20ff843a8407aed339c15ce77d60d54bcd"
+      },
+      {
+        "path": "apps/zxsh/src/grep-scope-fixture/oracle.json",
+        "blob": "4525ba5bc6bc262c96ea4d3757a2dabe05c6f620"
+      },
+      {
+        "path": "apps/zxsh/src/host_linux_net.zig",
+        "blob": "e5b047291ff4b69bac4f7b78602c3dd09b10580d"
+      },
+      {
+        "path": "apps/zxsh/src/parser.zig",
+        "blob": "4b8c15a0fa9b08328e032628857f61375d47afe1"
+      },
+      {
+        "path": "apps/zxsh/src/test_netlink_adapter.zig",
+        "blob": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4"
+      },
+      {
+        "path": "apps/zxsh/src/test_netlink_fake.zig",
+        "blob": "12564e65058c01b62006b9d5d8c9a90d238a5b7a"
+      },
+      {
+        "path": "apps/zxsh/src/text_pattern.zig",
+        "blob": "675b567ec524d34f0e4eef8a70f317587a11e623"
+      },
+      {
+        "path": "apps/zxsh/src/text_pattern_oracle.zig",
+        "blob": "a3b6cb396f207545d40a5e3981b0e3b247547b72"
+      },
+      {
+        "path": "apps/zxsh/src/text_pattern_plan.zig",
+        "blob": "f1b50462958aafc3d7d9128b6f10d93ca063eae9"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_format.zig",
+        "blob": "db2ee381a6f5ade4a162d13814f3d6b22f88abc2"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_grep.zig",
+        "blob": "5c24659880605ab6efd4cb9eab4bb9c548c2b268"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_grep_match.zig",
+        "blob": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_lint.zig",
+        "blob": "d3d74b73b957e4f087bba2d5769f36b026684bd6"
+      },
+      {
+        "path": "apps/zxsh/src/xsht_scopes.zig",
+        "blob": "81d78e84c77e4d97cc24bbe5507963af8631c2aa"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+        "blob": "f48c8dd3934d03e40a9c008eb4f197a3d46cefb3"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+        "blob": "52d99174fab780f93e7f8e22465a311fa78575c9"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+        "blob": "aa7704e8e3db7f73fe0cded4dfdccb49a0f9ec8d"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+        "blob": "a12c82b4de98eb5a68336d5e74d0e9fc2dc8bad6"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+        "blob": "d307b80e631385b944a34fd584756cb2e3594f3d"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+        "blob": "440f9d93fc19b5ecebd02a3b6246ee7b258682c2"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+        "blob": "b6bc3003ce7328f06372c735fd4d41e03f0aef3a"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+        "blob": "c73b8979df5a44bd6725ad038dc10b293583b1fb"
+      },
+      {
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+        "blob": "eaa615fcd2edfe4cec359deddb2090a9b0d89f09"
+      }
+    ],
+    "summary": {
+      "old": 47,
+      "changed": 8,
+      "unchanged": 39,
+      "additional": 24,
+      "total": 71
+    },
+    "selection": {
+      "blob": "6b3a60f45f1b5997b373039626e3a50eaf9e5a24",
+      "canonical_previous_prefix": "f4ea34aed0786063657e3522c9a5e2171b3c42b8",
+      "old_unique": 6561,
+      "new_unique": 6570,
+      "exact_prefix": true,
+      "focused_count": 62
+    },
+    "registration": {
+      "prior_blob": "d1ff7fbd91bbd25eeca2cc1e477fda6129e7d231",
+      "current_blob": "0832a15d88e319462d601ecb5d74517ea6cf91e4",
+      "candidate_tests_exact_prefix": true,
+      "prior_imports": 71,
+      "current_imports": 71,
+      "identical": true,
+      "prior_anon_test_blocks": 1,
+      "current_anon_test_blocks": 1,
+      "parser_direct_import_preserved": true,
+      "extra_registration_required": false,
+      "compiled_actual_inventory_must_still_be_checked": true
+    },
+    "cache_format": 10,
+    "cache_magic": "ZXSHPR09",
+    "overlay": "No new build source delta from 532. Rebind source/tree and exact source SHA, only reversible proof-only existing app unit filters; restore canonical source before/after. Cache and ABI bound as prior."
+  },
+  "unit_gate": {
+    "names": [
+      {
+        "group": "default",
+        "name": "runtime call defaults preserve omitted failure identity and supplied arguments",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.runtime call defaults preserve omitted failure identity and supplied arguments"
+      },
+      {
+        "group": "default",
+        "name": "runtime call defaults reject forged omissions and prologue edges",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.runtime call defaults reject forged omissions and prologue edges"
+      },
+      {
+        "group": "default",
+        "name": "runtime call defaults unwind with allocation failures",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.runtime call defaults unwind with allocation failures"
+      },
+      {
+        "group": "default",
+        "name": "runtime call defaults preflight lexical captures across call routes",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.runtime call defaults preflight lexical captures across call routes"
+      },
+      {
+        "group": "default",
+        "name": "fused Result body list get mode is explicitly verified",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.fused Result body list get mode is explicitly verified"
+      },
+      {
+        "group": "default",
+        "name": "omitted arguments read the globals of their defaults from any caller",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.omitted arguments read the globals of their defaults from any caller"
+      },
+      {
+        "group": "default",
+        "name": "a call that takes no default does not wait for the globals the default reads",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.a call that takes no default does not wait for the globals the default reads"
+      },
+      {
+        "group": "default",
+        "name": "the verifier checks omitted stream arguments and default initialization",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.the verifier checks omitted stream arguments and default initialization"
+      },
+      {
+        "group": "default",
+        "name": "the verifier checks a prepared Pure default's diagnostic span mode",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.the verifier checks a prepared Pure default's diagnostic span mode"
+      },
+      {
+        "group": "default",
+        "name": "Pure handle entry points retain their checked signatures",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.Pure handle entry points retain their checked signatures"
+      },
+      {
+        "group": "default",
+        "name": "closed callable target is read before its argument effects",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.closed callable target is read before its argument effects"
+      },
+      {
+        "group": "default",
+        "name": "the verifier refuses a function that accesses a global it does not capture",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.the verifier refuses a function that accesses a global it does not capture"
+      },
+      {
+        "group": "default",
+        "name": "recursive default graphs refuse instead of endlessly creating frames",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.recursive default graphs refuse instead of endlessly creating frames"
+      },
+      {
+        "group": "default",
+        "name": "allocation failures release suspended stream frames",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.allocation failures release suspended stream frames"
+      },
+      {
+        "group": "default",
+        "name": "allocation failure releases observed typed failures and live inputs",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.allocation failure releases observed typed failures and live inputs"
+      },
+      {
+        "group": "default",
+        "name": "prepared_cache wire format keeps every value and repeats no string",
+        "source": "apps/zxsh/src/prepared_cache.zig",
+        "compiled": "prepared_cache.test.prepared_cache wire format keeps every value and repeats no string"
+      },
+      {
+        "group": "default",
+        "name": "prepared_cache rejects malformed varints, lengths, references and instructions",
+        "source": "apps/zxsh/src/prepared_cache.zig",
+        "compiled": "prepared_cache.test.prepared_cache rejects malformed varints, lengths, references and instructions"
+      },
+      {
+        "group": "default",
+        "name": "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+        "source": "apps/zxsh/src/prepared_cache.zig",
+        "compiled": "prepared_cache.test.prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency"
+      },
+      {
+        "group": "default",
+        "name": "the verifier checks deep default frame captures",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.the verifier checks deep default frame captures"
+      },
+      {
+        "group": "pattern",
+        "name": "nested list record patterns and alternatives publish only matched values",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.nested list record patterns and alternatives publish only matched values"
+      },
+      {
+        "group": "pattern",
+        "name": "closed and dynamic list pattern aliases and typed predicates preserve matches",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.closed and dynamic list pattern aliases and typed predicates preserve matches"
+      },
+      {
+        "group": "pattern",
+        "name": "structural final arms and record rest obey complete match and capture contracts",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.structural final arms and record rest obey complete match and capture contracts"
+      },
+      {
+        "group": "pattern",
+        "name": "verifier rejects forged dynamic list and typed element projections",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.verifier rejects forged dynamic list and typed element projections"
+      },
+      {
+        "group": "pattern",
+        "name": "structural no-match terminal protects a value result's initialization",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.structural no-match terminal protects a value result's initialization"
+      },
+      {
+        "group": "pattern",
+        "name": "list pattern aliases are not silently matched as plain syntax",
+        "source": "apps/zxsh/src/xsht_grep_match.zig",
+        "compiled": "xsht_grep_match.test.list pattern aliases are not silently matched as plain syntax"
+      },
+      {
+        "group": "pattern",
+        "name": "unsupported structured list elements cannot be equal by tag alone",
+        "source": "apps/zxsh/src/xsht_grep_match.zig",
+        "compiled": "xsht_grep_match.test.unsupported structured list elements cannot be equal by tag alone"
+      },
+      {
+        "group": "pattern",
+        "name": "list match reachability counts only unguarded length coverage",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.list match reachability counts only unguarded length coverage"
+      },
+      {
+        "group": "pattern",
+        "name": "grep preserves order and shape in grouped pattern tests",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.grep preserves order and shape in grouped pattern tests"
+      },
+      {
+        "group": "pattern",
+        "name": "a list pattern's element may have several values",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.a list pattern's element may have several values"
+      },
+      {
+        "group": "pattern",
+        "name": "pattern tests do not introduce bindings",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.pattern tests do not introduce bindings"
+      },
+      {
+        "group": "pattern",
+        "name": "pattern tests reject alternation and misplaced list rests with Rust's codes",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.pattern tests reject alternation and misplaced list rests with Rust's codes"
+      },
+      {
+        "group": "pattern",
+        "name": "list patterns around codec error variants remain unsupported",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.list patterns around codec error variants remain unsupported"
+      },
+      {
+        "group": "pattern",
+        "name": "alternative enum patterns bind the same payload name",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.alternative enum patterns bind the same payload name"
+      },
+      {
+        "group": "pattern",
+        "name": "guarded wildcard match remains subject to exhaustiveness",
+        "source": "apps/zxsh/src/tests.zig",
+        "compiled": "tests.test.guarded wildcard match remains subject to exhaustiveness"
+      },
+      {
+        "group": "w9",
+        "name": "checked leaf cache misses, actual hits, identity and trace",
+        "source": "apps/zxsh/src/checked_leaf_cache.zig",
+        "compiled": "checked_leaf_cache.test.checked leaf cache misses, actual hits, identity and trace"
+      },
+      {
+        "group": "w9",
+        "name": "checked leaf cache bounded and rejects preexisting trace",
+        "source": "apps/zxsh/src/checked_leaf_cache.zig",
+        "compiled": "checked_leaf_cache.test.checked leaf cache bounded and rejects preexisting trace"
+      },
+      {
+        "group": "w9",
+        "name": "checked leaf publication cleans up allocations on every failure",
+        "source": "apps/zxsh/src/checked_leaf_cache.zig",
+        "compiled": "checked_leaf_cache.test.checked leaf publication cleans up allocations on every failure"
+      },
+      {
+        "group": "w9",
+        "name": "checked leaf facts preserve fresh closure indices and invalidate on source or domain change",
+        "source": "apps/zxsh/src/zxsh.zig",
+        "compiled": "zxsh.test.checked leaf facts preserve fresh closure indices and invalidate on source or domain change"
+      },
+      {
+        "group": "w9",
+        "name": "checked imports trace matches the original W9 assertions with native observation",
+        "source": "apps/zxsh/src/zxsh.zig",
+        "compiled": "zxsh.test.checked imports trace matches the original W9 assertions with native observation"
+      },
+      {
+        "group": "w9",
+        "name": "prepared module cache admission stays with the ordinary root host",
+        "source": "apps/zxsh/src/eval.zig",
+        "compiled": "eval.test.prepared module cache admission stays with the ordinary root host"
+      },
+      {
+        "group": "root",
+        "name": "root-bound source refuses external and replaced roots before consuming bytes",
+        "source": "apps/zxsh/src/loader.zig",
+        "compiled": "loader.test.root-bound source refuses external and replaced roots before consuming bytes"
+      },
+      {
+        "group": "counted",
+        "name": "replay actual b293 legacy and counted child wire exactly",
+        "source": "apps/zxsh/src/coverage_child_events.zig",
+        "compiled": "coverage_child_events.test.replay actual b293 legacy and counted child wire exactly"
+      },
+      {
+        "group": "counted",
+        "name": "foreign source, missing definition and synthetic zero statement refuse complete wire",
+        "source": "apps/zxsh/src/coverage_child_events.zig",
+        "compiled": "coverage_child_events.test.foreign source, missing definition and synthetic zero statement refuse complete wire"
+      },
+      {
+        "group": "counted",
+        "name": "allocation exhaustion cannot publish a child receipt prefix",
+        "source": "apps/zxsh/src/coverage_child_events.zig",
+        "compiled": "coverage_child_events.test.allocation exhaustion cannot publish a child receipt prefix"
+      },
+      {
+        "group": "counted",
+        "name": "decode and reproduce the actual pinned Rust child wire bytes",
+        "source": "apps/zxsh/src/coverage_child_wire.zig",
+        "compiled": "coverage_child_wire.test.decode and reproduce the actual pinned Rust child wire bytes"
+      },
+      {
+        "group": "counted",
+        "name": "truncated, duplicate, unknown and out-of-range child rows refuse",
+        "source": "apps/zxsh/src/coverage_child_wire.zig",
+        "compiled": "coverage_child_wire.test.truncated, duplicate, unknown and out-of-range child rows refuse"
+      },
+      {
+        "group": "counted",
+        "name": "strict v1 rejects rich unknown fields even when null",
+        "source": "apps/zxsh/src/coverage_child_wire.zig",
+        "compiled": "coverage_child_wire.test.strict v1 rejects rich unknown fields even when null"
+      },
+      {
+        "group": "counted",
+        "name": "failed rich child keeps its status and publishes no receipt",
+        "source": "apps/zxsh/src/coverage_child_plan.zig",
+        "compiled": "coverage_child_plan.test.failed rich child keeps its status and publishes no receipt"
+      },
+      {
+        "group": "counted",
+        "name": "actual trace event hooks carry original source spans and definition identity",
+        "source": "apps/zxsh/src/xsht_trace.zig",
+        "compiled": "xsht_trace.test.actual trace event hooks carry original source spans and definition identity"
+      },
+      {
+        "group": "counted",
+        "name": "counted child source plan refuses foreign PCs and definitions",
+        "source": "apps/zxsh/src/zxsh.zig",
+        "compiled": "zxsh.test.counted child source plan refuses foreign PCs and definitions"
+      },
+      {
+        "group": "counted",
+        "name": "sort and deduplicate real observation sites without losing distinct spans",
+        "source": "apps/zxsh/src/coverage_sites.zig",
+        "compiled": "coverage_sites.test.sort and deduplicate real observation sites without losing distinct spans"
+      },
+      {
+        "group": "counted",
+        "name": "coverage identity changes for an edited import, load order or site",
+        "source": "apps/zxsh/src/coverage_sites.zig",
+        "compiled": "coverage_sites.test.coverage identity changes for an edited import, load order or site"
+      },
+      {
+        "group": "counted",
+        "name": "out-of-range PCs and inverted source spans do not produce a plan",
+        "source": "apps/zxsh/src/coverage_sites.zig",
+        "compiled": "coverage_sites.test.out-of-range PCs and inverted source spans do not produce a plan"
+      },
+      {
+        "group": "counted",
+        "name": "count actual distinct branch target PCs and retain shared source sites",
+        "source": "apps/zxsh/src/coverage_sites.zig",
+        "compiled": "coverage_sites.test.count actual distinct branch target PCs and retain shared source sites"
+      },
+      {
+        "group": "scratch",
+        "name": "proc status streaming admission rejects incomplete and over-limit input",
+        "source": "apps/zxsh/src/runner_scratch.zig",
+        "compiled": "runner_scratch.test.proc status streaming admission rejects incomplete and over-limit input"
+      },
+      {
+        "group": "scratch",
+        "name": "pre-fork peer credentials bind real worker and nested scope transfers",
+        "source": "apps/zxsh/src/runner_scratch.zig",
+        "compiled": "runner_scratch.test.pre-fork peer credentials bind real worker and nested scope transfers"
+      },
+      {
+        "group": "scratch",
+        "name": "native executable pin rejects replacement and nonnative child",
+        "source": "apps/zxsh/src/runner_scratch.zig",
+        "compiled": "runner_scratch.test.native executable pin rejects replacement and nonnative child"
+      },
+      {
+        "group": "scratch",
+        "name": "descriptor transfer rejects forged path identity and extra rights",
+        "source": "apps/zxsh/src/runner_scratch.zig",
+        "compiled": "runner_scratch.test.descriptor transfer rejects forged path identity and extra rights"
+      },
+      {
+        "group": "scratch",
+        "name": "private coverage route distinguishes options values and literal words",
+        "source": "apps/zxsh/src/xsht_test_options.zig",
+        "compiled": "xsht_test_options.test.private coverage route distinguishes options values and literal words"
+      },
+      {
+        "group": "scratch",
+        "name": "owned scope skips only default coverage descent and never explicit sources",
+        "source": "apps/zxsh/src/xsht_discovery.zig",
+        "compiled": "xsht_discovery.test.owned scope skips only default coverage descent and never explicit sources"
+      },
+      {
+        "group": "scratch",
+        "name": "empty and rejected native selections need no private scope",
+        "source": "apps/zxsh/src/main_xsht.zig",
+        "compiled": "main_xsht.test.empty and rejected native selections need no private scope"
+      },
+      {
+        "group": "scratch",
+        "name": "scratch temp base normalization is separate from private authority",
+        "source": "apps/zxsh/src/main_xsht.zig",
+        "compiled": "main_xsht.test.scratch temp base normalization is separate from private authority"
+      },
+      {
+        "group": "scratch",
+        "name": "coverage root exclusion retains nonselected rows and real collection",
+        "source": "apps/zxsh/src/Coverage.zig",
+        "compiled": "Coverage.test.coverage root exclusion retains nonselected rows and real collection"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text patterns execute frozen reference assertions",
+        "group": "text-pattern",
+        "compiled": "tests.test.text patterns execute frozen reference assertions"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text patterns preserve reference rejections",
+        "group": "text-pattern",
+        "compiled": "tests.test.text patterns preserve reference rejections"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text patterns keep dynamic and optional subjects, aliases and failed captures distinct",
+        "group": "text-pattern",
+        "compiled": "tests.test.text patterns keep dynamic and optional subjects, aliases and failed captures distinct"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text pattern capture releases every partial allocation",
+        "group": "text-pattern",
+        "compiled": "tests.test.text pattern capture releases every partial allocation"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text pattern verifier rejects malformed encoded plans and wrong slots",
+        "group": "text-pattern",
+        "compiled": "tests.test.text pattern verifier rejects malformed encoded plans and wrong slots"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text pattern formatting preserves spellings and executable source",
+        "group": "text-pattern",
+        "compiled": "tests.test.text pattern formatting preserves spellings and executable source"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text pattern lint notes exact binding positions only and never rewrites",
+        "group": "text-pattern",
+        "compiled": "tests.test.text pattern lint notes exact binding positions only and never rewrites"
+      },
+      {
+        "source": "apps/zxsh/src/prepared_cache.zig",
+        "name": "prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans",
+        "group": "text-pattern",
+        "compiled": "prepared_cache.test.prepared_cache preserves text pattern plans and rejects valid-checksum malformed plans"
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern.zig",
+        "name": "only matching spec letters are admitted",
+        "group": "text-pattern",
+        "compiled": "text_pattern.test.only matching spec letters are admitted"
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern.zig",
+        "name": "malformed pattern or subject and wrong output shape leave slots unchanged",
+        "group": "text-pattern",
+        "compiled": "text_pattern.test.malformed pattern or subject and wrong output shape leave slots unchanged"
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern.zig",
+        "name": "captures borrow the subject and do not need an allocator",
+        "group": "text-pattern",
+        "compiled": "text_pattern.test.captures borrow the subject and do not need an allocator"
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern.zig",
+        "name": "every pinned numeric text-hole oracle matches or refuses atomically",
+        "group": "text-pattern",
+        "compiled": "text_pattern.test.every pinned numeric text-hole oracle matches or refuses atomically"
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern.zig",
+        "name": "every pinned structural text-pattern oracle matches or refuses atomically",
+        "group": "text-pattern",
+        "compiled": "text_pattern.test.every pinned structural text-pattern oracle matches or refuses atomically"
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern_plan.zig",
+        "name": "encoded text plan admits only complete verified shapes",
+        "group": "text-pattern",
+        "compiled": "text_pattern_plan.test.encoded text plan admits only complete verified shapes"
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "name": "text duplicate recovery masks outer names and preserves unique captures without accepting",
+        "group": "text-pattern",
+        "compiled": "tests.test.text duplicate recovery masks outer names and preserves unique captures without accepting"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded generic requests match exact protocol flags command payload order and errno",
+        "compiled": "test_netlink_fake.test.recorded generic requests match exact protocol flags command payload order and errno"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded parser rejects malformed unknown binary replies and later malformed lines",
+        "compiled": "test_netlink_fake.test.recorded parser rejects malformed unknown binary replies and later malformed lines"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded multicast delivery consumes per socket including errno and never reaches live transport",
+        "compiled": "test_netlink_fake.test.recorded multicast delivery consumes per socket including errno and never reaches live transport"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded route acknowledgement uses strict production decoder for pinned malformed and size controls",
+        "compiled": "test_netlink_fake.test.recorded route acknowledgement uses strict production decoder for pinned malformed and size controls"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded fixture arena releases all backing allocations on failure",
+        "compiled": "test_netlink_fake.test.recorded fixture arena releases all backing allocations on failure"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded registry admission replacement and membership survive allocation failure",
+        "compiled": "test_netlink_fake.test.recorded registry admission replacement and membership survive allocation failure"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded receive request and payload allocations retain cursor and ownership on failure",
+        "compiled": "test_netlink_fake.test.recorded receive request and payload allocations retain cursor and ownership on failure"
+      },
+      {
+        "group": "netfake-pure",
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "name": "recorded truncated receive owns its exact visible prefix on allocation failure",
+        "compiled": "test_netlink_fake.test.recorded truncated receive owns its exact visible prefix on allocation failure"
+      },
+      {
+        "group": "netfake-adapter",
+        "source": "apps/zxsh/src/test_netlink_adapter.zig",
+        "name": "recorded carrier open and close release exact ownership on allocation failure",
+        "compiled": "test_netlink_adapter.test.recorded carrier open and close release exact ownership on allocation failure"
+      },
+      {
+        "group": "netfake-adapter",
+        "source": "apps/zxsh/src/test_netlink_adapter.zig",
+        "name": "recorded carrier stale identity refuses a recycled private descriptor",
+        "compiled": "test_netlink_adapter.test.recorded carrier stale identity refuses a recycled private descriptor"
+      },
+      {
+        "group": "netfake-adapter",
+        "source": "apps/zxsh/src/test_netlink_adapter.zig",
+        "name": "recorded adapter snapshots pinned regular fixture bytes on every call",
+        "compiled": "test_netlink_adapter.test.recorded adapter snapshots pinned regular fixture bytes on every call"
+      },
+      {
+        "group": "netfake-adapter",
+        "source": "apps/zxsh/src/test_netlink_adapter.zig",
+        "name": "recorded carrier private pin does not fall through after out-of-band reuse",
+        "compiled": "test_netlink_adapter.test.recorded carrier private pin does not fall through after out-of-band reuse"
+      },
+      {
+        "group": "netfake-adapter",
+        "source": "apps/zxsh/src/test_netlink_adapter.zig",
+        "name": "recorded carrier private pin wins over an older closed exposed number",
+        "compiled": "test_netlink_adapter.test.recorded carrier private pin wins over an older closed exposed number"
+      },
+      {
+        "group": "written-grep-scope",
+        "source": "apps/zxsh/src/xsht_grep_match.zig",
+        "name": "written scope leaf retains the actual b293 nested context template bytes",
+        "compiled": "xsht_grep_match.test.written scope leaf retains the actual b293 nested context template bytes"
+      },
+      {
+        "group": "written-grep-scope",
+        "source": "apps/zxsh/src/xsht_grep_match.zig",
+        "name": "resource names bind only their written name span and resource rewrite is held",
+        "compiled": "xsht_grep_match.test.resource names bind only their written name span and resource rewrite is held"
+      },
+      {
+        "group": "written-grep-scope",
+        "source": "apps/zxsh/src/xsht_grep.zig",
+        "name": "written scopes match statement and value positions with exact b293 refactor output",
+        "compiled": "xsht_grep.test.written scopes match statement and value positions with exact b293 refactor output"
+      },
+      {
+        "group": "repeat-accept-parser",
+        "compiled": "parser.test.removed repeat reports both exact migration notes and recovers a range tree",
+        "name": "removed repeat reports both exact migration notes and recovers a range tree",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "repeat-accept-parser",
+        "compiled": "parser.test.repeat migration trims only one enclosing count pair",
+        "name": "repeat migration trims only one enclosing count pair",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "repeat-accept-parser",
+        "compiled": "parser.test.removed repeat migration spans a raw multiline count token",
+        "name": "removed repeat migration spans a raw multiline count token",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "repeat-accept-parser",
+        "compiled": "parser.test.grouped accept expressions retain authored options and command boundaries",
+        "name": "grouped accept expressions retain authored options and command boundaries",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "repeat-accept-parser",
+        "compiled": "parser.test.unsupported generic schema arguments remain unsupported syntax",
+        "name": "unsupported generic schema arguments remain unsupported syntax",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "repeat-accept-parser",
+        "compiled": "parser.test.statement match arms may end at their block but value arms still need separators",
+        "name": "statement match arms may end at their block but value arms still need separators",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.closed named spreads preserve original payload and native scalar execution",
+        "name": "closed named spreads preserve original payload and native scalar execution",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.closed named spreads preserve reference diagnostics without lowering invalid plans",
+        "name": "closed named spreads preserve reference diagnostics without lowering invalid plans",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.closed named spreads stop after propagation and check UInt publication",
+        "name": "closed named spreads stop after propagation and check UInt publication",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.closed named spreads keep excluded constructor forms rejected",
+        "name": "closed named spreads keep excluded constructor forms rejected",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.closed named spread snapshots release projected references on every allocation failure",
+        "name": "closed named spread snapshots release projected references on every allocation failure",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.closed named spreads never publish a Unit or poisoned operand plan",
+        "name": "closed named spreads never publish a Unit or poisoned operand plan",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.closed find spreads materialize checked integer starts without relabeling",
+        "name": "closed find spreads materialize checked integer starts without relabeling",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "named-spread-accept",
+        "compiled": "tests.test.grouped accept expressions keep checked policy admission and refusal",
+        "name": "grouped accept expressions keep checked policy admission and refusal",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "structural-diagnostics-pipe",
+        "compiled": "parser.test.an ungrouped simple alternative alias does not bind earlier alternatives",
+        "name": "an ungrouped simple alternative alias does not bind earlier alternatives",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "structural-diagnostics-pipe",
+        "compiled": "parser.test.structural alternatives continue only after a consumed pipe",
+        "name": "structural alternatives continue only after a consumed pipe",
+        "source": "apps/zxsh/src/parser.zig"
+      },
+      {
+        "group": "structural-diagnostics-pipe",
+        "compiled": "tests.test.record pattern duplicate captures keep only diagnostic scope",
+        "name": "record pattern duplicate captures keep only diagnostic scope",
+        "source": "apps/zxsh/src/tests.zig"
+      },
+      {
+        "group": "structural-diagnostics-pipe",
+        "compiled": "tests.test.structural pipe continuation retains checked alternative bindings",
+        "name": "structural pipe continuation retains checked alternative bindings",
+        "source": "apps/zxsh/src/tests.zig"
+      }
+    ],
+    "anonymous": [
+      "tests.test_0",
+      "zxsh.test_0"
+    ],
+    "source_declarations": [
+      {
+        "source": "apps/zxsh/src/xsht_grep_match.zig",
+        "blob": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50",
+        "count": 4,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern_plan.zig",
+        "blob": "f1b50462958aafc3d7d9128b6f10d93ca063eae9",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/coverage_child_events.zig",
+        "blob": "471b1c4dd014f0ad84668073873c51f8f666cabf",
+        "count": 3,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/xsht_test_options.zig",
+        "blob": "17fe56982576805235588dda821b1bd5474f3215",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/text_pattern.zig",
+        "blob": "675b567ec524d34f0e4eef8a70f317587a11e623",
+        "count": 5,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/zxsh.zig",
+        "blob": "8a5d19045f604e5cd39692c8aae25a8972f1b528",
+        "count": 3,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/coverage_child_plan.zig",
+        "blob": "643c651cacb3e2ff9fce338c3f75cccdf0b8177b",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/xsht_discovery.zig",
+        "blob": "7b21e927bd1b8f2ddea854296f2a0613d3785369",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/Coverage.zig",
+        "blob": "6589853edfdcff999b240e6153706667b60de1f2",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/test_netlink_fake.zig",
+        "blob": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+        "count": 8,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/coverage_sites.zig",
+        "blob": "c0f516a787a7b070529dd61b88ad254a8853e3ac",
+        "count": 4,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/test_netlink_adapter.zig",
+        "blob": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4",
+        "count": 5,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/checked_leaf_cache.zig",
+        "blob": "ba88265515521bdcc7a524c42488193dcb413575",
+        "count": 3,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/xsht_trace.zig",
+        "blob": "07c778fdc7bf92ce7bda37ff074c791088ca7234",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/prepared_cache.zig",
+        "blob": "d6d9c34b8dda9121af36eb970c594fb44311668a",
+        "count": 4,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/loader.zig",
+        "blob": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/main_xsht.zig",
+        "blob": "d1d869206976b5b22d75ac8b77bc0605998dcd09",
+        "count": 2,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/coverage_child_wire.zig",
+        "blob": "1b2f66a3909f527052cd496daef479f0c73b3898",
+        "count": 3,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/runner_scratch.zig",
+        "blob": "044550dd976c12f126f2d971b6d503bb182abbab",
+        "count": 4,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/xsht_grep.zig",
+        "blob": "5c24659880605ab6efd4cb9eab4bb9c548c2b268",
+        "count": 1,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/parser.zig",
+        "blob": "4b8c15a0fa9b08328e032628857f61375d47afe1",
+        "count": 8,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/tests.zig",
+        "blob": "0832a15d88e319462d601ecb5d74517ea6cf91e4",
+        "count": 47,
+        "missing": []
+      },
+      {
+        "source": "apps/zxsh/src/eval.zig",
+        "blob": "9da4f3a99f42c75f9014ebc2767f15686d72d25a",
+        "count": 1,
+        "missing": []
+      }
+    ],
+    "counts": {
+      "previous94": 94,
+      "spread": 7,
+      "repeat_parser": 3,
+      "grouped_accept_parser": 1,
+      "grouped_accept_app": 1,
+      "unchanged_parser_regression": 2,
+      "structural_parser": 2,
+      "structural_app": 2,
+      "expected_named": 112,
+      "expected_anonymous": 2,
+      "expected_total": 114
+    },
+    "note": "All 112 named source declarations independently observed once in 23 source files. No substitute/test filter absence or generic anonymous allowance. Future exact compiler argv/root/target/name ordinal and actual status validation, all114 required. Runtime scratch HOLD does not omit separately qualified scratch source unit controls."
+  },
+  "paired_gate": {
+    "exact_rows": [
+      {
+        "id": "local/control-flow",
+        "path": "apps/zxsh/parity/cases/control-flow.xsh",
+        "blob": "327c83f230daa24cf03a2900b84fd4ed5121218c",
+        "row": "local/control-flow\tlocal:cases/control-flow.xsh\t[\"a\", \"skip\", \"b\", \"stop\", \"c\"]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/pipeline-sort-result-context",
+        "path": "apps/zxsh/parity/cases/pipeline-sort-result-context.xsh",
+        "blob": "54b07a53398da2fcc5274655fb0464699630e6c1",
+        "row": "local/pipeline-sort-result-context\tlocal:cases/pipeline-sort-result-context.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/pipeline-sort-result-context-empty",
+        "path": "apps/zxsh/parity/cases/pipeline-sort-result-context-empty.xsh",
+        "blob": "3785a34fcc5fdeab57d51da5ce02c4e58df1562c",
+        "row": "local/pipeline-sort-result-context-empty\tlocal:cases/pipeline-sort-result-context-empty.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/fresh-result-context-expectations",
+        "path": "apps/zxsh/parity/cases/fresh-result-context-expectations.xsh",
+        "blob": "94dbff6259c96fb00eb5e2863e3c79b45f6b29a7",
+        "row": "local/fresh-result-context-expectations\tlocal:cases/fresh-result-context-expectations.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/fresh-result-context-branch-invalid",
+        "path": "apps/zxsh/parity/cases/fresh-result-context-branch-invalid.xsh",
+        "blob": "4456b506f6f556214bce3aedeb6af501e4fe39b4",
+        "row": "local/fresh-result-context-branch-invalid\tlocal:cases/fresh-result-context-branch-invalid.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/try-retry-module-load",
+        "path": "apps/zxsh/parity/cases/try-retry/module-load.xsh",
+        "blob": "41e14eec19ae9f06459ec4cde9856546e66a16fe",
+        "row": "local/try-retry-module-load\tlocal:cases/try-retry/module-load.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/bpoz195-dynamic-list-get-named",
+        "path": "apps/zxsh/parity/cases/bpoz195/dynamic-list-get-named.xsh",
+        "blob": "d1e67a98525aee6bc9240c44f8a18f8534b80081",
+        "row": "local/bpoz195-dynamic-list-get-named\tlocal:cases/bpoz195/dynamic-list-get-named.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/bpoz195-dynamic-list-get-propagated",
+        "path": "apps/zxsh/parity/cases/bpoz195/dynamic-list-get-propagated.xsh",
+        "blob": "beb7719dcb80212281ebb5f281c88d148de2387f",
+        "row": "local/bpoz195-dynamic-list-get-propagated\tlocal:cases/bpoz195/dynamic-list-get-propagated.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/bpoz195-dynamic-list-get",
+        "path": "apps/zxsh/parity/cases/bpoz195/dynamic-list-get.xsh",
+        "blob": "bd35d575a9a56364a7b8d5078cd7a0229394e8bd",
+        "row": "local/bpoz195-dynamic-list-get\tlocal:cases/bpoz195/dynamic-list-get.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/bpoz195-dynamic-list-get-nested",
+        "path": "apps/zxsh/parity/cases/bpoz195/dynamic-list-get-nested.xsh",
+        "blob": "bdf3559aa806498e733bb18c1c8bf4829a935c96",
+        "row": "local/bpoz195-dynamic-list-get-nested\tlocal:cases/bpoz195/dynamic-list-get-nested.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/bpoz254-module-load-any",
+        "path": "apps/zxsh/parity/cases/bpoz254/module-load-any.xsh",
+        "blob": "76ba0ccfacf6a4169c69de565ea5d9fba1be73ec",
+        "row": "local/bpoz254-module-load-any\tlocal:cases/bpoz254/module-load-any.xsh\t[]",
+        "cohort": "core"
+      },
+      {
+        "id": "local/bpoz288/records",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/records.xsh",
+        "blob": "84a5076867c20f6ecdc02aa6f57325e8dfeb2aa3",
+        "row": "local/bpoz288/records\tlocal:cases/bpoz288-list-pattern/records.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/alternatives",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/alternatives.xsh",
+        "blob": "0f9146c8988f6581736639b8227f4af6d3836100",
+        "row": "local/bpoz288/alternatives\tlocal:cases/bpoz288-list-pattern/alternatives.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/literals",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/literals.xsh",
+        "blob": "b2152eccf3f4e91a646e89d7096e961a2e3c370a",
+        "row": "local/bpoz288/literals\tlocal:cases/bpoz288-list-pattern/literals.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/test-binding",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/test-binding.xsh",
+        "blob": "a661c2b556b79836fe4028abeb08b657478fa3be",
+        "row": "local/bpoz288/test-binding\tlocal:cases/bpoz288-list-pattern/test-binding.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/test-rest-binding",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/test-rest-binding.xsh",
+        "blob": "a4281b81ff5802fba58ad4df28c4dd4accfce584",
+        "row": "local/bpoz288/test-rest-binding\tlocal:cases/bpoz288-list-pattern/test-rest-binding.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/test-record-binding",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/test-record-binding.xsh",
+        "blob": "4a9121e0a7f9fc269910ec79cef6f7f10a28c2c7",
+        "row": "local/bpoz288/test-record-binding\tlocal:cases/bpoz288-list-pattern/test-record-binding.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/alternative-mismatch",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/alternative-mismatch.xsh",
+        "blob": "47f60fcd042eec7d5ae67b82b44357871336d1a3",
+        "row": "local/bpoz288/alternative-mismatch\tlocal:cases/bpoz288-list-pattern/alternative-mismatch.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/invalid-subject",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/invalid-subject.xsh",
+        "blob": "d92f52dae50f50ccf846e95b11aa8e1cde9295cb",
+        "row": "local/bpoz288/invalid-subject\tlocal:cases/bpoz288-list-pattern/invalid-subject.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/invalid-nested-subject",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/invalid-nested-subject.xsh",
+        "blob": "e5c4c07b3e871b7649caf101c95f990bc15c08d3",
+        "row": "local/bpoz288/invalid-nested-subject\tlocal:cases/bpoz288-list-pattern/invalid-nested-subject.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/invalid-record-subject",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/invalid-record-subject.xsh",
+        "blob": "17c3fa3c447a33cf01bd3392a099b80f7bf812b8",
+        "row": "local/bpoz288/invalid-record-subject\tlocal:cases/bpoz288-list-pattern/invalid-record-subject.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/rest-middle",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/rest-middle.xsh",
+        "blob": "e2e1ed3390947d539476614efd5d2d21a26c4370",
+        "row": "local/bpoz288/rest-middle\tlocal:cases/bpoz288-list-pattern/rest-middle.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz288/rest-duplicate",
+        "path": "apps/zxsh/parity/cases/bpoz288-list-pattern/rest-duplicate.xsh",
+        "blob": "032c7d75749200f023c84e7ce1db7f19fc7d7498",
+        "row": "local/bpoz288/rest-duplicate\tlocal:cases/bpoz288-list-pattern/rest-duplicate.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/conditional-alias",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-alias.xsh",
+        "blob": "0b43f0c3697c63cd381605f362782252ce35f4f4",
+        "row": "local/bpoz287-pattern/conditional-alias\tlocal:cases/bpoz287-pattern/conditional-alias.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/while-alias",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/while-alias.xsh",
+        "blob": "12282963e107b8189c03f32a8ccbf724fbe513ff",
+        "row": "local/bpoz287-pattern/while-alias\tlocal:cases/bpoz287-pattern/while-alias.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/nested-alias",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/nested-alias.xsh",
+        "blob": "72c7f9c337b38b8ae160c517c351388ff007f79e",
+        "row": "local/bpoz287-pattern/nested-alias\tlocal:cases/bpoz287-pattern/nested-alias.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/nested-list-alias",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/nested-list-alias.xsh",
+        "blob": "5db29735ca45a8d5173137fb6652633f773f5d28",
+        "row": "local/bpoz287-pattern/nested-list-alias\tlocal:cases/bpoz287-pattern/nested-list-alias.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/conditional-list-no-match",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-list-no-match.xsh",
+        "blob": "b28e443e498fece3cf69efc14872241737f3f4be",
+        "row": "local/bpoz287-pattern/conditional-list-no-match\tlocal:cases/bpoz287-pattern/conditional-list-no-match.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/conditional-alias-duplicate",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-alias-duplicate.xsh",
+        "blob": "3138866228ac4f9bd6fcf17b1e5eee88a2fbd1ed",
+        "row": "local/bpoz287-pattern/conditional-alias-duplicate\tlocal:cases/bpoz287-pattern/conditional-alias-duplicate.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/conditional-alias-discard",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/conditional-alias-discard.xsh",
+        "blob": "4ff8886678369aa8c1e40bfc928c02c1a2bdc4b6",
+        "row": "local/bpoz287-pattern/conditional-alias-discard\tlocal:cases/bpoz287-pattern/conditional-alias-discard.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/pattern-test-alias",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/pattern-test-alias.xsh",
+        "blob": "cdc7f83894c758476b0826f415a1101e66bbf3f5",
+        "row": "local/bpoz287-pattern/pattern-test-alias\tlocal:cases/bpoz287-pattern/pattern-test-alias.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/nested-test-alias",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/nested-test-alias.xsh",
+        "blob": "e0e3b01df9426cb48cbaebc13e445314ebc7eab3",
+        "row": "local/bpoz287-pattern/nested-test-alias\tlocal:cases/bpoz287-pattern/nested-test-alias.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/grouped-literal",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/grouped-literal.xsh",
+        "blob": "57a95ca7f3af2622c1e4a466d8a3fe220d175861",
+        "row": "local/bpoz287-pattern/grouped-literal\tlocal:cases/bpoz287-pattern/grouped-literal.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/ungrouped-literal",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/ungrouped-literal.xsh",
+        "blob": "213951ae132bf5a329f324b1dbfbd63a63d92659",
+        "row": "local/bpoz287-pattern/ungrouped-literal\tlocal:cases/bpoz287-pattern/ungrouped-literal.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/dynamic-type",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-type.xsh",
+        "blob": "6fe59c4cdad78a437685b197d18ad0b32a16788c",
+        "row": "local/bpoz287-pattern/dynamic-type\tlocal:cases/bpoz287-pattern/dynamic-type.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/dynamic-literals",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-literals.xsh",
+        "blob": "7344f4fcdbf39cffb72d68035a5cd84958765225",
+        "row": "local/bpoz287-pattern/dynamic-literals\tlocal:cases/bpoz287-pattern/dynamic-literals.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/dynamic-type-wrong",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-type-wrong.xsh",
+        "blob": "0117558dc2f6f07c337ddfb45fe931dcadb880cd",
+        "row": "local/bpoz287-pattern/dynamic-type-wrong\tlocal:cases/bpoz287-pattern/dynamic-type-wrong.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/dynamic-type-binding-in-test",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-type-binding-in-test.xsh",
+        "blob": "5d13387d84f3060336ada9fcd73cbdc943c8bf14",
+        "row": "local/bpoz287-pattern/dynamic-type-binding-in-test\tlocal:cases/bpoz287-pattern/dynamic-type-binding-in-test.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/concrete-type-pattern",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/concrete-type-pattern.xsh",
+        "blob": "f94037090e915b386af6fc3cca48ac32d66e4fc5",
+        "row": "local/bpoz287-pattern/concrete-type-pattern\tlocal:cases/bpoz287-pattern/concrete-type-pattern.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/dynamic-alias-any",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-alias-any.xsh",
+        "blob": "11b8c068532da8d3d5dbe9913a095671f9da3d9f",
+        "row": "local/bpoz287-pattern/dynamic-alias-any\tlocal:cases/bpoz287-pattern/dynamic-alias-any.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/dynamic-rest-only-conditional",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/dynamic-rest-only-conditional.xsh",
+        "blob": "c292d179f58cfcf81237b51f0c9dd467e1883028",
+        "row": "local/bpoz287-pattern/dynamic-rest-only-conditional\tlocal:cases/bpoz287-pattern/dynamic-rest-only-conditional.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz287-pattern/nonempty-irrefutable",
+        "path": "apps/zxsh/parity/cases/bpoz287-pattern/nonempty-irrefutable.xsh",
+        "blob": "90fb133c7768adcbb2eaa43a285b6fe9a3376eb0",
+        "row": "local/bpoz287-pattern/nonempty-irrefutable\tlocal:cases/bpoz287-pattern/nonempty-irrefutable.xsh\t[]\t{}\txsht-check",
+        "cohort": "pattern"
+      },
+      {
+        "id": "local/bpoz291-direct-child-coverage",
+        "path": "apps/zxsh/parity/cases/bpoz291/child-run/driver",
+        "blob": "bd3dd623365ffeb2980565a10bc1fe13901d533b",
+        "row": "local/bpoz291-direct-child-coverage\tlocal:cases/bpoz291/child-run/driver\t[\"test\",\"--cov\",\"--cov-json\",\"report.json\",\"--jobs\",\"1\",\"tests/child-coverage.xsh\"]\t{}\txsht-cli",
+        "cohort": "counted_preservation"
+      },
+      {
+        "id": "local/bpoz291-direct-child-uninstrumented",
+        "path": "apps/zxsh/parity/cases/bpoz291/child-run/driver",
+        "blob": "bd3dd623365ffeb2980565a10bc1fe13901d533b",
+        "row": "local/bpoz291-direct-child-uninstrumented\tlocal:cases/bpoz291/child-run/driver\t[\"test\",\"--jobs\",\"1\",\"tests/child-coverage.xsh\"]\t{}\txsht-cli",
+        "cohort": "counted_preservation"
+      },
+      {
+        "id": "local/bpoz291-trace-raw",
+        "path": "apps/zxsh/parity/cases/bpoz291/tool.xsh",
+        "blob": "1a96943aee96f1dc77d557b2d6d94fc639fc21d5",
+        "row": "local/bpoz291-trace-raw\tlocal:cases/bpoz291/tool.xsh\t[\"trace\",\"--raw\",\"--trace-format\",\"jsonl\",\"{file}\"]\t{}\txsht-cli",
+        "cohort": "counted_preservation"
+      },
+      {
+        "id": "local/text-pattern-whole",
+        "path": "apps/zxsh/parity/cases/text-pattern-whole.xsh",
+        "blob": "a6512430e05cc3655e120e0299f0a3f99af821d7",
+        "row": "local/text-pattern-whole\tlocal:cases/text-pattern-whole.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/text-pattern-erased",
+        "path": "apps/zxsh/parity/cases/text-pattern-erased.xsh",
+        "blob": "df9d104121bc5d8822776946b0051bf1379f2f40",
+        "row": "local/text-pattern-erased\tlocal:cases/text-pattern-erased.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/text-pattern-source-once",
+        "path": "apps/zxsh/parity/cases/text-pattern-source-once.xsh",
+        "blob": "bbb23961709e1768cfef373fe6088147c8f95861",
+        "row": "local/text-pattern-source-once\tlocal:cases/text-pattern-source-once.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/text-pattern-duplicate",
+        "path": "apps/zxsh/parity/cases/text-pattern-duplicate.xsh",
+        "blob": "bfb00e24e4f0803a8726cb95e1d49ae43e3ed7ad",
+        "row": "local/text-pattern-duplicate\tlocal:cases/text-pattern-duplicate.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/text-pattern-non-string",
+        "path": "apps/zxsh/parity/cases/text-pattern-non-string.xsh",
+        "blob": "8518538fb01c5f5433c5f8cb6947c94c57edd329",
+        "row": "local/text-pattern-non-string\tlocal:cases/text-pattern-non-string.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/text-pattern-discard-alias",
+        "path": "apps/zxsh/parity/cases/text-pattern-discard-alias.xsh",
+        "blob": "d8c9b54e605a8328efb195a3e9d911e727038087",
+        "row": "local/text-pattern-discard-alias\tlocal:cases/text-pattern-discard-alias.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/text-pattern-reserved-hole",
+        "path": "apps/zxsh/parity/cases/text-pattern-reserved-hole.xsh",
+        "blob": "13caf4cdd5df16b704b7ae03c781e35a3f93766c",
+        "row": "local/text-pattern-reserved-hole\tlocal:cases/text-pattern-reserved-hole.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/text-pattern-reserved-alias",
+        "path": "apps/zxsh/parity/cases/text-pattern-reserved-alias.xsh",
+        "blob": "89c2c500f84cfd726316593dd7d4e43262c54e70",
+        "row": "local/text-pattern-reserved-alias\tlocal:cases/text-pattern-reserved-alias.xsh\t[]",
+        "cohort": "text_pattern"
+      },
+      {
+        "id": "local/bpoz287-repeat/original-two-errors",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+        "blob": "f48c8dd3934d03e40a9c008eb4f197a3d46cefb3",
+        "row": "local/bpoz287-repeat/original-two-errors\tlocal:cases/bpoz287-repeat/original-two-errors.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/nested-and-not-enclosing",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+        "blob": "52d99174fab780f93e7f8e22465a311fa78575c9",
+        "row": "local/bpoz287-repeat/nested-and-not-enclosing\tlocal:cases/bpoz287-repeat/nested-and-not-enclosing.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/ordinary-count",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+        "blob": "aa7704e8e3db7f73fe0cded4dfdccb49a0f9ec8d",
+        "row": "local/bpoz287-repeat/ordinary-count\tlocal:cases/bpoz287-repeat/ordinary-count.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/nested-body-recovery",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+        "blob": "a12c82b4de98eb5a68336d5e74d0e9fc2dc8bad6",
+        "row": "local/bpoz287-repeat/nested-body-recovery\tlocal:cases/bpoz287-repeat/nested-body-recovery.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/contextual-names-and-range",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+        "blob": "d307b80e631385b944a34fd584756cb2e3594f3d",
+        "row": "local/bpoz287-repeat/contextual-names-and-range\tlocal:cases/bpoz287-repeat/contextual-names-and-range.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/ordinary-stream-repeat",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+        "blob": "440f9d93fc19b5ecebd02a3b6246ee7b258682c2",
+        "row": "local/bpoz287-repeat/ordinary-stream-repeat\tlocal:cases/bpoz287-repeat/ordinary-stream-repeat.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/multiline-token-head",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+        "blob": "b6bc3003ce7328f06372c735fd4d41e03f0aef3a",
+        "row": "local/bpoz287-repeat/multiline-token-head\tlocal:cases/bpoz287-repeat/multiline-token-head.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/quoted-unbalanced-count",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+        "blob": "c73b8979df5a44bd6725ad038dc10b293583b1fb",
+        "row": "local/bpoz287-repeat/quoted-unbalanced-count\tlocal:cases/bpoz287-repeat/quoted-unbalanced-count.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      },
+      {
+        "id": "local/bpoz287-repeat/comment-after-head",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+        "blob": "eaa615fcd2edfe4cec359deddb2090a9b0d89f09",
+        "row": "local/bpoz287-repeat/comment-after-head\tlocal:cases/bpoz287-repeat/comment-after-head.xsh\t[]\t{\"XSH_PREPARED_CACHE\":\"off\"}",
+        "cohort": "repeat"
+      }
+    ],
+    "required_unique": 62,
+    "strict": "No comparator relaxation; exact status/stdout/full normalized path stderr including repeat diagnostics. 6570 complete stored IDs distinct from 62 focused. No malformed generic or other held control becomes active expectation."
+  },
+  "native_gate": {
+    "reference": {
+      "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "target": "x86_64-unknown-linux-musl",
+      "profile": "verification",
+      "artifact_sha256": {
+        "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+        "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1"
+      },
+      "fixture_blobs": {
+        "core/tests/test-iw.xsh": "2e7d2cabe16bb73ce94ef16492908758204e1eb0",
+        "tests/xsh/stdlib/linux_netlink_fake.xsh": "4bfd6a5586e5e92b3ec2c68f6b0681c120ac2b2e",
+        "tests/xsh/stdlib/linux_netlink_route_request.xsh": "74869bcdf90253656bfc9c09bfb14b6fd11afdee",
+        "src/modules/linux/net_prims/fake.rs": "93ebefd53c6392a14351e1da554d48fc000ef165",
+        "src/modules/linux/real/route_request.rs": "10ab2e5ba089ba02b8adcb736d048e422f9f32ab"
+      },
+      "semantics": "Recorded fixture reloaded each call, first-match order, exact base64/typed errors, identity-qualified descriptor, group0 admitted, recv flags/rights deliberately ignored, timeout option/value ignored, request fake validation distinct from live, first strict route ACK datagram, closed descriptor BADF; preserve exact existing pinned fixture assertions."
+    },
+    "inventory_blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+    "protected_blob": "12fca8a70d785302b1a3e73bf742afc3f8c3f9ae",
+    "inventory_count": 18939,
+    "canonical_protected": 17774,
+    "exact_original_rows": [
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default_only_when_the_option_is_omitted",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_exported_alias_is_callable_inside_a_generic_body",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_infer_generic_call_defaults",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_inferred_types_constrain_arguments_spreads_and_bodies",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_error_propagation_and_skip_later_defaults",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_explicit_anchors_across_declaration_cycles",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_generic_constructor_grounding_in_the_default",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_effects_in_callable_contracts",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_order_lazy_effects_and_cleanup",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_root_signatures_separate_from_imported_private_names",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_keep_stream_defaults_lazy_and_supplied_arguments_eager",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_local_cleanup_precedes_body_and_lexical_return",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_nested_calls_use_heap_frames",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_nested_local_alias_calls_keep_heap_frames",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_callable_handle_domains",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_require_anchors_and_keep_parameter_scope",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_static_alias_keeps_effectful_defaults_once_and_named_slots",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_use_outer_names_and_checked_dependency_signatures",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/default-parameters.xsh::test_default_parameters_use_the_callable_return_target",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "protected_default"
+        ]
+      },
+      {
+        "id": "tests/xsh/in-place-error-parity.xsh::test_generic_fallback_keeps_present_optional_results",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "original_in_place"
+        ]
+      },
+      {
+        "id": "tests/xsh/in-place-error-parity.xsh::test_method_failure_in_enclosing_expressions",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "original_in_place",
+          "method_required"
+        ]
+      },
+      {
+        "id": "tests/xsh/in-place-error-parity.xsh::test_optional_result_stays_present_in_inferred_fallbacks",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "original_in_place"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_dynamic_elements_keep_type_narrowing",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_exact_and_trailing_rest",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_mismatch_does_not_index_or_publish_bindings",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_nested_records_and_constructors",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_nonbinding_predicates",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_ordinary_literals",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_duplicates_and_honors_guards",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_middle_and_duplicate_rests",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/list-pattern.xsh::test_list_pattern_rest_preserves_value_semantics",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_and_alternatives_evaluate_subject_and_guard_once",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_capture_whole_nodes_and_preserve_types",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_keep_list_value_semantics",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported",
+          "structural2_already_in_previous"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_work_in_iflet_and_whilelet",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported",
+          "structural2_already_in_previous"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_publish_only_first_complete_match",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_respect_capture_order_and_conservative_narrowing",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_tests_accept_only_grouped_capture_free_alternatives",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/pattern-aliases.xsh::test_pattern_tests_require_grouping_for_nested_alternatives",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "pattern_previously_unsupported"
+        ]
+      },
+      {
+        "id": "tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "counted_original"
+        ]
+      },
+      {
+        "id": "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "scratch_original"
+        ]
+      },
+      {
+        "id": "tests/xsh/tooling-test.xsh::test_runner_cov_list_does_not_execute_tests",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "scratch_original"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_a_failed_conversion_moves_to_the_next_arm",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_lint_notes_text_taken_apart_by_position",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_literal_statement_match_preserves_selection_and_loop_transfers",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_hole_to_the_shortest_text",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_binds_each_name_once_and_nothing_in_a_test",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_binds_in_while_let_and_guard_let",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_formats_as_written",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_hole_is_a_name",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_joins_alternatives_and_aliases",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_matches_the_whole_text",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_never_covers_a_match",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_text_pattern_rejects_what_it_cannot_compile",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/string-patterns.xsh::test_typed_holes_convert_or_do_not_match",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "text"
+        ]
+      },
+      {
+        "id": "tests/xsh/grep-tool.xsh::test_grep_and_refactor_context_scopes_preserve_input_body_and_scope_kind",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "grep"
+        ]
+      },
+      {
+        "id": "tests/xsh/grep-tool.xsh::test_grep_matches_a_resource_scope_in_statement_and_value_position",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "grep"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_dev_info_resolves_the_name_and_unknown_names_fail_like_iw",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_dev_lists_interfaces_under_their_phy",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_event_prints_subscribed_events_until_the_stream_ends",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_link_reports_connection_and_not_connected",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_list_and_phy_info_merge_a_split_wiphy_dump",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_missing_nl80211_family_and_unrecorded_requests_fail_loudly",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_phy_selectors_by_index_by_name_and_implicit_form",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_reg_get_for_a_wiphy_names_it_and_a_self_managed_domain",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_reg_get_prints_the_recorded_kernel_domain",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_reg_reload_sends_one_request",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_reg_set_sends_the_alpha2_and_reports_a_kernel_refusal",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_scan_abort_event_and_abort_command",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_scan_dump_prints_bss_blocks_in_iw_layout",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_scan_dump_reports_both_element_sets_and_status",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_scan_trigger_builds_the_request_from_every_option",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_scan_triggers_subscribes_waits_and_dumps",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_scan_u_flag_reaches_the_results_of_a_waited_scan",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_set_commands_send_one_request_each",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "core/tests/test-iw.xsh::test_station_dump_and_get_print_every_decoded_field",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_fake.xsh::test_events_reach_only_sockets_that_joined_their_group",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_fake.xsh::test_fixture_answers_family_lookups_and_requests",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_fake.xsh::test_unrecorded_requests_and_bad_fixture_lines_fail_loudly",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_acknowledgement_carries_the_numbers_the_call_assigned",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_kernel_refusal_is_data_not_a_failure",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_missing_reply_expires_the_deadline_and_transport_failures_keep_their_errno",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_multipart_replies_are_rejected",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_for_another_sequence_or_port_is_rejected",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_larger_than_an_acknowledgement_can_be_is_rejected",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_truncated_and_inconsistent_replies_are_malformed",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_unrecorded_requests_and_bad_lines_fail_loudly",
+        "ref": "passed",
+        "protected": false,
+        "held": true,
+        "cohorts": [
+          "netfake_original30_held"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_range_loop_formats_as_written",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_and_times_stay_ordinary_names",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_at_script_top_level",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_body_is_checked_as_a_loop_body",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_break_and_continue_target_the_repeat",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_count_must_be_an_int",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_count_reads_the_value_before_the_loop",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_evaluates_the_count_once",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_failure_traceback_names_the_written_lines",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_is_a_match_arm_statement",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_needs_times_before_the_block",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_negative_count_follows_range",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_nests",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_runs_the_block_count_times",
+        "ref": "passed",
+        "protected": true,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/repeat.xsh::test_repeat_statement_is_rejected_with_the_range_loop_to_write",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "repeat15"
+        ]
+      },
+      {
+        "id": "tests/xsh/formatter-layout.xsh::test_fmt_keeps_accept_policy_expressions",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "grouped_accept1"
+        ]
+      },
+      {
+        "id": "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_native_method_signatures",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "closed_spread2"
+        ]
+      },
+      {
+        "id": "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads",
+        "ref": "passed",
+        "protected": false,
+        "held": false,
+        "cohorts": [
+          "closed_spread2"
+        ]
+      }
+    ],
+    "fixture_source_blobs": [
+      {
+        "path": "tests/xsh/default-parameters.xsh",
+        "blob": "427a95de2b2f700a0c430825cf813f0f71e87535",
+        "selected": 25,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/tooling-test.xsh",
+        "blob": "43a77977a930a5a3e3eca3c953a547d2acfbf1d8",
+        "selected": 2,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/string-patterns.xsh",
+        "blob": "7034c803828a29005ef4ed97af03de77f37f7a9c",
+        "selected": 13,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/repeat.xsh",
+        "blob": "aef71cec873e21c17d1f0964722b8ee35c75e416",
+        "selected": 15,
+        "missing": []
+      },
+      {
+        "path": "core/tests/test-iw.xsh",
+        "blob": "2e7d2cabe16bb73ce94ef16492908758204e1eb0",
+        "selected": 19,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/stdlib/linux_netlink_fake.xsh",
+        "blob": "4bfd6a5586e5e92b3ec2c68f6b0681c120ac2b2e",
+        "selected": 3,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/named-argument-spreading.xsh",
+        "blob": "8ec6d44596ec89ae1d55866fcf1886dddc859881",
+        "selected": 2,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/formatter-layout.xsh",
+        "blob": "378f8f8c821ee07a62e42068546aee15ecf97d16",
+        "selected": 1,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/list-pattern.xsh",
+        "blob": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8",
+        "selected": 11,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/coverage-decisions.xsh",
+        "blob": "3a6ddcb2bb7301846d753f47aa7503849cf73fcc",
+        "selected": 1,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/pattern-aliases.xsh",
+        "blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+        "selected": 12,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/stdlib/linux_netlink_route_request.xsh",
+        "blob": "74869bcdf90253656bfc9c09bfb14b6fd11afdee",
+        "selected": 8,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/grep-tool.xsh",
+        "blob": "b09d01e7f91157b95a245ba535e773ab1e65aab0",
+        "selected": 2,
+        "missing": []
+      },
+      {
+        "path": "tests/xsh/in-place-error-parity.xsh",
+        "blob": "8814933fc84f44b9e366e00de9605b21ce5969bd",
+        "selected": 3,
+        "missing": []
+      }
+    ],
+    "counts": {
+      "previous_distinct": 54,
+      "next22_distinct": 45,
+      "new_distinct": 18,
+      "total_distinct": 117,
+      "eligible_before_execution": 86,
+      "held_before_execution": 31,
+      "reference_inventory_passed": 117,
+      "protected": 40,
+      "held_protected": 0
+    },
+    "held": {
+      "netfake30": "Exact 30 rows named `netfake_original30_held` cohort; held=true. All exact IDs retained in rows.",
+      "scratch_runtime": "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+      "scratch_listing_eligible": "tests/xsh/tooling-test.xsh::test_runner_cov_list_does_not_execute_tests",
+      "remaining12_spread_suite": [
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_handles_sixteen_thousand_fields_with_a_wall_guard",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_into_an_overloaded_method",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_bind_checked_loaded_module_contracts",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_entries_once_in_source_order",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_receiver_first_and_stop_on_failure",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_keep_defaults_in_the_declaration_environment",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_preserve_native_omitted_slots",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_project_before_later_mutation",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_reject_unknown_duplicate_and_dynamic_shapes",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_modules_methods_and_rest",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_use_visible_fields_and_constructor_defaults",
+        "tests/xsh/named-argument-spreading.xsh::test_positional_splices_of_unknown_length_fill_only_the_rest_parameter"
+      ]
+    },
+    "rule": "The 117 ledger preserves all exact known originals; conditional 86 can run in authorized ordinary fixture only, require exact named IDs/start/end/passed and preserve protected40; held31 not executed nor counted pass/skip. Remaining12 spread full-suite hold outside 117, all fourteen eventually required. No unsupported normalized to pass. Native graph actual requirement fulfilled only when all eligible pass and separately held gates resolve; no release or canonical promotion."
+  },
+  "retained_auxiliary_gates": {
+    "applet_original28": {
+      "ids": [
+        "tests/xsh/lint-commands.xsh::test_a_fallback_with_two_readings_gets_no_edit",
+        "tests/xsh/lint-commands.xsh::test_a_name_the_module_lacks_does_not_withhold_its_import",
+        "tests/xsh/lint-commands.xsh::test_an_import_that_reveals_errors_keeps_the_other_repairs",
+        "tests/xsh/lint-commands.xsh::test_an_indented_export_is_offered",
+        "tests/xsh/lint-commands.xsh::test_command_path_display_fixes_pass_native_bytes",
+        "tests/xsh/lint-commands.xsh::test_errors_an_import_reveals_are_reported",
+        "tests/xsh/lint-commands.xsh::test_fix_drops_the_dollar_of_a_name_in_expression_context",
+        "tests/xsh/lint-commands.xsh::test_fix_groups_a_bool_fallback_beside_and_or_or",
+        "tests/xsh/lint-commands.xsh::test_fix_groups_the_fallback_a_comparison_reads",
+        "tests/xsh/lint-commands.xsh::test_fix_imports_every_module_a_file_lacks",
+        "tests/xsh/lint-commands.xsh::test_fix_imports_the_module_a_name_belongs_to",
+        "tests/xsh/lint-commands.xsh::test_fix_joins_a_detached_elif_as_else_if",
+        "tests/xsh/lint-commands.xsh::test_fix_keeps_spelling_repairs_beside_other_errors",
+        "tests/xsh/lint-commands.xsh::test_fix_leaves_a_detached_else_whose_comment_it_would_drop",
+        "tests/xsh/lint-commands.xsh::test_fix_repairs_no_file_under_an_invalid_config",
+        "tests/xsh/lint-commands.xsh::test_fix_repairs_rejected_spellings_without_formatting",
+        "tests/xsh/lint-commands.xsh::test_fix_repairs_the_applet_a_command_signature_names",
+        "tests/xsh/lint-commands.xsh::test_fix_repairs_try_before_an_expression",
+        "tests/xsh/lint-commands.xsh::test_fix_spells_symbolic_boolean_operators_as_words",
+        "tests/xsh/lint-commands.xsh::test_fix_writes_a_foreign_match_guard_as_if",
+        "tests/xsh/lint-commands.xsh::test_no_import_is_offered_for_a_name_only_written_in_text",
+        "tests/xsh/lint-commands.xsh::test_no_import_is_offered_over_a_name_the_file_declares",
+        "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_load",
+        "tests/xsh/lint-commands.xsh::test_no_import_is_offered_that_would_not_supply_the_name",
+        "tests/xsh/lint-commands.xsh::test_path_display_is_dropped_from_command_words",
+        "tests/xsh/lint-commands.xsh::test_redundant_command_interpolations_for_run_args_are_fixed",
+        "tests/xsh/lint-commands.xsh::test_single_value_command_fstrings_are_fixed",
+        "tests/xsh/lint-commands.xsh::test_the_runtime_and_the_checker_name_the_same_missing_import"
+      ],
+      "previous_status": {
+        "passed": 28
+      },
+      "fixture_blob": "924c1e25abfc3ae2338f8c13a379511cecc2b0a9",
+      "scope": "Prior exact applet gate retained independently, not part 117 denominator; fresh source proof required, all28 strict."
+    },
+    "module_original7": {
+      "ids": [
+        "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program",
+        "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache",
+        "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests",
+        "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export",
+        "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace",
+        "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name",
+        "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports"
+      ],
+      "previous_dispositions": {
+        "tests/xsh/module-load-prepared-cache.xsh::test_module_load_reuses_a_cached_module_program": "match",
+        "tests/xsh/module-load-prepared-cache.xsh::test_module_load_build_failures_stay_catchable_with_a_warm_cache": "match",
+        "tests/xsh/module-load-prepared-cache.xsh::test_loaded_module_declarations_still_run_as_native_tests": "match",
+        "tests/xsh/module-load-prepared-cache.xsh::test_stream_producer_delegates_to_a_loaded_module_export": "unsupported",
+        "tests/xsh/module-load-prepared-cache.xsh::test_private_error_families_do_not_enter_the_importer_namespace": "unsupported",
+        "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name": "unsupported",
+        "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports": "match"
+      },
+      "scope": "Preserve exact 7 split: prior four match and three explicit unsupported against actual b293. Root holds graph/runtime mismatch path; do not treat unsupported as pass or claim new graph promotion."
+    },
+    "core_checker": {
+      "contract": "Prior root shared driver exact two native checker and 104 direct checker witnesses + protected native fixture; retain unchanged scope and strict actual status. Reuse same exact Python mapper/root path and candidate product, no rebuild."
+    },
+    "direct_counted": {
+      "contract": "Preserve prior direct frozen count/legacy/stale and negative results + original native counted ID; exact source identity and actual outputs."
+    },
+    "graph_version_hold": {
+      "contract": "Prior module25/current Buildlib and unchanged Buildlib12 actual pass on781 retained as prior-only. Preserve exact graph9/reduced1/direct21 oracle and strict result; unresolved current-version cycle diagnostic, external-root mismatch and 12 direct negative code/label differences remain held, no runtime graph rerun/promotion instructed. No graph9/21 acceptance relaxation."
+    },
+    "rootfs_retained": {
+      "names": [
+        "confine.test.validate rejects escapes and accepts relative names",
+        "confine.test.Linux openat2 resolve flags match the kernel UAPI",
+        "confine.test.regular confined reopen uses a pinned inode after pathname replacement"
+      ],
+      "contract": "three private regular-file source tests + exact known anonymous sysstat.test_0, status0 required, four ordinals. Previous proof-only count error not a waiver; preserve same exact unit fixture and archived retained process two controls/preimages."
+    }
+  },
+  "new_direct_gates": {
+    "text": {
+      "proof": "6498e94508b68c230f2607ca40703ce169ae0da1",
+      "selection": "28897b8517657f990f1d473803cf0ac92402ba07",
+      "replay": "2ce11e1b35736830e39f6fc25c84033ebb0502ad",
+      "counts": {
+        "direct": 54,
+        "cache_row": "original-01",
+        "lint_required": 5,
+        "lint_characterized_not_pass": 3,
+        "direct_characterized_holds": 2,
+        "original_native": 13
+      },
+      "reference": {
+        "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+        "helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+        "fixture": "tests/xsh/string-patterns.xsh",
+        "fixture_blob": "7034c803828a29005ef4ed97af03de77f37f7a9c",
+        "fixture_sha256": "b37a0db16e1f5c728a34019b3f01b1720f7f448df1a84c6e83a053cd9e825e43"
+      }
+    },
+    "netfake": {
+      "pure_adapter_controls": 13,
+      "ordinary_fixture": true,
+      "original30_held": true,
+      "proof": "8720b06cea08e2a3837f262f455819b799769b52",
+      "acceptance": "8b449b2250d255aa7aebd0f05a30df9d874858dc"
+    },
+    "grep": {
+      "scope_fixture": "4525ba5bc6bc262c96ea4d3757a2dabe05c6f620",
+      "reference_fixture": "b09d01e7f91157b95a245ba535e773ab1e65aab0",
+      "crosscheck": "e27c8934128e9b5ec3d56717ca65ee5fcae6266e",
+      "original2": [
+        "tests/xsh/grep-tool.xsh::test_grep_and_refactor_context_scopes_preserve_input_body_and_scope_kind",
+        "tests/xsh/grep-tool.xsh::test_grep_matches_a_resource_scope_in_statement_and_value_position"
+      ]
+    },
+    "spread": {
+      "receipt": "0634699cf1b819a5322951e06c91a0ac3ac790ad",
+      "path": "docs/evidence/bpoz-289-closed-named-spread-source.json",
+      "blob": "8474d85afded194f63374471ec861194e1db4001",
+      "product_contract": {
+        "named_tests": [
+          "closed named spreads preserve original payload and native scalar execution",
+          "closed named spreads preserve reference diagnostics without lowering invalid plans",
+          "closed named spreads stop after propagation and check UInt publication",
+          "closed named spreads keep excluded constructor forms rejected",
+          "closed named spread snapshots release projected references on every allocation failure",
+          "closed named spreads never publish a Unit or poisoned operand plan",
+          "closed find spreads materialize checked integer starts without relabeling"
+        ],
+        "same_product_shared_graph": true,
+        "require_exact_reference_diagnostics": "All required negative code/span/label unit rows plus raw full reference diagnostics in direct product replay; holds are refusal only, no false parity.",
+        "require_exact_runtime": "UInt negative fails status3, no stdout; failed spread expression stops before later side effect; no broad exception swallowing.",
+        "no_weakening": "No current manifest/ratchet/pin/canonical/default or workflow changes. No release or closure. No source edits to target-typed/implicit message variants or guarded receiver routes. Existing generic named-spread planner remains unchanged. Wide 16k search and loaded-module contract remain held.",
+        "reference_only_controls": {
+          "success": 25,
+          "rejected": 51,
+          "rejection_diagnostic_rows": 69,
+          "runtime_failure": 2,
+          "refusal_only": 6
+        },
+        "ordinary_uint_preexisting_hold": 1
+      },
+      "raw_reference_counts": {
+        "success": 25,
+        "rejected": 51,
+        "rejection_diagnostic_rows": 69,
+        "runtime_failure": 2,
+        "refusal_only": 6
+      },
+      "native_required": [
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_native_method_signatures",
+        "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads"
+      ],
+      "other_holds": "All 14 original IDs stay required in the eventual suite closure; other 12 are not claimed repaired here. The file includes loaded module signatures, unknown positional lengths, rest, wide scaling, overloaded and native omission cases, so inability to execute either selected original must be recorded rather than called a pass.",
+      "reference_fixture": {
+        "path": "tests/xsh/named-argument-spreading.xsh",
+        "blob": "8ec6d44596ec89ae1d55866fcf1886dddc859881",
+        "sha256": "284ec3ba10dfd12ffe4722daa5583242757117a61f71db64b277c9979a2f7380"
+      },
+      "strict": "Use actual exact receipt sources and expected outputs for direct replay, not a generated replacement. Preserve exact positive, negative code/span/label and full path-normalized stderr, UInt/error propagation and allocation failure units; refusal-only controls remain categorized, old ordinary UInt issue separate."
+    },
+    "repeat": {
+      "source": "e707f29ca10c71d80abbec0a3196f0e289e952d1",
+      "receipt": "31eeaa9fae6afecc16d4a75573b48e9f44d50cdb",
+      "receipt_blob": "c8e5bd44df34697f8542f600ac724e3557aade6d",
+      "native_leaf_receipt": "bf78be8311bbb46ddb5c5102528b559458be0eb7",
+      "paired9": [
+        {
+          "id": "local/bpoz287-repeat/original-two-errors",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+          "blob": "f48c8dd3934d03e40a9c008eb4f197a3d46cefb3"
+        },
+        {
+          "id": "local/bpoz287-repeat/nested-and-not-enclosing",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+          "blob": "52d99174fab780f93e7f8e22465a311fa78575c9"
+        },
+        {
+          "id": "local/bpoz287-repeat/ordinary-count",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+          "blob": "aa7704e8e3db7f73fe0cded4dfdccb49a0f9ec8d"
+        },
+        {
+          "id": "local/bpoz287-repeat/nested-body-recovery",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+          "blob": "a12c82b4de98eb5a68336d5e74d0e9fc2dc8bad6"
+        },
+        {
+          "id": "local/bpoz287-repeat/contextual-names-and-range",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+          "blob": "d307b80e631385b944a34fd584756cb2e3594f3d"
+        },
+        {
+          "id": "local/bpoz287-repeat/ordinary-stream-repeat",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+          "blob": "440f9d93fc19b5ecebd02a3b6246ee7b258682c2"
+        },
+        {
+          "id": "local/bpoz287-repeat/multiline-token-head",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+          "blob": "b6bc3003ce7328f06372c735fd4d41e03f0aef3a"
+        },
+        {
+          "id": "local/bpoz287-repeat/quoted-unbalanced-count",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+          "blob": "c73b8979df5a44bd6725ad038dc10b293583b1fb"
+        },
+        {
+          "id": "local/bpoz287-repeat/comment-after-head",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+          "blob": "eaa615fcd2edfe4cec359deddb2090a9b0d89f09"
+        }
+      ],
+      "original15": [
+        "tests/xsh/repeat.xsh::test_range_loop_formats_as_written",
+        "tests/xsh/repeat.xsh::test_repeat_and_times_stay_ordinary_names",
+        "tests/xsh/repeat.xsh::test_repeat_at_script_top_level",
+        "tests/xsh/repeat.xsh::test_repeat_body_is_checked_as_a_loop_body",
+        "tests/xsh/repeat.xsh::test_repeat_break_and_continue_target_the_repeat",
+        "tests/xsh/repeat.xsh::test_repeat_count_must_be_an_int",
+        "tests/xsh/repeat.xsh::test_repeat_count_reads_the_value_before_the_loop",
+        "tests/xsh/repeat.xsh::test_repeat_evaluates_the_count_once",
+        "tests/xsh/repeat.xsh::test_repeat_failure_traceback_names_the_written_lines",
+        "tests/xsh/repeat.xsh::test_repeat_is_a_match_arm_statement",
+        "tests/xsh/repeat.xsh::test_repeat_needs_times_before_the_block",
+        "tests/xsh/repeat.xsh::test_repeat_negative_count_follows_range",
+        "tests/xsh/repeat.xsh::test_repeat_nests",
+        "tests/xsh/repeat.xsh::test_repeat_runs_the_block_count_times",
+        "tests/xsh/repeat.xsh::test_repeat_statement_is_rejected_with_the_range_loop_to_write"
+      ]
+    },
+    "grouped_accept": {
+      "source": "ad9e0cc92bcce8e4bf63f8b3341631a4c416acac",
+      "receipt": "6cfd734454737f33fee682fd3b0d3a866a822e55",
+      "receipt_blob": "e80454a9740221d64eb290deaef57d8b9eaf13c9",
+      "original1": "tests/xsh/formatter-layout.xsh::test_fmt_keeps_accept_policy_expressions",
+      "exact_direct_formatter_contract": "After new linked candidate, exact private fixture CLI check/fmt/fmt--check output compare on original keeps_accept_policy_expressions and positive/negative controls from e80454a9, no local XSH script execution. Require checker code+label negatives and unchanged files; record known preexisting span mismatch explicitly, no gate waiver."
+    },
+    "structural": {
+      "receipt": "0b121dcbf49899c7fa70030fb39699dc552f935b",
+      "path": "docs/evidence/bpoz291-structural-pattern-diagnostics-receipt.json",
+      "blob": "4845c8af6a38c83670c7288b0691d503b020b4b6",
+      "actual_parser_leaf": {
+        "status": 0,
+        "passed": 8,
+        "log_sha256": "f6c3ac62ac7711bda7fce4d259b7440e66297d7f7c2de954ef3f1f36d098ee3a",
+        "binary_sha256": "c023463b66fd287b33cc9448c6c6389af687d399a4023aa30e413aebb3433594",
+        "scope": "Only pinned separate parser leaf. Not new product qualification."
+      },
+      "exact_original2_already_in_previous": [
+        "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+        "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_continue_after_a_trailing_pipe"
+      ],
+      "reference_controls": "dba7ef4d1ed189904ee7f8c483d5d871dd06628addfb21e62195c109f4769b40",
+      "held": [
+        "open record List[Any] runtime contract and exhaustiveness; stream call subject checking before unsupported execution; grouped nominal error aliases; grouped typed alias alternatives; complex alternative aliases and mixed field diagnostics; app graph and original full native gate"
+      ]
+    }
+  },
+  "holds": {
+    "prior": {
+      "netfake_original30": "HOLD_BEFORE_TESTS. The exact existing shared fixture uses docker run without network-none and installs APKs; no authenticated inherited default-deny local netlink transport admission. No network-none-only claim, no host changes. Do not execute these IDs there or any live hold. Only if already authorized no-live/default-deny nonroot fixture can be independently admitted, use same triplet and exact selected 30 IDs; otherwise record explicit hold, not skip/pass. Pure and adapter13 local-only units may execute in ordinary fixture.",
+      "netfake_live_ids": [
+        "tests/xsh/stdlib/linux_netlink_fake.xsh::test_descriptors_the_fake_did_not_open_take_the_real_path",
+        "tests/xsh/stdlib/linux_netlink_fake.xsh::test_without_a_netlink_fixture_the_fake_leaves_netlink_real"
+      ],
+      "netfake_separate_held": "core/tests/test-ss.xsh::test_net_sockets_raw_dump_falls_back_to_procfs_only_without_a_handler",
+      "text": [
+        {
+          "id": "mixed-text-literal-alternation",
+          "label": "Frozen b293 accepts mixed literal/text alternatives; source tranche explicitly excludes heterogeneous alternatives",
+          "source": "let line = \"a\"\nlet v = match line { (f\"a\" | \"b\") => 1, else => 0 }\nprint $v\n",
+          "expected": {
+            "status": 0,
+            "stdout": "1\n",
+            "stderr": ""
+          },
+          "sha256": "e11172badddc345b7b62d8331128232410ceffda647d5df3cffb1beb7c9e60d4"
+        },
+        {
+          "id": "duplicate-advanced-cascade",
+          "label": "Additional duplicate-expression arithmetic cascade from b293; not claimed exact in narrow recovery",
+          "source": "let line=\"a-a\"\nlet r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\nprint $r\n",
+          "expected": {
+            "status": 2,
+            "stdout": "",
+            "stderr": "err[check.pattern-binding]: duplicate name in pattern\n  <SOURCE>:2:30\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                               ^^^^ duplicate name in pattern\n\nerr[check.unresolved-name]: unresolved name `same`\n  <SOURCE>:2:49\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                  ^^^^ unresolved name\n\nerr[check.type-mismatch]: type mismatch\n  <SOURCE>:2:56\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                         ^^^^^ expected Int, found Str\n\nerr[check.type-mismatch]: type mismatch\n  <SOURCE>:2:71\n  let r=match line { f\"{same}-{same}\" as whole => same + whole, else => \"none\" }\n                                                                        ^^^^^^ expected Int, found Str\n"
+          },
+          "sha256": "ba514a51e752ddd4ae7b80ff23a05c26a4207a48a9122f600a77a50ea63a41fd"
+        }
+      ],
+      "grep": "No resource rewrite, text structural grep or pipeline successor claims. Existing fce written-scope selection only.",
+      "release": "BPOZ342 experimental release hold retained; #212 separate archive real failure remains held; no production or ratchet changes"
+    },
+    "additional": [
+      "malformed generic repeat/multiline/comment-depth generic diagnostic controls not selected; evidence only",
+      "adjacent accept token boundary (codes)sh, timeout/cpumax grouping held",
+      "golden other splice/assignment, Module[Plugin], wire nonliteral, command-continuation stderr pipeline held; no formatter edits or false pass",
+      "private-proc/structural other owners may add later; root decides latest source and exact manifests before activation"
+    ],
+    "structural": [
+      "open record List[Any] runtime contract and exhaustiveness; stream call subject checking before unsupported execution; grouped nominal error aliases; grouped typed alias alternatives; complex alternative aliases and mixed field diagnostics; app graph and original full native gate"
+    ],
+    "private_proc": "entire experimental 8e87ff1b/87ee1c source HOLD; not included",
+    "coverage_runtime": "selected leaf primitive/Writer only synthetic qualification; actual worker dispatch and denominator held; no code included",
+    "scratch_runtime": "original nested coverage exact remains held; original protected list nonexecution remains eligible",
+    "release": "#212 focused green pending independent product admission and root source overlap review; BPOZ342 release unchanged; no experimental artifact release",
+    "other": "No current unknown source, runtime scope, diagnostic waiver, source fallback, live network, device, elevated privilege or cache format/pin/ratchet switch."
+  },
+  "graph_execution_contract": [
+    "One exact verification-mode static AMD64 musl product graph and one linked shared unit executable, source-bound reviewed proof-only reversible overlay. No build/CI in this plan.",
+    "Before activation root must independently approve latest exact source, no new overlap with other lanes, #212 excluded, and current exact raw receipts; separately bind driver/test path correct relative candidate app root and rootfs exact four actual rows.",
+    "Strict actual 114 compiled unit names and ordinal statuses, 62 focused exact paired rows, eligible86 original native exact IDs, plus retained auxiliary and source-bound direct gates. All prerequisites and unsupported/different results hard classify and keep raw. 31 held + 12 remaining spread remain explicit incomplete, not failure waived.",
+    "Bind product/ref executable immutable hashes before/after every scope; source commit/tree clean before/after; path mapping exact reviewed private root; actual reference b293 triplet as previous. Fixture UID1000, host runner retains receipt ownership, copied private work reclaimed only after exit, no blanket chmod/chown, no symlink-follow outside scope.",
+    "No graph/diagnostic mismatch workaround, no broad retry. Prior a3d baseline admission independent and gated solely by actual product identity, not unrelated failure. Keep retained process/archive proof and raw artifact scope exact.",
+    "Hold netfake30 and recorded live/no-fixture/net-sockets controls before execution unless separately authorized and independently admitted no-live default-deny fixture. No run with host live access. Hold scratch actual nested runtime and unresolved graph-version mismatches; protected nonexecution listing separate eligible test. No promotion/full acceptance until every real gate resolved.",
+    "No automatic merge, no reference/canonical/default/release mutation. Subsequent exact source changes require fresh scope and denominator rebind. No current product or run exists for9ad."
+  ]
+}
