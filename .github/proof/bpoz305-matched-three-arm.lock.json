@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+  "arms": {
+    "A": {
+      "artifact": 18150893484,
+      "source": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "zip_bytes": 57833898,
+      "zip_sha256": "443ed5c233e686e4986540a1f71564347d391ed0c79bc05545b2178048119901",
+      "members": [
+        {
+          "path": "SHA256SUMS",
+          "size": 150,
+          "sha256": "b7fc1a746f574ee30b3cd8c14bef6197cef2164f503035833144bcb41f718f05"
+        },
+        {
+          "path": "build.log",
+          "size": 1450,
+          "sha256": "9f38133bb9724e13faa7fd3f4c988394e75357d5940b37c6c34839573a1d4976"
+        },
+        {
+          "path": "archive.json",
+          "size": 564,
+          "sha256": "25f5a4284998fd9ad4b706a3f79ce6faf93a0c8a3aafc8709aa6324266d47c24"
+        },
+        {
+          "path": "manifest.json",
+          "size": 539,
+          "sha256": "a201404387820c6aa2aecf4290aaa058b376180d6248285ca138151dd222da39"
+        },
+        {
+          "path": "zxsh-experimental-f95f0d4047e7d72aabe1813d836346b7701e498c-x86_64-linux-musl.tar.gz",
+          "size": 58023545,
+          "sha256": "635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92"
+        }
+      ],
+      "tar": "zxsh-experimental-f95f0d4047e7d72aabe1813d836346b7701e498c-x86_64-linux-musl.tar.gz",
+      "tar_members": [
+        {
+          "path": "manifest.json",
+          "size": 539,
+          "mode": 420,
+          "sha256": "a201404387820c6aa2aecf4290aaa058b376180d6248285ca138151dd222da39"
+        },
+        {
+          "path": "zxsh",
+          "size": 79105760,
+          "mode": 493,
+          "sha256": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b"
+        },
+        {
+          "path": "zxsht",
+          "size": 94397608,
+          "mode": 493,
+          "sha256": "a7a3afb4ac3fbb4812f8762843c9ebecf68103783c732293fc741aa47aa7b856"
+        },
+        {
+          "path": "xsh-test-helper",
+          "size": 4720488,
+          "mode": 493,
+          "sha256": "3fa70bffe14604e3e2fd6c9b0cff0207cff934cfc4f79f46fd9c2bb5e853bed4"
+        }
+      ],
+      "manifest": {
+        "cpu": "x86-64-v3+aes+pclmul+adx",
+        "native_tests": false,
+        "optimize": "ReleaseSafe",
+        "sha256": {
+          "xsh-test-helper": "3fa70bffe14604e3e2fd6c9b0cff0207cff934cfc4f79f46fd9c2bb5e853bed4",
+          "zxsh": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+          "zxsht": "a7a3afb4ac3fbb4812f8762843c9ebecf68103783c732293fc741aa47aa7b856"
+        },
+        "target": "x86_64-linux-musl",
+        "version": "experimental-f95f0d4047e7d72aabe1813d836346b7701e498c",
+        "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "zig": "0.17.1"
+      }
+    },
+    "B": {
+      "artifact": 18156387644,
+      "source": "8c45cd114873fde91fbd75b9d3351e15c2c9fd24",
+      "zip_bytes": 57842453,
+      "zip_sha256": "4788c6dac9e925694055174326b58d24ec062b8a0c3869263e2ee70dad77e2f6",
+      "members": [
+        {
+          "path": "zxsh-experimental-8c45cd114873fde91fbd75b9d3351e15c2c9fd24-x86_64-linux-musl.tar.gz",
+          "size": 58031252,
+          "sha256": "7d86d3a3de42dde95956cb6fdaf6927607331de155f55f6c44e793d136a014ea"
+        }
+      ],
+      "tar": "zxsh-experimental-8c45cd114873fde91fbd75b9d3351e15c2c9fd24-x86_64-linux-musl.tar.gz",
+      "tar_members": [
+        {
+          "path": "manifest.json",
+          "size": 539,
+          "mode": 420,
+          "sha256": "828d431165b22bb493babc7c44f39772494745f93b03400a38357a0247daf445"
+        },
+        {
+          "path": "zxsh",
+          "size": 79119064,
+          "mode": 493,
+          "sha256": "ea64efb89961b3d98c944eccf533f36ec6ba6cc5a490c72f74fad8fd80bd4536"
+        },
+        {
+          "path": "zxsht",
+          "size": 94410432,
+          "mode": 493,
+          "sha256": "c4fd835443fb569540175aaec4183a83b00fee274bf4a0ce7e19ca58af5808d7"
+        },
+        {
+          "path": "xsh-test-helper",
+          "size": 4720560,
+          "mode": 493,
+          "sha256": "ac7ec065e5046a6dbd5a58d48dec945f5f6a4060594f67b8cc549d3847ac91c4"
+        }
+      ],
+      "manifest": {
+        "cpu": "x86-64-v3+aes+pclmul+adx",
+        "native_tests": false,
+        "optimize": "ReleaseSafe",
+        "sha256": {
+          "xsh-test-helper": "ac7ec065e5046a6dbd5a58d48dec945f5f6a4060594f67b8cc549d3847ac91c4",
+          "zxsh": "ea64efb89961b3d98c944eccf533f36ec6ba6cc5a490c72f74fad8fd80bd4536",
+          "zxsht": "c4fd835443fb569540175aaec4183a83b00fee274bf4a0ce7e19ca58af5808d7"
+        },
+        "target": "x86_64-linux-musl",
+        "version": "experimental-8c45cd114873fde91fbd75b9d3351e15c2c9fd24",
+        "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "zig": "0.17.1"
+      }
+    },
+    "C": {
+      "artifact": 18160036316,
+      "source": "41faf33292d3c0f9c9ff29e286985e30f026b40b",
+      "zip_bytes": 57848486,
+      "zip_sha256": "c0a2f0e6ec83029ab7a904b82dc59fcf52dd09afde339cc44a7eef412d16957d",
+      "members": [
+        {
+          "path": "zxsh-experimental-41faf33292d3c0f9c9ff29e286985e30f026b40b-x86_64-linux-musl.tar.gz",
+          "size": 58038259,
+          "sha256": "2461fac0fbb2df96c2f5a9a6c54fd9d08620dfa8794be11777c2acbed6d342f1"
+        }
+      ],
+      "tar": "zxsh-experimental-41faf33292d3c0f9c9ff29e286985e30f026b40b-x86_64-linux-musl.tar.gz",
+      "tar_members": [
+        {
+          "path": "manifest.json",
+          "size": 539,
+          "mode": 420,
+          "sha256": "fa81ff6c07d9feecbd8704d26a27bcf60b3f4d4c4fea35b4d7a0d9027a46b788"
+        },
+        {
+          "path": "zxsh",
+          "size": 79129736,
+          "mode": 493,
+          "sha256": "6160f57051ce7913d17c547bf4547f4458a8e692a131ab7208fa176567c76887"
+        },
+        {
+          "path": "zxsht",
+          "size": 94421744,
+          "mode": 493,
+          "sha256": "e8e1abe96e0476a976f714a5d404202c89ec27e247f61283cda823465c5c700f"
+        },
+        {
+          "path": "xsh-test-helper",
+          "size": 4720560,
+          "mode": 493,
+          "sha256": "ac7ec065e5046a6dbd5a58d48dec945f5f6a4060594f67b8cc549d3847ac91c4"
+        }
+      ],
+      "manifest": {
+        "cpu": "x86-64-v3+aes+pclmul+adx",
+        "native_tests": false,
+        "optimize": "ReleaseSafe",
+        "sha256": {
+          "xsh-test-helper": "ac7ec065e5046a6dbd5a58d48dec945f5f6a4060594f67b8cc549d3847ac91c4",
+          "zxsh": "6160f57051ce7913d17c547bf4547f4458a8e692a131ab7208fa176567c76887",
+          "zxsht": "e8e1abe96e0476a976f714a5d404202c89ec27e247f61283cda823465c5c700f"
+        },
+        "target": "x86_64-linux-musl",
+        "version": "experimental-41faf33292d3c0f9c9ff29e286985e30f026b40b",
+        "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+        "zig": "0.17.1"
+      }
+    }
+  },
+  "controls": {
+    "artifact": 18158917484,
+    "zip_bytes": 503427,
+    "zip_sha256": "d76fc6477df6fc6ff8f5aef1c8b7df363e8f9e9659ea7dfd56d27fadddc08da9",
+    "members": 488,
+    "workloads": {
+      "byte-at-262144": {
+        "source_sha256": "6f28d2a0fa521b7da078dd7e6dfac66a5c7f9e6679b3f120e52e9132b4d2ef1e",
+        "stdin_sha256": "1bc885f9caaae4f08008064629910ba0c04e058d0e5d784e923cd8cc84dd9dde",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status": 0
+      },
+      "byte-iter-262144": {
+        "source_sha256": "ac11409c73d93d1db9a2b6d66e68b709210f2ce7863630c010d0f531bfad0b2f",
+        "stdin_sha256": "1bc885f9caaae4f08008064629910ba0c04e058d0e5d784e923cd8cc84dd9dde",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status": 0
+      },
+      "range-sum-262144": {
+        "source_sha256": "b5edd2bd3e191bf064a0abd96bc767deb0add49e5da07fb36edaf5d52127eeda",
+        "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status": 0
+      }
+    }
+  }
+}
