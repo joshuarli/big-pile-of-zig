@@ -9,7 +9,7 @@ inputs=/inputs
 proof=/driver/.github/proof/zig18-provider
 mkdir -p "$receipt" "$work" "$work/home"
 export HOME="$work/home" XDG_CACHE_HOME="$work/home/.cache"
-unset ZIG_EXE ZIG_LIB_DIR ZIG_CANDIDATE_PREFIX ZIG_CANDIDATE_VERSION ZIG_CANDIDATE_PAYLOAD_SHA256 PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
+unset ZIG_LOCAL_PKG_DIR ZIG_EXE ZIG_LIB_DIR ZIG_CANDIDATE_PREFIX ZIG_CANDIDATE_VERSION ZIG_CANDIDATE_PAYLOAD_SHA256 PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
 finish() {
     status=$?
     trap - EXIT
@@ -44,7 +44,7 @@ for tool in tar sha256sum timeout awk sort cmp diff python3.15; do command -v "$
 test "$(awk '/^CapEff:/ {print $2}' /proc/self/status)" = 0000000000000000
 cd "$inputs"
 sha256sum -c SHA256SUMS >"$receipt/input-verify.txt"
-mkdir -p "$work/stable" "$work/dev" "$work/cache/stable" "$work/cache/dev"
+mkdir -p "$work/stable" "$work/dev" "$work/cache/stable" "$work/cache/dev" "$work/cache/pkg-stable" "$work/cache/pkg-dev"
 printf '%s  %s\n' ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335 /candidate/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c - >"$receipt/stable-archive-check.txt"
 tar -xJf /candidate/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz -C "$work/stable" --strip-components=1
 tar -xJf "$inputs/dev.tar.xz" -C "$work/dev" --strip-components=1
@@ -57,8 +57,9 @@ sha256sum "$stable" "$dev" >"$receipt/compiler-sha256.txt"
 [ "$("$dev" version)" = 0.18.0-dev.2026+93ba569b8 ]
 "$stable" version >"$receipt/stable.version"
 "$dev" version >"$receipt/dev.version"
-zig_stable() { ZIG_LIB_DIR="$stable_lib" ZIG_EXE="$stable" ZIG_GLOBAL_CACHE_DIR="$work/cache/stable" ZIG_LOCAL_CACHE_DIR="$work/cache/local-stable" timeout 300s "$stable" "$@"; }
-zig_dev() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 300s "$dev" "$@"; }
+printf 'stable-local-pkg=%s\ndev-local-pkg=%s\n' "$work/cache/pkg-stable" "$work/cache/pkg-dev" >"$receipt/package-roots.txt"
+zig_stable() { ZIG_LIB_DIR="$stable_lib" ZIG_EXE="$stable" ZIG_GLOBAL_CACHE_DIR="$work/cache/stable" ZIG_LOCAL_PKG_DIR="$work/cache/pkg-stable" ZIG_LOCAL_CACHE_DIR="$work/cache/local-stable" timeout 300s "$stable" "$@"; }
+zig_dev() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_PKG_DIR="$work/cache/pkg-dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 300s "$dev" "$@"; }
 # Historical fail-closed discovery logic comes from e271748e. Now retain both
 # stdout and stderr and reject a failed-configuration heading from either.
 discover_package_steps() (
@@ -149,13 +150,62 @@ dev_inventory() { cd /candidate; discover_package_steps development zig_dev; }
 # enforcing their combined gate. A stable failure must not erase dev hash data.
 stage_record stable-baseline-inventory baseline_inventory
 stage_record stable-native-fixture stable_fixture native
-# Exact independent donor content-hash admission, no remote URL resolution.
-fetch_aro() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 240s "$dev" fetch "$inputs/aro.tar.gz"; }
-fetch_translate() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 240s "$dev" fetch "$inputs/translate-c.tar.gz"; }
-stage dev-aro-fetch fetch_aro
-[ "$(cat "$receipt/dev-aro-fetch.out")" = 'aro-0.2.0-dev-zsf.3-JSD1QqUaOgBWxRm3QCfVPv0vuSN5mIDDDzx_ykLGQyp9' ]
-stage dev-translate-fetch fetch_translate
-[ "$(cat "$receipt/dev-translate-fetch.out")" = 'translate_c-3.0.0-dev.5-Q_BUWrNrBwAUdJRx9GiviM-EpTLd5J3WfRCBdKTnevvD' ]
+# Maker.zig on this exact compiler defaults to build-root/zig-pkg.
+# Plain fetch has local_storage=null: it hashes but does not seed local packages.
+# --save-exact records the actual computed hash in a separate scratch manifest
+# (not stdout), with a single explicit package root shared by all dev builds.
+seed_fetch() (
+    name=$1; archive=$2; expected=$3
+    local_root="$work/cache/pkg-dev"
+    seed="$work/seed-$name"
+    mkdir "$seed"
+    cd "$seed"
+    cat >build.zig <<'EOF'
+pub fn build(_: *@import("std").Build) void {}
+EOF
+    cat >build.zig.zon <<'EOF'
+.{
+    .name = .proof_seed,
+    .version = "0.1.0",
+    .fingerprint = 0xbe8e00e1f02168db,
+    .minimum_zig_version = "0.18.0-dev.2026+93ba569b8",
+    .dependencies = .{},
+    .paths = .{ "build.zig", "build.zig.zon" },
+}
+EOF
+    status=0
+    ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" \
+        ZIG_LOCAL_PKG_DIR="$local_root" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" \
+        timeout 240s "$dev" fetch --pkg-dir "$local_root" "--save-exact=$name" "$archive" \
+        >"$receipt/$name.seed-native.out" 2>"$receipt/$name.seed-native.err" || status=$?
+    printf '%s\n' "$status" >"$receipt/$name.seed-native.exit"
+    cp build.zig.zon "$receipt/$name.seed.zon"
+    if [ "$status" -ne 0 ]; then
+        cat "$receipt/$name.seed-native.err" >&2
+        exit "$status"
+    fi
+    actual=$(awk -F '"' '/\.hash = "/ { print $2 }' build.zig.zon)
+    test "$actual" = "$expected"
+    grep -F "$archive" build.zig.zon >/dev/null
+    test -f "$local_root/$actual/build.zig"
+    test -f "$local_root/$actual/build.zig.zon"
+    (cd "$local_root/$actual" && find . -type f -exec sha256sum {} + | sort) >"$receipt/$name.package-files.sha256"
+    # Emit the *actual* compiler-generated hash only after cache admission.
+    printf '%s\n' "$actual"
+)
+aro_hash=aro-0.2.0-dev-zsf.3-JSD1QqUaOgBWxRm3QCfVPv0vuSN5mIDDDzx_ykLGQyp9
+tc_hash=translate_c-3.0.0-dev.5-Q_BUWrNrBwAUdJRx9GiviM-EpTLd5J3WfRCBdKTnevvD
+stage dev-aro-fetch seed_fetch aro "$inputs/aro.tar.gz" "$aro_hash"
+[ "$(cat "$receipt/dev-aro-fetch.out")" = "$aro_hash" ]
+stage dev-translate-fetch seed_fetch translate_c "$inputs/translate-c.tar.gz" "$tc_hash"
+[ "$(cat "$receipt/dev-translate-fetch.out")" = "$tc_hash" ]
+tc_root="$work/cache/pkg-dev/$tc_hash"
+{
+    printf '%s  %s\n' d3857e81ca50607c1e8db523b0da57e3e56fd91435ac2ecef5106781b49ae545 "$tc_root/build.zig.zon"
+    printf '%s  %s\n' a329049c4864d0b5502e9c215de199dee4602cfd8a6564ee959b063033529625 "$tc_root/build/Translator.zig"
+} | sha256sum -c - >"$receipt/translated-package-pins.txt"
+grep -F "$aro_hash" "$tc_root/build.zig.zon" >/dev/null
+find "$work/cache/pkg-dev" -maxdepth 1 -type d | sort >"$receipt/dev-package-dirs.txt"
 stage_record dev-native-fixture dev_fixture native
 for gate in stable-baseline-inventory stable-native-fixture dev-native-fixture; do
     test "$(cat "$receipt/$gate.exit")" -eq 0
@@ -164,7 +214,7 @@ stage stable-explicit-musl-fixture stable_fixture x86_64-linux-musl
 stage stable-cross-fixture stable_fixture aarch64-linux-musl
 stage stable-candidate-inventory stable_inventory
 stage stable-inventory-compare diff -u "$receipt/stable-baseline.steps" "$receipt/stable-candidate.steps"
-find "$work/cache/stable" -type d | sort >"$receipt/stable-cache-dirs.txt"
+find "$work/cache/stable" "$work/cache/pkg-stable" -type d | sort >"$receipt/stable-cache-dirs.txt"
 if grep -Eq '/(translate_c-3\.0\.0-dev\.5-|aro-0\.2\.0-dev-)' "$receipt/stable-cache-dirs.txt"; then echo 'development donor in stable cache'; exit 1; fi
 stage dev-explicit-musl-fixture dev_fixture x86_64-linux-musl
 stage dev-cross-fixture dev_fixture aarch64-linux-musl
