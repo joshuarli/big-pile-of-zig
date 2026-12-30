@@ -71,7 +71,7 @@ jobs:
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git -C driver status --porcelain --untracked-files=all)"
           git -C driver rev-parse HEAD HEAD^{tree} >"$PROOF/evidence/driver-identities"
-          test "$(git -C driver hash-object .github/proof/zxsh-212-pinned-status-unit.py)" = 4aad72e2b82f7556cf79fe4101c19358536c10ca
+          test "$(git -C driver hash-object .github/proof/zxsh-212-pinned-status-unit.py)" = 75121b2ae619990b3dbd6dcc7baa21eb80dc7506
           sha256sum driver/.github/proof/zxsh-212-pinned-status-unit.py >"$PROOF/evidence/verifier-sha256"
           (cd source && printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum --check)
           (cd source && ./zig version) >"$PROOF/evidence/zig-version"
@@ -93,10 +93,22 @@ jobs:
           status=0
           "${command[@]}" |& tee "$evidence/unit.log" || status=$?
           printf '%s\n' "$status" >"$evidence/unit.status"
-          test "$status" = 0
-          python3 -I -B "$GITHUB_WORKSPACE/driver/.github/proof/zxsh-212-pinned-status-unit.py" "$checkout" "$evidence"
+          verifier_status=0
+          python3 -I -B "$GITHUB_WORKSPACE/driver/.github/proof/zxsh-212-pinned-status-unit.py" "$checkout" "$evidence" || verifier_status=$?
+          printf '%s\n' "$verifier_status" >"$evidence/verifier.status"
           test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)"
           test ! -d "$checkout/zig-out/bin" && test ! -d "$checkout/apps/zxsh/zig-out/bin"
+          test "$status" = 0 && test "$verifier_status" = 0
+      - name: Identify independently retained product bytes
+        id: retention
+        if: always()
+        run: |
+          if test -s "$PROOF/products/product.json" && test -s "$PROOF/evidence/product-retention.json" &&
+             jq -e '.state == "admitted"' "$PROOF/evidence/product-retention.json" >/dev/null; then
+            echo 'products_admitted=true' >>"$GITHUB_OUTPUT"
+          else
+            echo 'products_admitted=false' >>"$GITHUB_OUTPUT"
+          fi
       - name: Retain actual focused graph results or refusal
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -105,7 +117,7 @@ jobs:
           path: ${{ env.PROOF }}/evidence/
           if-no-files-found: error
       - name: Retain actual emitted product prerequisites separately
-        if: always() && steps.focused.outcome == 'success'
+        if: always() && steps.retention.outputs.products_admitted == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zxsh-212-pinned-status-emitted-products-6658d2f9
