@@ -1,0 +1,611 @@
+{
+  "source": "bea9ba14d7da35c27e082ef357c04ff08853e8cb",
+  "tree": "4c32adc1aeee15d0988d7aa4ba4c800a4ec19505",
+  "scope": "standalone native static musl adapter and pure replay units only",
+  "host_os": "Linux",
+  "host_machine": "x86_64",
+  "toolchain_version": "0.17.1",
+  "toolchain_payload_sha256": "aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051",
+  "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "first_incomplete_closure": {
+    "source": {
+      "manifest": {
+        "source": "bea9ba14d7da35c27e082ef357c04ff08853e8cb",
+        "tree": "4c32adc1aeee15d0988d7aa4ba4c800a4ec19505",
+        "source_mode": "exact audited standalone closure",
+        "files": [
+          {
+            "path": "libs/sys/src/confinement.zig",
+            "git_blob": "fef6a67a0524b490fd723c73edef7fcd244b827d",
+            "sha256": "7f6831c5821e02abae77c4814f8a7c443d9bd7b10b13ffff1d4c947f1cab9ad2",
+            "bytes": 1750
+          },
+          {
+            "path": "libs/sys/src/group.zig",
+            "git_blob": "1ea846e854786a9a71274652f57dc723341305a9",
+            "sha256": "3b26b647a9595e39a4f70e54ca85a9aec8daccf21cf76edc501ce756b3975809",
+            "bytes": 4430
+          },
+          {
+            "path": "libs/sys/src/linux.zig",
+            "git_blob": "3a823602967d3505ce3f139fed11d66b7360cff4",
+            "sha256": "62e6644309cfe78af254922dd0c5c8090d01f35b8abf54c8a0580d248d0dae2e",
+            "bytes": 1053
+          },
+          {
+            "path": "libs/sys/src/linux/capabilities.zig",
+            "git_blob": "94a3c7153f9a371f6f7c13bbdb41f1951009fc64",
+            "sha256": "137284a878ec50c9b5116a02eb3d81337d3f0dc6b272f57d022c4906935e1cf1",
+            "bytes": 7733
+          },
+          {
+            "path": "libs/sys/src/linux/cgroup.zig",
+            "git_blob": "acfae3bf2333c7f97bee167dc8e8f4b3a052b410",
+            "sha256": "22e6ae6a1884a6f28bcb7f6887748db7a8fc2379432a06a899ca8b0a685e018d",
+            "bytes": 2007
+          },
+          {
+            "path": "libs/sys/src/linux/device.zig",
+            "git_blob": "e27110d70382d9c17b993c730095c2eb956b941e",
+            "sha256": "699f4b2e9765dbf5635cfd505ff5ba3c30349e8a67c76c771bfabe8b338fab9f",
+            "bytes": 5679
+          },
+          {
+            "path": "libs/sys/src/linux/device_signatures.zig",
+            "git_blob": "f70de6d8f4ca0d287ff96e951cbe533fce5b790d",
+            "sha256": "be9c6baadb42df71c123e340823f50dd422722cd31b428522d5257fcfbb17f09",
+            "bytes": 13056
+          },
+          {
+            "path": "libs/sys/src/linux/device_signatures_fixture.zig",
+            "git_blob": "1fca5b811f205879a5153155c24be47b6de77b02",
+            "sha256": "84423a6042776ca1d16e9e4fe1672d4313d971e1462909bb95f790113d09f39f",
+            "bytes": 73970
+          },
+          {
+            "path": "libs/sys/src/linux/ipc.zig",
+            "git_blob": "74512167b180dd6a937179f9e6d01015e6535668",
+            "sha256": "5012dd752dfd9413c7653970d04a3f89e2a4a1b5b79974780447894c8d6f1578",
+            "bytes": 1144
+          },
+          {
+            "path": "libs/sys/src/linux/landlock.zig",
+            "git_blob": "8628f50c70c1d2192a4460daf55be4d9f07417c5",
+            "sha256": "e9031840a1f26790c8ee7b53e8bb89bafd19086f579f7891cc355cb120c5b7c3",
+            "bytes": 3939
+          },
+          {
+            "path": "libs/sys/src/linux/module.zig",
+            "git_blob": "79fa73a3cb35892b06ceca084a2218bcb2e71d54",
+            "sha256": "e428e40e8badbe5a95cd83a8a2cd2d78af5150e2e3d1b3cc676020aabf7f2b19",
+            "bytes": 3198
+          },
+          {
+            "path": "libs/sys/src/linux/mount.zig",
+            "git_blob": "f0089e5e00345a33ccf81c9b0de66ca70eb086c4",
+            "sha256": "74d5dd814feaaa40071bb62520621b6acf5b34b2cfcc2f7342eec5422f6c850e",
+            "bytes": 9659
+          },
+          {
+            "path": "libs/sys/src/linux/namespace.zig",
+            "git_blob": "e0474c5f49e5401d1832b60e29531c2337c6bc6c",
+            "sha256": "ee679570a0af248122b07c89246109a7c2fcdaf9930f3b316fd1027486a130ad",
+            "bytes": 4104
+          },
+          {
+            "path": "libs/sys/src/linux/net_constants.zig",
+            "git_blob": "40a6f0ede36b2cfa4e9fb80b515499b4ae56c757",
+            "sha256": "bbdaf76996c83f4a02e4720ef8814e30a2e723b73b4d788b18d36e92363475f8",
+            "bytes": 15609
+          },
+          {
+            "path": "libs/sys/src/linux/netlink.zig",
+            "git_blob": "4cd97ecc8eb12bfbd91e60f0a5596134c0937893",
+            "sha256": "aa015a39b63915d7c44f6890678c856611cfc3b72cf57c1a0982c8af5fe19b43",
+            "bytes": 21697
+          },
+          {
+            "path": "libs/sys/src/linux/sampling.zig",
+            "git_blob": "f5cddc35d45be79c24c846c9e8f5cf5f6848a269",
+            "sha256": "d09281c412dfce8c15c408dec62adb2d78de1b2785c19fc489210fc52e6da76e",
+            "bytes": 17003
+          },
+          {
+            "path": "libs/sys/src/linux/swap_layout.zig",
+            "git_blob": "ab6f490d16eb2b44028f181d100374089b3ec632",
+            "sha256": "0d74e1e84ef4009206ee4dc9e465fd075a108f106b83e7637a3a760b0b26fcb9",
+            "bytes": 6910
+          },
+          {
+            "path": "libs/sys/src/rlimit.zig",
+            "git_blob": "f6e4fded8518b4834314dadc077194db2e41aa66",
+            "sha256": "9253ac20794323762a99f68bd702d179e24a670f0d82217670eb572e7b8fe950",
+            "bytes": 3172
+          },
+          {
+            "path": "libs/sys/src/root.zig",
+            "git_blob": "e72bf2af608888e3a59c3635bdff56a4d96342a4",
+            "sha256": "815a0056857679cd12e0da5b3fbecd8640d0dd00f3adc80f04d11fb44a1ebfea",
+            "bytes": 443
+          },
+          {
+            "path": "libs/sys/src/sched.zig",
+            "git_blob": "40a3960e2d5d4c72773d05fdf37006b2bc4b5f11",
+            "sha256": "3a993b2c7a812031efde715362cb636e4dcc7e6089ae36275c640e21923db9ef",
+            "bytes": 4220
+          },
+          {
+            "path": "libs/sys/src/unix.zig",
+            "git_blob": "a8af93a5849d7d1c47616f6b4b75fed23d82840b",
+            "sha256": "9bc8b9e780de1c2b2df4436eca1d54d7fd2f96a004d0996d0efea1d3fe6d8993",
+            "bytes": 202
+          },
+          {
+            "path": "libs/sys/src/unix/daemon.zig",
+            "git_blob": "ddd47be7ffde20b5c7fc6a09b8dff270ef6e9f4a",
+            "sha256": "a0c43cfa6d141a991fd69e25a2f779893781d10043fef75adfe54bbcb7689fbe",
+            "bytes": 3675
+          },
+          {
+            "path": "libs/sys/src/unix/poll.zig",
+            "git_blob": "9655b84bf05c7dc95f4b3a5f2419db5a4f2fa8e6",
+            "sha256": "ed982057f9f1afebea3d432ea3ac63d9fb9cbd6047294d67465726cced9f4aa2",
+            "bytes": 3097
+          },
+          {
+            "path": "libs/sys/src/unix/sessions.zig",
+            "git_blob": "ca0862d31ceea73485c697a71f80554d5289cdb5",
+            "sha256": "a02fd255ddee2f67cd68e75333122c68aff351ccba2a4285b2123d9dd77fc412",
+            "bytes": 5183
+          },
+          {
+            "path": "libs/sys/src/user.zig",
+            "git_blob": "0bd6d23c542502eddc499bc43e47a39e1bad6ccf",
+            "sha256": "6521599168a7ae4a8bb02933567e5966fdec8cc0d0c1447efea82f6aabcd4d6e",
+            "bytes": 4436
+          },
+          {
+            "path": "apps/zxsh/src/test_linux_fake.zig",
+            "git_blob": "3c37be47bf70ddc11e731e157e3daf8a34d55c3d",
+            "sha256": "96e87e364d8e8c48ae90686cd603b42ba0654540c9b32c2e6c120883ed1e7cb0",
+            "bytes": 13389
+          },
+          {
+            "path": "apps/zxsh/src/host_net.zig",
+            "git_blob": "82ef9957bc5e4edb665f2e8ba15704579201991e",
+            "sha256": "ace4ace6aba2ce5d468d6b1843fbad099330476152fc0d88cdc445a92db8f771",
+            "bytes": 24598
+          },
+          {
+            "path": "apps/zxsh/src/host_process_control.zig",
+            "git_blob": "8d8d9d69d41bfa03dacf716c5980c25e21be2d59",
+            "sha256": "e677b7595981b95adb65813455dd623e170f325cf8f82593a4e10999cb97c592",
+            "bytes": 13559
+          },
+          {
+            "path": "libs/sys/src/linux/block_discovery.zig",
+            "git_blob": "de496781f0b59542170e42aa464d317c17828ac9",
+            "sha256": "22bb75e372324a727008aee4fd2255e11513786422b3f172877319124e362a69",
+            "bytes": 10056
+          },
+          {
+            "path": "libs/sys/src/linux/partition.zig",
+            "git_blob": "13c713854c96b4b52074a777d5d16aeb3f931e9a",
+            "sha256": "1abea0a33d85240df7b80d576de37f4e445c90d4f5a78f799e194fa554337a7b",
+            "bytes": 31566
+          },
+          {
+            "path": "libs/sys/src/linux/pid1.zig",
+            "git_blob": "9cf4d976c52f20f2977f88fec1346b0b186b8124",
+            "sha256": "cf0209a158cd627a89048ec040d1407e602b44015d0b5daf5e84ffd0dd75d35c",
+            "bytes": 17170
+          },
+          {
+            "path": "libs/sys/src/linux/storage_tests.zig",
+            "git_blob": "56103cea08248d371a09d0e12c3942b394b24ddd",
+            "sha256": "c331191495c3f1599742de4ba0b8f9799ee8c421a76cda42b46202eba9247930",
+            "bytes": 471
+          },
+          {
+            "path": "apps/zxsh/src/host_linux_net.zig",
+            "git_blob": "e5b047291ff4b69bac4f7b78602c3dd09b10580d",
+            "sha256": "e171023deeafd1923c000ea97aa5a44081f1cd0056690a778abe300972876d78",
+            "bytes": 15305
+          },
+          {
+            "path": "apps/zxsh/src/host_process.zig",
+            "git_blob": "dbe1c6302bcdccd015fc6f2e0910c03384854822",
+            "sha256": "a9f836a7f0f13820a55f6fc18384442f77766e9395fc62355f11d97b67749664",
+            "bytes": 44057
+          },
+          {
+            "path": "apps/zxsh/src/types.zig",
+            "git_blob": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+            "sha256": "1b10b2710824e6890d249f1393216ee85312ce1a33a5da5e1680f2099499dccf",
+            "bytes": 108959
+          },
+          {
+            "path": "apps/zxsh/src/test_netlink_fake.zig",
+            "git_blob": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+            "sha256": "63dce9eec9eee2b4601ce01b8cb8192428ca2a38fd13478844be52822a3dbda7",
+            "bytes": 46973
+          },
+          {
+            "path": "apps/zxsh/src/test_netlink_adapter.zig",
+            "git_blob": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4",
+            "sha256": "8e0d4e7e08984942a6c82081331276555d431af15016acfa68c3a34fad3c947c",
+            "bytes": 16945
+          }
+        ]
+      },
+      "digest": {
+        "bytes": 8595,
+        "sha256": "cb78ce1e04c2a3ea00a9e838d1b9ae2e3f4df160fef89cef599d1a237ac84bc5"
+      }
+    },
+    "controller": 1,
+    "products": {
+      "adapter": {
+        "build_status": 1,
+        "build_log": "apps/zxsh/src/ast.zig:1:1: error: unable to load \"ast.zig\": FileNotFound\napps/zxsh/src/types.zig:6:24: note: file imported here\nconst Effect = @import(\"ast.zig\").Effect;\n                       ^~~~~~~~~\napps/zxsh/src/source.zig:1:1: error: unable to load \"source.zig\": FileNotFound\napps/zxsh/src/host_process.zig:6:24: note: file imported here\nconst source = @import(\"source.zig\");\n                       ^~~~~~~~~~~~\n",
+        "build_log_digest": {
+          "bytes": 418,
+          "sha256": "dfbe5fb7467db6a088dabed90ee331be3427f7ceca30256304f3e616dcf7ad83"
+        },
+        "executions": 0
+      },
+      "pure": {
+        "build_status": 1,
+        "build_log": "apps/zxsh/src/ast.zig:1:1: error: unable to load \"ast.zig\": FileNotFound\napps/zxsh/src/types.zig:6:24: note: file imported here\nconst Effect = @import(\"ast.zig\").Effect;\n                       ^~~~~~~~~\napps/zxsh/src/source.zig:1:1: error: unable to load \"source.zig\": FileNotFound\napps/zxsh/src/host_process.zig:6:24: note: file imported here\nconst source = @import(\"source.zig\");\n                       ^~~~~~~~~~~~\n",
+        "build_log_digest": {
+          "bytes": 418,
+          "sha256": "dfbe5fb7467db6a088dabed90ee331be3427f7ceca30256304f3e616dcf7ad83"
+        },
+        "executions": 0
+      }
+    }
+  },
+  "second_dependency_complete": {
+    "source": {
+      "manifest": {
+        "source": "bea9ba14d7da35c27e082ef357c04ff08853e8cb",
+        "tree": "4c32adc1aeee15d0988d7aa4ba4c800a4ec19505",
+        "source_mode": "exact 40-file standalone closure; all literal relative Zig imports resolve",
+        "files": [
+          {
+            "path": "libs/sys/src/confinement.zig",
+            "git_blob": "fef6a67a0524b490fd723c73edef7fcd244b827d",
+            "sha256": "7f6831c5821e02abae77c4814f8a7c443d9bd7b10b13ffff1d4c947f1cab9ad2",
+            "bytes": 1750
+          },
+          {
+            "path": "libs/sys/src/group.zig",
+            "git_blob": "1ea846e854786a9a71274652f57dc723341305a9",
+            "sha256": "3b26b647a9595e39a4f70e54ca85a9aec8daccf21cf76edc501ce756b3975809",
+            "bytes": 4430
+          },
+          {
+            "path": "libs/sys/src/linux.zig",
+            "git_blob": "3a823602967d3505ce3f139fed11d66b7360cff4",
+            "sha256": "62e6644309cfe78af254922dd0c5c8090d01f35b8abf54c8a0580d248d0dae2e",
+            "bytes": 1053
+          },
+          {
+            "path": "libs/sys/src/linux/capabilities.zig",
+            "git_blob": "94a3c7153f9a371f6f7c13bbdb41f1951009fc64",
+            "sha256": "137284a878ec50c9b5116a02eb3d81337d3f0dc6b272f57d022c4906935e1cf1",
+            "bytes": 7733
+          },
+          {
+            "path": "libs/sys/src/linux/cgroup.zig",
+            "git_blob": "acfae3bf2333c7f97bee167dc8e8f4b3a052b410",
+            "sha256": "22e6ae6a1884a6f28bcb7f6887748db7a8fc2379432a06a899ca8b0a685e018d",
+            "bytes": 2007
+          },
+          {
+            "path": "libs/sys/src/linux/device.zig",
+            "git_blob": "e27110d70382d9c17b993c730095c2eb956b941e",
+            "sha256": "699f4b2e9765dbf5635cfd505ff5ba3c30349e8a67c76c771bfabe8b338fab9f",
+            "bytes": 5679
+          },
+          {
+            "path": "libs/sys/src/linux/device_signatures.zig",
+            "git_blob": "f70de6d8f4ca0d287ff96e951cbe533fce5b790d",
+            "sha256": "be9c6baadb42df71c123e340823f50dd422722cd31b428522d5257fcfbb17f09",
+            "bytes": 13056
+          },
+          {
+            "path": "libs/sys/src/linux/device_signatures_fixture.zig",
+            "git_blob": "1fca5b811f205879a5153155c24be47b6de77b02",
+            "sha256": "84423a6042776ca1d16e9e4fe1672d4313d971e1462909bb95f790113d09f39f",
+            "bytes": 73970
+          },
+          {
+            "path": "libs/sys/src/linux/ipc.zig",
+            "git_blob": "74512167b180dd6a937179f9e6d01015e6535668",
+            "sha256": "5012dd752dfd9413c7653970d04a3f89e2a4a1b5b79974780447894c8d6f1578",
+            "bytes": 1144
+          },
+          {
+            "path": "libs/sys/src/linux/landlock.zig",
+            "git_blob": "8628f50c70c1d2192a4460daf55be4d9f07417c5",
+            "sha256": "e9031840a1f26790c8ee7b53e8bb89bafd19086f579f7891cc355cb120c5b7c3",
+            "bytes": 3939
+          },
+          {
+            "path": "libs/sys/src/linux/module.zig",
+            "git_blob": "79fa73a3cb35892b06ceca084a2218bcb2e71d54",
+            "sha256": "e428e40e8badbe5a95cd83a8a2cd2d78af5150e2e3d1b3cc676020aabf7f2b19",
+            "bytes": 3198
+          },
+          {
+            "path": "libs/sys/src/linux/mount.zig",
+            "git_blob": "f0089e5e00345a33ccf81c9b0de66ca70eb086c4",
+            "sha256": "74d5dd814feaaa40071bb62520621b6acf5b34b2cfcc2f7342eec5422f6c850e",
+            "bytes": 9659
+          },
+          {
+            "path": "libs/sys/src/linux/namespace.zig",
+            "git_blob": "e0474c5f49e5401d1832b60e29531c2337c6bc6c",
+            "sha256": "ee679570a0af248122b07c89246109a7c2fcdaf9930f3b316fd1027486a130ad",
+            "bytes": 4104
+          },
+          {
+            "path": "libs/sys/src/linux/net_constants.zig",
+            "git_blob": "40a6f0ede36b2cfa4e9fb80b515499b4ae56c757",
+            "sha256": "bbdaf76996c83f4a02e4720ef8814e30a2e723b73b4d788b18d36e92363475f8",
+            "bytes": 15609
+          },
+          {
+            "path": "libs/sys/src/linux/netlink.zig",
+            "git_blob": "4cd97ecc8eb12bfbd91e60f0a5596134c0937893",
+            "sha256": "aa015a39b63915d7c44f6890678c856611cfc3b72cf57c1a0982c8af5fe19b43",
+            "bytes": 21697
+          },
+          {
+            "path": "libs/sys/src/linux/sampling.zig",
+            "git_blob": "f5cddc35d45be79c24c846c9e8f5cf5f6848a269",
+            "sha256": "d09281c412dfce8c15c408dec62adb2d78de1b2785c19fc489210fc52e6da76e",
+            "bytes": 17003
+          },
+          {
+            "path": "libs/sys/src/linux/swap_layout.zig",
+            "git_blob": "ab6f490d16eb2b44028f181d100374089b3ec632",
+            "sha256": "0d74e1e84ef4009206ee4dc9e465fd075a108f106b83e7637a3a760b0b26fcb9",
+            "bytes": 6910
+          },
+          {
+            "path": "libs/sys/src/rlimit.zig",
+            "git_blob": "f6e4fded8518b4834314dadc077194db2e41aa66",
+            "sha256": "9253ac20794323762a99f68bd702d179e24a670f0d82217670eb572e7b8fe950",
+            "bytes": 3172
+          },
+          {
+            "path": "libs/sys/src/root.zig",
+            "git_blob": "e72bf2af608888e3a59c3635bdff56a4d96342a4",
+            "sha256": "815a0056857679cd12e0da5b3fbecd8640d0dd00f3adc80f04d11fb44a1ebfea",
+            "bytes": 443
+          },
+          {
+            "path": "libs/sys/src/sched.zig",
+            "git_blob": "40a3960e2d5d4c72773d05fdf37006b2bc4b5f11",
+            "sha256": "3a993b2c7a812031efde715362cb636e4dcc7e6089ae36275c640e21923db9ef",
+            "bytes": 4220
+          },
+          {
+            "path": "libs/sys/src/unix.zig",
+            "git_blob": "a8af93a5849d7d1c47616f6b4b75fed23d82840b",
+            "sha256": "9bc8b9e780de1c2b2df4436eca1d54d7fd2f96a004d0996d0efea1d3fe6d8993",
+            "bytes": 202
+          },
+          {
+            "path": "libs/sys/src/unix/daemon.zig",
+            "git_blob": "ddd47be7ffde20b5c7fc6a09b8dff270ef6e9f4a",
+            "sha256": "a0c43cfa6d141a991fd69e25a2f779893781d10043fef75adfe54bbcb7689fbe",
+            "bytes": 3675
+          },
+          {
+            "path": "libs/sys/src/unix/poll.zig",
+            "git_blob": "9655b84bf05c7dc95f4b3a5f2419db5a4f2fa8e6",
+            "sha256": "ed982057f9f1afebea3d432ea3ac63d9fb9cbd6047294d67465726cced9f4aa2",
+            "bytes": 3097
+          },
+          {
+            "path": "libs/sys/src/unix/sessions.zig",
+            "git_blob": "ca0862d31ceea73485c697a71f80554d5289cdb5",
+            "sha256": "a02fd255ddee2f67cd68e75333122c68aff351ccba2a4285b2123d9dd77fc412",
+            "bytes": 5183
+          },
+          {
+            "path": "libs/sys/src/user.zig",
+            "git_blob": "0bd6d23c542502eddc499bc43e47a39e1bad6ccf",
+            "sha256": "6521599168a7ae4a8bb02933567e5966fdec8cc0d0c1447efea82f6aabcd4d6e",
+            "bytes": 4436
+          },
+          {
+            "path": "apps/zxsh/src/test_linux_fake.zig",
+            "git_blob": "3c37be47bf70ddc11e731e157e3daf8a34d55c3d",
+            "sha256": "96e87e364d8e8c48ae90686cd603b42ba0654540c9b32c2e6c120883ed1e7cb0",
+            "bytes": 13389
+          },
+          {
+            "path": "apps/zxsh/src/host_net.zig",
+            "git_blob": "82ef9957bc5e4edb665f2e8ba15704579201991e",
+            "sha256": "ace4ace6aba2ce5d468d6b1843fbad099330476152fc0d88cdc445a92db8f771",
+            "bytes": 24598
+          },
+          {
+            "path": "apps/zxsh/src/host_process_control.zig",
+            "git_blob": "8d8d9d69d41bfa03dacf716c5980c25e21be2d59",
+            "sha256": "e677b7595981b95adb65813455dd623e170f325cf8f82593a4e10999cb97c592",
+            "bytes": 13559
+          },
+          {
+            "path": "libs/sys/src/linux/block_discovery.zig",
+            "git_blob": "de496781f0b59542170e42aa464d317c17828ac9",
+            "sha256": "22bb75e372324a727008aee4fd2255e11513786422b3f172877319124e362a69",
+            "bytes": 10056
+          },
+          {
+            "path": "libs/sys/src/linux/partition.zig",
+            "git_blob": "13c713854c96b4b52074a777d5d16aeb3f931e9a",
+            "sha256": "1abea0a33d85240df7b80d576de37f4e445c90d4f5a78f799e194fa554337a7b",
+            "bytes": 31566
+          },
+          {
+            "path": "libs/sys/src/linux/pid1.zig",
+            "git_blob": "9cf4d976c52f20f2977f88fec1346b0b186b8124",
+            "sha256": "cf0209a158cd627a89048ec040d1407e602b44015d0b5daf5e84ffd0dd75d35c",
+            "bytes": 17170
+          },
+          {
+            "path": "libs/sys/src/linux/storage_tests.zig",
+            "git_blob": "56103cea08248d371a09d0e12c3942b394b24ddd",
+            "sha256": "c331191495c3f1599742de4ba0b8f9799ee8c421a76cda42b46202eba9247930",
+            "bytes": 471
+          },
+          {
+            "path": "apps/zxsh/src/host_linux_net.zig",
+            "git_blob": "e5b047291ff4b69bac4f7b78602c3dd09b10580d",
+            "sha256": "e171023deeafd1923c000ea97aa5a44081f1cd0056690a778abe300972876d78",
+            "bytes": 15305
+          },
+          {
+            "path": "apps/zxsh/src/host_process.zig",
+            "git_blob": "dbe1c6302bcdccd015fc6f2e0910c03384854822",
+            "sha256": "a9f836a7f0f13820a55f6fc18384442f77766e9395fc62355f11d97b67749664",
+            "bytes": 44057
+          },
+          {
+            "path": "apps/zxsh/src/types.zig",
+            "git_blob": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+            "sha256": "1b10b2710824e6890d249f1393216ee85312ce1a33a5da5e1680f2099499dccf",
+            "bytes": 108959
+          },
+          {
+            "path": "apps/zxsh/src/test_netlink_fake.zig",
+            "git_blob": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+            "sha256": "63dce9eec9eee2b4601ce01b8cb8192428ca2a38fd13478844be52822a3dbda7",
+            "bytes": 46973
+          },
+          {
+            "path": "apps/zxsh/src/test_netlink_adapter.zig",
+            "git_blob": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4",
+            "sha256": "8e0d4e7e08984942a6c82081331276555d431af15016acfa68c3a34fad3c947c",
+            "bytes": 16945
+          },
+          {
+            "path": "apps/zxsh/src/ast.zig",
+            "git_blob": "c8b2954033472893c62a25b631b40941dc2a22fd",
+            "sha256": "c770077b72281b50e8a618cb50f31548dc77dabc0505c8c33b29e3cdf86acd79",
+            "bytes": 29376
+          },
+          {
+            "path": "apps/zxsh/src/source.zig",
+            "git_blob": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+            "sha256": "5872d7a2eece39795c8adf7195acbee8669a8f7fd3438b55d1a956cac78b470e",
+            "bytes": 11396
+          },
+          {
+            "path": "apps/zxsh/src/ir.zig",
+            "git_blob": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+            "sha256": "a7914af9ec80723037b4bf653ae81443380b1eecb1f44ccb44af4e231ec23555",
+            "bytes": 36861
+          }
+        ],
+        "previous_failed_37_file_manifest_sha256": "cb78ce1e04c2a3ea00a9e838d1b9ae2e3f4df160fef89cef599d1a237ac84bc5"
+      },
+      "digest": {
+        "bytes": 9409,
+        "sha256": "93f17621abb7e6555144ba653c4eb93464d62ac3122812a2ae8c6e81898ed14a"
+      }
+    },
+    "controller": 0,
+    "products": {
+      "adapter": {
+        "build_status": 0,
+        "run_status": 0,
+        "binary": {
+          "bytes": 5321736,
+          "sha256": "af8b6a5d8e243311d2dcd2975d1bfbb7802db6b04394c2e50fb6f7c38a8fb09a"
+        },
+        "elf_class": 64,
+        "elf_machine": 62,
+        "program_header_types": [
+          6,
+          1,
+          1,
+          1,
+          7,
+          1685382480,
+          1685382481
+        ],
+        "has_dynamic": false,
+        "has_interp": false,
+        "build_log": "",
+        "build_log_digest": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "run_log": "1/5 test_netlink_adapter.test.recorded carrier open and close release exact ownership on allocation failure...OK\n2/5 test_netlink_adapter.test.recorded carrier stale identity refuses a recycled private descriptor...OK\n3/5 test_netlink_adapter.test.recorded adapter snapshots pinned regular fixture bytes on every call...OK\n4/5 test_netlink_adapter.test.recorded carrier private pin does not fall through after out-of-band reuse...OK\n5/5 test_netlink_adapter.test.recorded carrier private pin wins over an older closed exposed number...OK\nAll 5 tests passed.\n",
+        "run_log_digest": {
+          "bytes": 558,
+          "sha256": "2f262ccb79a06f4f995c4f1a9e6f6059f0256500b918d0f4c16d879764c6bf60"
+        },
+        "tests": [
+          "recorded carrier open and close release exact ownership on allocation failure",
+          "recorded carrier stale identity refuses a recycled private descriptor",
+          "recorded adapter snapshots pinned regular fixture bytes on every call",
+          "recorded carrier private pin does not fall through after out-of-band reuse",
+          "recorded carrier private pin wins over an older closed exposed number"
+        ]
+      },
+      "pure": {
+        "build_status": 0,
+        "run_status": 0,
+        "binary": {
+          "bytes": 5426760,
+          "sha256": "5c549ed8b5b9848d4acc52c418207fa9075cd82e17d7c99528b86778a9586997"
+        },
+        "elf_class": 64,
+        "elf_machine": 62,
+        "program_header_types": [
+          6,
+          1,
+          1,
+          1,
+          7,
+          1685382480,
+          1685382481
+        ],
+        "has_dynamic": false,
+        "has_interp": false,
+        "build_log": "",
+        "build_log_digest": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "run_log": "1/8 test_netlink_fake.test.recorded generic requests match exact protocol flags command payload order and errno...OK\n2/8 test_netlink_fake.test.recorded parser rejects malformed unknown binary replies and later malformed lines...OK\n3/8 test_netlink_fake.test.recorded multicast delivery consumes per socket including errno and never reaches live transport...OK\n4/8 test_netlink_fake.test.recorded route acknowledgement uses strict production decoder for pinned malformed and size controls...OK\n5/8 test_netlink_fake.test.recorded fixture arena releases all backing allocations on failure...OK\n6/8 test_netlink_fake.test.recorded registry admission replacement and membership survive allocation failure...OK\n7/8 test_netlink_fake.test.recorded receive request and payload allocations retain cursor and ownership on failure...OK\n8/8 test_netlink_fake.test.recorded truncated receive owns its exact visible prefix on allocation failure...OK\nAll 8 tests passed.\n",
+        "run_log_digest": {
+          "bytes": 958,
+          "sha256": "ab21d596df478f30e2ddf36c689a107317b64ffdbbb17f2a22b14aa4d3f80b47"
+        },
+        "tests": [
+          "recorded generic requests match exact protocol flags command payload order and errno",
+          "recorded parser rejects malformed unknown binary replies and later malformed lines",
+          "recorded multicast delivery consumes per socket including errno and never reaches live transport",
+          "recorded route acknowledgement uses strict production decoder for pinned malformed and size controls",
+          "recorded fixture arena releases all backing allocations on failure",
+          "recorded registry admission replacement and membership survive allocation failure",
+          "recorded receive request and payload allocations retain cursor and ownership on failure",
+          "recorded truncated receive owns its exact visible prefix on allocation failure"
+        ]
+      }
+    }
+  },
+  "full_app_graph_executions": 0,
+  "original_native_id_claims": 0,
+  "live_transport_tests_invoked": 0,
+  "live_syscall_instrumentation": false,
+  "note": "The standalone roots contain only recorded fixture tests; no full evaluator or actual original native ID was executed. This is not a runtime zero-live-call proof."
+}
