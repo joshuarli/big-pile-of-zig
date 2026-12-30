@@ -1644,8 +1644,8 @@ const Binding = struct {
     result_initializer: ?*const ast.Expr = null,
     copied_storage_projection: ?usize = null,
     unknown: bool = false,
-    /// Only a rejected duplicate text hole: masks an outer binding while checking diagnostics.
-    unresolved_text_pattern: bool = false,
+    /// A rejected duplicate pattern name masks an outer binding during diagnostics.
+    unresolved_pattern: bool = false,
     schema_context: ?*const SchemaContext = null,
     literal_data: bool = false,
     /// What an immutable `let` is written as, for a record default that
@@ -13041,6 +13041,53 @@ const Checker = struct {
         }
     }
 
+    /// Check the authored capture names before giving a record pattern its bindings.
+    /// A nested record shares the pattern's namespace, not a new lexical scope.
+    fn countRecordPatternNames(self: *Checker, fields: []const ast.BindingField, names: *std.StringHashMapUnmanaged(usize)) error{OutOfMemory}!bool {
+        var valid = true;
+        for (fields) |field| switch (field.target) {
+            .name => |binding| if (binding) |name| {
+                const entry = try names.getOrPut(self.arena, name);
+                if (!entry.found_existing) entry.value_ptr.* = 0 else {
+                    const span = recordBindingNameSpan(field, name);
+                    try self.err("check.pattern-binding", "duplicate name in pattern", span, "duplicate name in pattern");
+                    valid = false;
+                }
+                entry.value_ptr.* += 1;
+            },
+            .record => |nested| if (!try self.countRecordPatternNames(nested, names)) {
+                valid = false;
+            },
+        };
+        return valid;
+    }
+
+    fn recordBindingNameSpan(field: ast.BindingField, name: []const u8) Span {
+        // The parser ends a binding field at the authored name token, including
+        // a shorthand name. Match the token, not the containing field span.
+        return .{ .start = field.span.end - @as(u32, @intCast(name.len)), .end = field.span.end };
+    }
+
+    /// Scope recovery only: never record a capture reference for an invalid
+    /// pattern. Keep unique siblings typed and mask every repeated name.
+    fn recoverRecordPatternNames(self: *Checker, fields: []const ast.BindingField, names: *std.StringHashMapUnmanaged(usize)) error{OutOfMemory}!void {
+        for (fields) |*field| switch (field.target) {
+            .name => |binding| if (binding) |name| {
+                const count = names.getPtr(name) orelse continue;
+                if (count.* == 0) continue;
+                const repeated = count.* > 1;
+                count.* = 0;
+                const ty = if (self.facts.binding_fields.get(field)) |fact| fact.ty else .poison;
+                _ = try self.declare(name, if (repeated) .poison else ty, false, recordBindingNameSpan(field.*, name));
+                if (repeated) {
+                    const scope = self.scopes.items[self.scopes.items.len - 1].items;
+                    scope[scope.len - 1].unresolved_pattern = true;
+                }
+            },
+            .record => |nested| try self.recoverRecordPatternNames(nested, names),
+        };
+    }
+
     fn declareBindingFields(self: *Checker, fields: []const ast.BindingField, mutable: bool) error{OutOfMemory}!void {
         for (fields) |*field| {
             const fact = self.facts.binding_fields.getPtr(field) orelse continue;
@@ -15811,7 +15858,7 @@ const Checker = struct {
                     try self.unresolvedValueName(name, e.span);
                     return .poison;
                 };
-                if (binding.unresolved_text_pattern) {
+                if (binding.unresolved_pattern) {
                     try self.unresolvedValueName(name, e.span);
                     return .poison;
                 }
@@ -26486,7 +26533,7 @@ const Checker = struct {
             _ = try self.declare(name, if (repeated) .poison else textHoleType(kind), false, hole.name);
             if (repeated) {
                 const scope = self.scopes.items[self.scopes.items.len - 1].items;
-                scope[scope.len - 1].unresolved_text_pattern = true;
+                scope[scope.len - 1].unresolved_pattern = true;
             }
         }
     }
@@ -26588,6 +26635,7 @@ const Checker = struct {
         }
         var checked_text: ?[]const TextHoleKind = null;
         var rejected_text: ?[]const TextHoleKind = null;
+        var rejected_record = false;
         const item: Type = switch (branch.pattern) {
             .list => |pattern| blk: {
                 if (!try self.checkListPatternSubject(pattern, subject)) return .poison;
@@ -26768,7 +26816,13 @@ const Checker = struct {
             if (branch.record_match) {
                 const fields = branch.fields.?;
                 try self.checkBindingFields(fields, item, branch.name_span);
-                try self.declareBindingFields(fields, false);
+                var names: std.StringHashMapUnmanaged(usize) = .empty;
+                if (try self.countRecordPatternNames(fields, &names)) {
+                    try self.declareBindingFields(fields, false);
+                } else {
+                    rejected_record = true;
+                    try self.recoverRecordPatternNames(fields, &names);
+                }
             }
             if (branch.pattern == .list) {
                 const bindings = (try self.bindListPattern(branch.pattern.list, subject, item, branch.pattern_test)) orelse return .poison;
@@ -26842,10 +26896,10 @@ const Checker = struct {
             try self.checkBlock(branch.then);
             break :blk Type.unit;
         };
-        const other = branch.otherwise orelse return if (rejected_text != null) .poison else if (branch.list_match) matched else .unit;
+        const other = branch.otherwise orelse return if (rejected_text != null or rejected_record) .poison else if (branch.list_match) matched else .unit;
         if (position == .statement) {
             try self.checkBlock(other);
-            return if (rejected_text != null) .poison else .unit;
+            return if (rejected_text != null or rejected_record) .poison else .unit;
         }
         const matched_view = self.facts.table.view();
         const fallback_type = value_type orelse if ((self.isList(matched) and isEmptyListBlock(other)) or
@@ -26857,7 +26911,7 @@ const Checker = struct {
             try self.checkBlock(other);
             break :blk Type.poison;
         } else try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
-        if (rejected_text != null) return .poison;
+        if (rejected_text != null or rejected_record) return .poison;
         if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
         return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span, position == .proc_completion);
     }

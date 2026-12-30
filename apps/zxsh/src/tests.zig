@@ -34839,3 +34839,40 @@ test "grouped accept expressions keep checked policy admission and refusal" {
         try testing.expectEqualStrings(case.label, finding.label);
     }
 }
+
+test "record pattern duplicate captures keep only diagnostic scope" {
+    const Finding = struct { code: []const u8, span: []const u8, start: u32, end: u32, label: []const u8 };
+    const cases = [_]struct { source: []const u8, findings: []const Finding }{
+        .{ .source = "let result = match {left: 1, right: 2} { {left: value, right: value} => value, else => 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "value", .start = 62, .end = 67, .label = "duplicate name in pattern" }, .{ .code = "check.unresolved-name", .span = "value", .start = 72, .end = 77, .label = "unresolved name" } } },
+        .{ .source = "let result = match {left: {inner: 1}, right: {inner: 2}} { {left: {inner: value}, right: {inner: value}} => value, else => 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "value", .start = 97, .end = 102, .label = "duplicate name in pattern" }, .{ .code = "check.unresolved-name", .span = "value", .start = 108, .end = 113, .label = "unresolved name" } } },
+        .{ .source = "let result = match {left: 1, right: 2} { {left: value, right: value} => 1, else => 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "value", .start = 62, .end = 67, .label = "duplicate name in pattern" } } },
+        .{ .source = "let result = match {left: {same: 1}, right: {same: 2}} { {left: {same}, right: {same}} => same, else => 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "same", .start = 80, .end = 84, .label = "duplicate name in pattern" }, .{ .code = "check.unresolved-name", .span = "same", .start = 90, .end = 94, .label = "unresolved name" } } },
+        .{ .source = "let result = match {left: 1, right: 2} { {left: lhs, right: rhs} => lhs + rhs, else => 0 }\n", .findings = &.{  } },
+        .{ .source = "let result = match {left: {inner: 1}, right: {inner: 2}} { {left: {inner: x}, right: {inner: y}} => x+y, else => 0 }\n", .findings = &.{  } },
+        .{ .source = "let result = match {left: 1, right: 2} { {left: _, right: _} => 1, else => 0 }\n", .findings = &.{  } },
+        .{ .source = "let {left: value, right: value} = {left: 1, right: 2}\n", .findings = &.{ .{ .code = "check.duplicate-name", .span = "right: value", .start = 18, .end = 30, .label = "duplicate name in scope" } } },
+        .{ .source = "let result = if let {left: value, right: value} = {left: 1, right: 2} { value } else { 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "value", .start = 41, .end = 46, .label = "duplicate name in pattern" }, .{ .code = "check.unresolved-name", .span = "value", .start = 72, .end = 77, .label = "unresolved name" } } },
+        .{ .source = "let value = 9\nlet result = match {left: 1, right: 2} { {left: value, right: rhs} => value + rhs, else => 0 }\n", .findings = &.{  } },
+        .{ .source = "let value = 9\nlet result = match {left: 1, right: 2} { {left: value, right: value} => value, else => 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "value", .start = 76, .end = 81, .label = "duplicate name in pattern" }, .{ .code = "check.unresolved-name", .span = "value", .start = 86, .end = 91, .label = "unresolved name" } } },
+        .{ .source = "let result = match {left: 1, middle: 2, right: 3} { {left: value, middle: other, right: value} => other, else => 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "value", .start = 88, .end = 93, .label = "duplicate name in pattern" } } },
+        .{ .source = "let result = match {left: 1, right: 2, other: 3} { {left: value, right: value, other: value} => value, else => 0 }\n", .findings = &.{ .{ .code = "check.pattern-binding", .span = "value", .start = 72, .end = 77, .label = "duplicate name in pattern" }, .{ .code = "check.pattern-binding", .span = "value", .start = 86, .end = 91, .label = "duplicate name in pattern" }, .{ .code = "check.unresolved-name", .span = "value", .start = 96, .end = 101, .label = "unresolved name" } } },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "record_pattern.xsh", case.source, .check);
+        if (case.findings.len == 0) {
+            try testing.expect(checked == .program);
+        } else {
+            try testing.expect(checked == .rejected);
+            try testing.expectEqual(case.findings.len, checked.rejected.diagnostics.len);
+            for (checked.rejected.diagnostics, case.findings) |finding, want| {
+                try testing.expectEqualStrings(want.code, finding.code);
+                try testing.expectEqualStrings(want.span, case.source[finding.span.start..finding.span.end]);
+                try testing.expectEqual(want.start, finding.span.start);
+                try testing.expectEqual(want.end, finding.span.end);
+                try testing.expectEqualStrings(want.label, finding.label);
+            }
+        }
+    }
+}

@@ -2784,6 +2784,32 @@ const Parser = struct {
         return .{ .alternation = .{ .span = open.join(close), .patterns = try patterns.toOwnedSlice(self.arena) } };
     }
 
+    fn simpleLiteralAliasAlternatives(patterns: []const *ast.Expr) bool {
+        if (patterns.len < 2) return false;
+        for (patterns) |pattern| switch (pattern.kind) {
+            .int, .float, .string, .bytes => {},
+            .unary => |unary| if (unary.op != .neg or (unary.operand.kind != .int and unary.operand.kind != .float)) return false,
+            else => return false,
+        };
+        return true;
+    }
+
+    /// A directly written alternative alias belongs to its final alternative.
+    /// Refuse only simple, proven unequal capture sets; never guess how a new
+    /// pattern shape's inner binding or grouped alias is meant to resolve.
+    fn simpleListAliasAlternatives(self: *const Parser, shape: ast.StructuralPattern, name: []const u8) bool {
+        if (shape != .alternation) return false;
+        for (shape.alternation.patterns) |alternative| {
+            if (alternative != .list or alternative.list.alias != null or alternative.list.tail != null) return false;
+            for (alternative.list.elements) |element| switch (element) {
+                .binding => |span| if (std.mem.eql(u8, self.source.slice(span), name)) return false,
+                .literals, .discard => {},
+                else => return false,
+            };
+        }
+        return true;
+    }
+
     fn parseScalarMatchArms(self: *Parser, start: Span, subject: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
         var arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
         var saw_else = false;
@@ -2847,12 +2873,14 @@ const Parser = struct {
             var error_fields: ?[]const ast.BindingField = null;
             var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
             var alternative_fields: std.ArrayList([]const ast.BindingField) = .empty;
+            var last_outer_alternative: ?Span = null;
             const structural = structural_pattern != null;
             const current_else = !structural and self.isIdent("else");
             if (structural) {
                 while (self.tok.tag == .pipe) {
                     const pipe = self.tok.span;
                     self.advance();
+                    last_outer_alternative = self.tok.span;
                     const next_pattern: ast.StructuralPattern = if (self.tok.tag == .lbracket)
                         .{ .list = try self.parseListPattern(.match_arm) }
                     else if (self.tok.tag == .fstring)
@@ -2911,6 +2939,7 @@ const Parser = struct {
                     if (self.tok.tag != .pipe) break;
                     self.advance();
                     self.skipNewlines();
+                    last_outer_alternative = self.tok.span;
                 }
             }
             if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head or (side != null and patterns.items[0].kind == .variant))) {
@@ -2925,6 +2954,16 @@ const Parser = struct {
                 if ((patterns.items.len == 0 and structural_pattern == null) or alternative_fields.items.len != 0) return self.unsupported(self.tok.span, "this match binding");
                 self.advance();
                 alias = try self.parsePatternAlias();
+                if (side == null and !wildcard and error_fields == null) if (last_outer_alternative) |last| {
+                    const unequal = if (structural_pattern) |shape|
+                        self.simpleListAliasAlternatives(shape, alias.?.name)
+                    else
+                        simpleLiteralAliasAlternatives(patterns.items);
+                    if (unequal) {
+                        const message = "pattern alternatives must bind the same names with identical resolved types";
+                        try self.diags.add(.{ .code = "check.pattern-alternative-binding", .message = message, .span = last.join(alias.?.span), .label = message });
+                    }
+                };
             }
             var constructor: ?ast.ResultConstructor = null;
             if (side) |selected| {
@@ -9943,4 +9982,36 @@ test "grouped accept expressions retain authored options and command boundaries"
         }
     }
     return error.TestUnexpectedResult;
+}
+
+test "an ungrouped simple alternative alias does not bind earlier alternatives" {
+    const cases = [_]struct { source: []const u8, rejected: ?[]const u8 }{
+        .{ .source = "let result = match 1 { 1 | 2 as original => 1, else => 0 }\n", .rejected = "2 as original" },
+        .{ .source = "let result = match 1 { 1 | 2 | 3 as original => 1, else => 0 }\n", .rejected = "3 as original" },
+        .{ .source = "let result = match 1 { 1 | (2 | 3) as original => 1, else => 0 }\n", .rejected = "(2 | 3) as original" },
+        .{ .source = "let result = match 1 { (1 | 2) | 3 as original => 1, else => 0 }\n", .rejected = "3 as original" },
+        .{ .source = "let result = match -1 { -1 | 2 as original => 1, else => 0 }\n", .rejected = "2 as original" },
+        .{ .source = "let result = match 1.0 { 1.0 | 2.0 as original => 1, else => 0 }\n", .rejected = "2.0 as original" },
+        .{ .source = "let result = match \"a\" { \"a\" | \"b\" as original => 1, else => 0 }\n", .rejected = "\"b\" as original" },
+        .{ .source = "let result = match b\"a\" { b\"a\" | b\"b\" as original => 1, else => 0 }\n", .rejected = "b\"b\" as original" },
+        .{ .source = "let result = match [1] { [value] | [value] as original => value, else => 0 }\n", .rejected = "[value] as original" },
+        .{ .source = "let result = match 1 { (1 | 2) as original => original, else => 0 }\n", .rejected = null },
+        .{ .source = "let result = match [1] { ([value] | [value]) as original => value, else => 0 }\n", .rejected = null },
+        .{ .source = "let result = match 1 { 1 as original => original, else => 0 }\n", .rejected = null },
+        .{ .source = "let result = match 1 { ((1 | 2)) as original => original, else => 0 }\n", .rejected = null },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const source = try Source.init(state.allocator(), "alias.xsh", case.source);
+        var diagnostics: diag.List = .{ .arena = state.allocator() };
+        _ = try parse(state.allocator(), source, &diagnostics);
+        if (case.rejected) |span| {
+            try std.testing.expectEqual(@as(usize, 1), diagnostics.items.items.len);
+            const finding = diagnostics.items.items[0];
+            try std.testing.expectEqualStrings("check.pattern-alternative-binding", finding.code);
+            try std.testing.expectEqualStrings("pattern alternatives must bind the same names with identical resolved types", finding.label);
+            try std.testing.expectEqualStrings(span, case.source[finding.span.start..finding.span.end]);
+        } else try std.testing.expectEqual(@as(usize, 0), diagnostics.items.items.len);
+    }
 }
