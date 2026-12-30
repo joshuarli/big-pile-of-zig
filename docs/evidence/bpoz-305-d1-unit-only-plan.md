@@ -1,10 +1,10 @@
 # D1 in-process unit-only gate (inert, no timing)
 
-Exact experimental evaluator source `d9a762a635e61614cb3d312ba30c8126e44a3c8d`, blob
-`9001749cfc9ff40d4bf77bcffcedd4bcb0ad4ac4`, based on C `41faf33292d3c0f9c9ff29e286985e30f026b40b`.
+Exact experimental evaluator source `d8059fcd201d569e036fe06de52376134135c7f6`, blob
+`a16a1edc581a5c5cef4cca6744e4b716238e7c65`, based on C `41faf33292d3c0f9c9ff29e286985e30f026b40b`.
 Only new change after 3f594346's implementation is test-only numeric
 eligibility reporting in the source-program test. Pinned Zig AST checked
-all 2125807 UTF-8 bytes with exit0. No linked D1 test.
+all 2125808 UTF-8 bytes with exit0. No linked D1 test.
 The real test module dependency closure is broad (eval/check/parser,
 host modules and the native packages), not present as exact C/D1 in
 local clones. Workspace free ~2.3GB and /tmp ~24MB; a second product
@@ -76,7 +76,7 @@ Raw local fixture and primitive receipts are preserved separately.
    restore with trap after compile, authenticate clean source/tree
    and exact non-overlaid tracked-file hashes before/after.
    Use:
-   `cd apps/zxsh && ../../zig build d1-scope-unit-build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=true -Dsource-revision=d9a762a635e61614cb3d312ba30c8126e44a3c8d --verbose --summary all`.
+   `cd apps/zxsh && ../../zig build d1-scope-unit-build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=true -Dsource-revision=d8059fcd201d569e036fe06de52376134135c7f6 --verbose --summary all`.
    Require actual compiler log shows the one eval-root test compile,
    exact three filters, no zxsh/zxsht/xsh-test-helper executable
    build; if dependencies require test_paths or another broader
