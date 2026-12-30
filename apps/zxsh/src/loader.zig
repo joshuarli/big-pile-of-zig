@@ -7,6 +7,8 @@
 //! what each `use` resolved to.
 
 const std = @import("std");
+const builtin = @import("builtin");
+const rootfs = @import("rootfs");
 const ast = @import("ast.zig");
 const diag = @import("diag.zig");
 const parser = @import("parser.zig");
@@ -579,7 +581,7 @@ fn resolve(
     search: []const []const u8,
     import_paths: *std.ArrayList(ImportPath),
     absent_paths: *std.ArrayList([]const u8),
-    root: ?[]const u8,
+    root: ?RootBoundary,
     found: ?*?[]const u8,
 ) Error!Target {
     if (segments.len == 1 and isStandard(segments[0])) return .standard;
@@ -601,7 +603,7 @@ fn resolve(
         const path = try absolute(arena, cwd, candidate);
         const key = try identity(arena, io, path);
         if (root) |boundary| {
-            if (relativeBelow(boundary, key) == null) return .{ .read_error = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{key}) };
+            if (relativeBelow(boundary.path, key) == null) return .{ .read_error = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{key}) };
         }
         if (library == null and root == null) for (files.items, 0..) |existing, index| {
             if (!std.mem.eql(u8, existing.absolute, key)) continue;
@@ -694,32 +696,35 @@ pub fn readError(failure: anyerror) []const u8 {
     };
 }
 
-/// Do not read through a link that leaves the root. Check the identity on the
-/// open file too, before consuming bytes, so retargeting the link cannot
-/// silently let a graph inspect content outside its declared boundary.
-fn readBelowRoot(arena: std.mem.Allocator, io: std.Io, root: []const u8, path: []const u8) Error!RootRead {
+const RootBoundary = struct {
+    path: []const u8,
+    fd: std.posix.fd_t,
+};
+
+/// Canonical spelling is only a discovery/diagnostic hint. Every source is
+/// actually acquired beneath the same held root descriptor, O_PATH-pinned and
+/// admitted as regular before reopening that inode read-only. Even a concurrent
+/// substitution with a FIFO or device cannot be opened for I/O.
+fn readBelowRoot(arena: std.mem.Allocator, io: std.Io, root: RootBoundary, path: []const u8) Error!RootRead {
     const before = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
         error.FileNotFound, error.NotDir => return .absent,
         else => return .{ .failure = readError(failure) },
     };
-    if (graphRelative(root, before) == null) return .{ .failure = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{before}) };
-    const stat = std.Io.Dir.cwd().statFile(io, before, .{}) catch |failure| switch (failure) {
+    const relative = graphRelative(root.path, before) orelse return .{ .failure = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{before}) };
+    const fd = rootfs.confine.openRegular(root.fd, relative) catch |failure| switch (failure) {
         error.FileNotFound, error.NotDir => return .absent,
+        error.NotRegular => return .{ .failure = "not a regular source file" },
+        error.RegularOpenUnavailable => return .{ .failure = "regular source acquisition unavailable on this platform or proc mount" },
+        error.IdentityChanged => return .{ .failure = "source descriptor identity changed" },
         else => return .{ .failure = readError(failure) },
     };
-    if (stat.kind != .file) return .{ .failure = if (stat.kind == .directory) "Is a directory (os error 21)" else "not a regular source file" };
-    const file = std.Io.Dir.cwd().openFile(io, before, .{ .allow_directory = false }) catch |failure| switch (failure) {
-        error.FileNotFound, error.NotDir => return .absent,
-        else => return .{ .failure = readError(failure) },
-    };
+    const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
     defer file.close(io);
-    const opened_stat = file.stat(io) catch |failure| return .{ .failure = readError(failure) };
-    if (opened_stat.kind != .file) return .{ .failure = "not a regular source file" };
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const canonical_len = file.realPath(io, &path_buffer) catch |failure| return .{ .failure = readError(failure) };
     const canonical = path_buffer[0..canonical_len];
-    if (graphRelative(root, canonical) == null) return .{ .failure = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{canonical}) };
+    if (graphRelative(root.path, canonical) == null) return .{ .failure = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{canonical}) };
     var buffer: [8192]u8 = undefined;
     var reader = file.reader(io, &buffer);
     const bytes = reader.interface.allocRemaining(arena, .limited(64 * 1024 * 1024)) catch |failure| switch (failure) {
@@ -734,6 +739,17 @@ fn readBelowRoot(arena: std.mem.Allocator, io: std.Io, root: []const u8, path: [
 /// A DFS preserves the first physical identity's importer spelling, including
 /// when multiple entries or contained aliases name one file.
 pub fn loadRootGraph(arena: std.mem.Allocator, io: std.Io, root: []const u8, entries: []const []const u8) Error!RootResult {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8)
+        return .{ .failure = "regular source acquisition unavailable on this platform\n" };
+    const anchor = rootfs.Root.openSearchable(root) catch |failure|
+        return .{ .failure = try std.fmt.allocPrint(arena, "cannot open module root `{s}`: {s}\n", .{ root, readError(failure) }) };
+    defer anchor.close();
+    const root_file: std.Io.File = .{ .handle = anchor.fd, .flags = .{ .nonblocking = false } };
+    var root_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root_len = root_file.realPath(io, &root_buffer) catch |failure|
+        return .{ .failure = try std.fmt.allocPrint(arena, "cannot authenticate module root `{s}`: {s}\n", .{ root, readError(failure) }) };
+    if (!std.mem.eql(u8, root, root_buffer[0..root_len])) return .{ .failure = "module root identity changed\n" };
+    const boundary: RootBoundary = .{ .path = root, .fd = anchor.fd };
     var files: std.ArrayList(File) = .empty;
     var closure: ParseClosure = .{};
     defer closure.deinit();
@@ -744,7 +760,7 @@ pub fn loadRootGraph(arena: std.mem.Allocator, io: std.Io, root: []const u8, ent
     var stack: std.ArrayList(GraphFrame) = .empty;
     for (entries) |entry| {
         const path = try std.fs.path.join(arena, &.{ root, entry });
-        const input = switch (try readBelowRoot(arena, io, root, path)) {
+        const input = switch (try readBelowRoot(arena, io, boundary, path)) {
             .source => |input| input,
             .absent => return .{ .failure = try std.fmt.allocPrint(arena, "cannot read entry `{s}`: No such file or directory (os error 2)\n", .{entry}) },
             .failure => |reason| return .{ .failure = try std.fmt.allocPrint(arena, "cannot read entry `{s}`: {s}\n", .{ entry, reason }) },
@@ -770,7 +786,7 @@ pub fn loadRootGraph(arena: std.mem.Allocator, io: std.Io, root: []const u8, ent
             stack.items[stack.items.len - 1].next += 1;
             const i = frame.next;
             const edges = files.items[frame.file].graph_edges;
-            const target = try resolve(arena, io, root, &files, frame.file, frame.uses[i], &.{root}, &observations, &absent, root, &edges[i].found);
+            const target = try resolve(arena, io, root, &files, frame.file, frame.uses[i], &.{root}, &observations, &absent, boundary, &edges[i].found);
             files.items[frame.file].imports[i] = target;
             if (target != .module) continue;
             const id = target.module;
@@ -1113,4 +1129,46 @@ test "diagnostic source paths preserve basenames and written parent components" 
     for (cases) |case| {
         try testing.expectEqualStrings(case.display, try diagnosticPath(arena, "/workspace", case.path));
     }
+}
+
+test "root-bound source refuses external and replaced roots before consuming bytes" {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8) return error.SkipZigTest;
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(io, "root", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "root/inside.xsh", .data = "print \"inside\"\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "outside.xsh", .data = "unread outside sentinel\n" });
+    try tmp.dir.symLink(io, "inside.xsh", "root/alias.xsh", .{});
+    try tmp.dir.symLink(io, "../outside.xsh", "root/external.xsh", .{});
+    const path = try tmp.dir.realPathFileAlloc(io, "root", arena);
+    const anchor = try rootfs.Root.openSearchable(path);
+    defer anchor.close();
+    const boundary: RootBoundary = .{ .path = path, .fd = anchor.fd };
+    const alias = try std.fs.path.join(arena, &.{ path, "alias.xsh" });
+    const admitted = try readBelowRoot(arena, io, boundary, alias);
+    try testing.expect(admitted == .source);
+    try testing.expectEqualStrings("print \"inside\"\n", admitted.source.text);
+
+    const external = try std.fs.path.join(arena, &.{ path, "external.xsh" });
+    const refused = try readBelowRoot(arena, io, boundary, external);
+    try testing.expect(refused == .failure);
+    try testing.expect(std.mem.indexOf(u8, refused.failure, "module is outside the module root") != null);
+    try testing.expect(std.mem.indexOf(u8, refused.failure, "outside.xsh") != null);
+    try testing.expect(std.mem.indexOf(u8, refused.failure, "unread outside sentinel") == null);
+
+    // Replace the ambient root pathname while retaining the original anchor.
+    // The old inode can be pinned, but no bytes may be read after its actual
+    // resolved location leaves the named root.
+    try tmp.dir.rename("root", tmp.dir, "moved", io);
+    try tmp.dir.createDir(io, "root", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "root/inside.xsh", .data = "print \"replacement\"\n" });
+    const original_path = try std.fs.path.join(arena, &.{ path, "inside.xsh" });
+    const replaced = try readBelowRoot(arena, io, boundary, original_path);
+    try testing.expect(replaced == .failure);
+    try testing.expect(std.mem.indexOf(u8, replaced.failure, "module is outside the module root") != null);
 }

@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "scope": "BPOZ-339 root graph regular-only descriptor admission",
+  "disposition": "SOURCE_AND_NATIVE_TARGET_SEMANTIC_CHECK_ONLY; SUCCESSOR_EXECUTION_UNVERIFIED",
+  "base": {
+    "sha": "b6b0f8ec0dddbd451921678199b5958c855f12db",
+    "tree": "1e92b4775fcc44ecf58585acc15098a189ba941a"
+  },
+  "paths": {
+    "libs/rootfs/src/confine.zig": {
+      "before": "f678bb6cdb750429de003a410ca00c861bfa006c",
+      "after": "8bd4f030a3dd8afa990bf78cd9e165e1bceafd29"
+    },
+    "apps/zxsh/src/loader.zig": {
+      "before": "955814f8df1f0dc8f9e00a79c7cd1c9e80685c7b",
+      "after": "507dfa92540b8efd15fd9c8068b2835691ff3f66"
+    }
+  },
+  "rationale": "Old readBelowRoot stat-before-open could open a substituted nonregular object before fstat. Existing confined read/stat use NONBLOCK but do not prevent the open itself. The new openRegular shares existing openat2 bounded kernel resolution and EAGAIN logic, acquires O_PATH, validates actual regular metadata, authenticates procfs and pins self/fd with no mount crossing or magic-link traversal before using generated numeric kernel link, corroborates symlink and O_PATH identity, and reopens read-only NONBLOCK NOCTTY CLOEXEC; verifies device/inode/type and closes all owned descriptors. It never opens the caller's pathname for data after selection. Root graph retains one authenticated root directory fd across DFS, verifies actual data descriptor path lies beneath the named root before source read, refuses unsupported non-Linux/32-bit/proc environments. Ordinary execution loader behavior and other rootfs APIs unchanged.",
+  "controls": [
+    "private regular file and contained symlink",
+    "private directory/nonregular symlink, nonexistent path and literal parent rejection",
+    "contained-root external symlink to private sibling refused by openat2",
+    "deterministic alias replacement: pinned old inode reads old bytes, fresh admitted alias reads replacement bytes",
+    "synthetic FIFO/char/block/socket/directory metadata cannot verify as regular; no special file opened",
+    "source loader external private symlink rejected before reading sentinel and held root renamed/replaced refuses old descriptor path before reading"
+  ],
+  "actual_local": {
+    "compiler_version": "0.17.1",
+    "sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "rootfs_source_check": {
+      "command": [
+        "zig",
+        "test",
+        "confine.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-lc",
+        "-O",
+        "ReleaseSafe",
+        "-fno-emit-bin",
+        "--test-filter",
+        "regular confined reopen"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "executed_tests": 0,
+      "format_clean": true
+    },
+    "loader_syntax": {
+      "command": [
+        "zig",
+        "fmt",
+        "--stdin"
+      ],
+      "status": 0,
+      "execution": false
+    },
+    "hold": "Native unit execution and integrated graph compile held; local shared disk insufficient (~55 MiB tempfs free, standalone no-emit check alone produced 41 MiB cache); only own temporary caches removed. No actual device, mount, privilege, or external path bytes used."
+  },
+  "next": "Require native AMD64 unit actual test inventory and no skip (new rootfs regular reopen and loader root-bound refusal plus existing rootfs graph tests), unchanged graph9 oracle with strict external-boundary behavior separately held if diagnostic differs, direct21 exact checker ledger and reduced native1, retained Buildlib and Repomod gates when integrated; no release/pin promotion."
+}
