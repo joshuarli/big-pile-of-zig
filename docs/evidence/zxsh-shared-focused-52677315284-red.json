@@ -1,0 +1,44 @@
+{
+  "source": "b1491f823babb990bca1e709799f56871f3aa160",
+  "source_tree": "88c6021ada04e2f6211f501af8a93adfe304dc70",
+  "proof": "4b9b3d2ac827e5da0f95cc98c2d74f52aec93078",
+  "activated_head": "39c5d2fd75b7c6c51fde602c38d1180185b3c82f",
+  "run_id": 52677315284,
+  "job_id": 163022689296,
+  "artifact_id": 18210517406,
+  "archive_bytes": 62516,
+  "archive_sha256": "89f2fb389a76b6321cd0623efd69f765908161d3129e2fd686045ec487bc3fff",
+  "archive_git_blob": "b010344608d12fbb8abf5a8ed2a26a0b9085c5d4",
+  "verified_crc_members": 10,
+  "gates": [
+    [
+      "build",
+      1
+    ]
+  ],
+  "build_summary": "15/24 steps succeeded (2 failed)",
+  "failed_products": [
+    "zxsh",
+    "zxsht"
+  ],
+  "first_diagnostic": "src/coverage_sites.zig:33:15: error: ambiguous reference",
+  "diagnostic_lines": [
+    "2026-12-30T04:23:46.0869060Z src/coverage_sites.zig:33:15: error: ambiguous reference",
+    "2026-12-30T04:23:46.0869487Z         kind: Kind,",
+    "2026-12-30T04:23:46.0869727Z               ^~~~",
+    "2026-12-30T04:23:46.0870043Z src/coverage_sites.zig:35:13: note: declared here",
+    "2026-12-30T04:23:46.0870786Z         pub const Kind = enum { loop, propagate_result, propagate_failure, jobs_binding };",
+    "2026-12-30T04:23:46.0871497Z         ~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+    "2026-12-30T04:23:46.0872000Z src/coverage_sites.zig:5:5: note: also declared here",
+    "2026-12-30T04:23:46.0872528Z pub const Kind = enum(u8) { statement, procedure, if_true, if_false };",
+    "2026-12-30T04:24:10.0339290Z src/coverage_sites.zig:33:15: error: ambiguous reference",
+    "2026-12-30T04:24:10.0339659Z         kind: Kind,",
+    "2026-12-30T04:24:10.0339880Z               ^~~~",
+    "2026-12-30T04:24:10.0340119Z src/coverage_sites.zig:35:13: note: declared here",
+    "2026-12-30T04:24:10.0340726Z         pub const Kind = enum { loop, propagate_result, propagate_failure, jobs_binding };",
+    "2026-12-30T04:24:10.0341231Z         ~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+    "2026-12-30T04:24:10.0341621Z src/coverage_sites.zig:5:5: note: also declared here",
+    "2026-12-30T04:24:10.0342319Z pub const Kind = enum(u8) { statement, procedure, if_true, if_false };"
+  ],
+  "disposition": "BUILD_RED_NO_PRODUCTS_NO_FOCUSED_EXECUTION; no retry, no promotion; source/control admissions only"
+}
