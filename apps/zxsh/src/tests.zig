@@ -34736,3 +34736,37 @@ test "closed named spread snapshots release projected references on every alloca
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "closed named spreads never publish a Unit or poisoned operand plan" {
+    const exact = [_]struct { source: []const u8, expected: [3][]const u8 }{
+        .{ .source = "error E = Bad(code: Int)\nlet result = E.Bad(...([1] |> each { |x| let _ = x }))\n", .expected = .{ "check.named-spread", "...([1] |> each { |x| let _ = x })", "named argument spread requires a checked finite Record" } },
+        .{ .source = "let result = error.fail(...([1] |> each { |x| let _ = x }))\n", .expected = .{ "check.named-spread", "...([1] |> each { |x| let _ = x })", "named argument spread requires a checked finite Record" } },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n", .expected = .{ "check.type-mismatch", "[1] |> each { |x| let _ = x }", "expected Int, found Unit" } },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(unknown, ...{message:\"no\"})\n", .expected = .{ "check.unresolved-name", "unknown", "unresolved name" } },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(code:unknown, ...{message:\"no\"})\n", .expected = .{ "check.unresolved-name", "unknown", "unresolved name" } },
+    };
+    for (exact) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const result = try zxsh.prepare(state.allocator(), "test.xsh", case.source, .run);
+        try testing.expect(result == .rejected);
+        const diagnostics = result.rejected.diagnostics;
+        errdefer for (diagnostics) |d| std.debug.print("{s}: {s}\n", .{ d.code, d.message });
+        try testing.expectEqual(@as(usize, 1), diagnostics.len);
+        const finding = diagnostics[0];
+        try testing.expectEqualStrings(case.expected[0], finding.code);
+        try testing.expectEqualStrings(case.expected[1], case.source[finding.span.start..finding.span.end]);
+        try testing.expectEqualStrings(case.expected[2], finding.label);
+    }
+    // Existing diagnostic recovery may report the unresolved or invalid
+    // operand earlier than Rust's spread diagnostic. These remain holds.
+    for ([_][]const u8{
+        "error E = Bad(code: Int)\nlet result = E.Bad(...unknown)\n",
+        "let result = error.fail(...unknown)\n",
+        "error E = Bad(code: Int)\nproc invalid() [] -> Result[Int] { E.Bad(...([1] |> map { |_| return Ok(2) })) }\n",
+    }) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        try testing.expect((try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) == .rejected);
+    }
+}

@@ -19727,7 +19727,16 @@ const Checker = struct {
                 if (arg.kind == .named_spread) {
                     seen_named = true;
                     const actual = try self.checkExpr(arg.kind.named_spread);
-                    if (actual == .poison) return null;
+                    if (actual == .poison) {
+                        // Some completion expressions yield raw poison without
+                        // a diagnostic. An unchecked spread must never produce
+                        // a plan or leave the caller with an unlowerable value.
+                        if (!self.diags.has()) {
+                            const message = "named argument spread requires a checked finite Record";
+                            try self.err("check.named-spread", message, arg.span, message);
+                        }
+                        return null;
+                    }
                     const view = self.facts.table.view();
                     if (!view.isRecord(actual) or self.facts.table.isOpen(actual)) {
                         const message = "named argument spread requires a checked finite Record";
@@ -19809,6 +19818,7 @@ const Checker = struct {
                         plan[i] = .{ .positional = argument_index };
                     }
                     try self.checkUintArgAs(arg, fields[i].ty);
+                    try self.closedSpreadCheckOperandFact(arg, fields[i].ty, unparen(arg).span);
                     if (kind == .error_payload and seen_named) try self.positionalErrorDiagnostic(&.{arg}, fields[i..][0..1], arg.span, null);
                 } else {
                     _ = try self.checkExpr(arg);
@@ -19837,6 +19847,7 @@ const Checker = struct {
                 continue;
             }
             if (fields[index].ty == .uint) try self.checkUintArgAs(arg.value, fields[index].ty) else try self.checkArgAsAt(arg.value, fields[index].ty, arg.span);
+            try self.closedSpreadCheckOperandFact(arg.value, fields[index].ty, if (fields[index].ty == .uint) arg.value.span else arg.span);
             filled[index] = true;
             plan[index] = .{ .named = argument_index };
         }
@@ -19859,6 +19870,14 @@ const Checker = struct {
         }
         for (self.diags.items.items[before..]) |finding| if (finding.severity == .err) return null;
         return plan;
+    }
+
+    fn closedSpreadCheckOperandFact(self: *Checker, argument: *const ast.Expr, want: Type, span: Span) error{OutOfMemory}!void {
+        if (self.diags.has()) return;
+        const actual = self.facts.types[argument.id];
+        if (actual != .poison and actual != .unit) return;
+        if (actual == .unit) try self.mismatch(span, want, actual);
+        if (!self.diags.has()) try self.unsupported(span, "a closed spread argument without a material value");
     }
 
     fn closedSpreadUnknown(self: *Checker, kind: ClosedSpreadKind, span: Span, field: []const u8, also_supplied: bool) error{OutOfMemory}!void {
