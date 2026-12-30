@@ -9352,7 +9352,7 @@ const Parser = struct {
                     break :blk .{ .start = start, .end = end };
                 };
                 try segments.append(self.arena, try buffer.toOwnedSlice(self.arena));
-                try holes.append(self.arena, .{ .name = name.span, .spec = spec, .spec_site = if (spec != null) .{ .start = colon, .end = close + 1 } else null });
+                try holes.append(self.arena, .{ .name = name.span, .spec = spec, .spec_site = if (spec != null) hole_span else null });
                 i = close + 1;
             } else if (c == '}') {
                 return self.fail("parse.fmt-lone-brace", "unmatched `}` in f-string", .{ .start = i, .end = i + 1 }, "a literal brace is written `}}`");
