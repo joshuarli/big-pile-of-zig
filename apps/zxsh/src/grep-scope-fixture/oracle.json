@@ -1,0 +1,119 @@
+{
+  "cases": [
+    {
+      "after": "let selected = env ({X: 7}) { 9 }\nlet other = cd (p\".\") { 9 }\n",
+      "command": "grep",
+      "name": "context-env",
+      "path": "context-env.xsh",
+      "query": "env (EXPR) { BODY }",
+      "source": "let selected = env ({X: 7}) { 9 }\nlet other = cd (p\".\") { 9 }\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "context-env.xsh:1:let selected = env ({X: 7}) { 9 }\n1 match\n"
+    },
+    {
+      "after": "let selected = env ({X: 7}) { 9 }\nlet other = cd (p\".\") { 9 }\n",
+      "command": "grep",
+      "name": "context-kind",
+      "path": "context-kind.xsh",
+      "query": "cd (EXPR) { BODY }",
+      "source": "let selected = env ({X: 7}) { 9 }\nlet other = cd (p\".\") { 9 }\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "context-kind.xsh:2:let other = cd (p\".\") { 9 }\n1 match\n"
+    },
+    {
+      "after": "let selected = env ({X: 7}) { 9 }\nlet other = cd (p\".\") { 9 }\n",
+      "command": "refactor",
+      "name": "context-template",
+      "path": "context-template.xsh",
+      "query": "env (EXPR) { BODY }",
+      "replacement": "env (EXPR) { BODY }",
+      "source": "let selected = env ({X: 7}) { 9 }\nlet other = cd (p\".\") { 9 }\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "context-template.xsh:1: let selected = env ({X: 7}) { 9 }\n      -> env ({X: 7}) { 9 }\n1 change\n"
+    },
+    {
+      "after": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "command": "grep",
+      "name": "resource-open",
+      "path": "resource-open.xsh",
+      "query": "with NAME = fs.open_root(EXPR)? { BODY }",
+      "source": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "resource-open.xsh:2:  with root = fs.open_root(dir)? { root.close() }\n1 match\n"
+    },
+    {
+      "after": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "command": "grep",
+      "name": "resource-held",
+      "path": "resource-held.xsh",
+      "query": "with held = EXPR { BODY }",
+      "source": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "resource-held.xsh:3:  let n = with held = fs.lock(dir)? { 1 }?\n1 match\n"
+    },
+    {
+      "after": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "command": "grep",
+      "name": "resource-missing",
+      "path": "resource-missing.xsh",
+      "query": "with other = EXPR { BODY }",
+      "source": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "status": 1,
+      "stderr": "",
+      "stdout": "0 matches\n"
+    },
+    {
+      "after": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "command": "grep",
+      "name": "resource-boundary",
+      "path": "resource-boundary.xsh",
+      "query": "with NAME = fs.open_root(EXPR) { BODY }",
+      "source": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "status": 1,
+      "stderr": "",
+      "stdout": "0 matches\n"
+    },
+    {
+      "after": "proc f(dir: Path) [fs, error] {\n  with NAME = fs.open_root(EXPR)? { BODY }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "command": "refactor",
+      "name": "resource-name-rewrite",
+      "path": "resource-name-rewrite.xsh",
+      "query": "with NAME = fs.open_root(EXPR)? { BODY }",
+      "replacement": "with NAME = fs.open_root(EXPR)? { BODY }",
+      "source": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "resource-name-rewrite.xsh:2:   with root = fs.open_root(dir)? { root.close() }\n      -> with NAME = fs.open_root(EXPR)? { BODY }\n1 change\n"
+    },
+    {
+      "after": "let selected = env ({X: 7}) { cd (p\".\") { 9 } }\n",
+      "command": "refactor",
+      "name": "nested-context",
+      "path": "nested-context.xsh",
+      "query": "env (EXPR) { BODY }",
+      "replacement": "env (EXPR) { BODY }",
+      "source": "let selected = env ({X: 7}) { cd (p\".\") { 9 } }\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "nested-context.xsh:1: let selected = env ({X: 7}) { cd (p\".\") { 9 } }\n      -> env ({X: 7}) { cd (p\".\") { 9 } }\n1 change\n"
+    },
+    {
+      "after": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "command": "grep",
+      "name": "scopes-propagated",
+      "path": "scopes-propagated.xsh",
+      "query": "with held = EXPR { BODY }?",
+      "source": "proc f(dir: Path) [fs, error] {\n  with root = fs.open_root(dir)? { root.close() }\n  let n = with held = fs.lock(dir)? { 1 }?\n  print $n\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "scopes-propagated.xsh:3:  let n = with held = fs.lock(dir)? { 1 }?\n1 match\n"
+    }
+  ],
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+}

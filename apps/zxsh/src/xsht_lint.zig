@@ -2015,55 +2015,151 @@ pub const Findings = struct {
         return .{ .span = .{ .start = open.start, .end = last_end }, .replacement = replacement_bytes.items };
     }
 
-    fn textPattern(self: *Findings, block: ast.Block) !void {
-        const isWord = struct {
-            fn f(c: u8) bool {
-                return std.ascii.isAlphanumeric(c) or c == '_';
+    const TextPatternRefs = std.AutoHashMapUnmanaged(Span, zxsh.check.Ref);
+
+    fn textPatternRefs(self: *Findings, value: anytype, refs: *TextPatternRefs) error{OutOfMemory}!void {
+        const T = @TypeOf(value);
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            if (value.kind == .name) {
+                if (value.id < self.analysis.facts.refs.len) try refs.put(self.arena, value.span, self.analysis.facts.refs[value.id]);
+                return;
             }
-        }.f;
-        for (block.stmts, 0..) |stmt, index| {
-            if (stmt.kind != .let) continue;
-            const binding = stmt.kind.let;
-            const name = binding.name orelse continue;
-            const value = unparenLocal(binding.value);
-            if (value.kind != .method) continue;
-            const method = value.kind.method;
-            if (!std.mem.eql(u8, method.name, "split") or method.args.len != 1 or method.named.len != 0) continue;
-            if (self.analysis.facts.types[unparenLocal(method.receiver).id] != .str) continue;
-            const arg = unparenLocal(method.args[0]);
-            if (arg.kind != .string or arg.kind.string.len == 0) continue;
-            if (std.mem.indexOfScalar(u8, self.source.slice(arg.span), '\\') != null) continue;
-            const separator = arg.kind.string;
-            if (std.mem.indexOfAny(u8, separator, "\"{}") != null) continue;
-            var matched = false;
-            for (block.stmts[index + 1..]) |later| {
-                const text = self.source.slice(later.span);
-                var at: usize = 0;
-                while (std.mem.indexOf(u8, text[at..], name)) |rel| {
-                    const start = at + rel;
-                    at = start + 1;
-                    if (start != 0 and isWord(text[start - 1])) continue;
-                    var cursor = start + name.len;
-                    if (cursor >= text.len or text[cursor] != '[') continue;
-                    cursor += 1;
-                    const digit_start = cursor;
-                    while (cursor < text.len and std.ascii.isDigit(text[cursor])) cursor += 1;
-                    if (cursor == digit_start or cursor >= text.len or text[cursor] != ']') continue;
-                    matched = true;
-                    break;
-                }
-                if (matched) break;
+        }
+        if (T == *ast.Stmt or T == *const ast.Stmt) {
+            if (value.kind == .func) return;
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => try self.textPatternRefs(value.*, refs),
+                .slice => if (pointer.child != u8) for (value) |child| try self.textPatternRefs(child, refs),
+                else => {},
+            },
+            .optional => if (value) |child| try self.textPatternRefs(child, refs),
+            .@"struct" => |structure| inline for (structure.field_names) |field| try self.textPatternRefs(@field(value, field), refs),
+            .@"union" => |info| if (info.tag_type != null) switch (value) {
+                inline else => |child| try self.textPatternRefs(child, refs),
+            },
+            else => {},
+        }
+    }
+
+    fn textPatternTokens(self: *Findings, span: Span) error{OutOfMemory}![]const lexer.Token {
+        var scan = lexer.Lexer.init(self.source.text, span.start, span.end);
+        var tokens: std.ArrayList(lexer.Token) = .empty;
+        while (true) {
+            const token = scan.next();
+            if (token.tag == .eof) return tokens.toOwnedSlice(self.arena);
+            try tokens.append(self.arena, token);
+        }
+    }
+
+    fn textPatternLiteral(self: *Findings, token: lexer.Token) ?[]const u8 {
+        if (token.tag != .string) return null;
+        const text = self.source.slice(token.span);
+        if (text.len < 3 or text[0] != '"' or text[text.len - 1] != '"' or std.mem.findScalar(u8, text, '\\') != null) return null;
+        const inner = text[1 .. text.len - 1];
+        return if (std.mem.findAny(u8, inner, "\"{}") == null) inner else null;
+    }
+
+    fn textPatternPosition(self: *Findings, token: lexer.Token) ?usize {
+        if (token.tag != .int) return null;
+        const text = self.source.slice(token.span);
+        for (text) |byte| if (!std.ascii.isDigit(byte)) return null;
+        return std.fmt.parseInt(usize, text, 10) catch null;
+    }
+
+    fn textPatternSplit(self: *Findings, stmts: []const *ast.Stmt, index: usize) !void {
+        const stmt = stmts[index];
+        if (stmt.kind != .let) return;
+        const binding = stmt.kind.let;
+        const name = binding.name orelse return;
+        const ref = self.analysis.facts.bindings.get(stmt) orelse return;
+        const value = unparenLocal(binding.value);
+        if (value.kind != .method) return;
+        const method = value.kind.method;
+        if (!std.mem.eql(u8, method.name, "split") or method.args.len != 1 or method.named.len != 0) return;
+        if (self.analysis.facts.types[unparenLocal(method.receiver).id] != .str) return;
+        const tokens = try self.textPatternTokens(method.args[0].span);
+        if (tokens.len != 1) return;
+        const separator = self.textPatternLiteral(tokens[0]) orelse return;
+        var positions: std.AutoHashMapUnmanaged(usize, void) = .empty;
+        var largest: usize = 0;
+        for (stmts[index + 1 ..]) |later| {
+            var refs: TextPatternRefs = .empty;
+            try self.textPatternRefs(later, &refs);
+            const words = try self.textPatternTokens(later.span);
+            if (words.len < 4) continue;
+            for (0..words.len - 3) |at| {
+                const window = words[at..][0..4];
+                if (window[0].tag != .ident or window[1].tag != .lbracket or window[3].tag != .rbracket or !std.mem.eql(u8, self.source.slice(window[0].span), name)) continue;
+                if (!std.meta.eql(ref, refs.get(window[0].span) orelse continue)) continue;
+                const position = self.textPatternPosition(window[2]) orelse continue;
+                try positions.put(self.arena, position, {});
+                largest = @max(largest, position);
             }
-            if (!matched) continue;
+        }
+        if (positions.count() < 2) return;
+        const pieces = std.math.add(usize, largest, 1) catch return;
+        // Keep diagnostic generation bounded, not an allocation proportional
+        // to an arbitrary integer token in user source.
+        if (pieces > 4096) return;
+        var suggestion: std.ArrayList(u8) = .empty;
+        for (0..pieces) |piece| {
+            if (piece != 0) try suggestion.appendSlice(self.arena, separator);
+            try suggestion.appendSlice(self.arena, &.{ '{', 'a' + @as(u8, @intCast(piece % 26)), '}' });
+        }
+        try self.diagnostics.append(self.arena, .{
+            .severity = .note,
+            .code = "lint.prefer-text-pattern",
+            .message = "pieces of a split are read by position; a text pattern names them",
+            .label = try std.fmt.allocPrint(self.arena, "`{s}[N]` is read below; consider `if let f\"{s}\" = ...`", .{ name, suggestion.items }),
+            .span = stmt.span,
+            .note = "the pattern must match the whole text, and its last hole takes the rest, including any further separator",
+            .primary_marker = '-',
+        });
+    }
+
+    fn textPatternPrefix(self: *Findings, stmt: *const ast.Stmt) !void {
+        var refs: TextPatternRefs = .empty;
+        try self.textPatternRefs(stmt, &refs);
+        const words = try self.textPatternTokens(stmt.span);
+        if (words.len < 6) return;
+        var depth: usize = 0;
+        for (0..words.len - 5) |at| {
+            const window = words[at..][0..6];
+            if (window[0].tag == .lbrace) depth += 1;
+            if (window[0].tag == .rbrace) depth -|= 1;
+            if (depth != 0 or window[0].tag != .ident or window[1].tag != .dot or window[2].tag != .ident or window[3].tag != .lparen or window[5].tag != .rparen) continue;
+            if (!std.mem.eql(u8, self.source.slice(window[2].span), "starts_with") or (at != 0 and words[at - 1].tag == .dot)) continue;
+            const prefix = self.textPatternLiteral(window[4]) orelse continue;
+            const subject = self.source.slice(window[0].span);
+            const ref = refs.get(window[0].span) orelse continue;
+            const rest = words[at + 6 ..];
+            if (rest.len < 5) continue;
+            const sliced = for (0..rest.len - 4) |offset| {
+                const later = rest[offset..][0..5];
+                if (later[0].tag != .ident or later[1].tag != .dot or later[2].tag != .ident or later[3].tag != .lparen) continue;
+                if (!std.mem.eql(u8, self.source.slice(later[0].span), subject) or !std.mem.eql(u8, self.source.slice(later[2].span), "byte_slice")) continue;
+                if ((self.textPatternPosition(later[4]) orelse continue) != prefix.len) continue;
+                if (std.meta.eql(ref, refs.get(later[0].span) orelse continue)) break true;
+            } else false;
+            if (!sliced) continue;
             try self.diagnostics.append(self.arena, .{
                 .severity = .note,
                 .code = "lint.prefer-text-pattern",
-                .message = "pieces of a split are read by position; a text pattern names them",
-                .label = try std.fmt.allocPrint(self.arena, "`{s}[N]` is read below; consider `if let f\"{{a}}{s}{{b}}\" = ...`", .{ name, separator }),
-                .span = stmt.span,
-                .note = "the pattern must match the whole text, and its last hole takes the rest, including any further separator",
+                .message = "a prefix test and a slice at its length say one thing twice; a text pattern says it once",
+                .label = try std.fmt.allocPrint(self.arena, "`{s}.byte_slice({d}, ...)` follows; consider `if let f\"{s}{{rest}}\" = {s}`", .{ subject, prefix.len, prefix, subject }),
+                .span = window[0].span.join(window[5].span),
                 .primary_marker = '-',
             });
+        }
+    }
+
+    fn textPattern(self: *Findings, block: ast.Block) !void {
+        if (self.check_failed) return;
+        for (block.stmts, 0..) |stmt, index| {
+            try self.textPatternSplit(block.stmts, index);
+            try self.textPatternPrefix(stmt);
         }
     }
 

@@ -570,6 +570,9 @@ pub const Op = enum(u16) {
     /// next delay, selected], c = stop reason (0 success, 1 retrying,
     /// 2 exhausted, 3 nonmatching), d = schedule (0 listed, 1 backoff).
     retry_attempt,
+    /// Text pattern plan in extra[c]; a is Bool or an optional capture record, b is the subject.
+    text_pattern_test,
+    text_pattern_capture,
 };
 
 /// A reduce-by fold. The `dynamic_` operations fold values whose type the

@@ -1020,6 +1020,7 @@ const Parser = struct {
         for (self.diags.items.items[first..]) |item| {
             if (std.mem.eql(u8, item.code, "parse.pattern-alias-name") or
                 std.mem.eql(u8, item.code, "parse.list-pattern-rest") or
+                std.mem.eql(u8, item.code, "parse.text-pattern-hole") or
                 std.mem.eql(u8, item.code, "check.pattern-test-binding") or
                 std.mem.eql(u8, item.code, "check.pattern-test-alternation") or
                 // A record element has committed to its pattern grammar. In
@@ -2676,7 +2677,7 @@ const Parser = struct {
 
     fn startsScalarMatchArm(self: *Parser) bool {
         return switch (self.tok.tag) {
-            .int, .number_other, .string, .minus, .dot, .lparen, .lbrace, .lbracket => true,
+            .int, .number_other, .string, .fstring, .minus, .dot, .lparen, .lbrace, .lbracket => true,
             .ident => !eqlAny(self.text(self.tok.span), &.{ "Ok", "Err" }),
             .string_other => std.mem.startsWith(u8, self.text(self.tok.span), "b\""),
             else => false,
@@ -2757,7 +2758,7 @@ const Parser = struct {
         var probe = self.lex;
         var next = probe.next();
         while (next.tag == .newline) next = probe.next();
-        return next.tag == .lbracket;
+        return next.tag == .lbracket or next.tag == .fstring;
     }
 
     fn parseStructuralPatternGroup(self: *Parser) Error!ast.StructuralPattern {
@@ -2768,8 +2769,12 @@ const Parser = struct {
         var patterns: std.ArrayList(ast.StructuralPattern) = .empty;
         while (true) {
             self.skipNewlines();
-            if (self.tok.tag != .lbracket) return self.unsupported(self.tok.span, "this match pattern");
-            try patterns.append(self.arena, .{ .list = try self.parseListPattern(.match_arm) });
+            const pattern: ast.StructuralPattern = switch (self.tok.tag) {
+                .lbracket => .{ .list = try self.parseListPattern(.match_arm) },
+                .fstring => .{ .text = try self.parseTextPattern() },
+                else => return self.unsupported(self.tok.span, "this match pattern"),
+            };
+            try patterns.append(self.arena, pattern);
             self.skipNewlines();
             if (self.tok.tag != .pipe) break;
             self.advance();
@@ -2821,6 +2826,7 @@ const Parser = struct {
                 }
             }
             if (structural_pattern == null and self.tok.tag == .lbracket) structural_pattern = .{ .list = try self.parseListPattern(.match_arm) };
+            if (structural_pattern == null and self.tok.tag == .fstring) structural_pattern = .{ .text = try self.parseTextPattern() };
             if (structural_pattern == null and self.nextStartsStructuralPattern()) structural_pattern = try self.parseStructuralPatternGroup();
             const side: ?@FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else null;
             if (side == null and structural_pattern == null and !self.startsScalarMatchArm()) return self.unsupported(self.tok.span, "this match pattern");
@@ -2849,6 +2855,8 @@ const Parser = struct {
                     self.advance();
                     const next_pattern: ast.StructuralPattern = if (self.tok.tag == .lbracket)
                         .{ .list = try self.parseListPattern(.match_arm) }
+                    else if (self.tok.tag == .fstring)
+                        .{ .text = try self.parseTextPattern() }
                     else if (self.nextStartsStructuralPattern())
                         try self.parseStructuralPatternGroup()
                     else
@@ -3846,25 +3854,14 @@ const Parser = struct {
             _ = try self.expect(.rparen, "`)`");
             break :blk if (matches_failure) .err else .ok;
         } else if (self.tok.tag == .fstring) blk: {
-            const span = self.tok.span;
-            const raw = self.text(span);
-            if (!std.mem.startsWith(u8, raw, "f\"{") or !std.mem.endsWith(u8, raw, "}\"")) return self.unsupported(span, "this text pattern");
-            const hole_span = Span{ .start = span.start + 3, .end = span.end - 2 };
-            var hole = lexer.Lexer.init(self.source.text, hole_span.start, hole_span.end);
-            const capture = hole.next();
-            if (capture.tag != .ident or hole.next().tag != .eof) return self.unsupported(span, "this text pattern");
-            if (!std.mem.eql(u8, std.mem.trim(u8, self.text(hole_span), " \t\r\n"), self.text(capture.span))) return self.unsupported(span, "this text pattern");
-            if (isKeyword(self.text(capture.span))) {
-                try self.diags.add(.{ .code = "parse.text-pattern-hole", .message = "a text pattern hole is a name, optionally with a spec", .span = hole_span, .label = "write `{name}`, `{_}`, or `{name:SPEC}`", .note = "a hole binds the text it matches; it does not evaluate an expression" });
-                return error.Reported;
-            }
-            name_span = capture.span;
-            self.advance();
-            const alias: ?Span = if (self.isIdent("as")) alias: {
+            if (kind == .guard) return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
+            var pattern_text = try self.parseTextPattern();
+            name_span = pattern_text.span;
+            if (self.isIdent("as")) {
                 self.advance();
-                break :alias (try self.parsePatternAlias()).span;
-            } else null;
-            break :blk .{ .text = .{ .span = span, .alias = alias } };
+                pattern_text.alias = (try self.parsePatternAlias()).span;
+            }
+            break :blk .{ .text = pattern_text };
         } else if (self.tok.tag == .lbrace) blk: {
             name_span = self.tok.span;
             const saved = self.snapshot();
@@ -3895,7 +3892,7 @@ const Parser = struct {
             if (self.tok.tag != .eq) return self.unsupported(name_span, "this `if let` pattern");
             break :blk .{ .present = let_span };
         } else return self.unsupported(self.tok.span, "this `if let` pattern");
-        const name = if (binding_fields != null or pattern == .list or pattern == .error_variant or std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
+        const name = if (binding_fields != null or pattern == .list or pattern == .text or pattern == .error_variant or std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
         _ = try self.expect(.eq, "`=`");
         const value = value: {
             const previous = self.field_before_block;
@@ -6796,6 +6793,16 @@ const Parser = struct {
                     continue;
                 }
                 const pattern_start = self.tok.span;
+                if (self.tok.tag == .fstring) {
+                    const pattern = try self.parseTextPattern();
+                    try self.rejectTextTestAlias(pattern.span);
+                    try self.rejectPatternAlternation(pattern_start);
+                    const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
+                    arms[0] = .{ .pattern = null, .structural_pattern = .{ .text = pattern }, .value = try self.newExpr(pattern.span, .{ .boolean = true }) };
+                    arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(pattern.span, .{ .boolean = false }) };
+                    lhs = try self.newExpr(lhs.span.join(pattern.span), .{ .scalar_match = .{ .subject = lhs, .arms = arms, .pattern_condition = true, .pattern_test = true } });
+                    continue;
+                }
                 if (self.tok.tag == .lbrace) {
                     const saved = self.snapshot();
                     var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
@@ -7763,6 +7770,11 @@ const Parser = struct {
                 const list = try self.parseListPattern(.test_only);
                 const yes = try self.newExpr(list.span, .{ .boolean = true });
                 try arms.append(self.arena, .{ .pattern = null, .structural_pattern = .{ .list = list }, .value = yes });
+            } else if (self.tok.tag == .fstring) {
+                const pattern_text = try self.parseTextPattern();
+                try self.rejectTextTestAlias(pattern_text.span);
+                const yes = try self.newExpr(pattern_text.span, .{ .boolean = true });
+                try arms.append(self.arena, .{ .pattern = null, .structural_pattern = .{ .text = pattern_text }, .value = yes });
             } else if ((self.tok.tag == .ident and eqlAny(self.text(self.tok.span), &.{ "Int", "Float", "UInt", "Bool", "Str", "Bytes", "Duration", "Path", "RelPath", "List" })) or (self.isIdent("_") and blk: {
                 var probe = self.lex;
                 const after = probe.next();
@@ -9188,6 +9200,90 @@ const Parser = struct {
         const open = span.start + prefix_len;
         const quotes: u32 = if (std.mem.startsWith(u8, self.source.text[open..span.end], "\"\"\"")) 3 else 1;
         return .{ .start = open + quotes, .end = span.end - quotes };
+    }
+
+    fn rejectTextTestAlias(self: *Parser, span: Span) Error!void {
+        if (!self.isIdent("as")) return;
+        self.advance();
+        const alias = try self.parsePatternAlias();
+        const message = "pattern tests cannot contain aliases";
+        try self.diags.add(.{ .code = "check.pattern-test-binding", .message = message, .span = span.join(alias.span), .label = message });
+        return error.Reported;
+    }
+
+    fn textPatternHoleError(self: *Parser, span: Span) Error {
+        try self.diags.add(.{
+            .code = "parse.text-pattern-hole",
+            .message = "a text pattern hole is a name, optionally with a spec",
+            .span = span,
+            .label = "write `{name}`, `{_}`, or `{name:SPEC}`",
+            .note = "a hole binds the text it matches; it does not evaluate an expression",
+        });
+        return error.Reported;
+    }
+
+    fn parseTextPattern(self: *Parser) Error!ast.TextPattern {
+        const span = self.tok.span;
+        self.advance();
+        const t = self.source.text;
+        const content = self.quotedBody(span, 1);
+        const layout = self.blockLayout(span, content);
+        const body = if (layout) |block| block.body else content;
+        var segments: std.ArrayList([]const u8) = .empty;
+        var holes: std.ArrayList(ast.TextPattern.Hole) = .empty;
+        var buffer: std.ArrayList(u8) = .empty;
+        var i = body.start;
+        while (i < body.end) {
+            if (layout) |block| {
+                i = try self.skipBlockMargin(i, block);
+                if (i >= body.end) break;
+            }
+            const c = t[i];
+            if ((c == '{' or c == '}') and i + 1 < body.end and t[i + 1] == c) {
+                try buffer.append(self.arena, c);
+                i += 2;
+            } else if (c == '{') {
+                // Unlike an expression interpolation, a pattern hole cannot
+                // contain a subexpression or nested delimiters.
+                var close = i + 1;
+                while (close < body.end and t[close] != '}') : (close += 1) {}
+                if (close == body.end) return self.textPatternHoleError(.{ .start = i + 1, .end = close });
+                const hole_span: Span = .{ .start = i + 1, .end = close };
+                if (std.mem.trim(u8, t[hole_span.start..hole_span.end], " \t\r\n").len == 0) {
+                    try self.diags.add(.{ .code = "parse.fmt-empty-interpolation", .message = "empty interpolation in f-string", .span = .{ .start = i, .end = close + 1 }, .label = "expected an expression inside `{}`", .note = "literal braces are written `{{}}`" });
+                    return error.Reported;
+                }
+                var colon = i + 1;
+                while (colon < close and t[colon] != ':') : (colon += 1) {}
+                var names = lexer.Lexer.init(t, hole_span.start, colon);
+                const name = names.next();
+                if (name.tag != .ident or names.next().tag != .eof or isKeyword(self.text(name.span)) or
+                    !std.mem.eql(u8, std.mem.trim(u8, t[hole_span.start..colon], " \t\r\n"), self.text(name.span)))
+                    return self.textPatternHoleError(hole_span);
+                const spec: ?Span = if (colon == close) null else blk: {
+                    var start = colon + 1;
+                    while (start < close and std.ascii.isWhitespace(t[start])) : (start += 1) {}
+                    var end = close;
+                    while (end > start and std.ascii.isWhitespace(t[end - 1])) : (end -= 1) {}
+                    if (end == start) return self.textPatternHoleError(hole_span);
+                    break :blk .{ .start = start, .end = end };
+                };
+                try segments.append(self.arena, try buffer.toOwnedSlice(self.arena));
+                try holes.append(self.arena, .{ .name = name.span, .spec = spec, .spec_site = if (spec != null) .{ .start = colon, .end = close + 1 } else null });
+                i = close + 1;
+            } else if (c == '}') {
+                return self.fail("parse.fmt-lone-brace", "unmatched `}` in f-string", .{ .start = i, .end = i + 1 }, "a literal brace is written `}}`");
+            } else if (c == '\\') {
+                const stop = escapeEnd(t, i, body.end);
+                try self.decodeString(&buffer, .{ .start = i, .end = stop });
+                i = stop;
+            } else {
+                try buffer.append(self.arena, c);
+                i += 1;
+            }
+        }
+        try segments.append(self.arena, try buffer.toOwnedSlice(self.arena));
+        return .{ .span = span, .segments = try segments.toOwnedSlice(self.arena), .holes = try holes.toOwnedSlice(self.arena) };
     }
 
     fn parseFString(self: *Parser, span: Span, path: bool) Error!*ast.Expr {

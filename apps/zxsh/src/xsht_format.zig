@@ -352,6 +352,7 @@ const SameSyntax = struct {
     b: zxsh.Source,
 
     fn equal(self: SameSyntax, comptime T: type, a: T, b: T) bool {
+        if (T == ast.TextPattern) return std.mem.eql(u8, self.a.slice(a.span), self.b.slice(b.span)) and self.equal(?Span, a.alias, b.alias);
         // Some patterns keep a name only as its span; longer spans hold layout.
         if (T == Span) {
             const x = stageName(self.a.slice(a));

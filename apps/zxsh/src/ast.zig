@@ -592,13 +592,24 @@ pub const ScalarMatchArm = struct {
     value: *Expr,
 };
 
+pub const TextPattern = struct {
+    span: Span,
+    segments: []const []const u8,
+    holes: []const Hole,
+    alias: ?Span = null,
+
+    pub const Hole = struct { name: Span, spec: ?Span, spec_site: ?Span };
+};
+
 pub const StructuralPattern = union(enum) {
+    text: TextPattern,
     list: ListPattern,
     record: struct { span: Span, fields: []const ErrorFieldLiteral },
     alternation: struct { span: Span, patterns: []const StructuralPattern },
 
     pub fn spanValue(self: StructuralPattern) Span {
         return switch (self) {
+            .text => |value| value.span,
             .list => |value| value.span,
             .record => |value| value.span,
             .alternation => |value| value.span,
@@ -845,7 +856,7 @@ pub const IfPattern = union(enum) {
     ok,
     err,
     present: Span,
-    text: struct { span: Span, alias: ?Span },
+    text: TextPattern,
 };
 
 pub const While = struct {
