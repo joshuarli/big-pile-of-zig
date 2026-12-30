@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "disposition": "HOLD_PINNED_COMPILER_DOWNLOAD_TIMEOUT_BEFORE_EXECUTION",
+  "run": 52684096599,
+  "job": 163044956905,
+  "driver": "c837b3869f8b8e4dde9bf642ca10de53f67316f0",
+  "candidate": "2383eb07c55aec5ca6147e9af610e09a091b951f",
+  "candidate_tree": "bedba1c21e9f4f4155994c06b7c0a87ac9ea4a90",
+  "artifact": {
+    "id": 18214507134,
+    "bytes": 2102,
+    "sha256": "f632dd235ac8fe4af996c8ee21d5fe042df212d59db78ef258eb526d2d61b124",
+    "zip_crc_checked": true,
+    "zip_base64": "UEsDBBQACAAIACMrnl0AAAAAAAAAAAAAAAAZAAAAZXhwZWN0ZWQtc291cmNlLXBhdGhzLnR4dMvJTCrWLy1J008qzcxJ0avKTOcCAFBLBwi9YNiNFQAAABMAAABQSwMEFAAIAAgAJCueXQAAAAAAAAAAAAAAAB8AAABwcmlvci1wYWNrYWdlLWFwaS1hZG1pc3Npb24udHh0BcFBCsJADAXQvaf4B2iXunAnuFAQ9Arp5NcGy6RM0gFv3/e2xm6+BzYpP/kSt88TalG8s/0hey6saUWSekWkTCvPlwGT5wL16g1BagzwSgRLmtdxNq4KZcfj/bqfDlBLBwhsPPhWXgAAAGUAAABQSwMEFAAIAAgAJCueXQAAAAAAAAAAAAAAAB0AAABwcmlvci1kaXNjb3ZlcnktYWRtaXNzaW9uLnR4dAXBsQ0CQQwEwJwqtoAnhABSAgIkajDnFZx42Sfbf+K7Z2YEZ/ctoT2bT8aObspBU1qtO2SrD616k6JekCWvlafzAnXzQJKaC7L/jozwgHLi/nzcrjDHkPaVNzEk8/AHUEsHCK+mlx5fAAAAawAAAFBLAwQUAAgACAAiK55dAAAAAAAAAAAAAAAACwAAAGRpc3Bvc2l0aW9u8/D3ceECAFBLBwhFu5ZgBwAAAAUAAABQSwMEFAAIAAgAIyueXQAAAAAAAAAAAAAAABwAAABwcmlvci1wcm92aWRlci1hZG1pc3Npb24udHh0FcqxDYAwDATAnil+CWhoaRjDhAdZoCT6OIjxEVdflRehqjy+UxATvUbDQ/nh3GfwtRQYJ7Sw7SaqpctOYl0axDDP/8oFh7/RRYjqefgAUEsHCFcLu3FOAAAAWQAAAFBLAwQUAAgACAAjK55dAAAAAAAAAAAAAAAAEAAAAHNvdXJjZS1wYXRocy50eHTLyUwq1i8tSdNPKs3MSdGrykznAgBQSwcIvWDYjRUAAAATAAAAUEsDBBQACAAIACMrnl0AAAAAAAAAAAAAAAALAAAAc291cmNlLmRpZma9Ustu2zAQvOsrBrlUgl4WnMQGjABCW/TaQ3s3SHFl0aFEgaTyaKJ/L+RHLddOa+QQXgQthzOzuyNkWSKOV9KBpUpym3auTHknlUh+yRX4maInG0FPmM3E7Y0QPEkY51MqeIZsMrm9vvbiOD7L5oVheJ4xzxFnN5NohnD4ZBnyHGUDJsRXaVvmisr3MD59EB0Xks7SUqmHGndwpqPRdR8svHj/4xhXZBMlm/ulYI4tLRVO6sbu3i28cA+VJfxC162TNSGvmP0mSQnfOpF83lj/4ahNvui6lYoiXB3RXQUBXg5cI+n/qPYgZemNt5fY7g+d11okTIjvfE2F87ccwcIbw0pt4DtJxgZ4da942S5jPo3mCLP5LMqm/1xGv+cbTpriZ0XQGz3QU6uNs6AHMs94lIYEyq7Z+F5ANvjTgy7hKpLmiEk/NtFQxtA0GdwTtRa6Uc9wlba0uWuNXhlWf7IomFIWhlhRJYd1a77eDm0vfDq4U+wH52LQfdveCfRd+blgDufxl4et0I11cFor3KHVWllos/Mypv4rlZqvxxHaMTnZDDq/AVBLBwhpD4WJpgEAAKAEAABQSwMEFAAIAAgAIyueXQAAAAAAAAAAAAAAAAoAAABzb3VyY2UudHh0VZBLTmtBDAXnWY3tdnfbg6wF+ft0Jwm6QNaPAkLRW0Cpzqk8j0ed15CxfcjSFpfizFLvxRSGkDVHrz1wNVzCbnmkfdaVhoxy2DGnVcywhbxLrRdCgRoouk7sF/L2eVZdvdINg7C0uRnnVOWA5TvAZFtoGZvC5f2sx3H/+nj7uH+dUVc3zvTZQCKcY/aYuaNHFAao0uhdHSUv8McXayW7h+1GRuHcsSRZSCqW4JCN3eBwqVvc87j9+/Ptyc5hZE2RJumR5hMF2FZEKQgFTrQX+OOTIB87YdlocoY5lLBs8mpky7DnBZvPmffHkXX++UQlUYwsN3sNDRibioyVZC6ymWr/g789h0EGbffuTc0JsJ5xRlEWqewybWC+fANQSwcI0zXzphwBAADrAQAAUEsBAi0DFAAIAAgAIyueXb1g2I0VAAAAEwAAABkAAAAAAAAAAAAgAKSBAAAAAGV4cGVjdGVkLXNvdXJjZS1wYXRocy50eHRQSwECLQMUAAgACAAkK55dbDz4Vl4AAABlAAAAHwAAAAAAAAAAACAApIFcAAAAcHJpb3ItcGFja2FnZS1hcGktYWRtaXNzaW9uLnR4dFBLAQItAxQACAAIACQrnl2vppceXwAAAGsAAAAdAAAAAAAAAAAAIACkgQcBAABwcmlvci1kaXNjb3ZlcnktYWRtaXNzaW9uLnR4dFBLAQItAxQACAAIACIrnl1Fu5ZgBwAAAAUAAAALAAAAAAAAAAAAIACkgbEBAABkaXNwb3NpdGlvblBLAQItAxQACAAIACMrnl1XC7txTgAAAFkAAAAcAAAAAAAAAAAAIACkgfEBAABwcmlvci1wcm92aWRlci1hZG1pc3Npb24udHh0UEsBAi0DFAAIAAgAIyueXb1g2I0VAAAAEwAAABAAAAAAAAAAAAAgAKSBiQIAAHNvdXJjZS1wYXRocy50eHRQSwECLQMUAAgACAAjK55daQ+FiaYBAACgBAAACwAAAAAAAAAAACAApIHcAgAAc291cmNlLmRpZmZQSwECLQMUAAgACAAjK55d0zXzphwBAADrAQAACgAAAAAAAAAAACAApIG7BAAAc291cmNlLnR4dFBLBQYAAAAACAAIABECAAAPBgAAAAA=",
+    "members": [
+      {
+        "path": "expected-source-paths.txt",
+        "bytes": 19,
+        "sha256": "871b9c31561ac8f6da71f941efc1786ca0611d37aa83c5ed691635a8da47583f"
+      },
+      {
+        "path": "prior-package-api-admission.txt",
+        "bytes": 101,
+        "sha256": "7aa6af52f95887d2473067acda73e9344c2de2bcb010f26053d2ca830cc311af"
+      },
+      {
+        "path": "prior-discovery-admission.txt",
+        "bytes": 107,
+        "sha256": "646f7ddd263b23170da8ba1b27525d37844333484f01005f0a1eca87535b4f66"
+      },
+      {
+        "path": "disposition",
+        "bytes": 5,
+        "sha256": "3a6e33f5ab9acbd5ca6cd34321def789cf40c24eeaa8142f398c0ac208d61574"
+      },
+      {
+        "path": "prior-provider-admission.txt",
+        "bytes": 89,
+        "sha256": "7e8db9c8bbc4766eafbc0b191d61d96d56ab14329c430f06a3a639a6d7d5b592"
+      },
+      {
+        "path": "source-paths.txt",
+        "bytes": 19,
+        "sha256": "871b9c31561ac8f6da71f941efc1786ca0611d37aa83c5ed691635a8da47583f"
+      },
+      {
+        "path": "source.diff",
+        "bytes": 1184,
+        "sha256": "be29ba7535df8ad8fa219ce39f2e0b37f02b64667facdcfe38b4f5a11e959966"
+      },
+      {
+        "path": "source.txt",
+        "bytes": 491,
+        "sha256": "73b4870142bc266e89c7649f1a5b0de8a6772257b58be375a70884da257221ef"
+      }
+    ]
+  },
+  "actual_job_log": {
+    "bytes": 50674,
+    "sha256": "be0bef1b038fe92fb10aade108420b6276c6c6d87261a27b3e7ac7df5184c07b",
+    "excerpt": [
+      "2026-12-30T05:25:07.7458972Z prior provider receipts verified; exact 56 stable package IDs retained; no fixture rerun",
+      "2026-12-30T05:25:08.3532522Z previous discovery independently authenticated: stable56, donor seeds, six-error dev HOLD; no package pass",
+      "2026-12-30T05:25:08.9057352Z previous package API discovery authenticated: stable56, both donor seeds, one section-field dev HOLD",
+      "2026-12-30T05:26:38.9199915Z curl: (28) Operation timed out after 90000 milliseconds with 56049409 out of 57622228 bytes received",
+      "2026-12-30T05:26:38.9227968Z ##[error]Process completed with exit code 28.",
+      "2026-12-30T05:26:39.9471117Z Artifact zig18-section-fields-discovery successfully finalized. Artifact ID 18214507134"
+    ]
+  },
+  "actual": {
+    "source": "driver=c837b3869f8b8e4dde9bf642ca10de53f67316f0\ncandidate=2383eb07c55aec5ca6147e9af610e09a091b951f\ncandidate_tree=bedba1c21e9f4f4155994c06b7c0a87ac9ea4a90\nprevious_source=ba4ddb5f02884d35f35d7cf3ce1c09923f7efce8\nprevious_tree=c66d4bbca7f14184d7c68d4828ec6813871ff0b0\nencoding_source=754b4ca2af2cda8dbcdab51804a6cce9082c151a\nencoding_tree=8c2b37d06a3f2b4053921ea546f14adcab5f0a58\nprovider_source=898d18a2ad74be39c0372e2a4928562a5d9a0a58\nprovider_tree=b3a0dc27bbff72f4d00635f33e2de2987ea9f044\n",
+    "prior_provider_admission": "prior provider receipts verified; exact 56 stable package IDs retained; no fixture rerun\n",
+    "prior_discovery_admission": "previous discovery independently authenticated: stable56, donor seeds, six-error dev HOLD; no package pass\n",
+    "prior_package_api_admission": "previous package API discovery authenticated: stable56, both donor seeds, one section-field dev HOLD\n",
+    "download": {
+      "asset": "official pinned Zig development compiler archive",
+      "expected_bytes": 57622228,
+      "received_bytes": 56049409,
+      "deadline_ms": 90000,
+      "curl_exit": 28,
+      "sha_admitted": false
+    },
+    "new_stable_inventory_admitted": false,
+    "new_dev_inventory_admitted": false,
+    "container_executed": false
+  },
+  "claims": [
+    "Exact source ancestry and delta and all three prior receipts admitted.",
+    "Acquisition failed before complete dev download or new input SHA admission.",
+    "No fresh stable/dev compile, discovery, package tests or benchmark executed.",
+    "Previous HOLDs remain immutable; no source or compiler verdict from this run.",
+    "Production pin unchanged; no retry."
+  ]
+}
