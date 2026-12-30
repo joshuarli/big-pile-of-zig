@@ -1,0 +1,1079 @@
+{
+  "reference_source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "fixture_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+  "operation": "check-only stdin, no script execution or candidate run",
+  "scope": "match grouped comma primary diagnostic and simple grouped scalar pattern-test alias refusal; full match recovery and mixed-alias secondary diagnostic explicitly held",
+  "cases": {
+    "exact7": {
+      "source": "let result = match 1 { (1, 2) => 1 else => 0 }\n",
+      "sha256": "2471db54d88ff2373220221711e1e51134f3a30825847e9f42b4a098f4b43597",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after grouped pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":26,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":26,\"end_line\":1,\"end_column\":27,\"text\":\"expected `)` after grouped pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":29,\"end_line\":1,\"end_column\":30,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":29,\"end_line\":1,\"end_column\":30,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":29,\"end_line\":1,\"end_column\":30,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":29,\"end_line\":1,\"end_column\":30,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after grouped pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 26,
+          "end_line": 1,
+          "end_column": 27,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 26,
+              "end_line": 1,
+              "end_column": 27,
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `=>` in match arm",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 29,
+          "end_line": 1,
+          "end_column": 30,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 29,
+              "end_line": 1,
+              "end_column": 30,
+              "text": "expected `=>` in match arm"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-expression",
+          "severity": "error",
+          "message": "expected expression",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 29,
+          "end_line": 1,
+          "end_column": 30,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 29,
+              "end_line": 1,
+              "end_column": 30,
+              "text": "expected expression"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "exact8": {
+      "source": "let result = 1 is 1 | 2\n",
+      "sha256": "c4289a5ebf4a8e21fa5661e904aead4580327739e8d627c121195ceea1e00ccf",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.pattern-test-alternation\",\"severity\":\"error\",\"message\":\"group alternatives in a pattern test\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":24,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":19,\"end_line\":1,\"end_column\":24,\"text\":\"write `(P | Q)`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.pattern-test-alternation",
+          "severity": "error",
+          "message": "group alternatives in a pattern test",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 19,
+          "end_line": 1,
+          "end_column": 24,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 19,
+              "end_line": 1,
+              "end_column": 24,
+              "text": "write `(P | Q)`"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "exact9": {
+      "source": "let result = [1] is ([value] | [value])\n",
+      "sha256": "7b68b5b16e9193b1c67ee4e8cc2d331adc5bb9672777295c9e4b50fb3c23c56e",
+      "status": 2,
+      "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot bind names; use `_` or a non-binding pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":23,\"end_line\":1,\"end_column\":28,\"text\":\"pattern tests cannot bind names; use `_` or a non-binding pattern\"}],\"notes\":[\"to use the value, bind it with `if let PATTERN = VALUE { ... }`\"],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot bind names; use `_` or a non-binding pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":33,\"end_line\":1,\"end_column\":38,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":33,\"end_line\":1,\"end_column\":38,\"text\":\"pattern tests cannot bind names; use `_` or a non-binding pattern\"}],\"notes\":[\"to use the value, bind it with `if let PATTERN = VALUE { ... }`\"],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot bind names; use `_` or a non-binding pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 23,
+          "end_line": 1,
+          "end_column": 28,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 23,
+              "end_line": 1,
+              "end_column": 28,
+              "text": "pattern tests cannot bind names; use `_` or a non-binding pattern"
+            }
+          ],
+          "notes": [
+            "to use the value, bind it with `if let PATTERN = VALUE { ... }`"
+          ],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot bind names; use `_` or a non-binding pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 33,
+          "end_line": 1,
+          "end_column": 38,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 33,
+              "end_line": 1,
+              "end_column": 38,
+              "text": "pattern tests cannot bind names; use `_` or a non-binding pattern"
+            }
+          ],
+          "notes": [
+            "to use the value, bind it with `if let PATTERN = VALUE { ... }`"
+          ],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "exact10": {
+      "source": "let result = 1 is (1 as value | 2 as value)\n",
+      "sha256": "f380d6d0d6f26afb2c9edd24dd7cb3e292c298c3bcaf002e63ee0e5f63240b79",
+      "status": 2,
+      "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":20,\"end_line\":1,\"end_column\":30,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":20,\"end_line\":1,\"end_column\":30,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":33,\"end_line\":1,\"end_column\":43,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":33,\"end_line\":1,\"end_column\":43,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 20,
+          "end_line": 1,
+          "end_column": 30,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 20,
+              "end_line": 1,
+              "end_column": 30,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 33,
+          "end_line": 1,
+          "end_column": 43,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 33,
+              "end_line": 1,
+              "end_column": 43,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "comma-trailing": {
+      "source": "let result = match 1 { (1,) => 1 else => 0 }\n",
+      "sha256": "4f724f4bb29618e26ebc702f02c2af0040c836488addbf81c9eb83a102fd39a2",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after grouped pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":26,\"end_line\":1,\"end_column\":27,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":26,\"end_line\":1,\"end_column\":27,\"text\":\"expected `)` after grouped pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-pattern\",\"severity\":\"error\",\"message\":\"expected pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":27,\"end_line\":1,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":27,\"end_line\":1,\"end_column\":28,\"text\":\"expected pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after grouped pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 26,
+          "end_line": 1,
+          "end_column": 27,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 26,
+              "end_line": 1,
+              "end_column": 27,
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-pattern",
+          "severity": "error",
+          "message": "expected pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 27,
+          "end_line": 1,
+          "end_column": 28,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 27,
+              "end_line": 1,
+              "end_column": 28,
+              "text": "expected pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "comma-name": {
+      "source": "let result = match 1 { (value, other) => 1 else => 0 }\n",
+      "sha256": "05844c6107f23b78e07dd53a7dce635c77082682d8cfd2360b61774882f8008d",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after grouped pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"text\":\"expected `)` after grouped pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":1,\"end_column\":38,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":1,\"end_column\":38,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":1,\"end_column\":38,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":37,\"end_line\":1,\"end_column\":38,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after grouped pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 30,
+          "end_line": 1,
+          "end_column": 31,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 30,
+              "end_line": 1,
+              "end_column": 31,
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `=>` in match arm",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 37,
+          "end_line": 1,
+          "end_column": 38,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 37,
+              "end_line": 1,
+              "end_column": 38,
+              "text": "expected `=>` in match arm"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-expression",
+          "severity": "error",
+          "message": "expected expression",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 37,
+          "end_line": 1,
+          "end_column": 38,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 37,
+              "end_line": 1,
+              "end_column": 38,
+              "text": "expected expression"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "comma-list": {
+      "source": "let result = match [1] { ([1], [2]) => 1 else => 0 }\n",
+      "sha256": "5e1a17df0ab155adbc1a36ba5bb4e9acdb8d2b58ba49b58193dccb2d5a3307ab",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after grouped pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"text\":\"expected `)` after grouped pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":36,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":36,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":36,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":36,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after grouped pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 30,
+          "end_line": 1,
+          "end_column": 31,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 30,
+              "end_line": 1,
+              "end_column": 31,
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `=>` in match arm",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 35,
+          "end_line": 1,
+          "end_column": 36,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 35,
+              "end_line": 1,
+              "end_column": 36,
+              "text": "expected `=>` in match arm"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-expression",
+          "severity": "error",
+          "message": "expected expression",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 35,
+          "end_line": 1,
+          "end_column": 36,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 35,
+              "end_line": 1,
+              "end_column": 36,
+              "text": "expected expression"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "comma-nested": {
+      "source": "let result = match 1 { ((1, 2)) => 1 else => 0 }\n",
+      "sha256": "70892fafdc10e07e0150fc152bf96cd7cb3c29c2c7691a2553b995e9ee24aefc",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after grouped pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":27,\"end_line\":1,\"end_column\":28,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":27,\"end_line\":1,\"end_column\":28,\"text\":\"expected `)` after grouped pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `=>` in match arm\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"text\":\"expected `=>` in match arm\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":30,\"end_line\":1,\"end_column\":31,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after grouped pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 27,
+          "end_line": 1,
+          "end_column": 28,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 27,
+              "end_line": 1,
+              "end_column": 28,
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `=>` in match arm",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 30,
+          "end_line": 1,
+          "end_column": 31,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 30,
+              "end_line": 1,
+              "end_column": 31,
+              "text": "expected `=>` in match arm"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-expression",
+          "severity": "error",
+          "message": "expected expression",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 30,
+          "end_line": 1,
+          "end_column": 31,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 30,
+              "end_line": 1,
+              "end_column": 31,
+              "text": "expected expression"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "ordinary-paren": {
+      "source": "let result = (1, 2)\n",
+      "sha256": "bea3cecdb5c9429a0f1f96cfd28851162f69d213d526d910837e95b471664617",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":16,\"end_line\":1,\"end_column\":17,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":16,\"end_line\":1,\"end_column\":17,\"text\":\"expected `)` after expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-terminator\",\"severity\":\"error\",\"message\":\"expected statement terminator\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":16,\"end_line\":1,\"end_column\":17,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":16,\"end_line\":1,\"end_column\":17,\"text\":\"expected statement terminator\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"parse.expected-expression\",\"severity\":\"error\",\"message\":\"expected expression\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":16,\"end_line\":1,\"end_column\":17,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":16,\"end_line\":1,\"end_column\":17,\"text\":\"expected expression\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after expression",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 16,
+          "end_line": 1,
+          "end_column": 17,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 16,
+              "end_line": 1,
+              "end_column": 17,
+              "text": "expected `)` after expression"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-terminator",
+          "severity": "error",
+          "message": "expected statement terminator",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 16,
+          "end_line": 1,
+          "end_column": 17,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 16,
+              "end_line": 1,
+              "end_column": 17,
+              "text": "expected statement terminator"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "parse.expected-expression",
+          "severity": "error",
+          "message": "expected expression",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 16,
+          "end_line": 1,
+          "end_column": 17,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 16,
+              "end_line": 1,
+              "end_column": 17,
+              "text": "expected expression"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "ctor-comma": {
+      "source": "enum Pair { Value(Int, Int) }\nlet result = match Value(1, 2) { Value(a, b) => a + b }\n",
+      "sha256": "b3a9e99d8cea1b30cd86a4c484e6616c950943730a2f08d236470ae9dcf4a54a",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    },
+    "valid-group-is": {
+      "source": "let result = 1 is (1 | 2)\n",
+      "sha256": "b0453bb5e01d3425f8b8913868a7e38d5bc316578af2ae9a3e50e826c889ed64",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    },
+    "comma-is": {
+      "source": "let result = 1 is (1, 2)\n",
+      "sha256": "c528b85a559984a391f039ab2a0dec4f8d3616cad286e97c7e3f78c0839995d6",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after grouped pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":21,\"end_line\":1,\"end_column\":22,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":21,\"end_line\":1,\"end_column\":22,\"text\":\"expected `)` after grouped pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after grouped pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 21,
+          "end_line": 1,
+          "end_column": 22,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 21,
+              "end_line": 1,
+              "end_column": 22,
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "comma-iflet": {
+      "source": "if let (1, 2) = 1 { assert true }\n",
+      "sha256": "d169ce2a2ddfe5a61dcf7add134e16918911670866c08728b812867255e1c6f0",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-token\",\"severity\":\"error\",\"message\":\"expected `)` after grouped pattern\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":10,\"end_line\":1,\"end_column\":11,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":10,\"end_line\":1,\"end_column\":11,\"text\":\"expected `)` after grouped pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "severity": "error",
+          "message": "expected `)` after grouped pattern",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 10,
+          "end_line": 1,
+          "end_column": 11,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 10,
+              "end_line": 1,
+              "end_column": 11,
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "valid-scalar-group": {
+      "source": "let result = match 1 { (1) => 1, else => 0 }\n",
+      "sha256": "2c76cdd09aeea3179c3422dacb872dbe988aa55954c3278eba200e9236adb4fc",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    },
+    "valid-scalar-alt": {
+      "source": "let result = match 1 { (1 | 2) => 1, else => 0 }\n",
+      "sha256": "4143068e76a2bac2fc0aeb218cdc7e8993b0449a756cb47067668547a4187bcd",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    },
+    "valid-list-group": {
+      "source": "let result = match [1] { ([1] | [2]) => 1, else => 0 }\n",
+      "sha256": "40158d69f1443bfc5471cab8299bb2fadb1fdd64ba747f048cf5745f4663019e",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    },
+    "valid-group-nested": {
+      "source": "let result = match 1 { ((1 | 2)) => 1, else => 0 }\n",
+      "sha256": "577abbfe24501cf35341d79221aee2b5c639deb7efa7ed023619d3c1a625f5b9",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    },
+    "valid-ctor-comma-group": {
+      "source": "enum Pair { Value(Int, Int) }\nlet result = match Value(1, 2) { (Value(a, b)) => a + b }\n",
+      "sha256": "408b67c136f0c900729929ed037004dd46b3c147f0fa734779496889dc70a3c0",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    },
+    "alias-first": {
+      "source": "let result = 1 is (1 as value | 2)\n",
+      "sha256": "d1a203a6d655415ff9a0438a3e88758116251d476f69205161d025a0f89c2706",
+      "status": 2,
+      "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":20,\"end_line\":1,\"end_column\":30,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":20,\"end_line\":1,\"end_column\":30,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":33,\"end_line\":1,\"end_column\":34,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":33,\"end_line\":1,\"end_column\":34,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 20,
+          "end_line": 1,
+          "end_column": 30,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 20,
+              "end_line": 1,
+              "end_column": 30,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "check.pattern-alternative-binding",
+          "severity": "error",
+          "message": "pattern alternatives must bind the same names with identical resolved types",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 33,
+          "end_line": 1,
+          "end_column": 34,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 33,
+              "end_line": 1,
+              "end_column": 34,
+              "text": "pattern alternatives must bind the same names with identical resolved types"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "alias-last": {
+      "source": "let result = 1 is (1 | 2 as value)\n",
+      "sha256": "d27424c748763dbcd213a54e504a34dfef717963cdff18e1550fa167f4963d07",
+      "status": 2,
+      "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":24,\"end_line\":1,\"end_column\":34,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":24,\"end_line\":1,\"end_column\":34,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-alternative-binding\",\"severity\":\"error\",\"message\":\"pattern alternatives must bind the same names with identical resolved types\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":24,\"end_line\":1,\"end_column\":34,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":24,\"end_line\":1,\"end_column\":34,\"text\":\"pattern alternatives must bind the same names with identical resolved types\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 24,
+          "end_line": 1,
+          "end_column": 34,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 24,
+              "end_line": 1,
+              "end_column": 34,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "check.pattern-alternative-binding",
+          "severity": "error",
+          "message": "pattern alternatives must bind the same names with identical resolved types",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 24,
+          "end_line": 1,
+          "end_column": 34,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 24,
+              "end_line": 1,
+              "end_column": 34,
+              "text": "pattern alternatives must bind the same names with identical resolved types"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "alias-single": {
+      "source": "let result = 1 is (1 as value)\n",
+      "sha256": "1f2c5088a8463f14afae2c268c51654287ade81beddcc972a4c301af4475ca76",
+      "status": 2,
+      "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":20,\"end_line\":1,\"end_column\":30,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":20,\"end_line\":1,\"end_column\":30,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 20,
+          "end_line": 1,
+          "end_column": 30,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 20,
+              "end_line": 1,
+              "end_column": 30,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "alias-str": {
+      "source": "let result = \"a\" is (\"a\" as word | \"b\" as word)\n",
+      "sha256": "fce98fcdf001ccbd69299506dc201c27e07b64ce5207adec288a1b763482528e",
+      "status": 2,
+      "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":22,\"end_line\":1,\"end_column\":33,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":22,\"end_line\":1,\"end_column\":33,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":36,\"end_line\":1,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":36,\"end_line\":1,\"end_column\":47,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 22,
+          "end_line": 1,
+          "end_column": 33,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 22,
+              "end_line": 1,
+              "end_column": 33,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 36,
+          "end_line": 1,
+          "end_column": 47,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 36,
+              "end_line": 1,
+              "end_column": 47,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "alias-neg": {
+      "source": "let result = -1 is (-1 as value | 1 as value)\n",
+      "sha256": "9053c70e3df7413bf12ff90955dbcb15b504b071f10c75b50188dcbdc43d6704",
+      "status": 2,
+      "stdout": "{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":21,\"end_line\":1,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":21,\"end_line\":1,\"end_column\":32,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-test-binding\",\"severity\":\"error\",\"message\":\"pattern tests cannot contain aliases\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":45,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":35,\"end_line\":1,\"end_column\":45,\"text\":\"pattern tests cannot contain aliases\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 21,
+          "end_line": 1,
+          "end_column": 32,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 21,
+              "end_line": 1,
+              "end_column": 32,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        },
+        {
+          "code": "check.pattern-test-binding",
+          "severity": "error",
+          "message": "pattern tests cannot contain aliases",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 35,
+          "end_line": 1,
+          "end_column": 45,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 35,
+              "end_line": 1,
+              "end_column": 45,
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "alias-invalid": {
+      "source": "let result = 1 is (1 as _ | 2)\n",
+      "sha256": "52e20b004e663fa7c028cb4c4354b85aaeef1efc49dc44c887aeb4fcaaa29c83",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.pattern-alias-name\",\"severity\":\"error\",\"message\":\"pattern alias requires a non-discard name\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":26,\"text\":\"choose a binding name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.pattern-alias-name",
+          "severity": "error",
+          "message": "pattern alias requires a non-discard name",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 25,
+          "end_line": 1,
+          "end_column": 26,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 25,
+              "end_line": 1,
+              "end_column": 26,
+              "text": "choose a binding name"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "alias-reserved": {
+      "source": "let result = 1 is (1 as else | 2)\n",
+      "sha256": "a4416f5771903cdce3875969db6d56698ccb39881cd15b03349b280725855173",
+      "status": 2,
+      "stdout": "{\"code\":\"parse.expected-ident\",\"severity\":\"error\",\"message\":\"expected a name after pattern alias `as`, found reserved word `else`\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":29,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":1,\"start_column\":25,\"end_line\":1,\"end_column\":29,\"text\":\"`else` is reserved and cannot be used as a name; rename it, for example `else_value`\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "diagnostics": [
+        {
+          "code": "parse.expected-ident",
+          "severity": "error",
+          "message": "expected a name after pattern alias `as`, found reserved word `else`",
+          "file": "/dev/stdin",
+          "start_line": 1,
+          "start_column": 25,
+          "end_line": 1,
+          "end_column": 29,
+          "labels": [
+            {
+              "style": "primary",
+              "file": "/dev/stdin",
+              "start_line": 1,
+              "start_column": 25,
+              "end_line": 1,
+              "end_column": 29,
+              "text": "`else` is reserved and cannot be used as a name; rename it, for example `else_value`"
+            }
+          ],
+          "notes": [],
+          "helps": [],
+          "fixes": []
+        }
+      ]
+    },
+    "valid-match-alias": {
+      "source": "let result = match 1 { (1 | 2) as value => value, else => 0 }\n",
+      "sha256": "19054176438d2da44eaef986b592fcccc23e7138e2cbb17840a315d28cc1e488",
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "diagnostics": []
+    }
+  }
+}
