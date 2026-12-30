@@ -1,0 +1,8 @@
+1/7 coverage_child_events.test.replay actual b293 legacy and counted child wire exactly...OK
+2/7 coverage_child_events.test.foreign source, missing definition and synthetic zero statement refuse complete wire...OK
+3/7 coverage_child_events.test.allocation exhaustion cannot publish a child receipt prefix...OK
+4/7 source.test.scalar offsets agree with decoding from either end...OK
+5/7 coverage_child_wire.test.decode and reproduce the actual pinned Rust child wire bytes...OK
+6/7 coverage_child_wire.test.truncated, duplicate, unknown and out-of-range child rows refuse...OK
+7/7 coverage_child_wire.test.strict v1 rejects rich unknown fields even when null...OK
+All 7 tests passed.

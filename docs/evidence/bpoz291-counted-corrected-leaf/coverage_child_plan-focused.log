@@ -1,0 +1,212 @@
+Tcp.zig:1:1: error: unable to load "Tcp.zig": FileNotFound
+eval.zig:87:21: note: file imported here
+const Tcp = @import("Tcp.zig");
+                    ^~~~~~~~~
+archive_create.zig:1:1: error: unable to load "archive_create.zig": FileNotFound
+eval.zig:35:32: note: file imported here
+const archive_create = @import("archive_create.zig");
+                               ^~~~~~~~~~~~~~~~~~~~
+base_encoding.zig:1:1: error: unable to load "base_encoding.zig": FileNotFound
+eval.zig:56:31: note: file imported here
+const base_encoding = @import("base_encoding.zig");
+                              ^~~~~~~~~~~~~~~~~~~
+check_resource.zig:1:1: error: unable to load "check_resource.zig": FileNotFound
+check.zig:2396:21: note: file imported here
+        try @import("check_resource.zig").run(&self.facts, self.diags, modules);
+                    ^~~~~~~~~~~~~~~~~~~~
+close_matches.zig:1:1: error: unable to load "close_matches.zig": FileNotFound
+eval.zig:19953:38: note: file imported here
+                var matcher: @import("close_matches.zig").Matcher = try .init(arena.allocator(), args.get(0).?.str.bytes, cutoff);
+                                     ^~~~~~~~~~~~~~~~~~~
+compression.zig:1:1: error: unable to load "compression.zig": FileNotFound
+eval.zig:77:29: note: file imported here
+const compression = @import("compression.zig");
+                            ^~~~~~~~~~~~~~~~~
+glob_literal.zig:1:1: error: unable to load "glob_literal.zig": FileNotFound
+eval.zig:5106:31: note: file imported here
+        const paths = @import("glob_literal.zig").expand(buffer.allocator(), self.host.io, self.cwd, pattern) catch |err| switch (err) {
+                              ^~~~~~~~~~~~~~~~~~
+host_accounts.zig:1:1: error: unable to load "host_accounts.zig": FileNotFound
+eval.zig:46:31: note: file imported here
+const host_accounts = @import("host_accounts.zig");
+                              ^~~~~~~~~~~~~~~~~~~
+host_block_devices.zig:1:1: error: unable to load "host_block_devices.zig": FileNotFound
+eval.zig:40:36: note: file imported here
+const host_block_devices = @import("host_block_devices.zig");
+                                   ^~~~~~~~~~~~~~~~~~~~~~~~
+host_block_observe.zig:1:1: error: unable to load "host_block_observe.zig": FileNotFound
+eval.zig:39:36: note: file imported here
+const host_block_observe = @import("host_block_observe.zig");
+                                   ^~~~~~~~~~~~~~~~~~~~~~~~
+host_bytes.zig:1:1: error: unable to load "host_bytes.zig": FileNotFound
+eval.zig:58:28: note: file imported here
+const host_bytes = @import("host_bytes.zig");
+                           ^~~~~~~~~~~~~~~~
+host_cpu.zig:1:1: error: unable to load "host_cpu.zig": FileNotFound
+eval.zig:53:26: note: file imported here
+const host_cpu = @import("host_cpu.zig");
+                         ^~~~~~~~~~~~~~
+host_csv.zig:1:1: error: unable to load "host_csv.zig": FileNotFound
+eval.zig:66:26: note: file imported here
+const host_csv = @import("host_csv.zig");
+                         ^~~~~~~~~~~~~~
+host_dns.zig:1:1: error: unable to load "host_dns.zig": FileNotFound
+eval.zig:71:26: note: file imported here
+const host_dns = @import("host_dns.zig");
+                         ^~~~~~~~~~~~~~
+host_elf.zig:1:1: error: unable to load "host_elf.zig": FileNotFound
+eval.zig:61:26: note: file imported here
+const host_elf = @import("host_elf.zig");
+                         ^~~~~~~~~~~~~~
+host_identity.zig:1:1: error: unable to load "host_identity.zig": FileNotFound
+eval.zig:45:31: note: file imported here
+const host_identity = @import("host_identity.zig");
+                              ^~~~~~~~~~~~~~~~~~~
+host_linux_dump.zig:1:1: error: unable to load "host_linux_dump.zig": FileNotFound
+eval.zig:83:28: note: file imported here
+const linux_dump = @import("host_linux_dump.zig");
+                           ^~~~~~~~~~~~~~~~~~~~~
+host_linux_modinfo.zig:1:1: error: unable to load "host_linux_modinfo.zig": FileNotFound
+eval.zig:52:36: note: file imported here
+const host_linux_modinfo = @import("host_linux_modinfo.zig");
+                                   ^~~~~~~~~~~~~~~~~~~~~~~~
+host_linux_net.zig:1:1: error: unable to load "host_linux_net.zig": FileNotFound
+eval.zig:82:27: note: file imported here
+const linux_net = @import("host_linux_net.zig");
+                          ^~~~~~~~~~~~~~~~~~~~
+host_linux_privileges.zig:1:1: error: unable to load "host_linux_privileges.zig": FileNotFound
+eval.zig:51:39: note: file imported here
+const host_linux_privileges = @import("host_linux_privileges.zig");
+                                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+host_math.zig:1:1: error: unable to load "host_math.zig": FileNotFound
+eval.zig:57:27: note: file imported here
+const host_math = @import("host_math.zig");
+                          ^~~~~~~~~~~~~~~
+host_mount.zig:1:1: error: unable to load "host_mount.zig": FileNotFound
+eval.zig:10973:36: note: file imported here
+        const host_mount = @import("host_mount.zig");
+                                   ^~~~~~~~~~~~~~~~
+host_namespace.zig:1:1: error: unable to load "host_namespace.zig": FileNotFound
+eval.zig:43:32: note: file imported here
+const host_namespace = @import("host_namespace.zig");
+                               ^~~~~~~~~~~~~~~~~~~~
+host_partitions.zig:1:1: error: unable to load "host_partitions.zig": FileNotFound
+eval.zig:38:33: note: file imported here
+const host_partitions = @import("host_partitions.zig");
+                                ^~~~~~~~~~~~~~~~~~~~~
+host_process.zig:1:1: error: unable to load "host_process.zig": FileNotFound
+eval.zig:37:30: note: file imported here
+const host_process = @import("host_process.zig");
+                             ^~~~~~~~~~~~~~~~~~
+host_process_control.zig:1:1: error: unable to load "host_process_control.zig": FileNotFound
+eval.zig:50:38: note: file imported here
+const host_process_control = @import("host_process_control.zig");
+                                     ^~~~~~~~~~~~~~~~~~~~~~~~~~
+host_scalar.zig:1:1: error: unable to load "host_scalar.zig": FileNotFound
+eval.zig:55:29: note: file imported here
+const host_scalar = @import("host_scalar.zig");
+                            ^~~~~~~~~~~~~~~~~
+host_shlex.zig:1:1: error: unable to load "host_shlex.zig": FileNotFound
+eval.zig:59:28: note: file imported here
+const host_shlex = @import("host_shlex.zig");
+                           ^~~~~~~~~~~~~~~~
+host_stat.zig:1:1: error: unable to load "host_stat.zig": FileNotFound
+archive_list.zig:6:27: note: file imported here
+const host_stat = @import("host_stat.zig");
+                          ^~~~~~~~~~~~~~~
+host_system.zig:1:1: error: unable to load "host_system.zig": FileNotFound
+eval.zig:47:29: note: file imported here
+const host_system = @import("host_system.zig");
+                            ^~~~~~~~~~~~~~~~~
+host_terminal.zig:1:1: error: unable to load "host_terminal.zig": FileNotFound
+eval.zig:49:31: note: file imported here
+const host_terminal = @import("host_terminal.zig");
+                              ^~~~~~~~~~~~~~~~~~~
+host_tree.zig:1:1: error: unable to load "host_tree.zig": FileNotFound
+eval.zig:44:27: note: file imported here
+const host_tree = @import("host_tree.zig");
+                          ^~~~~~~~~~~~~~~
+host_tui.zig:1:1: error: unable to load "host_tui.zig": FileNotFound
+eval.zig:48:26: note: file imported here
+const host_tui = @import("host_tui.zig");
+                         ^~~~~~~~~~~~~~
+host_user_dirs.zig:1:1: error: unable to load "host_user_dirs.zig": FileNotFound
+eval.zig:42:32: note: file imported here
+const host_user_dirs = @import("host_user_dirs.zig");
+                               ^~~~~~~~~~~~~~~~~~~~
+infer.zig:1:1: error: unable to load "infer.zig": FileNotFound
+check.zig:12:23: note: file imported here
+const infer = @import("infer.zig");
+                      ^~~~~~~~~~~
+json_schema.zig:1:1: error: unable to load "json_schema.zig": FileNotFound
+check.zig:16:29: note: file imported here
+const json_schema = @import("json_schema.zig");
+                            ^~~~~~~~~~~~~~~~~
+linux_storage_candidates.zig:1:1: error: unable to load "linux_storage_candidates.zig": FileNotFound
+eval.zig:74:42: note: file imported here
+const linux_storage_candidates = @import("linux_storage_candidates.zig");
+                                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+net_job.zig:1:1: error: unable to load "net_job.zig": FileNotFound
+eval.zig:86:25: note: file imported here
+const net_job = @import("net_job.zig");
+                        ^~~~~~~~~~~~~
+net_transport.zig:1:1: error: unable to load "net_transport.zig": FileNotFound
+eval.zig:88:31: note: file imported here
+const net_transport = @import("net_transport.zig");
+                              ^~~~~~~~~~~~~~~~~~~
+origin_layout.zig:1:1: error: unable to load "origin_layout.zig": FileNotFound
+check.zig:3002:39: note: file imported here
+        const origin_layout = @import("origin_layout.zig");
+                                      ^~~~~~~~~~~~~~~~~~~
+request_head.zig:1:1: error: unable to load "request_head.zig": FileNotFound
+eval.zig:84:30: note: file imported here
+const request_head = @import("request_head.zig");
+                             ^~~~~~~~~~~~~~~~~~
+runner_scratch.zig:1:1: error: unable to load "runner_scratch.zig": FileNotFound
+eval.zig:22:35: note: file imported here
+const scratch_transport = @import("runner_scratch.zig");
+                                  ^~~~~~~~~~~~~~~~~~~~
+script_lists.zig:1:1: error: unable to load "script_lists.zig": FileNotFound
+check.zig:13:30: note: file imported here
+const script_lists = @import("script_lists.zig");
+                             ^~~~~~~~~~~~~~~~~~
+ssh_client.zig:1:1: error: unable to load "ssh_client.zig": FileNotFound
+eval.zig:79:28: note: file imported here
+const ssh_client = @import("ssh_client.zig");
+                           ^~~~~~~~~~~~~~~~
+ssh_exec.zig:1:1: error: unable to load "ssh_exec.zig": FileNotFound
+eval.zig:80:26: note: file imported here
+const ssh_exec = @import("ssh_exec.zig");
+                         ^~~~~~~~~~~~~~
+syntax_inspect.zig:1:1: error: unable to load "syntax_inspect.zig": FileNotFound
+eval.zig:67:32: note: file imported here
+const syntax_inspect = @import("syntax_inspect.zig");
+                               ^~~~~~~~~~~~~~~~~~~~
+table.zig:1:1: error: unable to load "table.zig": FileNotFound
+eval.zig:93:23: note: file imported here
+const table = @import("table.zig");
+                      ^~~~~~~~~~~
+temp_root.zig:1:1: error: unable to load "temp_root.zig": FileNotFound
+eval.zig:29:27: note: file imported here
+const temp_root = @import("temp_root.zig");
+                          ^~~~~~~~~~~~~~~
+test_heap.zig:1:1: error: unable to load "test_heap.zig": FileNotFound
+eval.zig:1529:24: note: file imported here
+    var heap = @import("test_heap.zig").init();
+                       ^~~~~~~~~~~~~~~
+test_linux_storage.zig:1:1: error: unable to load "test_linux_storage.zig": FileNotFound
+eval.zig:75:36: note: file imported here
+const test_linux_storage = @import("test_linux_storage.zig");
+                                   ^~~~~~~~~~~~~~~~~~~~~~~~
+test_mock.zig:1:1: error: unable to load "test_mock.zig": FileNotFound
+eval.zig:72:27: note: file imported here
+const test_mock = @import("test_mock.zig");
+                          ^~~~~~~~~~~~~~~
+textdiff.zig:1:1: error: unable to load "textdiff.zig": FileNotFound
+eval.zig:92:26: note: file imported here
+const textdiff = @import("textdiff.zig");
+                         ^~~~~~~~~~~~~~
+worker_retirement.zig:1:1: error: unable to load "worker_retirement.zig": FileNotFound
+eval.zig:15:35: note: file imported here
+const worker_retirement = @import("worker_retirement.zig");
+                                  ^~~~~~~~~~~~~~~~~~~~~~~

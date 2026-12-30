@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "work": "BPOZ-291",
+  "basis": "b1491f823babb990bca1e709799f56871f3aa160",
+  "basis_tree": "88c6021ada04e2f6211f501af8a93adfe304dc70",
+  "source_preimage": "f8785d1b3864482a0973a356575e277be59d275d",
+  "source_postimage": "c0f516a787a7b070529dd61b88ad254a8853e3ac",
+  "source_patch": "ChildRecorder.Decision.kind: Kind -> @This().Kind; outer Site.kind unchanged",
+  "source_and_fixture_original": {
+    "ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "coverage-child-wire-fixture/child.xsh.txt": "09e5f42d75066d0f9726a81add234bf138a3f751",
+    "coverage-child-wire-fixture/counted-v1.jsonl": "8fb069185d1482fcb7bbe572e8c0ded4d31f9f57",
+    "coverage-child-wire-fixture/legacy.jsonl": "f23eba145ca26b6c1e99d61219165f292d25585e",
+    "coverage-child-wire-fixture/stale-reader.jsonl": "f23eba145ca26b6c1e99d61219165f292d25585e",
+    "coverage_child_events.zig": "471b1c4dd014f0ad84668073873c51f8f666cabf",
+    "coverage_child_plan.zig": "643c651cacb3e2ff9fce338c3f75cccdf0b8177b",
+    "coverage_child_run.zig": "2cb8ea560119c222d18f3a3650b2aa9514846ba6",
+    "coverage_child_wire.zig": "1b2f66a3909f527052cd496daef479f0c73b3898",
+    "coverage_sites.zig": "f8785d1b3864482a0973a356575e277be59d275d",
+    "ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "loader.zig": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+    "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+    "xsht_trace.zig": "07c778fdc7bf92ce7bda37ff074c791088ca7234"
+  },
+  "postimage_and_expanded_native_test_sources": {
+    "coverage_child_run.zig": "2cb8ea560119c222d18f3a3650b2aa9514846ba6",
+    "cli_schema.zig": "77d2394eca267d81c07a1c790445418bb583152b",
+    "test_unix_fake.zig": "abd073057f95bf241fc26f26150308815ae9f7cf",
+    "command_program.zig": "be4f800c30bff8d025eeff58b5220e097b35b1b8",
+    "cli.zig": "3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f",
+    "regex_literal.zig": "4688581be6d84c29086260254c387d601c3f8b92",
+    "lower.zig": "7a565706a8418fa0e975cfdc8faf04d61ef14b5f",
+    "cli_projection.zig": "0df8b66a22c57e516f6735cd65120502968f37b9",
+    "check.zig": "dcc6174e224501519b00fdd705ed17518ae8c801",
+    "checked_leaf_cache.zig": "ba88265515521bdcc7a524c42488193dcb413575",
+    "cli_form.zig": "72d966a7f200837192bb3290941de6aa70cb7f7f",
+    "coverage_child_wire.zig": "1b2f66a3909f527052cd496daef479f0c73b3898",
+    "host_mime.zig": "95cdc15c397c6731c637de6d6752ade6c78af70c",
+    "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "coverage_child_events.zig": "471b1c4dd014f0ad84668073873c51f8f666cabf",
+    "coverage_sites.zig": "c0f516a787a7b070529dd61b88ad254a8853e3ac",
+    "coverage_child_plan.zig": "643c651cacb3e2ff9fce338c3f75cccdf0b8177b",
+    "missing_import.zig": "b185a7be81e260d41643b5e821bbf535345beb7a",
+    "verify.zig": "d8abea052c6eebe02fd0182c9e2525f09e66181b",
+    "xsht_trace.zig": "07c778fdc7bf92ce7bda37ff074c791088ca7234",
+    "sqlite_adapter.zig": "f8cde2413b4b6cf25c6fac99746555d739a708d6",
+    "prep_profile.zig": "a441537adf31df3f2f0d73932a1a931458c7b8fe",
+    "host_codec_sequence.zig": "fc82c4b6aec91cd3d0121e19ca68bf3a5c8b6529",
+    "zxsh.zig": "8a5d19045f604e5cd39692c8aae25a8972f1b528",
+    "test_linux_fake.zig": "3c37be47bf70ddc11e731e157e3daf8a34d55c3d",
+    "ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "lexer.zig": "674899b1daafe36252218310416eba2cee61c5e0",
+    "CheckedStdout.zig": "ff8f5c8e971ec6929805b474c831090ccee85cf2",
+    "parser.zig": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e",
+    "nested_reveal.zig": "c9d84339084e7d7b21fa79016db2496528b30cea",
+    "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+    "eval.zig": "bb0c5be79dd9ea2135b58899580e76357e1d4192",
+    "loader.zig": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+    "linux_net_constants.zig": "4b69d0939911d72d6e553c4b8e64fa27f023341b",
+    "fs_root_contract.zig": "56abd72125e5b373fc718aca3cd6e78ba6d7b473",
+    "diag.zig": "d1a89b17aea21390ae1a8b36a95b02fd17cb5a22",
+    "prepared_cache.zig": "a2b86f39d97eff529bae69724764c299a81e711b",
+    "host_http.zig": "39f7e1c667feee444da1bea778225f88c4def44b",
+    "host_net.zig": "82ef9957bc5e4edb665f2e8ba15704579201991e",
+    "host_ssh.zig": "7558801ae7828715b29321510cc427a443d597a4",
+    "ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "archive_list.zig": "82d7981c3b16400c02c7604ce2597c285d67601d",
+    "archive_extract.zig": "fa6872cfee8e6d9728c37464ba72fadaab5baccd",
+    "archive_codec.zig": "1528c7016d643b081248032cec514133bf2cd7c8",
+    "host.zig": "3cb73df342f0c5ea8aa32a0430a1290e211e859d"
+  },
+  "zig": {
+    "version": "0.17.1",
+    "sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "target": "x86_64-linux-musl",
+    "optimization": "Debug"
+  },
+  "commands": [
+    {
+      "argv": [
+        "zig",
+        "test",
+        "coverage_sites.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug"
+      ],
+      "status": 0,
+      "passed": 5,
+      "log": "coverage_sites.log",
+      "sha256": "31b72f9c653654f6fab1c4d821cc7da3ea94b4f3aa16285199c03b22d12e1963"
+    },
+    {
+      "argv": [
+        "zig",
+        "test",
+        "coverage_child_wire.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug"
+      ],
+      "status": 0,
+      "passed": 3,
+      "log": "coverage_child_wire.log",
+      "sha256": "3ee4d3e5e64a3df67e7d328f33a2d31f6cffad0e0b23a92181a7169468fedde6"
+    },
+    {
+      "argv": [
+        "zig",
+        "test",
+        "coverage_child_events.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug"
+      ],
+      "status": 0,
+      "passed": 7,
+      "log": "coverage_child_events.log",
+      "sha256": "8ab3cdd4157996cda79bcc34d265fa67f50e32ccdb7c2befd934f93024b83ba2"
+    },
+    {
+      "argv": [
+        "zig",
+        "test",
+        "coverage_child_plan.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug"
+      ],
+      "status": 1,
+      "passed": null,
+      "log": "coverage_child_plan.log",
+      "sha256": "635f284f509855b800667cd6faa47f6e2038702e415ed4c9ddc4767e4b95e97c",
+      "disposition": "isolated test harness missing direct/transitive source; no source type diagnosis and no native plan test pass"
+    },
+    {
+      "argv": [
+        "zig",
+        "test",
+        "coverage_child_plan.zig",
+        "-target",
+        "x86_64-linux-musl",
+        "-O",
+        "Debug",
+        "--test-filter",
+        "failed rich child"
+      ],
+      "status": 1,
+      "passed": null,
+      "log": "coverage_child_plan-focused.log",
+      "sha256": "d91b71f8b81cbe4ce42a386f657f45d7f9cd8ac63a34c164f716c7daa0c49f58",
+      "disposition": "isolated test harness missing direct/transitive source; no source type diagnosis and no native plan test pass"
+    }
+  ],
+  "observed_passes": 15,
+  "note": "15 executions across three module invocations; imported source/wire tests repeat. The 3+7 results include actual b293 counted/legacy wire bytes and allocator exhaustion. Two actual plan test attempts refused because isolated source closure incomplete. Recursive expansion stopped at 51 further imports after loader->parser/cache->zxsh->eval/check; no broader app build, no fake stubs, no claim of plan/runtime qualification. No implementation file in this receipt."
+}

@@ -1,0 +1,17 @@
+{
+  "ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+  "coverage-child-wire-fixture/child.xsh.txt": "09e5f42d75066d0f9726a81add234bf138a3f751",
+  "coverage-child-wire-fixture/counted-v1.jsonl": "8fb069185d1482fcb7bbe572e8c0ded4d31f9f57",
+  "coverage-child-wire-fixture/legacy.jsonl": "f23eba145ca26b6c1e99d61219165f292d25585e",
+  "coverage-child-wire-fixture/stale-reader.jsonl": "f23eba145ca26b6c1e99d61219165f292d25585e",
+  "coverage_child_events.zig": "471b1c4dd014f0ad84668073873c51f8f666cabf",
+  "coverage_child_plan.zig": "643c651cacb3e2ff9fce338c3f75cccdf0b8177b",
+  "coverage_child_run.zig": "2cb8ea560119c222d18f3a3650b2aa9514846ba6",
+  "coverage_child_wire.zig": "1b2f66a3909f527052cd496daef479f0c73b3898",
+  "coverage_sites.zig": "f8785d1b3864482a0973a356575e277be59d275d",
+  "ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+  "loader.zig": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+  "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+  "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+  "xsht_trace.zig": "07c778fdc7bf92ce7bda37ff074c791088ca7234"
+}

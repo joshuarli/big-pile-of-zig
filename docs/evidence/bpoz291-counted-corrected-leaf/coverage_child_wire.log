@@ -1,0 +1,4 @@
+1/3 coverage_child_wire.test.decode and reproduce the actual pinned Rust child wire bytes...OK
+2/3 coverage_child_wire.test.truncated, duplicate, unknown and out-of-range child rows refuse...OK
+3/3 coverage_child_wire.test.strict v1 rejects rich unknown fields even when null...OK
+All 3 tests passed.

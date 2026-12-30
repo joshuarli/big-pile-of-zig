@@ -1,0 +1,20 @@
+diag.zig:1:1: error: unable to load "diag.zig": FileNotFound
+loader.zig:13:22: note: file imported here
+const diag = @import("diag.zig");
+                     ^~~~~~~~~~
+parser.zig:1:1: error: unable to load "parser.zig": FileNotFound
+coverage_child_plan.zig:174:35: note: file imported here
+            const depth = @import("parser.zig").max_depth;
+                                  ^~~~~~~~~~~~
+prep_profile.zig:1:1: error: unable to load "prep_profile.zig": FileNotFound
+loader.zig:165:38: note: file imported here
+        const prep_profile = @import("prep_profile.zig");
+                                     ^~~~~~~~~~~~~~~~~~
+prepared_cache.zig:1:1: error: unable to load "prepared_cache.zig": FileNotFound
+loader.zig:924:25: note: file imported here
+                @import("prepared_cache.zig").Hash.hash(config, &digest, .{});
+                        ^~~~~~~~~~~~~~~~~~~~
+regex_literal.zig:1:1: error: unable to load "regex_literal.zig": FileNotFound
+loader.zig:112:23: note: file imported here
+    patterns: @import("regex_literal.zig").Patterns = .init(std.heap.page_allocator),
+                      ^~~~~~~~~~~~~~~~~~~

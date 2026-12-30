@@ -1,0 +1,6 @@
+1/5 coverage_sites.test.sort and deduplicate real observation sites without losing distinct spans...OK
+2/5 coverage_sites.test.coverage identity changes for an edited import, load order or site...OK
+3/5 coverage_sites.test.out-of-range PCs and inverted source spans do not produce a plan...OK
+4/5 coverage_sites.test.count actual distinct branch target PCs and retain shared source sites...OK
+5/5 source.test.scalar offsets agree with decoding from either end...OK
+All 5 tests passed.
