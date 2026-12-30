@@ -13,9 +13,10 @@ supplied-slot guards before entering the actual function. It carries omitted
 operands as `ir.none`, not as an initialized Null value. The reused presence
 branch executes inside that call frame (after any frame scope entry), skips
 supplied parameters, initializes omitted typed parameters, and falls through
-to the same body. The verified boundary checks body-only captures after an
-omission, while globals read only by defaults retain checked access at their
-source sites. This inherits the ordinary evaluator failure path, trace frame,
+to the same body. Before an admitted callee enters, even when every
+argument is supplied, it resolves its required captured environment in lexical
+name order. Supplied expressions and their existing argument guards still run
+first. This inherits the ordinary evaluator failure path, trace frame,
 Result observation and allocation/unwind logic, not a reconstructed diagnostic.
 
 The verifier requires ordered entry-only initializer blocks, the boundary and
@@ -48,6 +49,35 @@ frame `proc read at t.xsh:2:9-2:15`. Observed Err printed
 `7`; explicit Null and required+omitted parameter controls returned 0, both
 without output. Only executable identity differs in the intended diagnostic
 comparison; spans, status, call path and message are exact.
+
+## Tested capture preflight order
+
+Sixteen additional checked synthetic controls were executed on the same b293
+Rust executable and core8a static musl ZXSH (SHA-256
+`b637de2f13820a5cd8e473210438a65f5237631b189b0bfa013dab5982437912`).
+The exact paired source/raw stdout/stderr/status manifest SHA-256 is
+`b6bb88800acb225b05f205ff7775244756099d46d8aa42ebcce9f0430b850ed9`.
+These distinguish runtime capture order from the two checker-rejected forward
+declarations in the previous 37-case study.
+
+- With a checked forward call, missing body capture `later` wins before a
+  failing or successful default. Capture checks occur at the **call** span.
+- Missing `aaa` default capture wins over `zzz` body; `later` body wins over
+  `seed` default in either global declaration order. `alpha` wins ahead of an
+  earlier `bravo` access in both body and default cases. This is lexical
+  capture order, not body-first, default-first or source access order.
+- An explicit argument side effect prints `argument ran` before the missing
+  default capture refusal. Supplying all arguments does not waive a required
+  default capture, including typed Pure and Proc; exact core8a wrongly outputs
+  `7` and succeeds on the indirect controls.
+- With all captures initialized, the omitted direct and fully supplied typed
+  callable control returns status 0 and prints `11 8`.
+- A forward stream capture exposed a separate older checker limitation. Its
+  stream code path is unmodified here; no stream semantic closure is claimed.
+
+Twelve cases are embedded with exact reference stdout/stderr/status and canonical
+test executable/source labels. This replaces the held c7c8c749 design that
+deferred required capture checks until after the default prologue.
 
 Pinned Zig 0.17.1 executable SHA-256
 `54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35`

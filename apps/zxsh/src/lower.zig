@@ -48,15 +48,25 @@ pub fn lowerWithCoverage(arena: std.mem.Allocator, source: Source, modules: []co
     try l.spans.ensureTotalCapacityPrecise(arena, expressions - expressions / 4);
     const entry = modules[0].program.stmts;
     try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
-    const late = try arena.alloc([]const u32, facts.instances.items.len);
-    for (facts.instances.items, late) |*instance, *globals_read| {
+    const captured_defaults = try arena.alloc(struct { late: []const u32, prologue: []const u32 }, facts.instances.items.len);
+    for (facts.instances.items, captured_defaults) |*instance, *globals_read| {
         try l.lowerFunc(facts.funcs[instance.func], instance);
-        globals_read.* = l.default_captures.items;
+        globals_read.* = .{ .late = l.default_captures.items, .prologue = l.prologue_captures.items };
     }
     var captures: std.ArrayList(u32) = .empty;
-    for (facts.instances.items, l.functions.items[1..], late) |instance, *f, globals_read| {
+    for (facts.instances.items, l.functions.items[1..], captured_defaults) |instance, *f, globals_read| {
         const info = facts.funcs[instance.func];
-        try Lowerer.captureGlobals(arena, f, &captures, info.captures.items, globals_read);
+        var required: []const u32 = info.captures.items;
+        if (f.hasCallDefaults()) {
+            // The pinned runtime resolves the complete captured environment
+            // before evaluating any default, in lexical captured-name order.
+            var ordered: std.ArrayList(u32) = .empty;
+            try ordered.appendSlice(arena, required);
+            for (globals_read.prologue) |g| try Lowerer.ParallelCaptures.append(&ordered, arena, g);
+            std.mem.sort(u32, ordered.items, @as([]const []const u8, facts.global_names.items), ir.captureLessThan);
+            required = ordered.items;
+        }
+        try Lowerer.captureGlobals(arena, f, &captures, required, globals_read.late);
     }
     const runtime_types = try arena.alloc(ir.types.Desc, facts.table.descs.items.len);
     for (facts.table.descs.items, runtime_types) |desc, *out| out.* = switch (desc) {
@@ -400,7 +410,8 @@ const Lowerer = struct {
     /// Globals that defaults evaluated in the current function read. The
     /// checker counts them for the function that declares the default.
     default_captures: std.ArrayList(u32) = .empty,
-    collecting_callee_default_captures: bool = false,
+    prologue_captures: std.ArrayList(u32) = .empty,
+    collecting_prologue_captures: bool = false,
     plain_defaults: std.ArrayList(ir.Range) = .empty,
     parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
     parallel_captures: ?*ParallelCaptures = null,
@@ -465,6 +476,7 @@ const Lowerer = struct {
         self.slots.clearRetainingCapacity();
         self.slot_depths.clearRetainingCapacity();
         self.default_captures = .empty;
+        self.prologue_captures = .empty;
         self.plain_defaults = .empty;
         try self.slot_depths.appendNTimes(self.arena, ir.none, locals.len);
         self.loops = .empty;
@@ -1225,8 +1237,8 @@ const Lowerer = struct {
     }
 
     fn lowerParameterDefaults(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance, ordinary: bool) Error![]const bool {
-        self.collecting_callee_default_captures = ordinary;
-        defer self.collecting_callee_default_captures = false;
+        self.collecting_prologue_captures = ordinary;
+        defer self.collecting_prologue_captures = false;
         var defaults: []bool = &.{};
         for (info.decl.params, 0..) |param, i| {
             const value = param.default orelse continue;
@@ -3236,7 +3248,8 @@ const Lowerer = struct {
             .global => |g| {
                 if (self.parallel_captures) |captures| try ParallelCaptures.append(&captures.globals, self.arena, g);
                 if (self.frame_captures) |captures| try ParallelCaptures.append(captures, self.arena, g);
-                if (self.default_depth != 0 or self.collecting_callee_default_captures) try ParallelCaptures.append(&self.default_captures, self.arena, g);
+                if (self.default_depth != 0) try ParallelCaptures.append(&self.default_captures, self.arena, g);
+                if (self.collecting_prologue_captures) try ParallelCaptures.append(&self.prologue_captures, self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;

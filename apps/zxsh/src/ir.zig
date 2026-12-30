@@ -764,6 +764,14 @@ pub const Range = struct {
 /// A `test` function is started only by the test runner, never by a call.
 pub const FuncKind = enum { entry, pure, proc, stream, @"test" };
 
+pub fn captureLessThan(names: []const []const u8, a: u32, b: u32) bool {
+    return switch (std.mem.order(u8, names[a], names[b])) {
+        .lt => true,
+        .eq => a < b,
+        .gt => false,
+    };
+}
+
 pub const Function = struct {
     name: []const u8,
     kind: FuncKind,
@@ -802,6 +810,10 @@ pub const Function = struct {
 
     pub fn hasRuntimeDefault(self: Function, i: usize) bool {
         return i < self.runtime_defaults.len and self.runtime_defaults[i];
+    }
+
+    pub fn hasCallDefaults(self: Function) bool {
+        return self.runtime_defaults.len != 0 and (self.kind == .pure or self.kind == .proc);
     }
 
     /// The captures that must be initialized before the body begins.

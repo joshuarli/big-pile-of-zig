@@ -29400,10 +29400,8 @@ const Machine = struct {
                     try self.checkTestDeadline();
                     const target = self.p.functions[inst.b];
                     const args = self.operands(inst.c);
-                    const has_omissions = target.runtime_defaults.len != 0 and
-                        std.mem.indexOfScalar(u32, args, ir.none) != null;
-                    try self.checkCallDepth(inst.b, inst.span);
-                    if (!has_omissions) try self.checkCallCaptures(target, inst.span);
+                    const has_omissions = target.hasCallDefaults() and std.mem.indexOfScalar(u32, args, ir.none) != null;
+                    try self.checkCallTarget(inst.b, inst.span);
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
                     const callee = &self.frames.items[self.frames.items.len - 1];
@@ -29500,12 +29498,7 @@ const Machine = struct {
                     const supplied = arguments == ir.none or self.operands(arguments)[inst.a] != ir.none;
                     frame.pc = if (supplied) inst.b else inst.c;
                 },
-                .call_defaults_ready => {
-                    if (frame.omitted_arguments != ir.none) {
-                        try self.checkCallCaptures(f, frame.call_span);
-                        frame.omitted_arguments = ir.none;
-                    }
-                },
+                .call_defaults_ready => frame.omitted_arguments = ir.none,
                 .stream_own => {
                     const source = s[inst.b].stream;
                     const kind: ir.StreamReader = @enumFromInt(inst.c);
@@ -30670,7 +30663,10 @@ const Machine = struct {
     }
 
     fn checkIndirectTarget(self: *Machine, target: u32, span: u32) (Error || error{Failed})!void {
-        if (self.parallel_worker == null) return;
+        if (self.parallel_worker == null) {
+            if (self.p.functions[target].hasCallDefaults()) try self.checkCallTarget(target, span);
+            return;
+        }
         if (try @import("verify.zig").workerRefusal(self.heap, self.p, target)) |refusal| {
             const message = try std.fmt.allocPrint(self.arena, "external effects or nested workers in a multi-worker par-map callback (`{s}` in `{s}`) are not supported by zxsh yet", .{ refusal.operation, refusal.function });
             return self.fail(.{ .dynamic_unsupported = .{ .message = message, .span = span } });
@@ -30686,19 +30682,11 @@ const Machine = struct {
     }
 
     fn checkCallTarget(self: *Machine, target: u32, span: u32) error{Failed}!void {
-        try self.checkCallDepth(target, span);
-        return self.checkCallCaptures(self.p.functions[target], span);
-    }
-
-    fn checkCallDepth(self: *Machine, target: u32, span: u32) error{Failed}!void {
         if (self.module_depth + self.frames.items.len - 1 >= max_call_depth) {
             return self.fail(.{ .stack_overflow = .{ .span = span, .callee = target } });
         }
-    }
-
-    fn checkCallCaptures(self: *Machine, callee: ir.Function, span: u32) error{Failed}!void {
         const owner = self.globalOwner();
-        for (callee.requiredCaptures(self.p.captures)) |g| {
+        for (self.p.functions[target].requiredCaptures(self.p.captures)) |g| {
             if (!owner.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = span } });
         }
     }

@@ -745,6 +745,12 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         for (p.captures[f.captures.start..][0..f.captures.len]) |g| {
             if (g >= p.global_types.len) return at(index, "capture of a global that does not exist");
         }
+        if (f.hasCallDefaults()) {
+            const required = f.requiredCaptures(p.captures);
+            if (required.len > 1) for (required[0 .. required.len - 1], required[1..]) |left, right| {
+                if (!ir.captureLessThan(p.global_names, left, right)) return at(index, "call default captures are not in lexical order");
+            };
+        }
     }
     if (code_cursor != p.code.len) return .{ .function = 0, .inst = ir.none, .reason = "code outside every function" };
     const at = struct {
@@ -1988,7 +1994,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (!f.hasRuntimeDefault(inst.a)) return "bad runtime default parameter";
             if (inst.b >= f.code.len or inst.c >= f.code.len) return "branch target out of bounds";
         },
-        .call_defaults_ready => if (f.runtime_defaults.len == 0 or (f.kind != .pure and f.kind != .proc))
+        .call_defaults_ready => if (!f.hasCallDefaults())
             return "call default boundary outside a runtime-defaulted callee",
         .path_lines_open => {
             const target = s.typeOf(inst.a) orelse return "bad file line stream cursor";

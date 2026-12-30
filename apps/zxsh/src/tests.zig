@@ -34136,3 +34136,89 @@ test "runtime call defaults unwind with allocation failures" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "runtime call defaults preflight lexical captures across call routes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { source: []const u8, status: u8, stdout: []const u8, stderr: []const u8 }{
+        .{
+            .source = "let _ = read()?\nlet later: Int = 7\nproc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item + later) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `later`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `later`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet later: Int = 7\nproc read(item: Int = [1].get(0)?) -> Result[Int] { Ok(item + later) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `later`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `later`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet seed = [1]\nlet later = 7\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item + later) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `later`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `later`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet aaa = [1]\nlet zzz = 7\nproc read(item: Int = aaa.get(2)?) -> Result[Int] { Ok(item + zzz) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `aaa`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `aaa`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet alpha = 2\nlet bravo = 7\nproc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item + bravo + alpha) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `alpha`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `alpha`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read()?\nlet alpha = [2]\nlet bravo = [7]\nproc read(first: Int = bravo.get(0)?, second: Int = alpha.get(0)?) -> Result[Int] { Ok(first + second) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `alpha`\n  t.xsh:1:9\n  let _ = read()?\n          ^^^^^^\nerr: unknown-name: unknown captured name `alpha`\nexecutable: zxsh\nat t.xsh:1:9-1:15\n",
+        },
+        .{
+            .source = "let _ = read(item: effect())?\nlet seed = [1]\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\nproc effect() -> Int { print \"argument ran\"; 7 }\n",
+            .status = 3,
+            .stdout = "argument ran\n",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:1:9\n  let _ = read(item: effect())?\n          ^^^^^^^^^^^^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:1:9-1:29\n",
+        },
+        .{
+            .source = "let got = read()?\nprint $got\nlet seed = [1]\nproc read(item: Int = seed.get(0)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:1:11\n  let got = read()?\n            ^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:1:11-1:17\n",
+        },
+        .{
+            .source = "let got = read(item: 7)?\nprint $got\nlet seed = [1]\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:1:11\n  let got = read(item: 7)?\n            ^^^^^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:1:11-1:24\n",
+        },
+        .{
+            .source = "let handle: pure(item: Int) -> Result[Int] = read\nlet got = handle(7)?\nprint $got\nlet seed = [1]\npure read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:2:11\n  let got = handle(7)?\n            ^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:2:11-2:20\n",
+        },
+        .{
+            .source = "let handle: proc(item: Int) [error] -> Result[Int] = read\nlet got = handle(7)?\nprint $got\nlet seed = [1]\nproc read(item: Int = seed.get(2)?) -> Result[Int] { Ok(item) }\n",
+            .status = 3,
+            .stdout = "",
+            .stderr = "err[runtime.error]: unknown captured name `seed`\n  t.xsh:2:11\n  let got = handle(7)?\n            ^^^^^^^^^\nerr: unknown-name: unknown captured name `seed`\nexecutable: zxsh\nat t.xsh:2:11-2:20\n",
+        },
+        .{
+            .source = "let seed = [10, 20]\nlet included = 1\npure read(item: Int = seed.get(0)?) -> Result[Int] { Ok(item + included) }\nlet handle: pure(item: Int) -> Result[Int] = read\nlet direct = read()?\nlet dynamic = handle(7)?\nprint $direct $dynamic\n",
+            .status = 0,
+            .stdout = "11 8\n",
+            .stderr = "",
+        },
+    };
+    for (cases) |case| {
+        const ran = try runCounted(arena, case.source, &.{});
+        try testing.expectEqual(case.status, ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings(case.stderr, ran.stderr);
+    }
+}
