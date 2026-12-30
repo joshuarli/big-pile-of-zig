@@ -1,0 +1,1439 @@
+{
+  "source_coverage": [
+    {
+      "branches": [
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 247,
+          "kind": "loop",
+          "line": 7,
+          "start_offset": 107
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 431,
+          "kind": "loop",
+          "line": 18,
+          "start_offset": 294
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 753,
+          "kind": "try",
+          "line": 38,
+          "start_offset": 663
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 936,
+          "kind": "try",
+          "line": 47,
+          "start_offset": 864
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 1150,
+          "kind": "try",
+          "line": 56,
+          "start_offset": 1048
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 2300,
+          "kind": "try",
+          "line": 93,
+          "start_offset": 2255
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 2758,
+          "kind": "try",
+          "line": 102,
+          "start_offset": 2671
+        },
+        {
+          "arms": {
+            "arm:0": 0,
+            "arm:1": 0,
+            "else": 0
+          },
+          "end_offset": 3086,
+          "kind": "if",
+          "line": 115,
+          "start_offset": 2930
+        },
+        {
+          "arms": {
+            "arm:0": 0,
+            "arm:1": 0,
+            "else": 0
+          },
+          "end_offset": 3454,
+          "kind": "if",
+          "line": 132,
+          "start_offset": 3313
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 3871,
+          "kind": "loop",
+          "line": 143,
+          "start_offset": 3546
+        },
+        {
+          "arms": {
+            "arm:0": 0,
+            "arm:1": 0,
+            "else": 0
+          },
+          "end_offset": 3707,
+          "kind": "if",
+          "line": 144,
+          "start_offset": 3584
+        },
+        {
+          "arms": {
+            "arm:0": 0,
+            "arm:1": 0,
+            "else": 0
+          },
+          "end_offset": 3807,
+          "kind": "if",
+          "line": 152,
+          "start_offset": 3725
+        },
+        {
+          "arms": {
+            "arm:0": 0,
+            "else": 0
+          },
+          "end_offset": 4037,
+          "kind": "if",
+          "line": 160,
+          "start_offset": 3964
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 3984,
+          "kind": "bool",
+          "line": 160,
+          "start_offset": 3967
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 4004,
+          "kind": "bool",
+          "line": 160,
+          "start_offset": 3989
+        },
+        {
+          "arms": {
+            "arm:0": 0,
+            "else": 0
+          },
+          "end_offset": 4314,
+          "kind": "if",
+          "line": 171,
+          "start_offset": 4253
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 4273,
+          "kind": "bool",
+          "line": 171,
+          "start_offset": 4256
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 4293,
+          "kind": "bool",
+          "line": 171,
+          "start_offset": 4278
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 4563,
+          "kind": "try",
+          "line": 183,
+          "start_offset": 4512
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 4594,
+          "kind": "try",
+          "line": 184,
+          "start_offset": 4577
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 4748,
+          "kind": "try",
+          "line": 191,
+          "start_offset": 4727
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5077,
+          "kind": "try",
+          "line": 205,
+          "start_offset": 5034
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5176,
+          "kind": "try",
+          "line": 210,
+          "start_offset": 5159
+        },
+        {
+          "arms": {
+            "arm:0": 0,
+            "else": 0
+          },
+          "end_offset": 5279,
+          "kind": "if",
+          "line": 212,
+          "start_offset": 5250
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5420,
+          "kind": "try",
+          "line": 216,
+          "start_offset": 5393
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5472,
+          "kind": "try",
+          "line": 217,
+          "start_offset": 5438
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5884,
+          "kind": "try",
+          "line": 235,
+          "start_offset": 5857
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 6468,
+          "kind": "try",
+          "line": 259,
+          "start_offset": 6409
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 6583,
+          "kind": "try",
+          "line": 262,
+          "start_offset": 6555
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 6597,
+          "kind": "try",
+          "line": 262,
+          "start_offset": 6555
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 7515,
+          "kind": "loop",
+          "line": 276,
+          "start_offset": 7211
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 7307,
+          "kind": "try",
+          "line": 278,
+          "start_offset": 7273
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 7592,
+          "kind": "try",
+          "line": 284,
+          "start_offset": 7542
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 8342,
+          "kind": "loop",
+          "line": 295,
+          "start_offset": 8038
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 8134,
+          "kind": "try",
+          "line": 297,
+          "start_offset": 8100
+        }
+      ],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 1,
+      "covered_procs": 1,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        2,
+        6,
+        7,
+        8,
+        9,
+        10,
+        12,
+        13,
+        15,
+        17,
+        18,
+        19,
+        20,
+        21,
+        23,
+        24,
+        26,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        67,
+        68,
+        69,
+        74,
+        75,
+        76,
+        80,
+        81,
+        86,
+        87,
+        93,
+        94,
+        95,
+        96,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        115,
+        116,
+        117,
+        118,
+        119,
+        120,
+        121,
+        122,
+        123,
+        124,
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        142,
+        143,
+        144,
+        145,
+        146,
+        147,
+        148,
+        149,
+        150,
+        152,
+        153,
+        156,
+        160,
+        161,
+        162,
+        163,
+        164,
+        168,
+        169,
+        170,
+        171,
+        172,
+        176,
+        177,
+        180,
+        181,
+        182,
+        183,
+        184,
+        185,
+        189,
+        190,
+        191,
+        192,
+        196,
+        197,
+        200,
+        201,
+        202,
+        205,
+        206,
+        207,
+        208,
+        209,
+        210,
+        211,
+        212,
+        213,
+        214,
+        215,
+        216,
+        217,
+        218,
+        219,
+        220,
+        221,
+        222,
+        223,
+        224,
+        228,
+        229,
+        230,
+        231,
+        232,
+        233,
+        234,
+        235,
+        236,
+        237,
+        238,
+        242,
+        243,
+        244,
+        245,
+        246,
+        247,
+        248,
+        249,
+        250,
+        251,
+        252,
+        253,
+        254,
+        255,
+        256,
+        257,
+        258,
+        259,
+        260,
+        261,
+        262,
+        269,
+        270,
+        271,
+        272,
+        273,
+        274,
+        275,
+        276,
+        277,
+        278,
+        279,
+        280,
+        281,
+        284,
+        285,
+        286,
+        287,
+        291,
+        292,
+        293,
+        294,
+        295,
+        296,
+        297,
+        298,
+        299,
+        300
+      ],
+      "executable_lines": 210,
+      "file": "tests/xsh/basic.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {
+        "2": [
+          "tests/xsh/basic.xsh::test_pass"
+        ]
+      },
+      "total_branch_arms": 74,
+      "total_procs": 24
+    },
+    {
+      "branches": [
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 538,
+          "kind": "try",
+          "line": 19,
+          "start_offset": 502
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 658,
+          "kind": "loop",
+          "line": 20,
+          "start_offset": 541
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 1323,
+          "kind": "loop",
+          "line": 42,
+          "start_offset": 1262
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 1842,
+          "kind": "try",
+          "line": 62,
+          "start_offset": 1797
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 1889,
+          "kind": "try",
+          "line": 63,
+          "start_offset": 1858
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 2082,
+          "kind": "try",
+          "line": 67,
+          "start_offset": 2053
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 2416,
+          "kind": "try",
+          "line": 74,
+          "start_offset": 2359
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 2463,
+          "kind": "try",
+          "line": 75,
+          "start_offset": 2432
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 2702,
+          "kind": "try",
+          "line": 82,
+          "start_offset": 2665
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 2736,
+          "kind": "try",
+          "line": 83,
+          "start_offset": 2715
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 3408,
+          "kind": "try",
+          "line": 96,
+          "start_offset": 3133
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 3442,
+          "kind": "try",
+          "line": 105,
+          "start_offset": 3421
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 4071,
+          "kind": "try",
+          "line": 126,
+          "start_offset": 4030
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 4141,
+          "kind": "try",
+          "line": 127,
+          "start_offset": 4090
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 4806,
+          "kind": "bool",
+          "line": 139,
+          "start_offset": 4786
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 4840,
+          "kind": "bool",
+          "line": 139,
+          "start_offset": 4811
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 4995,
+          "kind": "try",
+          "line": 144,
+          "start_offset": 4960
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5102,
+          "kind": "try",
+          "line": 146,
+          "start_offset": 5025
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5690,
+          "kind": "try",
+          "line": 163,
+          "start_offset": 5649
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 5729,
+          "kind": "try",
+          "line": 164,
+          "start_offset": 5708
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 6163,
+          "kind": "try",
+          "line": 171,
+          "start_offset": 6077
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 8002,
+          "kind": "try",
+          "line": 211,
+          "start_offset": 7965
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 8324,
+          "kind": "try",
+          "line": 217,
+          "start_offset": 8306
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 8341,
+          "kind": "try",
+          "line": 217,
+          "start_offset": 8306
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 8383,
+          "kind": "try",
+          "line": 218,
+          "start_offset": 8352
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 8570,
+          "kind": "try",
+          "line": 224,
+          "start_offset": 8519
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 9087,
+          "kind": "try",
+          "line": 232,
+          "start_offset": 9068
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 9113,
+          "kind": "try",
+          "line": 232,
+          "start_offset": 9091
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 9630,
+          "kind": "try",
+          "line": 242,
+          "start_offset": 9580
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 9943,
+          "kind": "try",
+          "line": 248,
+          "start_offset": 9895
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 9989,
+          "kind": "try",
+          "line": 250,
+          "start_offset": 9960
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 10199,
+          "kind": "try",
+          "line": 252,
+          "start_offset": 10065
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 10291,
+          "kind": "try",
+          "line": 257,
+          "start_offset": 10273
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 10351,
+          "kind": "try",
+          "line": 257,
+          "start_offset": 10273
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 10378,
+          "kind": "try",
+          "line": 257,
+          "start_offset": 10273
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 10666,
+          "kind": "try",
+          "line": 262,
+          "start_offset": 10499
+        },
+        {
+          "arms": {
+            "false": 0,
+            "true": 0
+          },
+          "end_offset": 10942,
+          "kind": "loop",
+          "line": 268,
+          "start_offset": 10669
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 10768,
+          "kind": "try",
+          "line": 269,
+          "start_offset": 10739
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 11364,
+          "kind": "try",
+          "line": 284,
+          "start_offset": 11319
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 11411,
+          "kind": "try",
+          "line": 285,
+          "start_offset": 11380
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 11640,
+          "kind": "try",
+          "line": 289,
+          "start_offset": 11604
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 11916,
+          "kind": "try",
+          "line": 295,
+          "start_offset": 11825
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 11965,
+          "kind": "try",
+          "line": 296,
+          "start_offset": 11929
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 12279,
+          "kind": "try",
+          "line": 302,
+          "start_offset": 12217
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 12781,
+          "kind": "try",
+          "line": 308,
+          "start_offset": 12501
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 12849,
+          "kind": "try",
+          "line": 315,
+          "start_offset": 12794
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 13573,
+          "kind": "try",
+          "line": 325,
+          "start_offset": 13301
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 13735,
+          "kind": "try",
+          "line": 330,
+          "start_offset": 13626
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 13831,
+          "kind": "try",
+          "line": 332,
+          "start_offset": 13813
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 13861,
+          "kind": "try",
+          "line": 332,
+          "start_offset": 13813
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 14669,
+          "kind": "try",
+          "line": 343,
+          "start_offset": 14319
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 14831,
+          "kind": "try",
+          "line": 348,
+          "start_offset": 14722
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 14927,
+          "kind": "try",
+          "line": 350,
+          "start_offset": 14909
+        },
+        {
+          "arms": {
+            "continue": 0,
+            "exit": 0
+          },
+          "end_offset": 14957,
+          "kind": "try",
+          "line": 350,
+          "start_offset": 14909
+        }
+      ],
+      "category": "root",
+      "covered_branch_arms": 0,
+      "covered_lines": 0,
+      "covered_procs": 0,
+      "denominator_basis": "ast",
+      "executable_line_numbers": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        26,
+        27,
+        31,
+        32,
+        33,
+        34,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        46,
+        47,
+        48,
+        49,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        67,
+        68,
+        69,
+        70,
+        74,
+        75,
+        76,
+        77,
+        78,
+        82,
+        83,
+        84,
+        85,
+        86,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        113,
+        114,
+        115,
+        116,
+        117,
+        118,
+        119,
+        120,
+        121,
+        122,
+        123,
+        124,
+        125,
+        126,
+        127,
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138,
+        139,
+        140,
+        141,
+        142,
+        143,
+        144,
+        146,
+        147,
+        148,
+        149,
+        150,
+        154,
+        155,
+        156,
+        157,
+        158,
+        159,
+        160,
+        161,
+        162,
+        163,
+        164,
+        165,
+        166,
+        167,
+        168,
+        169,
+        171,
+        172,
+        173,
+        174,
+        178,
+        179,
+        180,
+        181,
+        185,
+        186,
+        187,
+        188,
+        192,
+        193,
+        194,
+        195,
+        196,
+        197,
+        198,
+        199,
+        203,
+        204,
+        205,
+        206,
+        207,
+        211,
+        212,
+        213,
+        214,
+        215,
+        217,
+        218,
+        219,
+        224,
+        225,
+        226,
+        227,
+        228,
+        229,
+        230,
+        231,
+        232,
+        233,
+        234,
+        235,
+        236,
+        237,
+        238,
+        242,
+        243,
+        244,
+        245,
+        246,
+        247,
+        248,
+        249,
+        250,
+        251,
+        252,
+        253,
+        254,
+        255,
+        256,
+        257,
+        258,
+        262,
+        263,
+        264,
+        265,
+        266,
+        267,
+        268,
+        269,
+        270,
+        271,
+        272,
+        277,
+        278,
+        279,
+        280,
+        281,
+        282,
+        283,
+        284,
+        285,
+        286,
+        287,
+        289,
+        290,
+        291,
+        295,
+        296,
+        297,
+        298,
+        299,
+        300,
+        302,
+        303,
+        304,
+        308,
+        309,
+        310,
+        311,
+        312,
+        313,
+        314,
+        315,
+        316,
+        317,
+        318,
+        325,
+        326,
+        327,
+        328,
+        329,
+        330,
+        331,
+        332,
+        333,
+        334,
+        335,
+        336,
+        337,
+        338,
+        339,
+        343,
+        344,
+        345,
+        346,
+        347,
+        348,
+        349,
+        350,
+        351,
+        352,
+        353,
+        354,
+        355
+      ],
+      "executable_lines": 268,
+      "file": "tests/xsh/tooling-test.xsh",
+      "fused_branch_points": 0,
+      "line_tests": {},
+      "total_branch_arms": 108,
+      "total_procs": 22
+    }
+  ],
+  "source_scope": {
+    "files": 2,
+    "observed_files": 1
+  },
+  "source_totals_by_basis": {
+    "ast": {
+      "covered_lines": 1,
+      "covered_procs": 1,
+      "executable_lines": 478,
+      "fused_branch_points": 0,
+      "total_procs": 46
+    },
+    "lines": {
+      "covered_lines": 0,
+      "covered_procs": 0,
+      "executable_lines": 0,
+      "fused_branch_points": 0,
+      "total_procs": 0
+    }
+  },
+  "test_collection": {
+    "tests/xsh/basic.xsh::test_pass": "complete"
+  },
+  "unavailable_sources": [],
+  "unobserved_children_possible": true
+}

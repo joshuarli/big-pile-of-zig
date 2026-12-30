@@ -1,0 +1,4 @@
+{"event":"run_started","run_id":"13-1798607878745813611","schema":1,"selected":["tests/xsh/basic.xsh::test_pass"],"workers":1}
+{"case_id":"tests/xsh/basic.xsh::test_pass","event":"case_started","run_id":"13-1798607878745813611","schema":1,"start_offset_ns":2532303,"worker":0}
+{"case_id":"tests/xsh/basic.xsh::test_pass","duration_ns":1061828,"event":"case_finished","outcome":"passed","reason":null,"run_id":"13-1798607878745813611","schema":1}
+{"completed":1,"counts":{"passed":1,"failed":0,"skipped":0,"timed_out":0,"cancelled":0,"not_executed":0},"duration_ns":10242134,"event":"run_finished","reason":null,"run_id":"13-1798607878745813611","schema":1,"selected":1,"status":0}
