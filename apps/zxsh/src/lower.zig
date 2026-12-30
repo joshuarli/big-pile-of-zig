@@ -400,6 +400,7 @@ const Lowerer = struct {
     /// Globals that defaults evaluated in the current function read. The
     /// checker counts them for the function that declares the default.
     default_captures: std.ArrayList(u32) = .empty,
+    collecting_callee_default_captures: bool = false,
     plain_defaults: std.ArrayList(ir.Range) = .empty,
     parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
     parallel_captures: ?*ParallelCaptures = null,
@@ -1004,7 +1005,12 @@ const Lowerer = struct {
         }
         const ret = irType(instance.ret);
         self.current_return = if (info.decl.kind == .stream) .unit else ret;
-        const stream_defaults = if (info.decl.kind == .stream) try self.lowerStreamDefaults(info, instance) else &.{};
+        const stream_defaults = info.decl.kind == .stream;
+        const ordinary_defaults = self.ownsCallDefaults(info, instance.*);
+        const runtime_defaults = if (stream_defaults or ordinary_defaults)
+            try self.lowerParameterDefaults(info, instance, ordinary_defaults)
+        else &.{};
+        if (ordinary_defaults) try self.emit(.{ .op = .call_defaults_ready });
         const return_item: ?ir.Type = switch (self.facts.table.desc(self.current_return)) {
             .result => |item| item,
             .typed_result => |result| result.item,
@@ -1146,7 +1152,7 @@ const Lowerer = struct {
         const function = &self.functions.items[self.functions.items.len - 1];
         const return_type = self.facts.table.desc(ret);
         function.explicit_plain_return = kind == .proc and info.decl.ret != null and return_type != .result and return_type != .typed_result;
-        function.stream_defaults = stream_defaults;
+        function.runtime_defaults = runtime_defaults;
         const names = try self.arena.alloc([]const u8, info.decl.params.len);
         for (info.decl.params, names) |param, *name| name.* = param.name;
         for (instance.params) |ty| if (self.facts.table.desc(ty) == .bounded) {
@@ -1167,7 +1173,60 @@ const Lowerer = struct {
         }
     }
 
-    fn lowerStreamDefaults(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error![]const bool {
+    /// Move all runtime omissions together, never one initializer past another.
+    /// Generic, recursive, or unsupported initializers stay on the existing ABI.
+    /// Explicitly limited to expressions whose lowering cannot introduce a
+    /// recursive call-default dependency. Dynamic callers still supply all slots.
+    fn ownsCallDefaults(self: *const Lowerer, info: check.FuncInfo, instance: check.Instance) bool {
+        if ((info.decl.kind != .pure and info.decl.kind != .proc) or info.scheme != null or
+            info.decl.cli or info.decl.signal != null or info.recursive_default_member) return false;
+        var has_propagation = false;
+        for (info.decl.params) |param| {
+            const value = param.default orelse continue;
+            // Prepared UInt defaults retain their pre-entry call-site guards.
+            if (self.preparedUnsignedDefault(instance, value) != null) return false;
+            if (!self.calleeDefaultExpr(value, 32, &has_propagation)) return false;
+        }
+        return has_propagation;
+    }
+
+    fn calleeDefaultExpr(self: *const Lowerer, value: *const ast.Expr, depth: u32, propagates: *bool) bool {
+        if (depth == 0) return false;
+        const next = depth - 1;
+        switch (value.kind) {
+            .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null => return true,
+            .name => return switch (self.facts.refs[value.id]) {
+                .global, .constant, .local => true,
+                else => false,
+            },
+            .paren => |inner| return self.calleeDefaultExpr(inner, next, propagates),
+            .@"try" => |inner| {
+                propagates.* = true;
+                return self.calleeDefaultExpr(inner, next, propagates);
+            },
+            .unary => |unary| return self.calleeDefaultExpr(unary.operand, next, propagates),
+            .binary => |operation| return self.calleeDefaultExpr(operation.lhs, next, propagates) and self.calleeDefaultExpr(operation.rhs, next, propagates),
+            .list => |items| {
+                for (items) |item| if (!self.calleeDefaultExpr(item, next, propagates)) return false;
+                return true;
+            },
+            .method => |method| {
+                switch (self.facts.builtins[value.id]) {
+                    .list_get, .str_parse_int, .str_parse_uint => {},
+                    else => return false,
+                }
+                if (!self.calleeDefaultExpr(method.receiver, next, propagates)) return false;
+                for (method.args) |arg| if (!self.calleeDefaultExpr(arg, next, propagates)) return false;
+                for (method.named) |arg| if (!self.calleeDefaultExpr(arg.value, next, propagates)) return false;
+                return true;
+            },
+            else => return false,
+        }
+    }
+
+    fn lowerParameterDefaults(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance, ordinary: bool) Error![]const bool {
+        self.collecting_callee_default_captures = ordinary;
+        defer self.collecting_callee_default_captures = false;
         var defaults: []bool = &.{};
         for (info.decl.params, 0..) |param, i| {
             const value = param.default orelse continue;
@@ -2537,7 +2596,12 @@ const Lowerer = struct {
         return self.argumentsWithMode(positional, named, plan, .normal);
     }
 
-    const DefaultBinding = struct { callee: check.Instance, span: u32, use_caller_span: bool = false };
+    const DefaultBinding = struct {
+        callee: check.Instance,
+        span: u32,
+        use_caller_span: bool = false,
+        callee_owned: bool = false,
+    };
     const ArgumentMode = union(enum) { normal, snapshot, call: DefaultBinding, stream: DefaultBinding };
 
     fn lowerGivenArgument(self: *Lowerer, expression: *const ast.Expr, mode: ArgumentMode) Error!u32 {
@@ -2548,7 +2612,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .const_unit, .a = unit });
             return unit;
         }
-        if ((mode == .stream or mode == .snapshot) and value < existing_slots) {
+        if ((mode == .stream or mode == .snapshot or (mode == .call and mode.call.callee_owned)) and value < existing_slots) {
             const ty = self.slots.items[value];
             // Stream bindings are immutable and retain their cursor identity.
             if (ty == .unit or self.facts.table.desc(ty) == .stream) return value;
@@ -2594,6 +2658,7 @@ const Lowerer = struct {
             .named => |k| by_name[k],
             .callee_default => ir.none,
             .default => |default| blk: {
+                if (mode == .call and mode.call.callee_owned) break :blk ir.none;
                 const value = try self.lowerArgumentDefault(default);
                 if (mode != .call or value == ir.none) break :blk value;
                 const binding = mode.call;
@@ -2886,11 +2951,20 @@ const Lowerer = struct {
                 else => {},
             }
         };
+        const callee_owned = if (plan) |sources| owned: {
+            for (sources) |source| if (source == .default)
+                break :owned self.ownsCallDefaults(self.facts.funcs[index], callee);
+            break :owned false;
+        } else false;
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             const info = self.facts.funcs[index];
             break :blk try self.mainArguments(info.decl, info.params, source, if (script_args) self.entry_status_span else e.span, !script_args);
-        } else try self.argumentsWithMode(positional, named, plan, .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
+        } else try self.argumentsWithMode(positional, named, plan, .{ .call = .{
+            .callee = callee,
+            .span = try self.span(e.span),
+            .callee_owned = callee_owned,
+        } });
         const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), plan);
         if (self.facts.contract_calls.get(e.id)) |params| {
             // Narrow at the call boundary, keeping the target's verified ABI.
@@ -3162,7 +3236,7 @@ const Lowerer = struct {
             .global => |g| {
                 if (self.parallel_captures) |captures| try ParallelCaptures.append(&captures.globals, self.arena, g);
                 if (self.frame_captures) |captures| try ParallelCaptures.append(captures, self.arena, g);
-                if (self.default_depth != 0) try ParallelCaptures.append(&self.default_captures, self.arena, g);
+                if (self.default_depth != 0 or self.collecting_callee_default_captures) try ParallelCaptures.append(&self.default_captures, self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
@@ -7129,10 +7203,9 @@ const Lowerer = struct {
                         const snapshot = try self.temp(self.slots.items[receiver]);
                         try self.copyInto(snapshot, receiver);
                         const index = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
-                        // The surrounding function is not the owner of an
-                        // omitted default, nor of a synthetic callback frame.
-                        // Only a real ordinary Result body may expose this
-                        // fused failure to its caller as an ordinary Err.
+                        // A legacy inlined default and a synthetic callback
+                        // do not own this call. The runtime prologue, like the
+                        // body, runs in the real ordinary Result callee.
                         const real_result_function = if (self.instance) |instance| body: {
                             const kind = self.facts.funcs[instance.func].decl.kind;
                             break :body kind == .proc or kind == .pure;

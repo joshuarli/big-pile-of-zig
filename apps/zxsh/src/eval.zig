@@ -2448,6 +2448,9 @@ const Frame = struct {
     ret_slot: u32,
     /// Span index of the call that created this frame.
     call_span: u32,
+    /// A verified direct call's immutable operand-list index, only when
+    /// it omitted at least one runtime-defaulted parameter.
+    omitted_arguments: u32 = ir.none,
     observes_result: bool = false,
     /// Where the entries of the `try`s this frame left early begin.
     left_recoveries: ?u32 = null,
@@ -29395,16 +29398,26 @@ const Machine = struct {
                 },
                 .call => {
                     try self.checkTestDeadline();
-                    try self.checkCallTarget(inst.b, inst.span);
+                    const target = self.p.functions[inst.b];
+                    const args = self.operands(inst.c);
+                    const has_omissions = target.runtime_defaults.len != 0 and
+                        std.mem.indexOfScalar(u32, args, ir.none) != null;
+                    try self.checkCallDepth(inst.b, inst.span);
+                    if (!has_omissions) try self.checkCallCaptures(target, inst.span);
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
                     const callee = &self.frames.items[self.frames.items.len - 1];
                     callee.observes_result = inst.d == ir.call_observe_result;
-                    callee.completes_as_result = self.p.functions[inst.b].ret == .unit and inst.a != ir.none;
+                    callee.completes_as_result = target.ret == .unit and inst.a != ir.none;
+                    callee.omitted_arguments = if (has_omissions) inst.c else ir.none;
                     const from = self.slotsOf(caller);
-                    const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
-                    for (self.operands(inst.c), 0..) |arg, i| {
-                        to[i] = share(from[arg]);
+                    const to = self.slotsOf(callee.*);
+                    if (has_omissions) {
+                        for (args, 0..) |arg, i| if (arg != ir.none) {
+                            to[i] = share(from[arg]);
+                        };
+                    } else {
+                        for (args, 0..) |arg, i| to[i] = share(from[arg]);
                     }
                 },
                 .module_load => {
@@ -29479,8 +29492,19 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .stream = cursor });
                 },
                 .stream_default => {
-                    const args = self.operands(frame.stream.?.source.producer.argument_slots);
-                    frame.pc = if (args[inst.a] != ir.none) inst.b else inst.c;
+                    const arguments = if (frame.stream) |cursor|
+                        cursor.source.producer.argument_slots
+                    else
+                        frame.omitted_arguments;
+                    // A supplied Null is a value in a real slot, not an absent operand.
+                    const supplied = arguments == ir.none or self.operands(arguments)[inst.a] != ir.none;
+                    frame.pc = if (supplied) inst.b else inst.c;
+                },
+                .call_defaults_ready => {
+                    if (frame.omitted_arguments != ir.none) {
+                        try self.checkCallCaptures(f, frame.call_span);
+                        frame.omitted_arguments = ir.none;
+                    }
                 },
                 .stream_own => {
                     const source = s[inst.b].stream;
@@ -30662,10 +30686,17 @@ const Machine = struct {
     }
 
     fn checkCallTarget(self: *Machine, target: u32, span: u32) error{Failed}!void {
+        try self.checkCallDepth(target, span);
+        return self.checkCallCaptures(self.p.functions[target], span);
+    }
+
+    fn checkCallDepth(self: *Machine, target: u32, span: u32) error{Failed}!void {
         if (self.module_depth + self.frames.items.len - 1 >= max_call_depth) {
             return self.fail(.{ .stack_overflow = .{ .span = span, .callee = target } });
         }
-        const callee = self.p.functions[target];
+    }
+
+    fn checkCallCaptures(self: *Machine, callee: ir.Function, span: u32) error{Failed}!void {
         const owner = self.globalOwner();
         for (callee.requiredCaptures(self.p.captures)) |g| {
             if (!owner.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = span } });

@@ -34024,31 +34024,25 @@ test "fused Result body list get mode is explicitly verified" {
     const result_at = try listGetTryIndex(result_body);
     try testing.expectEqual(ir.list_get_try_result_body, result_body.code[result_at].d);
 
-    const default_body = try prepared(arena, "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet _ = read()?\n");
-    for (default_body.code) |inst| {
-        if (inst.op == .list_get_try) try testing.expectEqual(ir.none, inst.d);
-    }
-    _ = try listGetTryIndex(default_body);
-
-    // The physical enclosing function can return Result while the default
-    // still belongs to a different logical callee. Its mode must stay unset.
+    // The initializer belongs to read's real frame, not the Result-valued
+    // enclosing caller. Each frame has its own independently verified fusion.
     const enclosing = try prepared(arena,
         "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\n" ++
             "proc outer(xs: List[Int]) -> Result[Int] {\n  let ordinary = xs.get(0)?\n  Ok(ordinary + read()?)\n}\n" ++
             "let _ = outer([7])?\n");
-    const outer = for (enclosing.functions) |function| {
-        if (std.mem.eql(u8, function.name, "outer")) break function;
-    } else return error.TestUnexpectedResult;
-    var modes: [2]u32 = undefined;
-    var count: usize = 0;
-    for (enclosing.code[outer.code.start..outer.code.end()]) |inst| {
-        if (inst.op != .list_get_try) continue;
-        try testing.expect(count < modes.len);
-        modes[count] = inst.d;
-        count += 1;
+    for ([_][]const u8{ "read", "outer" }) |name| {
+        const function = for (enclosing.functions) |candidate| {
+            if (std.mem.eql(u8, candidate.name, name)) break candidate;
+        } else return error.TestUnexpectedResult;
+        var count: usize = 0;
+        for (enclosing.code[function.code.start..function.code.end()]) |inst| {
+            if (inst.op != .list_get_try) continue;
+            count += 1;
+            try testing.expectEqual(ir.list_get_try_result_body, inst.d);
+        }
+        try testing.expectEqual(@as(usize, 1), count);
+        try testing.expectEqual(std.mem.eql(u8, name, "read"), function.hasRuntimeDefault(0));
     }
-    try testing.expectEqual(modes.len, count);
-    try testing.expectEqualSlices(u32, &.{ ir.list_get_try_result_body, ir.none }, &modes);
 
     const plain_body = try prepared(arena, "proc read(xs: List[Int]) -> Int { xs.get(0)? }\nlet _ = read([])\n");
     const plain_at = try listGetTryIndex(plain_body);
@@ -34061,4 +34055,84 @@ test "fused Result body list get mode is explicitly verified" {
     const invalid_owner = try Mutable.init(arena, plain_body);
     invalid_owner.code[plain_at].d = ir.list_get_try_result_body;
     try expectRejected(arena, invalid_owner.program(), "ordinary list_get_try mode requires a Result body");
+}
+
+test "runtime call defaults preserve omitted failure identity and supplied arguments" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const definition = "proc read(item: Int = [1].get(2)?) -> Result[Int, Error] { Ok(item) }\n";
+    const eager = try runCounted(arena, definition ++ "let _ = read()?\n", &.{});
+    try testing.expectEqual(@as(u8, 3), eager.status);
+    try testing.expectEqualStrings("", eager.stdout);
+    try testing.expectEqualStrings(
+        "err: index-out-of-bounds: list index 2 is out of bounds\nexecutable: zxsh\nat t.xsh:1:23-1:34\ncall path:\n  1. proc read at t.xsh:2:9-2:15\n",
+        eager.stderr,
+    );
+
+    const observed = try runCounted(arena,
+        definition ++ "let found = read()\nif let Err(problem) = found { print $problem.message } else { assert false }\n", &.{});
+    try testing.expectEqual(@as(u8, 0), observed.status);
+    try testing.expectEqualStrings("list index 2 is out of bounds\n", observed.stdout);
+    try testing.expectEqualStrings("", observed.stderr);
+
+    const supplied = try runCounted(arena, definition ++ "let value = read(item: 7)?\nprint $value\n", &.{});
+    try testing.expectEqual(@as(u8, 0), supplied.status);
+    try testing.expectEqualStrings("7\n", supplied.stdout);
+    try testing.expectEqualStrings("", supplied.stderr);
+
+    const explicit_null = try runCounted(arena,
+        "proc inspect(value: Int? = [1].get(2)?) -> Result[Bool] { Ok(value == null) }\nlet yes = inspect(value: null)?\nassert yes\n", &.{});
+    try testing.expectEqual(@as(u8, 0), explicit_null.status);
+    try testing.expectEqualStrings("", explicit_null.stdout);
+    try testing.expectEqualStrings("", explicit_null.stderr);
+}
+
+test "runtime call defaults reject forged omissions and prologue edges" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "proc read(required: Int, item: Int = [1].get(0)?) -> Result[Int] { Ok(required + item) }\nlet _ = read(8)?\n";
+    const p = try prepared(arena, source);
+    const target = for (p.functions, 0..) |function, index| {
+        if (std.mem.eql(u8, function.name, "read")) break @as(u32, @intCast(index));
+    } else return error.TestUnexpectedResult;
+    const f = p.functions[target];
+    try testing.expectEqualSlices(bool, &.{ false, true }, f.runtime_defaults);
+
+    const missing_required = try Mutable.init(arena, p);
+    const call = missing_required.find(0, .call);
+    try testing.expectEqual(ir.none, missing_required.extra[missing_required.code[call].c + 2]);
+    missing_required.extra[missing_required.code[call].c + 1] = ir.none;
+    try expectRejected(arena, missing_required.program(), "missing required call argument");
+
+    const wrong_parameter = try Mutable.init(arena, p);
+    const prologue = wrong_parameter.find(target, .stream_default);
+    wrong_parameter.code[prologue].a = 0;
+    try expectRejected(arena, wrong_parameter.program(), "bad call default prologue");
+
+    const missing_boundary = try Mutable.init(arena, p);
+    const boundary = missing_boundary.find(target, .call_defaults_ready);
+    missing_boundary.code[boundary] = .{ .op = .jump, .a = @intCast(boundary - f.code.start + 1) };
+    try expectRejected(arena, missing_boundary.program(), "bad call default prologue");
+
+    const backward = try Mutable.init(arena, p);
+    backward.code[boundary + 1] = .{ .op = .jump, .a = @intCast(prologue - f.code.start) };
+    try expectRejected(arena, backward.program(), "bad call default prologue");
+
+    const omitted_not_written = try Mutable.init(arena, p);
+    const last_initialization = boundary - 1;
+    try testing.expectEqual(ir.Op.copy, omitted_not_written.code[last_initialization].op);
+    try testing.expectEqual(@as(u32, 1), omitted_not_written.code[last_initialization].a);
+    omitted_not_written.code[last_initialization] = .{ .op = .jump, .a = @intCast(boundary - f.code.start) };
+    try expectRejected(arena, omitted_not_written.program(), "a slot is read before it is written on some path");
+}
+
+test "runtime call defaults unwind with allocation failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh",
+        "proc read(item: Int = [1].get(2)?) -> Result[Int] { Ok(item) }\nlet found = read()\nassert found is Err(_)\n", .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }

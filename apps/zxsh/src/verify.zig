@@ -301,6 +301,35 @@ fn streamBodyStart(code: []const ir.Inst) usize {
     return start;
 }
 
+// An ordinary callee gets one ordered, closed initializer per declared
+// runtime default. Its body is never allowed to enter any initializer.
+fn callDefaultsShape(f: ir.Function, code: []const ir.Inst) bool {
+    var start: usize = @intFromBool(code[0].op == .scope_enter and code[0].c == ir.frame_scope);
+    const first = start;
+    for (f.runtime_defaults, 0..) |runtime_default, parameter| {
+        if (!runtime_default) continue;
+        if (start >= code.len) return false;
+        const branch = code[start];
+        if (branch.op != .stream_default or branch.a != parameter or
+            branch.c != start + 1 or branch.b <= branch.c or branch.b >= code.len) return false;
+        for (code[start + 1 .. branch.b]) |instruction| {
+            if (instruction.op == .stream_default or instruction.op == .call_defaults_ready) return false;
+            const after = successors(instruction);
+            for (after.targets[0..after.count]) |target| {
+                if (target <= start or target > branch.b) return false;
+            }
+        }
+        start = branch.b;
+    }
+    if (start == first or start + 1 >= code.len or code[start].op != .call_defaults_ready) return false;
+    for (code[start + 1 ..]) |instruction| {
+        if (instruction.op == .stream_default or instruction.op == .call_defaults_ready) return false;
+        const after = successors(instruction);
+        for (after.targets[0..after.count]) |target| if (target <= start) return false;
+    }
+    return true;
+}
+
 fn deferRanges(code: []const ir.Inst) ?u32 {
     for (code, 0..) |registration, i| {
         if (registration.op != .defer_register) continue;
@@ -685,7 +714,14 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         code_cursor = f.code.end();
         if (f.code.len == 0) return at(index, "function has no code");
         if (f.params > f.slots.len) return at(index, "more parameters than slots");
-        if (f.stream_defaults.len != 0 and (f.kind != .stream or f.stream_defaults.len != f.params)) return at(index, "bad stream defaults");
+        if (f.runtime_defaults.len != 0) {
+            if (f.runtime_defaults.len != f.params or f.worker_slots != null) return at(index, "bad runtime defaults");
+            switch (f.kind) {
+                .stream => {},
+                .pure, .proc => if (!callDefaultsShape(f, p.code[f.code.start..f.code.end()])) return at(index, "bad call default prologue"),
+                else => return at(index, "bad runtime defaults"),
+            }
+        }
         for (f.plain_defaults) |range| if (!fits(range, f.code.len)) return at(index, "default argument range out of bounds");
         if (f.worker_slots) |worker_slots| {
             if (f.kind != .proc or f.params != 0 or worker_slots.len == 0 or !fits(worker_slots, p.extra.len)) return at(index, "bad worker slots");
@@ -1829,6 +1865,10 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const args = operands(p, inst.c) orelse return "call operands out of bounds";
             if (args.len != callee.params) return "call arity does not match the callee";
             for (args, 0..) |arg, i| {
+                if (arg == ir.none) {
+                    if (!callee.hasRuntimeDefault(i)) return "missing required call argument";
+                    continue;
+                }
                 const want = p.slot_types[callee.slots.start + i];
                 if (!s.argument(arg, want)) return "call argument type does not match the parameter";
             }
@@ -1938,16 +1978,18 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (args.len != producer.params) return "stream arity does not match the producer";
             for (args, 0..) |arg, i| {
                 if (arg == ir.none) {
-                    if (producer.stream_defaults.len == 0 or !producer.stream_defaults[i]) return "missing required stream argument";
+                    if (!producer.hasRuntimeDefault(i)) return "missing required stream argument";
                     continue;
                 }
                 if (!s.argument(arg, p.slot_types[producer.slots.start + i])) return "stream argument type does not match the parameter";
             }
         },
         .stream_default => {
-            if (f.kind != .stream or inst.a >= f.stream_defaults.len or !f.stream_defaults[inst.a]) return "bad stream default parameter";
+            if (!f.hasRuntimeDefault(inst.a)) return "bad runtime default parameter";
             if (inst.b >= f.code.len or inst.c >= f.code.len) return "branch target out of bounds";
         },
+        .call_defaults_ready => if (f.runtime_defaults.len == 0 or (f.kind != .pure and f.kind != .proc))
+            return "call default boundary outside a runtime-defaulted callee",
         .path_lines_open => {
             const target = s.typeOf(inst.a) orelse return "bad file line stream cursor";
             const descriptor = s.table().desc(target);
@@ -2969,7 +3011,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             };
             break :blk buffer[0..len];
         },
-        .match_no_arm, .const_pure_handle, .const_proc_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .time_now, .round_goes_on => &.{},
+        .match_no_arm, .const_pure_handle, .const_proc_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .call_defaults_ready, .const_null, .cli_value, .cli_present, .cli_selected, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .time_now, .round_goes_on => &.{},
         .env_enter, .env_set => blk: {
             buffer[0] = inst.a;
             buffer[1] = inst.b;
@@ -3319,7 +3361,7 @@ fn initialization(flow: *Flow, p: ir.Program, f: ir.Function) error{OutOfMemory}
     const current = flow.current.items;
     @memset(current, 0);
     for (0..f.params) |i| {
-        if (f.stream_defaults.len == 0 or !f.stream_defaults[i]) mark(current, @intCast(i));
+        if (!f.hasRuntimeDefault(i)) mark(current, @intCast(i));
     }
     if (f.worker_slots) |range| for (p.extra[range.start..range.end()]) |slot| mark(current, slot);
     states.merge(0, current);
@@ -3334,7 +3376,7 @@ fn initialization(flow: *Flow, p: ir.Program, f: ir.Function) error{OutOfMemory}
         while (true) : (at += 1) {
             const inst = code[at];
             for (reads(p, inst, &buffer)) |slot| {
-                if (inst.op == .stream_open and slot == ir.none) continue;
+                if ((inst.op == .stream_open or inst.op == .call) and slot == ir.none) continue;
                 if (!marked(current, slot)) return at;
             }
             if (inst.op == .par_map) {
@@ -3346,8 +3388,10 @@ fn initialization(flow: *Flow, p: ir.Program, f: ir.Function) error{OutOfMemory}
             if (writes(inst)) |slot| mark(current, slot);
             const after = successors(inst);
             switch (inst.op) {
-                // The second edge arrives with the result written. For a stream default
-                // that is the supplied edge: the cursor initialized the parameter.
+                .call_defaults_ready => {
+                    for (0..f.params) |i| if (!marked(current, @intCast(i))) return at;
+                },
+                // Only the supplied edge already has an initialized argument.
                 .stream_default => {
                     states.merge(inst.c, current);
                     mark(current, inst.a);
