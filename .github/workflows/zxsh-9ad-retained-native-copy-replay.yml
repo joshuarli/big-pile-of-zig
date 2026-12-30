@@ -1,0 +1,180 @@
+name: ZXSH retained 9ad product native copy artifact-only replay
+# Inert proof-only source. Coordinator alone may register this exact file.
+on:
+  push:
+    branches: [proof/zxsh-9ad-retained-native-copy-replay]
+concurrency:
+  group: zxsh-9ad-retained-native-copy-replay
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  replay:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - name: Exact inert proof checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: driver
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/proof/native-copy-replay/
+            /.github/proof/shared-focus/
+      - name: Exact existing 9ad product source checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          ref: 9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact corrected spread and cache proof source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pattern-proof
+          ref: 6310bb98a36db4963e222e146dd2f3316c66347d
+          persist-credentials: false
+          sparse-checkout: .github/proof/shared-focus
+      - name: Exact pinned Rust reference source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          path: reference
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Authenticate reviewed driver and existing original artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 5
+        run: |
+          proof=driver/.github/proof/native-copy-replay
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-9ad-retained-native-copy-replay
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C driver diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/zxsh-9ad-retained-native-copy-replay.yml
+          test "$(git -C driver rev-parse HEAD:.github/workflows/zxsh-9ad-retained-native-copy-replay.yml)" = "$(git -C driver rev-parse HEAD:.github/proof/native-copy-replay/workflow.yml)"
+          for checkout in driver candidate reference pattern-proof; do
+            test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)"
+          done
+          for row in \
+            'admit.py f981aadb0a3061ba9368e43d00be14ec46edac38' \
+            'replay.py 944e9c133ed0c92c7e51ba6a12c7f713cf04e037' \
+            'selection.json 4c52592cac47153ce915b5760febdb426e304bec' \
+            'prepare.sh 7dfe5e12023cd87b048b0285adda944e96254da6' \
+            'run-scope.sh e7b1d58a79eaf607e50adc77c15e74266f1f91bf' \
+            'zxsh-parity.py d29c5db1b4911d8f828d2b91244bf3cf4a87fe4d' \
+            'test-copy.py c0f925b7e9f2d0e520041dc2f3de0c4d7af55fd3' \
+            'copy-control-receipt.json d74f7cf5f160f6c4f0cc4608bf91d8216d044eb3' \
+            'run-pattern-scope.sh 03daa095dec6e82c95316497a6afb5d034858e6b'; do
+            read -r name sha <<< "$row"
+            test "$(git -C driver hash-object ".github/proof/native-copy-replay/$name")" = "$sha"
+          done
+          test "$(git -C pattern-proof rev-parse HEAD)" = 6310bb98a36db4963e222e146dd2f3316c66347d
+          test "$(git -C pattern-proof rev-parse HEAD^{tree})" = a54a8e8bc22fd76b532edf711002da5a8317bacc
+          for row in \
+            'direct-gates.py b4b0a4c969fd08c9f61851f475e26227e5310129' \
+            'text-pattern-replay.xsh f81db6fb9c245f2b90a61fd1a9d952ab7069ed68' \
+            'selection.json cae5dbf5837a72efbfb7f0106c4d9f12f3a547c2' \
+            'spread-receipt.json 8474d85afded194f63374471ec861194e1db4001' \
+            'text-pattern-selection.json 28897b8517657f990f1d473803cf0ac92402ba07'; do
+            read -r name sha <<< "$row"
+            test "$(git -C pattern-proof hash-object ".github/proof/shared-focus/$name")" = "$sha"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18217746645" > "$RUNNER_TEMP/product-artifact.json"
+          jq -e '.id==18217746645 and .size_in_bytes==55642709 and .digest=="sha256:423dcb31e576e05f32d891b747f96ac96eb8e2e522229d87d2d46c013dc6b40d" and .expired==false and .workflow_run.id==52693952471 and .workflow_run.head_sha=="346af0a62d544f388a52b6de25d849222a56b4f1"' "$RUNNER_TEMP/product-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897" > "$RUNNER_TEMP/reference-artifact.json"
+          jq -e '.id==17962940897 and .size_in_bytes==48601123 and .digest=="sha256:5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5" and .expired==false and .workflow_run.id==52070968462' "$RUNNER_TEMP/reference-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18216894105" > "$RUNNER_TEMP/prior-focused-artifact.json"
+          jq -e '.id==18216894105 and .size_in_bytes==533824 and .digest=="sha256:bc0c45801bf26ede6b2ef66232cd96a431cdd617d62dbd6296f6d3e64cdafc7b" and .workflow_run.id==52693952471 and .workflow_run.head_sha=="346af0a62d544f388a52b6de25d849222a56b4f1"' "$RUNNER_TEMP/prior-focused-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18217746645/zip" > "$RUNNER_TEMP/product.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+      - name: Admit same original product and verification reference, without build
+        id: admit
+        timeout-minutes: 10
+        run: |
+          bash driver/.github/proof/native-copy-replay/prepare.sh \
+            "$PWD/candidate" "$PWD/reference" \
+            "$PWD/driver/.github/proof/native-copy-replay" "$PWD/driver/.github/proof/shared-focus" \
+            "$RUNNER_TEMP/product.zip" "$RUNNER_TEMP/reference.zip"
+          install -m0644 "$RUNNER_TEMP/product-artifact.json" /srv/bpoz-q/evidence/product-artifact.json
+          install -m0644 "$RUNNER_TEMP/reference-artifact.json" /srv/bpoz-q/evidence/reference-artifact.json
+          install -m0644 "$RUNNER_TEMP/prior-focused-artifact.json" /srv/bpoz-q/evidence/prior-focused-artifact.json
+          install -m0644 driver/.github/proof/native-copy-replay/copy-control-receipt.json /srv/bpoz-q/evidence/copy-control-receipt.json
+          test ! -e /srv/bpoz-q/pattern-proof && test ! -L /srv/bpoz-q/pattern-proof
+          install -d -m0755 /srv/bpoz-q/pattern-proof
+          for f in direct-gates.py text-pattern-replay.xsh spread-receipt.json text-pattern-selection.json; do
+            install -m0644 pattern-proof/.github/proof/shared-focus/$f /srv/bpoz-q/pattern-proof/$f
+          done
+          install -m0644 pattern-proof/.github/proof/shared-focus/selection.json /srv/bpoz-q/pattern-proof/graph-selection.json
+          docker exec --user 1000:1000 bpoz-linux-fixtures sh -ec 'for f in /srv/bpoz-q/pattern-proof/*; do test -f "$f" && test -r "$f"; done'
+      - name: Replay original zero-executed module7 only
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 18
+        run: bash driver/.github/proof/native-copy-replay/run-scope.sh module
+      - name: Replay original zero-executed structural51, strict and partial
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 15
+        run: bash driver/.github/proof/native-copy-replay/run-scope.sh structural
+      - name: Replay original zero-executed applet28 only
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 12
+        run: bash driver/.github/proof/native-copy-replay/run-scope.sh applet
+      - name: Replay failed spread85 proof only on retained 9ad product
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 12
+        run: bash driver/.github/proof/native-copy-replay/run-pattern-scope.sh spread
+      - name: Replay failed original01 cache proof only on retained 9ad product
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 8
+        run: bash driver/.github/proof/native-copy-replay/run-pattern-scope.sh cache
+      - name: Record strict and partial dispositions without promoting any artifact
+        if: always() && steps.admit.outcome == 'success'
+        run: |
+          root=/srv/bpoz-q
+          printf '%s\n' 'artifact-only focused replay; original retained 9ad product bytes; no build, promotion, canonical pin or source mutation.' \
+            'Original zero-invocation applet28/structural51/module7 only. Four known structural opens and three known module opens remain explicit; no runtime/source broadened support or release.' > "$root/evidence/scope.txt"
+          for scope in module structural applet; do
+            test -f "$root/evidence/$scope.status"
+          done
+          jq -s '{scopes:map({scope,status,passed_contract,diagnostic_partial_accepted,partial,native_invocations,product_hashes_unchanged}),full_structural_required:true,prior_green_not_replayed:true}' \
+            "$root/evidence/module/result.json" "$root/evidence/structural/result.json" "$root/evidence/applet/result.json" > "$root/evidence/scope-summary.json"
+          for scope in pattern-spread pattern-cache; do
+            test -f "$root/evidence/$scope.status"
+          done
+          for scope in module structural applet; do
+            test "$(cat "$root/evidence/$scope.status")" = 0
+            jq -e --arg scope "$scope" '.scope==$scope and .status==0 and .passed_contract and .product_hashes_unchanged' "$root/evidence/$scope/result.json"
+          done
+          test "$(cat "$root/evidence/pattern-spread.status")" = 0
+          test "$(cat "$root/evidence/pattern-cache.status")" = 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zxsh-9ad-retained-native-copy-replay
+          path: |
+            /srv/bpoz-q/evidence/
+            ${{ runner.temp }}/product-artifact.json
+            ${{ runner.temp }}/reference-artifact.json
+            ${{ runner.temp }}/prior-focused-artifact.json
+          if-no-files-found: error
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: |
+          path=/srv/bpoz-q/evidence/fixture.id
+          if test -s "$path"; then
+            id=$(cat "$path")
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            label="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.mapper"
+            if docker inspect "$id" >/dev/null 2>&1; then
+              test "$(docker inspect --format '{{.Id}} {{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "$id /bpoz-linux-fixtures $label"
+              docker rm -f "$id" >/dev/null
+            fi
+          fi
