@@ -324,6 +324,9 @@ pub const Host = struct {
     trace: ?*RuntimeTrace = null,
     child_coverage: ?*const @import("coverage_child_plan.zig").Plan = null,
     test_coverage: ?TestCoverage = null,
+    // Test-only selected closed-leaf proof. Shipping evaluators have no
+    // field storage or dispatch branch for this unmasked recorder.
+    selected_test_dispatch: if (builtin.is_test) ?@import("coverage_leaf_admission.zig").Dispatch else void = if (builtin.is_test) null else {},
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
     scripts: ?ScriptHost = null,
@@ -27933,6 +27936,7 @@ const Machine = struct {
             if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
             if (self.host.child_coverage != null) self.observeChildCoverage(f.code.start + frame.pc, inst, self.slotsOf(frame.*));
             if (coverage) |hits| hits.markSource(self.p.code, f.code.start + frame.pc);
+            if (builtin.is_test) if (self.host.selected_test_dispatch) |recorder| recorder.mark(self.p.code, f.code.start + frame.pc);
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {

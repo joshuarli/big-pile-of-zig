@@ -2487,6 +2487,9 @@ const worker_flag = "--zxsht-test-worker";
 const owned_worker_flag = "--zxsht-test-worker-owned-scratch";
 
 const PreparedProgram = @FieldType(zxsh.Prepared, "program");
+const selected_worker = if (builtin.is_test) @import("coverage_selected_worker.zig") else struct {};
+const SelectedExecution = if (builtin.is_test) ?*selected_worker.Execution else void;
+const SelectedRequest = if (builtin.is_test) selected_worker.Request else void;
 
 const Verdict = enum(u8) { passed, failed, skipped, timed_out, forced };
 
@@ -3118,12 +3121,17 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
             receiveAll(channel, bytes) catch return 2;
             break :blk bytes;
         } else null;
-        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask, child_path, branch_pcs);
+        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask, child_path, branch_pcs, if (builtin.is_test) null else {});
     }
 }
 
 /// Runs one test in a supervised thread, as `zxsht test` once did in its own process.
-fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8, child_path: ?[]const u8, branch_pcs: []const u32) !void {
+fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8, child_path: ?[]const u8, branch_pcs: []const u32, selected: SelectedExecution) !void {
+    if (builtin.is_test) if (selected) |proof| {
+        if (source_mask != null or child_path != null or branch_pcs.len != 0 or module_path != null or run.keep_temp or run.nocapture or
+            proof.plan.selected != function or proof.dispatch.code.ptr != program.ir.code.ptr or proof.dispatch.code.len != program.ir.code.len)
+            return error.UnsupportedCoverage;
+    };
     const child_directory = if (child_path != null) try std.fs.path.join(run.arena, &.{ temp_root, "coverage-child" }) else null;
     const name = program.ir.functions[function].name;
     const hits: []u8 = if (source_mask) |mask| try run.gpa.alloc(u8, mask.len) else &.{};
@@ -3155,6 +3163,7 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         .test_failure = &failure.writer,
         .test_failure_kind = &failure_kind,
         .test_coverage = if (source_mask) |mask| .{ .code = program.ir.code, .bits = hits, .source_pc_mask = mask, .source_counts = counted } else null,
+        .selected_test_dispatch = if (builtin.is_test) (if (selected) |proof| proof.dispatch else null) else {},
         .executable = run.executable,
         .args = &.{},
         .env = run.env,
@@ -3234,7 +3243,222 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         const detail = fileErrorMessage(failure_cause);
         result.cleanup_failure = try std.fmt.allocPrint(run.arena, "cannot remove native test directory {s}: {s}", .{ temp_root, detail });
     };
+    if (builtin.is_test) if (selected) |proof| {
+        // No publication from a failed/missing/invalid, unjoined, foreign,
+        // child-bearing or unexpectedly output-producing selected leaf.
+        if (result.cleanup_failure.len != 0 or result.stdout.len != 0 or result.stderr.len != 0 or result.failure.len != 0 or
+            result.skip_reason.len != 0 or result.hits.len != 0 or result.branch_counts.len != 0 or records.items.len != 0) return error.UnsupportedCoverage;
+        try proof.plan.validate(proof.dispatch.bits, proof.dispatch.counters, proof.dispatch.invalid.load(.monotonic), result.verdict == .passed, result.child_trace);
+    };
     try sendResult(run.gpa, channel, result);
+    if (builtin.is_test) if (selected) |proof| {
+        const header = selected_worker.encodeReceipt(proof.header());
+        try sendAll(channel, &header);
+        try sendAll(channel, proof.dispatch.bits);
+        for (proof.dispatch.counters) |count| {
+            var encoded: [8]u8 = undefined;
+            std.mem.writeInt(u64, &encoded, count, .little);
+            try sendAll(channel, &encoded);
+        }
+    };
+}
+
+// The following entry point is available only in a deliberately selected
+// native unit test. It starts an independent worker thread with an actual
+// private socket; that worker calls the same runAssigned supervisor and
+// nested TestThread/eval.runTest used by the ordinary process worker.
+const SelectedProofTask = if (builtin.is_test) struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    root: []const u8,
+    temp_root: []const u8,
+    channel: std.c.fd_t,
+    result: ?(anyerror!void) = null,
+
+    fn run(task: *@This()) void {
+        defer _ = std.c.close(task.channel);
+        task.result = task.execute();
+    }
+
+    fn execute(task: *@This()) !void {
+        var first_memory: std.heap.ArenaAllocator = .init(task.gpa);
+        defer first_memory.deinit();
+        var final_memory: std.heap.ArenaAllocator = .init(task.gpa);
+        defer final_memory.deinit();
+        const a = first_memory.allocator();
+        const b = final_memory.allocator();
+        var env: std.process.Environ.Map = .init(task.gpa);
+        defer env.deinit();
+        var discarded: std.Io.Writer.Allocating = .init(task.gpa);
+        defer discarded.deinit();
+        var header: [selected_worker.request_header_bytes]u8 = undefined;
+        try receiveAll(task.channel, &header);
+        const sizes = try selected_worker.requestSizes(&header);
+        const id = try a.alloc(u8, sizes.id);
+        const manifest = try a.alloc(u8, sizes.manifest);
+        try receiveAll(task.channel, id);
+        try receiveAll(task.channel, manifest);
+        const request = try selected_worker.decodeRequest(&header, id, manifest);
+        // The sender half-closes its request after one frame. Any additional
+        // request bytes or lack of the expected end cannot authorize execution.
+        try selectedProofEnd(task.channel);
+        // Two fresh worker-owned preparations on actual discovered source.
+        // Revalidate immediately before using the second code image.
+        const first = try selected_worker.prepare(a, task.io, &env, &discarded.writer, task.root, id);
+        try request.matches(first);
+        const admitted = try selected_worker.prepare(b, task.io, &env, &discarded.writer, task.root, id);
+        try request.matches(admitted);
+        if (first.program.ir.code.ptr == admitted.program.ir.code.ptr or discarded.written().len != 0) return error.UnsupportedCoverage;
+        try selected_worker.receiptBudget(admitted.plan);
+        const hits = try b.alloc(u8, admitted.plan.bytes());
+        @memset(hits, 0);
+        const counts = try b.alloc(u64, admitted.plan.code_len);
+        @memset(counts, 0);
+        var invalid: std.atomic.Value(bool) = .init(false);
+        var proof: selected_worker.Execution = .{
+            .request = request, .plan = admitted.plan,
+            .dispatch = .{ .code = admitted.program.ir.code, .bits = hits, .counters = counts, .invalid = &invalid },
+        };
+        const worker_run: Run = .{
+            .gpa = task.gpa, .arena = b, .io = task.io, .out = &discarded.writer, .err = &discarded.writer,
+            .events = null, .executable = "selected-worker-proof", .env = &env, .xsh_bin = "selected-worker-proof",
+            .temp_base = task.temp_root, .test_limit = default_test_limit, .keep_temp = false,
+            .stop_on_refusal = true, .run_nanos = 0, .exact_ids = &.{id},
+        };
+        try runAssigned(worker_run, admitted.path, admitted.program, admitted.plan.selected, task.temp_root, null, task.channel, null, null, &.{}, &proof);
+    }
+} else struct {};
+
+fn selectedProofEnd(channel: std.c.fd_t) !void {
+    var byte: [1]u8 = undefined;
+    while (true) {
+        const n = std.c.read(channel, &byte, 1);
+        if (n == 0) return;
+        if (n < 0 and std.c.errno(n) == .INTR) continue;
+        return error.UnsupportedCoverage;
+    }
+}
+
+pub const SelectedProofReceipt = if (builtin.is_test) struct {
+    header: selected_worker.ReceiptHeader,
+    bits: []const u8,
+    counters: []const u64,
+} else void;
+
+pub const SelectedRequestControl = if (builtin.is_test) enum { ordinary, truncate, trailing } else void;
+
+pub fn selectedWorkerUnitProof(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, root: []const u8, expected: SelectedRequest, plan: @import("coverage_leaf_admission.zig").Plan, control: SelectedRequestControl) !SelectedProofReceipt {
+    if (!builtin.is_test) @compileError("selected worker proof is native test-only");
+    // Create only an exclusive, empty child beneath the actual private test
+    // fixture. The caller cannot choose an arbitrary deletion target.
+    const cwd = std.Io.Dir.cwd();
+    const root_path = try cwd.realPathFileAlloc(io, root, arena);
+    const root_status = try cwd.statFile(io, root, .{ .follow_symlinks = false });
+    if (!std.mem.eql(u8, root, root_path) or root_status.kind != .directory or root_status.permissions.toMode() & 0o777 != 0o700)
+        return error.UnsupportedCoverage;
+    const temp_root = try std.fs.path.join(arena, &.{ root, "selected-worker-empty" });
+    try cwd.createDir(io, temp_root, .fromMode(0o700));
+    const result = selectedWorkerUnitExchange(gpa, arena, io, root, temp_root, expected, plan, control);
+    cwd.deleteDir(io, temp_root) catch |failure| switch (failure) {
+        error.FileNotFound => {},
+        else => return failure,
+    };
+    return result;
+}
+
+fn selectedWorkerUnitExchange(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, root: []const u8, temp_root: []const u8, expected: SelectedRequest, plan: @import("coverage_leaf_admission.zig").Plan, control: SelectedRequestControl) !SelectedProofReceipt {
+    var pair: [2]std.c.fd_t = undefined;
+    if (process.descriptors.socketPair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &pair) != .SUCCESS) return error.SystemResources;
+    defer _ = std.c.close(pair[0]);
+    // Inactivity on either proof socket is a failure, not an unbounded read
+    // or write. This does not change the normal worker test deadline.
+    // A live thread still owns its arena until join; the outer proof process
+    // timeout is the final bound on parser/evaluator/join hangs.
+    const inactivity: std.c.timeval = .{ .sec = 30, .usec = 0 };
+    for (pair) |fd| {
+        if (std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.RCVTIMEO, std.mem.asBytes(&inactivity), @sizeOf(std.c.timeval)) != 0 or
+            std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.SNDTIMEO, std.mem.asBytes(&inactivity), @sizeOf(std.c.timeval)) != 0) {
+            _ = std.c.close(pair[1]);
+            return error.SystemResources;
+        }
+    }
+    var task: SelectedProofTask = .{ .gpa = gpa, .io = io, .root = root, .temp_root = temp_root, .channel = pair[1] };
+    const thread = std.Thread.spawn(.{}, SelectedProofTask.run, .{&task}) catch |err| {
+        _ = std.c.close(pair[1]);
+        return err;
+    };
+    var joined = false;
+    defer if (!joined) {
+        _ = std.c.shutdown(pair[0], std.c.SHUT.RDWR);
+        thread.join();
+    };
+    // Parent owns one endpoint; worker exclusively owns the other until
+    // close. All reception errors unblock the worker via shutdown + join.
+    selectedProofSend(pair[0], expected, control) catch |failure| {
+        _ = std.c.shutdown(pair[0], std.c.SHUT.RDWR);
+        thread.join();
+        joined = true;
+        if (task.result) |worker| worker catch |cause| return cause;
+        return failure;
+    };
+    const receipt = selectedProofReceive(arena, pair[0], expected, plan);
+    if (receipt) |accepted| {
+        try selectedProofEnd(pair[0]);
+        thread.join();
+        joined = true;
+        try (task.result orelse return error.UnsupportedCoverage);
+        return accepted;
+    } else |failure| {
+        _ = std.c.shutdown(pair[0], std.c.SHUT.RDWR);
+        thread.join();
+        joined = true;
+        if (task.result) |worker| worker catch |cause| return cause;
+        return failure;
+    }
+}
+
+fn selectedProofSend(channel: std.c.fd_t, expected: SelectedRequest, control: SelectedRequestControl) !void {
+    const header = try selected_worker.encodeRequest(expected);
+    if (control == .truncate) {
+        try sendAll(channel, header[0 .. header.len - 1]);
+    } else {
+        try sendAll(channel, &header);
+        try sendAll(channel, expected.id);
+        try sendAll(channel, expected.manifest);
+        if (control == .trailing) try sendAll(channel, &.{1});
+    }
+    if (std.c.shutdown(channel, std.c.SHUT.WR) != 0) return error.ChannelClosed;
+}
+
+fn selectedProofReceive(arena: std.mem.Allocator, channel: std.c.fd_t, request: SelectedRequest, plan: @import("coverage_leaf_admission.zig").Plan) !SelectedProofReceipt {
+    // Exact ordinary worker result framing, but this admitted closed leaf has
+    // no output/failure/skip/cleanup fields. Read zero-length fields without
+    // ever allocating unchecked lengths from a peer.
+    var outcome: [18]u8 = undefined;
+    try receiveAll(channel, &outcome);
+    const verdict = std.enums.fromInt(Verdict, outcome[0]) orelse return error.UnsupportedCoverage;
+    const kind = std.enums.fromInt(zxsh.eval.TestFailureKind, outcome[17]) orelse return error.UnsupportedCoverage;
+    if (verdict != .passed or std.mem.readInt(u64, outcome[1..9], .little) != 0 or kind != .unclassified) return error.UnsupportedCoverage;
+    for (0..5) |_| {
+        var size: [4]u8 = undefined;
+        try receiveAll(channel, &size);
+        if (std.mem.readInt(u32, &size, .little) != 0) return error.UnsupportedCoverage;
+    }
+    var header_bytes: [selected_worker.receipt_header_bytes]u8 = undefined;
+    try receiveAll(channel, &header_bytes);
+    const header = try selected_worker.decodeReceipt(&header_bytes);
+    var session: selected_worker.Session = .{ .request = request, .plan = plan };
+    try session.checkHeader(header); // bounded exact lengths before any allocation
+    const bits = try arena.alloc(u8, header.bits);
+    try receiveAll(channel, bits);
+    const counts = try arena.alloc(u64, header.counters);
+    for (counts) |*count| {
+        var encoded: [8]u8 = undefined;
+        try receiveAll(channel, &encoded);
+        count.* = std.mem.readInt(u64, &encoded, .little);
+    }
+    try session.finish(header, bits, counts, true, "", "");
+    return .{ .header = header, .bits = bits, .counters = counts };
 }
 
 /// A single direct child publishes one bounded file after execution. Read
