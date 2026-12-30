@@ -34893,3 +34893,56 @@ test "structural pipe continuation retains checked alternative bindings" {
     try testing.expectEqual(@as(u32, 40), finding.span.start);
     try testing.expectEqual(@as(u32, 49), finding.span.end);
 }
+
+test "closed positional Error payload diagnostics preserve grouped conversion and written spans" {
+    const Finding = struct { code: []const u8, label: []const u8, span: []const u8, start: u32, end: u32 };
+    const cases = [_]struct { source: []const u8, finding: ?Finding }{
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n", .finding = .{ .code = "check.type-mismatch", .label = "expected Int, found Unit", .span = "[1] |> each { |x| let _ = x }", .start = 59, .end = 88 } },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((([1] |> each { |x| let _ = x })), ...{message:\"no\"})\n", .finding = .{ .code = "check.type-mismatch", .label = "expected Int, found Unit", .span = "[1] |> each { |x| let _ = x }", .start = 60, .end = 89 } },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((\"bad\"), ...{message:\"no\"})\n", .finding = .{ .code = "check.type-mismatch", .label = "expected Int, found Str", .span = "\"bad\"", .start = 59, .end = 64 } },
+        .{ .source = "error E = Bad(code: UInt, message: Str)\nlet result = E.Bad(([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n", .finding = .{ .code = "check.type-mismatch", .label = "expected UInt, found Unit", .span = "[1] |> each { |x| let _ = x }", .start = 60, .end = 89 } },
+        .{ .source = "error E = Bad(code: UInt, message: Str)\nlet result = E.Bad((1), ...{message:\"no\"})\n", .finding = null },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((1), ...{message:\"no\"})\n", .finding = null },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((unknown), ...{message:\"no\"})\n", .finding = .{ .code = "check.unresolved-name", .label = "unresolved name", .span = "unknown", .start = 59, .end = 66 } },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(code:([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n", .finding = .{ .code = "check.type-mismatch", .label = "expected Int, found Unit", .span = "code:([1] |> each { |x| let _ = x })", .start = 58, .end = 94 } },
+    };
+    // These are eight actual pinned-reference controls, including a named
+    // closed payload whose diagnostic must retain its written name and grouping.
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "closed-payload-span.xsh", case.source, .check);
+        if (case.finding) |want| {
+            try testing.expect(checked == .rejected);
+            try testing.expectEqual(@as(usize, 1), checked.rejected.diagnostics.len);
+            const finding = checked.rejected.diagnostics[0];
+            try testing.expectEqualStrings(want.code, finding.code);
+            try testing.expectEqualStrings(want.label, finding.label);
+            try testing.expectEqual(want.start, finding.span.start);
+            try testing.expectEqual(want.end, finding.span.end);
+            try testing.expectEqualStrings(want.span, case.source[finding.span.start..finding.span.end]);
+        } else try testing.expect(checked == .program);
+    }
+}
+
+test "ordinary Error payload span holds still reject invalid values" {
+    // These three ordinary non-spread controls have pre-existing span differences
+    // from Rust (recorded separately in the actual reference/current receipt).
+    // Preserve rejection, not a stale incorrect coordinate expectation. No
+    // ordinary span parity, acceptance, or source-law change is claimed here.
+    const cases = [_]struct { source: []const u8, code: []const u8, label: []const u8 }{
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(([1] |> each { |x| let _ = x }), \"no\")\n", .code = "check.type-mismatch", .label = "expected Int, found Unit" },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad((\"bad\"), \"no\")\n", .code = "check.type-mismatch", .label = "expected Int, found Str" },
+        .{ .source = "error E = Bad(code: Int, message: Str)\nlet result = E.Bad(code:([1] |> each { |x| let _ = x }), message:\"no\")\n", .code = "check.type-mismatch", .label = "expected Int, found Unit" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "ordinary-payload-span.xsh", case.source, .check);
+        try testing.expect(checked == .rejected);
+        try testing.expectEqual(@as(usize, 1), checked.rejected.diagnostics.len);
+        const finding = checked.rejected.diagnostics[0];
+        try testing.expectEqualStrings(case.code, finding.code);
+        try testing.expectEqualStrings(case.label, finding.label);
+    }
+}
