@@ -1,0 +1,89 @@
+{
+  "disposition": "LEAF_ALREADY_GREEN_PRODUCT_UNQUALIFIED",
+  "source": "b1491f823babb990bca1e709799f56871f3aa160",
+  "source_tree": "88c6021ada04e2f6211f501af8a93adfe304dc70",
+  "candidate_final600_source": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "candidate_final600_zxsht_sha256": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+  "final600_artifacts": [
+    {
+      "id": 18160933269,
+      "sha256": "ff8db8cef8b110ee6a60cdd8fabb507ab5bd1e30c24a1720af2edeed83c0e599"
+    },
+    {
+      "id": 18162302390,
+      "sha256": "a1f9fedb049bfff729607a68f9b36d695cf876dfb426876b12ef7004cdc701fb"
+    }
+  ],
+  "original_native_held_ids": [
+    "tests/xsh/formatter-layout.xsh::test_fmt_golden_covers_current_surface_syntax",
+    "tests/xsh/formatter-layout.xsh::test_fmt_keeps_accept_policy_expressions",
+    "tests/xsh/formatter-layout.xsh::test_fmt_keeps_module_contract_types",
+    "tests/xsh/formatter-layout.xsh::test_fmt_keeps_wire_enum_constant_expressions",
+    "tests/xsh/formatter.xsh::test_fmt_command_continuation"
+  ],
+  "actual_old_label": "unsupported (both independent final600 outcome inventories, no detailed per-ID raw formatter child reason)",
+  "unchanged_final600_formatter_files": {
+    "xsht_format.zig": "444859406e499a60504f38d39aea4cbad863a46a",
+    "xsht_grouping.zig": "46fd1b8e417945778d264ee3d6405fbda2015e4c",
+    "xsht_layout.zig": "63e525bda39f06eba28652d4bf51869892ddf127",
+    "xsht_syntax.zig": "f5b7c1cada44a14d4abafab82dcd5923623e9b78"
+  },
+  "actual_leaf_sources": {
+    "ast.zig": "c8b2954033472893c62a25b631b40941dc2a22fd",
+    "ir.zig": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+    "lexer.zig": "674899b1daafe36252218310416eba2cee61c5e0",
+    "source.zig": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+    "types.zig": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+    "xsht_grouping.zig": "46fd1b8e417945778d264ee3d6405fbda2015e4c",
+    "xsht_layout.zig": "63e525bda39f06eba28652d4bf51869892ddf127",
+    "xsht_syntax.zig": "f5b7c1cada44a14d4abafab82dcd5923623e9b78"
+  },
+  "rust_reference": {
+    "source": "b29303014",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "input_blobs": {
+      "formatter-layout.xsh": "378f8f8c821ee07a62e42068546aee15ecf97d16",
+      "formatter.xsh": "63ac0ce3eb14d55fc4804b16f2bea34049f3efde",
+      "command-continuation.xsh": "56f19e1e26c3efe4d9d3ea6984ac9b3f67ad9c7e",
+      "command-continuation.expected.xsh": "fe4a4b89fe2564823e778db22b295aacb7aee954"
+    },
+    "fmt_and_second_check_zero": 9,
+    "fmt_and_second_check_two_unchanged": 3
+  },
+  "zig": {
+    "version": "0.17.1",
+    "binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "target": "x86_64-linux-musl",
+    "profile": "Debug",
+    "uid": 1000,
+    "cap_eff": "0000000000000000"
+  },
+  "actual_leaf_runs": [
+    {
+      "source": "baseline.zig",
+      "sha256": "502ed0d8eb20a12b0cc76adfb1db86c12a2cfc960e69a1a2fe4db1748fde8ef8",
+      "log": "baseline.log",
+      "log_sha256": "d48f7a2baf913776b06ffe3eeebf37b7e0980a6221ef647610dad9c21bff6980",
+      "exit": 0,
+      "passed": 10
+    },
+    {
+      "source": "negative.zig",
+      "sha256": "2488514cae6c6c4184b159f01262831f065af23a192086dbbe9c46d337b2c74d",
+      "log": "negative.log",
+      "log_sha256": "728f282297adec58e27e2ae69bebb09c19361de1bd7be758d5554788748896ae",
+      "exit": 0,
+      "passed": 2
+    }
+  ],
+  "oracle_sha256": "ddc37c80721b6a94b938a53aebaae406c01cf39b60270adecd818ab97f278ac3",
+  "candidate_checker_negative_held": "bad_accept_expression (Rust check.type-mismatch, no pure-layout negative expected)",
+  "next_product_diagnosis": [
+    "inspect preflight prepareScriptAnalyzed(.check) before layout; unsupported preparation emits child refusal",
+    "check whether redundant parenthesis edits modify written input, then refused formatFrom; sameProgram requires parsed before/after AST equality + essentials and comments",
+    "checksClean after layout rejects changed text if full static check fails",
+    "do not bypass any of these gates, do not change parser or layout without actual new exact b149 product failure"
+  ],
+  "qualification": "Actual native pure xsht_layout leaf only; no whole CLI, original native test runner, semantic runtime, or latest product qualification."
+}

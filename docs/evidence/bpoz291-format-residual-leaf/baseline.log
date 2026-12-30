@@ -1,0 +1,11 @@
+1/10 baseline.test.golden_covers_current_surface_syntax...OK
+2/10 baseline.test.keeps_accept_policy_expressions...OK
+3/10 baseline.test.keeps_module_contract_types...OK
+4/10 baseline.test.keeps_wire_enum_constant_expressions...OK
+5/10 baseline.test.command_continuation...OK
+6/10 baseline.test.accept_with_command_tail...OK
+7/10 baseline.test.accept_with_literal...OK
+8/10 baseline.test.wire_enum_no_comment...OK
+9/10 baseline.test.module_empty...OK
+10/10 xsht_layout.test.authored declaration comments retain exact pinned layout and idempotence...OK
+All 10 tests passed.

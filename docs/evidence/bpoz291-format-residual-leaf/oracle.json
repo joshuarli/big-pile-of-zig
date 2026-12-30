@@ -1,0 +1,134 @@
+[
+  {
+    "name": "golden_covers_current_surface_syntax",
+    "input": "\nproc write_note(note: Path) {\nnote.write(\"ok\")?\n}\nvar count=1\ncount+=2\nvar stats={code:0,comments:0}\nstats.code+=1\nvar counts:Map[Int]={comments:0}\ncounts[\"comments\"]=2\nlet label=f\"count {count}\"\nlet tool=fp\"{Path(\"root\")}/bin/tool\"\nlet text=run.text printf \"%s\" ${label} ?\nlet raw=run.bytes printf \"%s\" raw ?\nlet files=g\"src/*.rs\"\nrun printf \"%s\\n\" @g\"src/*.rs\" ?\nlet choice=if count>1{\"many\"}else{\"one\"}\nlet value=match Ok(count){Ok(n)=>n,Err(_)=>0}\np\"tmp\".remove(missing_ok:true)?\nlet slash=p\"/tmp/xsh\"\nlet multiline=\"alpha\\nbeta\"\nlet quoted_multiline=\"alpha\\n\\\"\\\"\\\"\\nbeta\"\n",
+    "output": "proc write_note(note: Path) {\n  note.write(\"ok\")?\n}\n\nvar count = 1\ncount += 2\nvar stats = {code: 0, comments: 0}\nstats.code += 1\nvar counts: Map[Int] = {comments: 0}\ncounts[\"comments\"] = 2\nlet label = f\"count {count}\"\nlet tool = fp\"{Path(\"root\")}/bin/tool\"\nlet text = run.text printf \"%s\" ${label} ?\nlet raw = run.bytes printf \"%s\" raw ?\nlet files = g\"src/*.rs\"\nrun printf \"%s\\n\" @g\"src/*.rs\" ?\nlet choice = if count > 1 { \"many\" } else { \"one\" }\nlet value = match Ok(count) { Ok(n) => n, Err(_) => 0 }\np\"tmp\".remove(missing_ok: true)?\nlet slash = p\"/tmp/xsh\"\nlet multiline = \"alpha\\nbeta\"\nlet quoted_multiline = \"alpha\\n\\\"\\\"\\\"\\nbeta\"\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "keeps_accept_policy_expressions",
+    "input": "pure policy() -> List[Int] { [0,1] }\nlet codes = [0,1]\nrun.status --accept=(codes) sh --accept=[9]\nrun.status --accept=policy() --timeout=1s sh\nlet child = spawn run --timeout=1s --accept=[0,1] sh ?\nlet command = process.command_argv(\"sh\", [\"sh\"], accept:[0,1])\n",
+    "output": "pure policy() -> List[Int] { [0, 1] }\n\nlet codes = [0, 1]\nrun.status --accept=codes sh --accept=[9]\nrun.status --accept=policy() --timeout=1s sh\nlet child = spawn run --timeout=1s --accept=[0, 1] sh ?\nlet command = process.command_argv(\"sh\", [\"sh\"], accept: [0, 1])\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "keeps_module_contract_types",
+    "input": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+    "output": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "keeps_wire_enum_constant_expressions",
+    "input": "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+    "output": "const prefix = \"rea\"\n\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "command_continuation",
+    "input": "let jobs = 4\nlet names = [\"a\", \"b\"]\n# The author's line breaks stay, with one indent and one space before `\\`.\nrun printf \"%s %s %s\\n\"     \\\n      one \"two words\"   \\\n  -j${jobs} ?\n# The first part joins the command's name; `?` and `{` join the last line.\nrun \\\n  --timeout=5s \\\n  LC_ALL=C \\\n  printf \"%s\\n\" options \\\n  | run tr a-z A-Z \\\n  2> /dev/null \\\n  ?\nprint \\\n  one \\\n  two\n\nproc show(names: List[Str], mode: Int) [process, env, error] {\n  if names.len() > 0 {\n    # A command that fits stays on one line; one that does not fills lines.\n    run printf \"%s %s\\n\" @names (names.len() + 1) ?\n    run printf \"%s %s %s %s %s %s %s %s %s\\n\" \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \"-Ddtd_validation=false\" \"-Dtests=false\" \"-Dlibpng=disabled\" \"-Dgtk=disabled\" \"-Dtests=disabled\" \"-Ddemos=disabled\" \"build\" ?\n    let listing = run.text printf \"%s %s %s %s %s\\n\" \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \"-Ddtd_validation=false\" \"-Dtests=false\" \"-Dlibpng=disabled\" ?\n    print $listing \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \"-Ddtd_validation=false\" \"-Dtests=false\" \"-Dlibpng=disabled\" \"-Dgtk=disabled\"\n    run printf \"%s %s %s\\n\" \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \"-Ddtd_validation=false\" \"-Dlibpng=disabled\" | run tr a-z A-Z | run tr A-Z a-z\n    # A part too wide for any line stays where it is.\n    print f\"{names.len()} names: a part that is far too wide to fit on a line of its own is never moved to a continuation line\"\n  }\n  match mode {\n    1 => run printf \"%s\\n\" \\\n      one ?\n    else => print other\n  }\n}\n\nshow(names, 1)?\n",
+    "output": "let jobs = 4\nlet names = [\"a\", \"b\"]\n# The author's line breaks stay, with one indent and one space before `\\`.\nrun printf \"%s %s %s\\n\" \\\n  one \"two words\" \\\n  -j${jobs} ?\n# The first part joins the command's name; `?` and `{` join the last line.\nrun --timeout=5s \\\n  LC_ALL=C \\\n  printf \"%s\\n\" options \\\n  | run tr a-z A-Z \\\n  2> /dev/null ?\nprint one \\\n  two\n\nproc show(names: List[Str], mode: Int) [process, env, error] {\n  if names.len() > 0 {\n    # A command that fits stays on one line; one that does not fills lines.\n    run printf \"%s %s\\n\" @names (names.len() + 1) ?\n    run printf \"%s %s %s %s %s %s %s %s %s\\n\" \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \\\n      \"-Ddtd_validation=false\" \"-Dtests=false\" \"-Dlibpng=disabled\" \"-Dgtk=disabled\" \"-Dtests=disabled\" \\\n      \"-Ddemos=disabled\" \"build\" ?\n    let listing = run.text printf \"%s %s %s %s %s\\n\" \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \\\n      \"-Ddtd_validation=false\" \"-Dtests=false\" \"-Dlibpng=disabled\" ?\n    print $listing \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \"-Ddtd_validation=false\" \"-Dtests=false\" \\\n      \"-Dlibpng=disabled\" \"-Dgtk=disabled\"\n    run printf \"%s %s %s\\n\" \"-Ddefault_library=shared\" \"-Ddocumentation=false\" \"-Ddtd_validation=false\" \\\n      \"-Dlibpng=disabled\" | run tr a-z A-Z | run tr A-Z a-z\n    # A part too wide for any line stays where it is.\n    print f\"{names.len()} names: a part that is far too wide to fit on a line of its own is never moved to a continuation line\"\n  }\n\n  match mode {\n    1 => run printf \"%s\\n\" \\\n      one ?\n    else => print other\n  }\n}\n\nshow(names, 1)?\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "accept_with_command_tail",
+    "input": "let codes = [0, 1]\nrun.status --accept=(codes) sh --accept=[9]\n",
+    "output": "let codes = [0, 1]\nrun.status --accept=codes sh --accept=[9]\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "accept_with_literal",
+    "input": "run.status --accept=[0,1] sh\n",
+    "output": "run.status --accept=[0, 1] sh\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "wire_enum_no_comment",
+    "input": "const prefix = \"rea\"\nenum State: Str { Ready = prefix + \"dy\", Empty = \"\" }\n",
+    "output": "const prefix = \"rea\"\n\nenum State: Str { Ready = prefix + \"dy\", Empty = \"\" }\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "module_empty",
+    "input": "type Plugin = module { export let name: Str }\n",
+    "output": "type Plugin = module {\n  export let name: Str\n}\n",
+    "rc": 0,
+    "stdout": "",
+    "stderr": "",
+    "check_rc": 0,
+    "check_stdout": "",
+    "check_stderr": ""
+  },
+  {
+    "name": "bad_wire_expression",
+    "input": "enum State: Str { Ready = }\n",
+    "output": "enum State: Str { Ready = }\n",
+    "rc": 2,
+    "stdout": "",
+    "stderr": "err[parse.expected-expression]: expected expression\n  bad_wire_expression.oracle.xsh:1:27\n  enum State: Str { Ready = }\n                            ^ expected expression\n",
+    "check_rc": 2,
+    "check_stdout": "",
+    "check_stderr": "err[parse.expected-expression]: expected expression\n  bad_wire_expression.oracle.xsh:1:27\n  enum State: Str { Ready = }\n                            ^ expected expression\n"
+  },
+  {
+    "name": "bad_module_export",
+    "input": "type Plugin = module { export optional let name }\n",
+    "output": "type Plugin = module { export optional let name }\n",
+    "rc": 2,
+    "stdout": "",
+    "stderr": "err[parse.expected-token]: expected `:` after exported value name\n  bad_module_export.oracle.xsh:1:49\n  type Plugin = module { export optional let name }\n                                                  ^ expected `:` after exported value name\nerr[parse.expected-ident]: expected type name\n  bad_module_export.oracle.xsh:1:49\n  type Plugin = module { export optional let name }\n                                                  ^ expected type name\n",
+    "check_rc": 2,
+    "check_stdout": "",
+    "check_stderr": "err[parse.expected-token]: expected `:` after exported value name\n  bad_module_export.oracle.xsh:1:49\n  type Plugin = module { export optional let name }\n                                                  ^ expected `:` after exported value name\nerr[parse.expected-ident]: expected type name\n  bad_module_export.oracle.xsh:1:49\n  type Plugin = module { export optional let name }\n                                                  ^ expected type name\n"
+  },
+  {
+    "name": "bad_accept_expression",
+    "input": "run.status --accept=() sh\n",
+    "output": "run.status --accept=() sh\n",
+    "rc": 2,
+    "stdout": "",
+    "stderr": "err[check.type-mismatch]: type mismatch\n  bad_accept_expression.oracle.xsh:1:21\n  run.status --accept=() sh\n                      ^^ expected List[Int], found Unit\n",
+    "check_rc": 2,
+    "check_stdout": "",
+    "check_stderr": "err[check.type-mismatch]: type mismatch\n  bad_accept_expression.oracle.xsh:1:21\n  run.status --accept=() sh\n                      ^^ expected List[Int], found Unit\n"
+  }
+]
