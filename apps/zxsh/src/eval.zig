@@ -324,9 +324,6 @@ pub const Host = struct {
     trace: ?*RuntimeTrace = null,
     child_coverage: ?*const @import("coverage_child_plan.zig").Plan = null,
     test_coverage: ?TestCoverage = null,
-    // Test-only selected closed-leaf proof. Shipping evaluators have no
-    // field storage or dispatch branch for this unmasked recorder.
-    selected_test_dispatch: if (builtin.is_test) ?@import("coverage_leaf_admission.zig").Dispatch else void = if (builtin.is_test) null else {},
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
     scripts: ?ScriptHost = null,
@@ -424,6 +421,9 @@ pub const TestCoverage = struct {
     /// Only observed child scripts need counted dispatches, separate from the
     /// native test runner's boolean hit map.
     source_counts: ?[]u64 = null,
+    /// Independently admitted same-program selected leaf. Never combined
+    /// with a source mask, legacy counts, or authenticated child coverage.
+    selected_dispatch: ?@import("coverage_leaf_admission.zig").Dispatch = null,
 
     pub fn size(code: []const ir.Inst) usize {
         return (code.len + 7) / 8;
@@ -27929,14 +27929,15 @@ const Machine = struct {
             const inst = self.p.code[f.code.start + frame.pc];
             const coverage = self.host.test_coverage;
             if (coverage) |hits| {
-                if (hits.source_pc_mask == null and (inst.checkpoint or frame.pc == 0))
+                if (hits.selected_dispatch == null and hits.source_pc_mask == null and (inst.checkpoint or frame.pc == 0))
                     hits.mark(self.p.code, f.code.start + frame.pc);
             }
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
             if (self.host.child_coverage != null) self.observeChildCoverage(f.code.start + frame.pc, inst, self.slotsOf(frame.*));
-            if (coverage) |hits| hits.markSource(self.p.code, f.code.start + frame.pc);
-            if (builtin.is_test) if (self.host.selected_test_dispatch) |recorder| recorder.mark(self.p.code, f.code.start + frame.pc);
+            if (coverage) |hits| {
+                if (hits.selected_dispatch) |recorder| recorder.mark(self.p.code, f.code.start + frame.pc) else hits.markSource(self.p.code, f.code.start + frame.pc);
+            }
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {

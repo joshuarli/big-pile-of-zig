@@ -47,6 +47,8 @@ pub const Discovery = struct {
     err: *std.Io.Writer,
     cwd: []const u8,
     configs: std.StringHashMapUnmanaged(?ini.Document) = .empty,
+    // Selected closed-leaf coverage admits only an unconfigured complete scope.
+    unconfigured_only: bool = false,
     signature_configs: std.StringHashMapUnmanaged([]const signature_policy.Signature) = .empty,
     applet_contracts: std.StringHashMapUnmanaged(applet.Contract) = .empty,
     graph: ?zxsh.loader.Graph = null,
@@ -64,6 +66,19 @@ pub const Discovery = struct {
     fn config(self: *Discovery, directory: []const u8) !?ini.Document {
         if (self.configs.get(directory)) |cached| return cached;
         const path = try std.fs.path.join(self.arena, &.{ directory, config_name });
+        if (self.unconfigured_only) {
+            // Do not open a discovered config (including a symlink) merely to
+            // reject it. The ordinary discovery path remains unchanged.
+            if (std.Io.Dir.cwd().statFile(self.io, path, .{ .follow_symlinks = false })) |_| {
+                return error.DiscoveryFailed;
+            } else |failure| switch (failure) {
+                error.FileNotFound => {
+                    try self.configs.put(self.arena, directory, null);
+                    return null;
+                },
+                else => return error.DiscoveryFailed,
+            }
+        }
         const text = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.arena, .limited(1024 * 1024)) catch |failure| switch (failure) {
             error.FileNotFound => {
                 try self.configs.put(self.arena, directory, null);

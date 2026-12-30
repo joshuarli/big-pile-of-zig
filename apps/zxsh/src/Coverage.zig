@@ -7,6 +7,7 @@ const Discovery = discovery_mod.Discovery;
 const runner_scratch = @import("runner_scratch.zig");
 const test_select = @import("test_select.zig");
 const coverage_report = @import("coverage_report.zig");
+const selected_worker = @import("coverage_selected_worker.zig");
 const child_run = @import("coverage_child_run.zig");
 const child_wire = @import("coverage_child_wire.zig");
 const Coverage = @This();
@@ -337,6 +338,123 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
     }
     try self.files.put(self.arena, stored_path, file);
     return file;
+}
+
+// The existing text report accounts entries by source line. Do not admit a
+// selected-only trace where that line would falsely cover an unselected name.
+fn uniquelyOwnedProcedureLine(file: *const File, name: Id, line: u32) bool {
+    if ((file.procedures.get(name) orelse 0) != line or line == 0) return false;
+    var count: usize = 0;
+    var entries = file.procedures.valueIterator();
+    while (entries.next()) |other| {
+        if (other.* == line) count += 1;
+        if (count > 1) return false;
+    }
+    return count == 1;
+}
+
+test "selected coverage refuses a shared procedure entry line" {
+    const t = std.testing;
+    var arena_state: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const text = "test selected { assert 1 == 1 } test unselected { assert 2 == 2 }\n" ++
+        "test elsewhere { assert 3 == 3 }\n";
+    const source = try zxsh.Source.init(a, "tests/x.xsh", text);
+    var diagnostics: zxsh.diag.List = .{ .arena = a };
+    const ast = try zxsh.parser.parse(a, source, &diagnostics);
+    try t.expectEqual(@as(usize, 0), diagnostics.items.items.len);
+    const metadata = try @import("coverage_denominator.zig").extract(a, source.path, text, 0, ast);
+    try t.expectEqual(@as(usize, 3), metadata.procedures.len);
+    var file: File = .{ .source = source };
+    for (metadata.procedures) |proc| {
+        if (std.mem.eql(u8, proc.name, "unselected")) continue;
+        try file.procedures.put(a, proc.name, proc.line);
+    }
+    try t.expect(uniquelyOwnedProcedureLine(&file, "selected", 1));
+    try t.expect(!uniquelyOwnedProcedureLine(&file, "unknown", 1));
+    for (metadata.procedures) |proc| if (std.mem.eql(u8, proc.name, "unselected"))
+        try file.procedures.put(a, proc.name, proc.line);
+    try t.expect(!uniquelyOwnedProcedureLine(&file, "selected", 1));
+    try t.expect(uniquelyOwnedProcedureLine(&file, "elsewhere", 2));
+}
+
+/// Complete authored metadata for the separately admitted single closed leaf.
+/// Text-only mode: no JSON, branch-observation or child-plan claim. Stage
+/// the whole denominator before replacing the empty ordinary collector.
+pub fn bindSelected(self: *Coverage, root: Id, admission: selected_worker.Admission) !void {
+    if (!self.show_text or self.path != null or self.files.count() != 0 or self.plans.count() != 0 or
+        self.collection.map.count() != 0 or admission.sources.len == 0) return error.UnsupportedCoverage;
+    var staged: Coverage = .{ .arena = self.arena, .show_text = true, .root = root };
+    for (admission.sources) |source| {
+        const name = source.relative;
+        if (!source.snapshot.reported or name.len == 0 or std.fs.path.isAbsolute(name) or
+            !std.unicode.utf8ValidateSlice(name) or staged.files.contains(name) or source.snapshot.bytes.len > staged.remaining_source)
+            return error.UnsupportedCoverage;
+        staged.remaining_source -= source.snapshot.bytes.len;
+        const file = try staged.arena.create(File);
+        file.* = .{ .source = try zxsh.Source.init(staged.arena, name, source.snapshot.bytes) };
+        for (source.metadata.lines) |line| {
+            if (line == 0 or file.executable.contains(line)) return error.UnsupportedCoverage;
+            try file.executable.put(staged.arena, line, {});
+        }
+        for (source.metadata.procedures) |proc| {
+            if (proc.line == 0 or file.procedures.contains(proc.name)) return error.UnsupportedCoverage;
+            try file.procedures.put(staged.arena, proc.name, proc.line);
+        }
+        try staged.files.put(staged.arena, name, file);
+    }
+    const id = test_select.split(admission.id) orelse return error.UnsupportedCoverage;
+    const file = staged.files.get(relative(id.file)) orelse return error.UnsupportedCoverage;
+    if (!std.mem.eql(u8, admission.path, (try std.fs.path.resolve(staged.arena, &.{ root, id.file }))) or
+        admission.assertion.start >= admission.assertion.end or admission.assertion.end > file.source.text.len or
+        admission.definition.start >= admission.definition.end or admission.definition.end > file.source.text.len or
+        !file.executable.contains(file.source.position(admission.assertion.start).line) or
+        !uniquelyOwnedProcedureLine(file, id.name, file.source.position(admission.definition.start).line)) return error.UnsupportedCoverage;
+    try staged.collection.map.put(staged.arena, admission.id, .missing);
+    self.* = staged;
+}
+
+/// Commit exactly the observed assertion line and procedure entry only after
+/// the external worker has validated the full receipt and been reaped. A
+/// missing/failed/replayed observation is incomplete, never uncovered.
+pub fn observeSelected(self: *Coverage, admission: selected_worker.Admission, request: selected_worker.Request, receipt: selected_worker.Receipt) !void {
+    const status = self.collection.map.getPtr(admission.id) orelse {
+        self.incomplete = true;
+        return;
+    };
+    if (self.incomplete or status.* != .missing) {
+        self.incomplete = true;
+        return;
+    }
+    request.matches(admission) catch {
+        self.incomplete = true;
+        return;
+    };
+    var session: selected_worker.Session = .{ .request = request, .plan = admission.plan };
+    session.finish(receipt.header, receipt.bits, receipt.counters, true, "", "") catch {
+        self.incomplete = true;
+        return;
+    };
+    const id = test_select.split(admission.id) orelse {
+        self.incomplete = true;
+        return;
+    };
+    const file = self.files.get(relative(id.file)) orelse {
+        self.incomplete = true;
+        return;
+    };
+    const line = file.source.position(admission.assertion.start).line;
+    const entry = file.source.position(admission.definition.start).line;
+    if (!file.executable.contains(line) or !uniquelyOwnedProcedureLine(file, id.name, entry)) {
+        self.incomplete = true;
+        return;
+    }
+    try self.hit(file, line, admission.id);
+    if (self.incomplete) return;
+    try file.procedure_hits.put(self.arena, entry, {});
+    file.observed = true;
+    status.* = .complete;
 }
 
 pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, outer: ?runner_scratch.Context, own: ?runner_scratch.Context) !void {

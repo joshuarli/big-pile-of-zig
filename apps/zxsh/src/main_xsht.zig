@@ -467,6 +467,74 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     };
 }
 
+fn selectedScopeDisjoint(project: []const u8, scope: []const u8) bool {
+    if (std.mem.eql(u8, project, scope) or std.mem.eql(u8, project, "/") or std.mem.eql(u8, scope, "/")) return false;
+    if (std.mem.startsWith(u8, scope, project) and scope.len > project.len and scope[project.len] == '/') return false;
+    if (std.mem.startsWith(u8, project, scope) and project.len > scope.len and project[scope.len] == '/') return false;
+    return true;
+}
+
+test "selected coverage roots must be disjoint from private scratch scopes" {
+    const t = std.testing;
+    try t.expect(selectedScopeDisjoint("/project", "/tmp/xsh-run"));
+    try t.expect(selectedScopeDisjoint("/project-a", "/project"));
+    try t.expect(!selectedScopeDisjoint("/project", "/project"));
+    try t.expect(!selectedScopeDisjoint("/project", "/project/tmp/xsh-run"));
+    try t.expect(!selectedScopeDisjoint("/tmp/xsh-run/project", "/tmp/xsh-run"));
+    try t.expect(!selectedScopeDisjoint("/", "/tmp/xsh-run"));
+    try t.expect(!selectedScopeDisjoint("/project", "/"));
+}
+
+fn trySelectedCoverage(run: Run, files: []const NativeFile, totals: *const Totals, collector: *Coverage) !?*SelectedRun {
+    if (comptime builtin.os.tag != .linux) return null;
+    if (!collector.show_text or collector.path != null or run.keep_temp or run.nocapture or totals.rejected_files != 0 or
+        totals.invalid_selection or files.len != 1 or files[0].invalid() or files[0].selected.len != 1) return null;
+    if (files[0].prepared != .prepared or files[0].prepared.prepared != .program) return null;
+    // Already admitted ordinary whole-program coverage keeps its original
+    // path. This route is for independently proven closed selected bodies
+    // in an otherwise statically refused whole file, not a generic fallback.
+    const legacy = files[0].coverage orelse return null;
+    if (!legacy.recorder.unsupported) return null;
+    const chosen = files[0].selected[0];
+    const explicitly_selected = if (run.exact_ids.len == 1 and run.filters.len == 0)
+        std.mem.eql(u8, run.exact_ids[0], chosen.id)
+    else if (run.exact_ids.len == 0 and run.exact_filter and run.filters.len == 1)
+        std.mem.eql(u8, run.filters[0], chosen.id)
+    else false;
+    if (!explicitly_selected) return null;
+    const root = std.process.currentPathAlloc(run.io, run.arena) catch return null;
+    const own = run.scratch orelse return null;
+    if (!own.current(run.arena, run.io) or !selectedScopeDisjoint(root, own.path)) return null;
+    if (run.inherited_scratch) |outer| if (!selectedScopeDisjoint(root, outer.path)) return null;
+    // No relevant scratch-pruning scope in this first route. Never substitute
+    // an unauthenticated path list for the ordinary coverage discovery.
+    var quiet: std.Io.Writer.Allocating = .init(run.gpa);
+    defer quiet.deinit();
+    const admission = selected_worker.prepare(run.arena, run.io, run.env, &quiet.writer, root, chosen.id) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return null,
+    };
+    if (quiet.written().len != 0 or !admission.legacy_refused or admission.plan.selected != chosen.function or
+        !std.mem.eql(u8, admission.program.ir.functions[admission.plan.selected].name, chosen.name)) return null;
+    // An independent selected plan must name the exact whole prepared image
+    // that the ordinary file selection admitted, not a rewritten test body.
+    const ordinary = files[0].prepared.prepared.program;
+    const ordinary_digest = zxsh.prepared_cache.coverageProgramDigest(run.arena, ordinary.ir) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.TooLarge => return null,
+    };
+    if (!std.mem.eql(u8, &ordinary_digest, &admission.program_digest)) return null;
+    const state = try run.arena.create(SelectedRun);
+    var nonce: [32]u8 = undefined;
+    run.io.random(&nonce);
+    state.* = .{ .admission = admission, .request = .from(admission, nonce) };
+    collector.bindSelected(root, admission) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return null,
+    };
+    return state;
+}
+
 fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progress: bool, totals: *Totals) !u8 {
     var run = options;
     var files: std.ArrayList(NativeFile) = .empty;
@@ -482,20 +550,23 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         run.scratch = scope.context;
     }
     if (run.coverage) |collector| {
-        collector.discover(run.io, run.env, run.err, run.inherited_scratch, run.scratch) catch |failure| switch (failure) {
-            error.UnsupportedCoverage => return refuse(run.io, run.env, run.err, Coverage.unsupported),
-            error.DiscoveryFailed => return 2,
-            else => return failure,
-        };
-        if (totals.rejected_files != 0) return refuse(run.io, run.env, run.err, Coverage.unsupported);
-        for (files.items) |file| {
-            if (file.selected.len == 0 or !std.unicode.utf8ValidateSlice(file.path)) return refuse(run.io, run.env, run.err, Coverage.unsupported);
-            const program = file.prepared.prepared.program;
-            const bound = collector.bind(file.path, file.coverage.?, program.ir, file.selected) catch |failure| switch (failure) {
-                error.UnsupportedJsonSites => return refuse(run.io, run.env, run.err, Coverage.unsupported_json_sites),
+        run.selected_coverage = try trySelectedCoverage(run, files.items, totals, collector);
+        if (run.selected_coverage == null) {
+            collector.discover(run.io, run.env, run.err, run.inherited_scratch, run.scratch) catch |failure| switch (failure) {
+                error.UnsupportedCoverage => return refuse(run.io, run.env, run.err, Coverage.unsupported),
+                error.DiscoveryFailed => return 2,
                 else => return failure,
             };
-            if (!bound) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+            if (totals.rejected_files != 0) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+            for (files.items) |file| {
+                if (file.selected.len == 0 or !std.unicode.utf8ValidateSlice(file.path)) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+                const program = file.prepared.prepared.program;
+                const bound = collector.bind(file.path, file.coverage.?, program.ir, file.selected) catch |failure| switch (failure) {
+                    error.UnsupportedJsonSites => return refuse(run.io, run.env, run.err, Coverage.unsupported_json_sites),
+                    else => return failure,
+                };
+                if (!bound) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+            }
         }
     }
     var ledger: Ledger = undefined;
@@ -2194,6 +2265,7 @@ const Run = struct {
     events: ?*std.Io.File.Writer,
     ledger: ?*Ledger = null,
     coverage: ?*Coverage = null,
+    selected_coverage: ?*SelectedRun = null,
     executable: []const u8,
     env: *const std.process.Environ.Map,
     xsh_bin: []const u8,
@@ -2487,9 +2559,10 @@ const worker_flag = "--zxsht-test-worker";
 const owned_worker_flag = "--zxsht-test-worker-owned-scratch";
 
 const PreparedProgram = @FieldType(zxsh.Prepared, "program");
-const selected_worker = if (builtin.is_test) @import("coverage_selected_worker.zig") else struct {};
-const SelectedExecution = if (builtin.is_test) ?*selected_worker.Execution else void;
-const SelectedRequest = if (builtin.is_test) selected_worker.Request else void;
+const selected_worker = @import("coverage_selected_worker.zig");
+const SelectedExecution = ?*selected_worker.Execution;
+const SelectedRequest = selected_worker.Request;
+const SelectedRun = struct { admission: selected_worker.Admission, request: selected_worker.Request };
 
 const Verdict = enum(u8) { passed, failed, skipped, timed_out, forced };
 
@@ -2632,8 +2705,13 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
             const root = try makeTempRoot(run, item.selection.name, first_root + index);
             item.root = root;
             slot.running = index;
-            const child_path: ?[]const u8 = if (run.coverage) |coverage| coverage.childPath(item.selection.id) orelse "" else null;
+            const child_path: ?[]const u8 = if (run.selected_coverage != null) null else if (run.coverage) |coverage| coverage.childPath(item.selection.id) orelse "" else null;
             sendTest(slot.channel, item.selection.function, root, child_path) catch {
+                queue.active -= 1;
+                item.result = try lostResult(run, slot, root);
+                continue;
+            };
+            if (run.selected_coverage) |selected| selectedProofSend(slot.channel, selected.request, .ordinary) catch {
                 queue.active -= 1;
                 item.result = try lostResult(run, slot, root);
             };
@@ -2652,10 +2730,11 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
             if (entry.revents == 0) continue;
             const index = slot.running.?;
             queues[slot.file].active -= 1;
-            const trace_size = if (run.coverage) |coverage| coverage.traceSize(files[slot.file].path) else 0;
+            const trace_size = if (run.selected_coverage != null) 0 else if (run.coverage) |coverage| coverage.traceSize(files[slot.file].path) else 0;
             const child_limit = if (run.coverage) |coverage| if (coverage.childPath(cases[index].selection.id) != null) coverage.remaining_child_bytes else 0 else 0;
-            const branch_count = if (run.coverage) |coverage| coverage.branchCount(files[slot.file].path) else 0;
-            if (readResult(run.arena, slot.channel, trace_size, child_limit, branch_count)) |received| {
+            const branch_count = if (run.selected_coverage != null) 0 else if (run.coverage) |coverage| coverage.branchCount(files[slot.file].path) else 0;
+            if (readResult(run.arena, slot.channel, trace_size, child_limit, branch_count,
+                if (run.selected_coverage != null) selected_worker.max_receipt_bytes else null)) |received| {
                 if (run.coverage) |coverage| coverage.remaining_child_bytes -= received.child_trace.len;
                 slot.running = null;
                 var result = received;
@@ -2663,6 +2742,23 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
                     admitting = false;
                     totals.forced = true;
                     try retireForced(run, slot, cases[index].root.?, &result);
+                } else if (run.selected_coverage) |selected| {
+                    const captured = if (result.verdict == .passed and result.limit_ns == 0 and result.failure_kind == .unclassified and
+                        result.stdout.len == 0 and result.stderr.len == 0 and result.failure.len == 0 and
+                        result.skip_reason.len == 0 and result.cleanup_failure.len == 0)
+                        readSelectedRaw(run.arena, slot.channel, selected.request, selected.admission.plan) catch |failure| switch (failure) {
+                            error.OutOfMemory => return error.OutOfMemory,
+                            else => null,
+                        }
+                    else null;
+                    const ended = if (captured != null) blk: {
+                        selectedProofEnd(slot.channel) catch break :blk false;
+                        break :blk true;
+                    } else false;
+                    const exited = retireSelectedWorker(run, slot);
+                    if (captured != null and ended and exited) {
+                        try finishSelectedCoverage(run, selected, captured.?);
+                    } else run.coverage.?.incomplete = true;
                 }
                 cases[index].result = result;
                 if (result.cleanup_failure.len != 0) {
@@ -2686,8 +2782,12 @@ fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
     if (run.coverage) |coverage| {
         // This first direct-child contract qualifies successful joined runs.
         // A failed/canceled child must not become a complete child receipt.
-        const payload = if (coverage.childPath(id) != null and result.verdict != .passed) "" else result.child_trace;
-        try coverage.observe(id, result.hits, payload, result.branch_counts, result.verdict == .passed);
+        if (run.selected_coverage != null) {
+            if (result.verdict != .passed or (coverage.collection.map.get(id) orelse .missing) != .complete) coverage.incomplete = true;
+        } else {
+            const payload = if (coverage.childPath(id) != null and result.verdict != .passed) "" else result.child_trace;
+            try coverage.observe(id, result.hits, payload, result.branch_counts, result.verdict == .passed);
+        }
     }
     switch (result.verdict) {
         .passed => {
@@ -2763,6 +2863,51 @@ fn returnedError(rendered: []const u8) ?[]const u8 {
 
 /// Ends a worker's socket and the worker: one that is idle exits when its
 /// socket closes, and one still running a test is killed.
+fn retireSelectedWorker(run: Run, slot: *Slot) bool {
+    if (slot.channel >= 0) _ = std.c.close(slot.channel);
+    slot.channel = -1;
+    slot.running = null;
+    var child = slot.child orelse return false;
+    slot.child = null;
+    defer child.deinit(run.io);
+    const term = (child.wait(run.io, worker_grace) catch return false) orelse return false;
+    return term.succeeded();
+}
+
+fn finishSelectedCoverage(run: Run, selected: *SelectedRun, receipt: selected_worker.Receipt) !void {
+    const collector = run.coverage.?;
+    var quiet: std.Io.Writer.Allocating = .init(run.gpa);
+    defer quiet.deinit();
+    const root = std.process.currentPathAlloc(run.io, run.arena) catch {
+        collector.incomplete = true;
+        return;
+    };
+    const rechecked = selected_worker.prepare(run.arena, run.io, run.env, &quiet.writer, root, selected.request.id) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            collector.incomplete = true;
+            return;
+        },
+    };
+    if (quiet.written().len != 0) {
+        collector.incomplete = true;
+        return;
+    }
+    selected.request.matches(rechecked) catch {
+        collector.incomplete = true;
+        return;
+    };
+    try collector.observeSelected(selected.admission, selected.request, receipt);
+    if (comptime @import("zxsh_options").native_tests) {
+        if (!collector.incomplete and std.mem.eql(u8, run.env.get(selected_worker.proof_receipt_env) orelse "", "1")) {
+            // Evidence is output only after complete admission, and is never
+            // consulted by the coverage evaluator or collector.
+            selected_worker.writeEvidence(run.gpa, run.io, root, selected.admission, selected.request, receipt) catch |failure|
+                try run.err.print("zxsht: selected worker proof receipt: {s}\n", .{@errorName(failure)});
+        }
+    }
+}
+
 fn retire(run: Run, slot: *Slot) void {
     if (slot.channel >= 0) _ = std.c.close(slot.channel);
     slot.channel = -1;
@@ -2880,6 +3025,10 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         const on: c_int = 1;
         if (std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, std.mem.asBytes(&on), @sizeOf(c_int)) != 0) return error.SystemResources;
     };
+    if (run.selected_coverage != null) {
+        if (run.scratch == null) return error.UntrustedScratch;
+        try setSelectedSocketInactivity(&pair);
+    }
     const executable_fd = if (run.scratch) |context| blk: {
         const path_z = try run.arena.dupeSentinel(u8, run.executable, 0);
         const fd = runner_scratch.openSameNativeExecutable(path_z) orelse return error.UntrustedScratch;
@@ -2898,9 +3047,11 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         try std.fmt.allocPrint(run.arena, "{d}", .{pair[1]}),               path,
         limit,                                                              if (run.keep_temp) "1" else "0",
         if (run.stop_on_refusal) "1" else "0",                              if (run.nocapture) "1" else "0",
-        if (run.coverage) |coverage| coverage.sourceHash(path) else "none",
+        if (run.selected_coverage != null) selected_worker.mode_marker else if (run.coverage) |coverage| coverage.sourceHash(path) else "none",
     });
-    try argv.appendSlice(run.arena, run.exact_ids);
+    if (run.selected_coverage) |selected| {
+        try argv.append(run.arena, selected.request.id);
+    } else try argv.appendSlice(run.arena, run.exact_ids);
     slot.child = try process.Child.spawn(run.gpa, run.io, .{
         .executable_fd = executable_fd,
         .argv = argv.items,
@@ -2986,14 +3137,20 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
     }
 }
 
-fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, child_limit: usize, branch_count: usize) !TestResult {
+fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize, child_limit: usize, branch_count: usize, selected_limit: ?usize) !TestResult {
     var head: [18]u8 = undefined;
     try receiveAll(channel, &head);
     var parts: [5][]const u8 = undefined;
+    var remaining = selected_limit;
     for (&parts) |*part| {
         var size: [4]u8 = undefined;
         try receiveAll(channel, &size);
-        const bytes = try arena.alloc(u8, std.mem.readInt(u32, &size, .little));
+        const count = std.mem.readInt(u32, &size, .little);
+        if (remaining) |budget| {
+            if (count > budget) return error.ResultTooLarge;
+            remaining = budget - count;
+        }
+        const bytes = try arena.alloc(u8, count);
         try receiveAll(channel, bytes);
         part.* = bytes;
     }
@@ -3084,6 +3241,14 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         .run_nanos = 0,
         .exact_ids = exact_ids,
     };
+    if (std.mem.eql(u8, args[6], selected_worker.mode_marker)) {
+        if (!owned or scratch == null or exact_ids.len != 1 or run.keep_temp or run.nocapture) return 2;
+        runSelectedWorker(run, path, channel) catch |failure| switch (failure) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return 2,
+        };
+        return 0;
+    }
     const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch return 2;
     const collect = !std.mem.eql(u8, args[6], "none");
     var coverage: zxsh.CoveragePreparation = .{};
@@ -3121,17 +3286,17 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
             receiveAll(channel, bytes) catch return 2;
             break :blk bytes;
         } else null;
-        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask, child_path, branch_pcs, if (builtin.is_test) null else {});
+        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, mask, child_path, branch_pcs, null);
     }
 }
 
 /// Runs one test in a supervised thread, as `zxsht test` once did in its own process.
 fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, source_mask: ?[]const u8, child_path: ?[]const u8, branch_pcs: []const u32, selected: SelectedExecution) !void {
-    if (builtin.is_test) if (selected) |proof| {
+    if (selected) |proof| {
         if (source_mask != null or child_path != null or branch_pcs.len != 0 or module_path != null or run.keep_temp or run.nocapture or
             proof.plan.selected != function or proof.dispatch.code.ptr != program.ir.code.ptr or proof.dispatch.code.len != program.ir.code.len)
             return error.UnsupportedCoverage;
-    };
+    }
     const child_directory = if (child_path != null) try std.fs.path.join(run.arena, &.{ temp_root, "coverage-child" }) else null;
     const name = program.ir.functions[function].name;
     const hits: []u8 = if (source_mask) |mask| try run.gpa.alloc(u8, mask.len) else &.{};
@@ -3162,8 +3327,9 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         .stderr_file = if (run.nocapture) .stderr() else null,
         .test_failure = &failure.writer,
         .test_failure_kind = &failure_kind,
-        .test_coverage = if (source_mask) |mask| .{ .code = program.ir.code, .bits = hits, .source_pc_mask = mask, .source_counts = counted } else null,
-        .selected_test_dispatch = if (builtin.is_test) (if (selected) |proof| proof.dispatch else null) else {},
+        .test_coverage = if (selected) |proof|
+            .{ .code = program.ir.code, .bits = proof.dispatch.bits, .selected_dispatch = proof.dispatch }
+        else if (source_mask) |mask| .{ .code = program.ir.code, .bits = hits, .source_pc_mask = mask, .source_counts = counted } else null,
         .executable = run.executable,
         .args = &.{},
         .env = run.env,
@@ -3243,15 +3409,13 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
         const detail = fileErrorMessage(failure_cause);
         result.cleanup_failure = try std.fmt.allocPrint(run.arena, "cannot remove native test directory {s}: {s}", .{ temp_root, detail });
     };
-    if (builtin.is_test) if (selected) |proof| {
-        // No publication from a failed/missing/invalid, unjoined, foreign,
-        // child-bearing or unexpectedly output-producing selected leaf.
-        if (result.cleanup_failure.len != 0 or result.stdout.len != 0 or result.stderr.len != 0 or result.failure.len != 0 or
-            result.skip_reason.len != 0 or result.hits.len != 0 or result.branch_counts.len != 0 or records.items.len != 0) return error.UnsupportedCoverage;
-        try proof.plan.validate(proof.dispatch.bits, proof.dispatch.counters, proof.dispatch.invalid.load(.monotonic), result.verdict == .passed, result.child_trace);
-    };
+    // Preserve the real ordinary verdict even if selected coverage cannot
+    // publish a complete receipt. The parent reports this as incomplete.
     try sendResult(run.gpa, channel, result);
-    if (builtin.is_test) if (selected) |proof| {
+    if (selected) |proof| {
+        if (result.cleanup_failure.len != 0 or result.stdout.len != 0 or result.stderr.len != 0 or result.failure.len != 0 or
+            result.skip_reason.len != 0 or result.hits.len != 0 or result.branch_counts.len != 0 or records.items.len != 0) return;
+        proof.plan.validate(proof.dispatch.bits, proof.dispatch.counters, proof.dispatch.invalid.load(.monotonic), result.verdict == .passed, result.child_trace) catch return;
         const header = selected_worker.encodeReceipt(proof.header());
         try sendAll(channel, &header);
         try sendAll(channel, proof.dispatch.bits);
@@ -3260,7 +3424,74 @@ fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u
             std.mem.writeInt(u64, &encoded, count, .little);
             try sendAll(channel, &encoded);
         }
+    }
+}
+
+fn runSelectedWorker(run: Run, path: []const u8, channel: std.c.fd_t) !void {
+    const scope = run.scratch orelse return error.UntrustedScratch;
+    const project = try std.process.currentPathAlloc(run.io, run.arena);
+    if (!scope.current(run.arena, run.io) or !selectedScopeDisjoint(project, scope.path)) return error.UntrustedScratch;
+    var first_memory: std.heap.ArenaAllocator = .init(run.gpa);
+    defer first_memory.deinit();
+    var final_memory: std.heap.ArenaAllocator = .init(run.gpa);
+    defer final_memory.deinit();
+    const a = first_memory.allocator();
+    const b = final_memory.allocator();
+    // Existing sendTest assignment, but the selected singleton never
+    // receives a distinct-child path or sends a second assignment.
+    var assignment: [8]u8 = undefined;
+    try receiveAll(channel, &assignment);
+    const function = std.mem.readInt(u32, assignment[0..4], .little);
+    const root_len = std.mem.readInt(u32, assignment[4..8], .little);
+    if (root_len == 0 or root_len > std.Io.Dir.max_path_bytes) return error.UntrustedScratch;
+    const temp_root = try a.alloc(u8, root_len);
+    try receiveAll(channel, temp_root);
+    if (std.mem.indexOfScalar(u8, temp_root, 0) != null or
+        !std.mem.eql(u8, std.fs.path.dirname(temp_root) orelse "", scope.path) or
+        !std.mem.startsWith(u8, std.fs.path.basename(temp_root), "xsh-test-")) return error.UntrustedScratch;
+    const held_root = try rootfs.confine.open(scope.fd, std.fs.path.basename(temp_root), .dir, 0, true);
+    defer _ = std.c.close(held_root);
+    const root_file: std.Io.File = .{ .handle = held_root, .flags = .{ .nonblocking = false } };
+    var root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const canonical_len = try root_file.realPath(run.io, &root_buf);
+    if (!std.mem.eql(u8, temp_root, root_buf[0..canonical_len])) return error.UntrustedScratch;
+    const request = try selectedReceiveRequest(a, channel);
+    if (!std.mem.eql(u8, request.id, run.exact_ids[0])) return error.UnsupportedCoverage;
+    var quiet: std.Io.Writer.Allocating = .init(run.gpa);
+    defer quiet.deinit();
+    const first = try selected_worker.prepare(a, run.io, run.env, &quiet.writer, project, request.id);
+    try request.matches(first);
+    const admitted = try selected_worker.prepare(b, run.io, run.env, &quiet.writer, project, request.id);
+    try request.matches(admitted);
+    if (first.program.ir.code.ptr == admitted.program.ir.code.ptr or quiet.written().len != 0 or function != admitted.plan.selected or
+        !std.mem.eql(u8, admitted.path, try std.fs.path.resolve(a, &.{ project, path })) or
+        !scope.current(run.arena, run.io)) return error.UnsupportedCoverage;
+    try selected_worker.receiptBudget(admitted.plan);
+    const hits = try b.alloc(u8, admitted.plan.bytes());
+    @memset(hits, 0);
+    const counts = try b.alloc(u64, admitted.plan.code_len);
+    @memset(counts, 0);
+    var invalid: std.atomic.Value(bool) = .init(false);
+    var proof: selected_worker.Execution = .{
+        .request = request, .plan = admitted.plan,
+        .dispatch = .{ .code = admitted.program.ir.code, .bits = hits, .counters = counts, .invalid = &invalid },
     };
+    var execution = run;
+    execution.arena = b;
+    try runAssigned(execution, path, admitted.program, function, temp_root, null, channel, null, null, &.{}, &proof);
+}
+
+fn selectedReceiveRequest(arena: std.mem.Allocator, channel: std.c.fd_t) !SelectedRequest {
+    var header: [selected_worker.request_header_bytes]u8 = undefined;
+    try receiveAll(channel, &header);
+    const sizes = try selected_worker.requestSizes(&header);
+    const id = try arena.alloc(u8, sizes.id);
+    const manifest = try arena.alloc(u8, sizes.manifest);
+    try receiveAll(channel, id);
+    try receiveAll(channel, manifest);
+    const request = try selected_worker.decodeRequest(&header, id, manifest);
+    try selectedProofEnd(channel);
+    return request;
 }
 
 // The following entry point is available only in a deliberately selected
@@ -3291,17 +3522,8 @@ const SelectedProofTask = if (builtin.is_test) struct {
         defer env.deinit();
         var discarded: std.Io.Writer.Allocating = .init(task.gpa);
         defer discarded.deinit();
-        var header: [selected_worker.request_header_bytes]u8 = undefined;
-        try receiveAll(task.channel, &header);
-        const sizes = try selected_worker.requestSizes(&header);
-        const id = try a.alloc(u8, sizes.id);
-        const manifest = try a.alloc(u8, sizes.manifest);
-        try receiveAll(task.channel, id);
-        try receiveAll(task.channel, manifest);
-        const request = try selected_worker.decodeRequest(&header, id, manifest);
-        // The sender half-closes its request after one frame. Any additional
-        // request bytes or lack of the expected end cannot authorize execution.
-        try selectedProofEnd(task.channel);
+        const request = try selectedReceiveRequest(a, task.channel);
+        const id = request.id;
         // Two fresh worker-owned preparations on actual discovered source.
         // Revalidate immediately before using the second code image.
         const first = try selected_worker.prepare(a, task.io, &env, &discarded.writer, task.root, id);
@@ -3329,6 +3551,23 @@ const SelectedProofTask = if (builtin.is_test) struct {
     }
 } else struct {};
 
+test "selected worker result rejects an over-budget normal verdict field" {
+    const t = std.testing;
+    var pair: [2]std.c.fd_t = undefined;
+    if (process.descriptors.socketPair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &pair) != .SUCCESS) return error.SystemResources;
+    defer {
+        for (pair) |fd| _ = std.c.close(fd);
+    }
+    var header: [22]u8 = @splat(0);
+    header[0] = @intFromEnum(Verdict.failed);
+    std.mem.writeInt(u32, header[18..22], std.math.maxInt(u32), .little);
+    try sendAll(pair[0], &header);
+    if (std.c.shutdown(pair[0], std.c.SHUT.WR) != 0) return error.ChannelClosed;
+    var arena_state: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena_state.deinit();
+    try t.expectError(error.ResultTooLarge, readResult(arena_state.allocator(), pair[1], 0, 0, 0, selected_worker.max_receipt_bytes));
+}
+
 fn selectedProofEnd(channel: std.c.fd_t) !void {
     var byte: [1]u8 = undefined;
     while (true) {
@@ -3339,13 +3578,9 @@ fn selectedProofEnd(channel: std.c.fd_t) !void {
     }
 }
 
-pub const SelectedProofReceipt = if (builtin.is_test) struct {
-    header: selected_worker.ReceiptHeader,
-    bits: []const u8,
-    counters: []const u64,
-} else void;
+pub const SelectedProofReceipt = selected_worker.Receipt;
 
-pub const SelectedRequestControl = if (builtin.is_test) enum { ordinary, truncate, trailing } else void;
+pub const SelectedRequestControl = enum { ordinary, truncate, trailing };
 
 pub fn selectedWorkerUnitProof(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, root: []const u8, expected: SelectedRequest, plan: @import("coverage_leaf_admission.zig").Plan, control: SelectedRequestControl) !SelectedProofReceipt {
     if (!builtin.is_test) @compileError("selected worker proof is native test-only");
@@ -3374,14 +3609,10 @@ fn selectedWorkerUnitExchange(gpa: std.mem.Allocator, arena: std.mem.Allocator, 
     // or write. This does not change the normal worker test deadline.
     // A live thread still owns its arena until join; the outer proof process
     // timeout is the final bound on parser/evaluator/join hangs.
-    const inactivity: std.c.timeval = .{ .sec = 30, .usec = 0 };
-    for (pair) |fd| {
-        if (std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.RCVTIMEO, std.mem.asBytes(&inactivity), @sizeOf(std.c.timeval)) != 0 or
-            std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.SNDTIMEO, std.mem.asBytes(&inactivity), @sizeOf(std.c.timeval)) != 0) {
-            _ = std.c.close(pair[1]);
-            return error.SystemResources;
-        }
-    }
+    setSelectedSocketInactivity(&pair) catch |failure| {
+        _ = std.c.close(pair[1]);
+        return failure;
+    };
     var task: SelectedProofTask = .{ .gpa = gpa, .io = io, .root = root, .temp_root = temp_root, .channel = pair[1] };
     const thread = std.Thread.spawn(.{}, SelectedProofTask.run, .{&task}) catch |err| {
         _ = std.c.close(pair[1]);
@@ -3417,6 +3648,15 @@ fn selectedWorkerUnitExchange(gpa: std.mem.Allocator, arena: std.mem.Allocator, 
     }
 }
 
+fn setSelectedSocketInactivity(pair: *const [2]std.c.fd_t) !void {
+    const inactivity: std.c.timeval = .{ .sec = 30, .usec = 0 };
+    for (pair) |fd| {
+        if (std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.RCVTIMEO, std.mem.asBytes(&inactivity), @sizeOf(std.c.timeval)) != 0 or
+            std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.SNDTIMEO, std.mem.asBytes(&inactivity), @sizeOf(std.c.timeval)) != 0)
+            return error.SystemResources;
+    }
+}
+
 fn selectedProofSend(channel: std.c.fd_t, expected: SelectedRequest, control: SelectedRequestControl) !void {
     const header = try selected_worker.encodeRequest(expected);
     if (control == .truncate) {
@@ -3431,19 +3671,14 @@ fn selectedProofSend(channel: std.c.fd_t, expected: SelectedRequest, control: Se
 }
 
 fn selectedProofReceive(arena: std.mem.Allocator, channel: std.c.fd_t, request: SelectedRequest, plan: @import("coverage_leaf_admission.zig").Plan) !SelectedProofReceipt {
-    // Exact ordinary worker result framing, but this admitted closed leaf has
-    // no output/failure/skip/cleanup fields. Read zero-length fields without
-    // ever allocating unchecked lengths from a peer.
-    var outcome: [18]u8 = undefined;
-    try receiveAll(channel, &outcome);
-    const verdict = std.enums.fromInt(Verdict, outcome[0]) orelse return error.UnsupportedCoverage;
-    const kind = std.enums.fromInt(zxsh.eval.TestFailureKind, outcome[17]) orelse return error.UnsupportedCoverage;
-    if (verdict != .passed or std.mem.readInt(u64, outcome[1..9], .little) != 0 or kind != .unclassified) return error.UnsupportedCoverage;
-    for (0..5) |_| {
-        var size: [4]u8 = undefined;
-        try receiveAll(channel, &size);
-        if (std.mem.readInt(u32, &size, .little) != 0) return error.UnsupportedCoverage;
-    }
+    const result = try readResult(arena, channel, 0, 0, 0, selected_worker.max_receipt_bytes);
+    if (result.verdict != .passed or result.limit_ns != 0 or result.failure_kind != .unclassified or
+        result.stdout.len != 0 or result.stderr.len != 0 or result.failure.len != 0 or result.skip_reason.len != 0 or
+        result.cleanup_failure.len != 0) return error.UnsupportedCoverage;
+    return readSelectedRaw(arena, channel, request, plan);
+}
+
+fn readSelectedRaw(arena: std.mem.Allocator, channel: std.c.fd_t, request: SelectedRequest, plan: @import("coverage_leaf_admission.zig").Plan) !SelectedProofReceipt {
     var header_bytes: [selected_worker.receipt_header_bytes]u8 = undefined;
     try receiveAll(channel, &header_bytes);
     const header = try selected_worker.decodeReceipt(&header_bytes);

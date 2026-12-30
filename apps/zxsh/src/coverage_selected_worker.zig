@@ -1,6 +1,6 @@
-//! Selected-leaf worker admission proof only. No production caller or CLI.
+//! Narrow same-program selected leaf admission for text coverage. No public worker CLI.
 //! Real discovery, regular-file acquisition, source AST and verified Program
-//! are reconstructed independently inside each test-only worker.
+//! are reconstructed independently inside the existing authenticated worker.
 const std = @import("std");
 const builtin = @import("builtin");
 const rootfs = @import("rootfs");
@@ -12,6 +12,7 @@ const denominator = @import("coverage_denominator.zig");
 const Span = @import("source.zig").Span;
 const Hash = std.crypto.hash.sha2.Sha256;
 const Allocator = std.mem.Allocator;
+pub const mode_marker = "selected-leaf-v1";
 pub const max_id_bytes = 4096;
 pub const max_manifest_bytes = 1024 * 1024;
 pub const max_receipt_bytes = 16 * 1024 * 1024;
@@ -117,6 +118,68 @@ fn matchingTarget(arena: Allocator, nodes: zxsh.ast.Program, relative: []const u
     return found;
 }
 
+/// Read-only ownership is not a scratch capability. Admit ordinary owned
+/// 0755 project directories and 0644 sources without modifying permissions.
+fn ownerPermitted(fd: std.c.fd_t, kind: u32) bool {
+    if (comptime builtin.os.tag != .linux) return false;
+    const linux = std.os.linux;
+    const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .UID = true, .INO = true };
+    var value: linux.Statx = undefined;
+    if (std.posix.errno(std.c.statx(fd, "", 0x1000, mask, &value)) != .SUCCESS) return false;
+    const mode: u32 = value.mode;
+    return value.mask.TYPE and value.mask.MODE and value.mask.UID and value.mask.INO and value.ino != 0 and
+        value.uid == std.c.geteuid() and mode & 0o170000 == kind and mode & 0o022 == 0;
+}
+
+/// Check only the actual discovered source's ancestor directories beneath
+/// the already-held project root, not unrelated directories or system paths.
+fn ownedSourceParents(root: rootfs.Root, root_path: []const u8, relative: []const u8, io: std.Io) bool {
+    if (relative.len == 0 or std.fs.path.isAbsolute(relative)) return false;
+    var parts = std.mem.splitScalar(u8, relative, '/');
+    while (parts.next()) |part| if (part.len == 0 or std.mem.eql(u8, part, ".") or std.mem.eql(u8, part, "..")) return false;
+    var parent = std.fs.path.dirname(relative) orelse return true;
+    while (parent.len != 0) {
+        const fd = rootfs.confine.open(root.fd, parent, .dir, 0, true) catch return false;
+        const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+        defer file.close(io);
+        if (!ownerPermitted(fd, 0o040000)) return false;
+        var canonical: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const len = file.realPath(io, &canonical) catch return false;
+        if (len <= root_path.len or !std.mem.startsWith(u8, canonical[0..len], root_path) or
+            canonical[root_path.len] != '/' or !std.mem.eql(u8, canonical[root_path.len + 1 .. len], parent)) return false;
+        parent = std.fs.path.dirname(parent) orelse break;
+    }
+    return true;
+}
+
+test "selected source parent directories must be owned and nonwritable by others" {
+    const t = std.testing;
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    var memory: std.heap.ArenaAllocator = .init(t.allocator);
+    defer memory.deinit();
+    const a = memory.allocator();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const root_path = try tmp.dir.realPathFileAlloc(t.io, ".", a);
+    try tmp.dir.createDirPath(t.io, "tests/xsh");
+    const parent = try tmp.dir.openDir(t.io, "tests", .{});
+    defer parent.close(t.io);
+    try parent.setPermissions(t.io, .fromMode(0o755));
+    const child = try tmp.dir.openDir(t.io, "tests/xsh", .{});
+    defer child.close(t.io);
+    try child.setPermissions(t.io, .fromMode(0o755));
+    const root = try rootfs.Root.openSearchable(root_path);
+    defer root.close();
+    try t.expect(ownedSourceParents(root, root_path, "tests/xsh/basic.xsh", t.io));
+    try parent.setPermissions(t.io, .fromMode(0o777));
+    try t.expect(!ownedSourceParents(root, root_path, "tests/xsh/basic.xsh", t.io));
+    try parent.setPermissions(t.io, .fromMode(0o755));
+    try tmp.dir.symLink(t.io, "tests", "alias", .{ .is_directory = true });
+    try t.expect(!ownedSourceParents(root, root_path, "alias/xsh/basic.xsh", t.io));
+    try t.expect(!ownedSourceParents(root, root_path, "missing/basic.xsh", t.io));
+    try t.expect(!ownedSourceParents(root, root_path, "../outside.xsh", t.io));
+}
+
 fn sameSpan(a: Span, b: Span) bool {
     return a.start == b.start and a.end == b.end;
 }
@@ -126,7 +189,7 @@ fn sameSpan(a: Span, b: Span) bool {
 /// metadata. Production config/discovery integration remains separate. The
 /// ordinary Discovery walker (not a provided file list) finds both originals.
 pub fn prepare(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, root: []const u8, id: []const u8) !Admission {
-    if (!builtin.is_test or builtin.os.tag != .linux) return error.UnsupportedCoverage;
+    if (comptime builtin.os.tag != .linux) return error.UnsupportedCoverage;
     if (id.len == 0 or id.len > max_id_bytes or !std.unicode.utf8ValidateSlice(id) or std.mem.indexOfScalar(u8, id, 0) != null or
         root.len < 2 or root[root.len - 1] == '/' or !std.fs.path.isAbsolutePosix(root) or env.get("XSH_MODULE_PATH") != null) return error.UnsupportedCoverage;
     const boundary = try rootfs.Root.openSearchable(root);
@@ -134,7 +197,7 @@ pub fn prepare(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map
     const root_file: std.Io.File = .{ .handle = boundary.fd, .flags = .{ .nonblocking = false } };
     var root_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const root_len = try root_file.realPath(io, &root_buffer);
-    if (!std.mem.eql(u8, root, root_buffer[0..root_len]) or (try root_file.stat(io)).permissions.toMode() & 0o777 != 0o700) return error.UnsupportedCoverage;
+    if (!std.mem.eql(u8, root, root_buffer[0..root_len]) or !ownerPermitted(boundary.fd, 0o040000)) return error.UnsupportedCoverage;
     // No config is needed for the original isolated fixture. Reject a new
     // root configuration before discovering (relative includes otherwise use cwd).
     // Discovery and the actual loader look for ancestor configurations.
@@ -150,7 +213,7 @@ pub fn prepare(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map
         if (std.mem.eql(u8, ancestor, parent)) break;
         ancestor = parent;
     }
-    var discovery: discovery_mod.Discovery = .{ .arena = arena, .io = io, .err = err, .cwd = root };
+    var discovery: discovery_mod.Discovery = .{ .arena = arena, .io = io, .err = err, .cwd = root, .unconfigured_only = true };
     const paths = try discovery.coverageScripts(null);
     const exclusions = try discovery.coverageExcludes();
     if (exclusions.len != 0 or paths.len == 0 or paths.len > max_files) return error.UnsupportedCoverage;
@@ -163,7 +226,8 @@ pub fn prepare(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map
         const absolute = try std.fs.path.resolve(arena, &.{ root, path });
         if (!std.mem.startsWith(u8, absolute, root) or absolute.len <= root.len or absolute[root.len] != '/' or !std.unicode.utf8ValidateSlice(absolute)) return error.UnsupportedCoverage;
         const relative = absolute[root.len + 1 ..];
-        if (relative.len == 0 or std.mem.eql(u8, relative, "xsht-config.ini")) return error.UnsupportedCoverage;
+        if (relative.len == 0 or std.mem.eql(u8, relative, "xsht-config.ini") or !ownedSourceParents(boundary, root, relative, io))
+            return error.UnsupportedCoverage;
         // Acquire beneath the independently held private-root descriptor.
         // The regular-file helper pins before reopening nonblocking for I/O.
         const fd = try rootfs.confine.openRegular(boundary.fd, relative);
@@ -173,7 +237,7 @@ pub fn prepare(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map
         const len = try file.realPath(io, &canonical);
         if (!std.mem.eql(u8, absolute, canonical[0..len])) return error.UnsupportedCoverage;
         const before = try file.stat(io);
-        if (before.kind != .file or before.nlink != 1 or absolute.len > remaining) return error.UnsupportedCoverage;
+        if (before.kind != .file or before.nlink != 1 or !ownerPermitted(fd, 0o100000) or absolute.len > remaining) return error.UnsupportedCoverage;
         remaining -= absolute.len;
         if (before.size > remaining) return error.UnsupportedCoverage;
         var buffer: [8192]u8 = undefined;
@@ -183,7 +247,7 @@ pub fn prepare(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map
         if (before.inode != after.inode or before.nlink != after.nlink or before.size != after.size or before.size != bytes.len or
             !std.meta.eql(before.mtime, after.mtime) or !std.meta.eql(before.ctime, after.ctime) or !std.unicode.utf8ValidateSlice(bytes)) return error.UnsupportedCoverage;
         const final_len = try file.realPath(io, &canonical);
-        if (!std.mem.eql(u8, absolute, canonical[0..final_len])) return error.UnsupportedCoverage;
+        if (!std.mem.eql(u8, absolute, canonical[0..final_len]) or !ownerPermitted(fd, 0o100000)) return error.UnsupportedCoverage;
         remaining -= bytes.len;
         const source = try zxsh.Source.init(arena, absolute, bytes);
         var diagnostics: zxsh.diag.List = .{ .arena = arena };
@@ -280,7 +344,7 @@ pub fn receiptBudget(plan: leaf.Plan) !void {
 }
 
 // A one-shot request/response domain, never accepted from an ordinary worker
-// argv or child coverage wire. The nonce is locally generated by the parent.
+// public argv or child coverage wire. The nonce is locally generated by the parent.
 pub const request_magic = "ZSLCREQ1";
 pub const receipt_magic = "ZSLCREC1";
 fn rangeIdentity(admission: Admission) [10]u32 {
@@ -321,6 +385,12 @@ pub const ReceiptHeader = struct {
     counters: u32,
     invalid: bool,
 };
+pub const Receipt = struct {
+    header: ReceiptHeader,
+    bits: []const u8,
+    counters: []const u64,
+};
+
 pub const request_header_bytes = request_magic.len + 5 * 32 + 10 * 4 + 2 * 4;
 pub const receipt_header_bytes = receipt_magic.len + 32 + 32 + 4 + 4 + 4 + 1;
 
@@ -400,3 +470,87 @@ pub const Execution = struct {
             .bits = @intCast(self.dispatch.bits.len), .counters = @intCast(self.dispatch.counters.len), .invalid = self.dispatch.invalid.load(.monotonic) };
     }
 };
+
+
+// Native qualification evidence only. This is not an admission input or a
+// shipping output format. An explicit flag requests one exclusive regular file
+// in an already-created 0700 proof directory within the current admitted root;
+// no request-supplied pathname, arbitrary target, overwrite or scratch authority.
+pub const proof_receipt_env = "ZXSH_SELECTED_WORKER_PROOF";
+pub const proof_receipt_dir = ".selected-worker-proof";
+pub fn writeEvidence(gpa: Allocator, io: std.Io, root: []const u8, parent: Admission, assigned: Request, receipt: Receipt) !void {
+    if (comptime !@import("zxsh_options").native_tests or builtin.os.tag != .linux) return error.UnsupportedCoverage;
+    const project = try rootfs.Root.openSearchable(root);
+    defer project.close();
+    const project_file: std.Io.File = .{ .handle = project.fd, .flags = .{ .nonblocking = false } };
+    var canonical: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const len = try project_file.realPath(io, &canonical);
+    if (!std.mem.eql(u8, root, canonical[0..len]) or !ownerPermitted(project.fd, 0o040000)) return error.UntrustedScratch;
+    const fd = try rootfs.confine.open(project.fd, proof_receipt_dir, .dir, 0, true);
+    const directory: std.Io.Dir = .{ .handle = fd };
+    defer directory.close(io);
+    const proof_file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+    const proof_len = try proof_file.realPath(io, &canonical);
+    const expected = try std.fs.path.join(gpa, &.{ root, proof_receipt_dir });
+    defer gpa.free(expected);
+    if (!std.mem.eql(u8, expected, canonical[0..proof_len]) or !ownerPermitted(fd, 0o040000) or
+        (try proof_file.stat(io)).permissions.toMode() & 0o777 != 0o700) return error.UntrustedScratch;
+    var discard: std.Io.Writer.Discarding = .init(&.{});
+    try evidencePayload(&discard.writer, parent, assigned, receipt);
+    const size = discard.fullCount();
+    if (size == 0 or size > max_receipt_bytes) return error.UnsupportedCoverage;
+    const bytes = try gpa.alloc(u8, @intCast(size));
+    defer gpa.free(bytes);
+    var writer = std.Io.Writer.fixed(bytes);
+    try evidencePayload(&writer, parent, assigned, receipt);
+    if (writer.buffered().len != bytes.len) return error.UnsupportedCoverage;
+    const file = try directory.createFile(io, "selected-worker-raw.receipt", .{ .exclusive = true, .permissions = .fromMode(0o600) });
+    defer file.close(io);
+    const info = try file.stat(io);
+    if (info.kind != .file or info.nlink != 1 or info.permissions.toMode() & 0o777 != 0o600) return error.UntrustedScratch;
+    try file.writeStreamingAll(io, bytes);
+}
+fn rawBytes(writer: *std.Io.Writer, bytes: []const u8) !void {
+    try writer.writeInt(u32, std.math.cast(u32, bytes.len) orelse return error.UnsupportedCoverage, .little);
+    try writer.writeAll(bytes);
+}
+fn evidencePayload(writer: *std.Io.Writer, parent: Admission, assigned: Request, receipt: Receipt) !void {
+    try writer.writeAll("ZXRW0001");
+    try writer.writeAll(&assigned.nonce);
+    try writer.writeAll(&assigned.fingerprint);
+    try writer.writeAll(&assigned.program_digest);
+    try writer.writeAll(&assigned.discovery_digest);
+    try writer.writeAll(&assigned.metadata_digest);
+    for ([_]u32{ parent.plan.code_len, parent.plan.selected, parent.plan.entry.start, parent.plan.entry.len,
+        parent.plan.test_body.start, parent.plan.test_body.len, parent.plan.procedure_pc, parent.plan.statement_pc,
+        parent.plan.assertion_failure_pc, parent.plan.return_pc, parent.definition.start, parent.definition.end,
+        parent.assertion.start, parent.assertion.end }) |n| try writer.writeInt(u32, n, .little);
+    try writer.writeByte(@intFromBool(parent.legacy_refused));
+    try rawBytes(writer, assigned.id);
+    try rawBytes(writer, assigned.manifest);
+    try writer.writeAll(&encodeReceipt(receipt.header));
+    try writer.writeAll(receipt.bits);
+    for (receipt.counters) |n| try writer.writeInt(u64, n, .little);
+    try writer.writeInt(u32, @intCast(parent.sources.len), .little);
+    for (parent.sources) |source| {
+        try rawBytes(writer, source.relative);
+        try rawBytes(writer, source.snapshot.path);
+        try writer.writeByte(@intFromBool(source.snapshot.reported));
+        try writer.writeAll(&source.metadata.source_hash);
+        try writer.writeInt(u32, @intCast(source.metadata.lines.len), .little);
+        for (source.metadata.lines) |line| try writer.writeInt(u32, line, .little);
+        try writer.writeInt(u32, @intCast(source.metadata.procedures.len), .little);
+        for (source.metadata.procedures) |proc| {
+            try rawBytes(writer, proc.name);
+            try writer.writeInt(u32, proc.line, .little);
+        }
+        try writer.writeInt(u32, @intCast(source.metadata.branches.len), .little);
+        for (source.metadata.branches) |branch| {
+            try writer.writeInt(u32, branch.key.start, .little);
+            try writer.writeInt(u32, branch.key.end, .little);
+            try writer.writeInt(u32, branch.key.line, .little);
+            try rawBytes(writer, @tagName(branch.key.kind));
+            try writer.writeInt(u32, branch.arms, .little);
+        }
+    }
+}
