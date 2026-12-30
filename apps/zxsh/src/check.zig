@@ -19864,7 +19864,11 @@ const Checker = struct {
                         filled[i] = true;
                         plan[i] = .{ .positional = argument_index };
                     }
-                    try self.checkUintArgAs(arg, fields[i].ty);
+                    if (kind == .error_payload and arg.kind == .paren) {
+                        // A written grouping is not the positional payload value's diagnostic span.
+                        // Keep the original expression and conversion facts, changing only the mismatch location.
+                        try self.checkConvertedArgumentWithSpan(arg, fields[i].ty, .expression, valueBlockMismatchSpan(unparen(arg)));
+                    } else try self.checkUintArgAs(arg, fields[i].ty);
                     try self.closedSpreadCheckOperandFact(arg, fields[i].ty, unparen(arg).span);
                     if (kind == .error_payload and seen_named) try self.positionalErrorDiagnostic(&.{arg}, fields[i..][0..1], arg.span, null);
                 } else {
@@ -31063,8 +31067,15 @@ const Checker = struct {
     }
 
     fn checkConvertedArgument(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!void {
+        return self.checkConvertedArgumentWithSpan(arg, want, site, null);
+    }
+
+    fn checkConvertedArgumentWithSpan(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite, diagnostic_span: ?Span) error{OutOfMemory}!void {
         if (self.facts.table.view().present(want) != .uint) {
-            _ = try self.checkArgType(arg, want, site);
+            if (diagnostic_span) |span| {
+                self.expectSum(arg, want);
+                _ = try self.checkArgTypeAt(arg, want, site, span);
+            } else _ = try self.checkArgType(arg, want, site);
             return;
         }
         const actual = self.splice_checked.get(arg.id) orelse try self.checkExpr(arg);
@@ -31077,7 +31088,7 @@ const Checker = struct {
             }
             return self.unifyTypes(want, actual, arg.span);
         }
-        if (actual != .int) try self.mismatch(arg.span, want, actual);
+        if (actual != .int) try self.mismatch(diagnostic_span orelse arg.span, want, actual);
     }
 
     fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) error{OutOfMemory}!Type {
