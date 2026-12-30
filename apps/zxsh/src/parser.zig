@@ -1004,22 +1004,28 @@ const Parser = struct {
     fn parseBoundedMatch(self: *Parser) Error!*ast.Stmt {
         const saved = self.snapshot();
         if (self.parseResultMatch()) |statement| return statement else |err| {
-            try self.keepMatchAliasError(saved.diagnostics, err);
+            try self.keepMatchPatternError(saved.diagnostics, err);
             if (self.diags.items.items.len > saved.diagnostics and std.mem.eql(u8, self.diags.items.items[self.diags.items.items.len - 1].code, "parse.expected-pattern")) return error.Reported;
         }
         self.restore(saved);
-        if (self.parseConstructorMatch(.statement)) |expression| return self.newStmt(expression.span, .{ .expr = expression }) else |err| try self.keepMatchAliasError(saved.diagnostics, err);
+        if (self.parseConstructorMatch(.statement)) |expression| return self.newStmt(expression.span, .{ .expr = expression }) else |err| try self.keepMatchPatternError(saved.diagnostics, err);
         self.restore(saved);
         return self.unsupported(saved.tok.span, "`match`");
     }
 
-    fn keepMatchAliasError(self: *Parser, first: usize, err: Error) Error!void {
+    const record_pattern_close = "`}` after record pattern";
+
+    fn keepMatchPatternError(self: *Parser, first: usize, err: Error) Error!void {
         if (err == error.OutOfMemory) return error.OutOfMemory;
         for (self.diags.items.items[first..]) |item| {
             if (std.mem.eql(u8, item.code, "parse.pattern-alias-name") or
                 std.mem.eql(u8, item.code, "parse.list-pattern-rest") or
                 std.mem.eql(u8, item.code, "check.pattern-test-binding") or
                 std.mem.eql(u8, item.code, "check.pattern-test-alternation") or
+                // A record element has committed to its pattern grammar. In
+                // particular, a named record rest is not a list rest binding.
+                (std.mem.eql(u8, item.code, "parse.expected-token") and
+                    std.mem.eql(u8, item.message, "expected " ++ record_pattern_close)) or
                 (std.mem.eql(u8, item.code, "parse.expected-ident") and
                     std.mem.startsWith(u8, item.message, pattern_alias_name_expected))) return error.Reported;
         }
@@ -2655,9 +2661,9 @@ const Parser = struct {
     fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
         const saved = self.snapshot();
         const expression = expression: {
-            if (self.parseResultValue()) |bounded| break :expression bounded else |err| try self.keepMatchAliasError(saved.diagnostics, err);
+            if (self.parseResultValue()) |bounded| break :expression bounded else |err| try self.keepMatchPatternError(saved.diagnostics, err);
             self.restore(saved);
-            if (self.parseConstructorMatch(.expression)) |general| break :expression general else |err| try self.keepMatchAliasError(saved.diagnostics, err);
+            if (self.parseConstructorMatch(.expression)) |general| break :expression general else |err| try self.keepMatchPatternError(saved.diagnostics, err);
             self.restore(saved);
             return self.unsupported(saved.tok.span, "`match`");
         };
@@ -8009,7 +8015,7 @@ const Parser = struct {
             self.advance();
             self.skipNewlines();
         }
-        const close = (try self.expect(.rbrace, "`}` after record pattern")).span;
+        const close = (try self.expect(.rbrace, record_pattern_close)).span;
         var pattern: ast.ListPattern.RecordPattern = .{ .span = open.join(close), .fields = try fields.toOwnedSlice(self.arena) };
         pattern.alias = try self.parseListNodeAlias(&pattern.span, context);
         return pattern;
