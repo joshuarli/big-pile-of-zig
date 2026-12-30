@@ -1,0 +1,200 @@
+name: ZXSH selected lower and full Program identity unit proof
+# Inert reviewed driver: activate once only by copying this exact file to the
+# real workflow path on the coordinator-approved unique proof ref.
+on:
+  push:
+    branches: [proof/zxsh-selected-lower-unit-517f18cb]
+permissions:
+  contents: read
+concurrency:
+  group: zxsh-selected-lower-unit-517f18cb
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  unit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 50
+    env:
+      SOURCE_REVISION: 517f18cb5499336c7d56f305d6755e08c5480602
+      SOURCE_TREE: ed8aa2cffc080591d4df7f70a8341f1ab0b54fc5
+      REFERENCE_REVISION: b29303014216eda9e3ec3625f37d1b89d9003c34
+      ARCHIVE_SHA256: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+      COMPILER_SHA256: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+      RECEIPT: ${{ github.workspace }}/zxsh-selected-lower-unit-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Initialize bounded receipt even on red
+        run: |
+          mkdir "$RECEIPT"
+          for status in build build.tee direct direct.tee preflight pre-run; do printf 'not-run\n' > "$RECEIPT/$status.status"; done
+          printf 'not-admitted\n' > "$RECEIPT/unit.status"
+          printf '%s\n' "$GITHUB_SHA" > "$RECEIPT/driver.expected"
+          printf '%s\n' "$GITHUB_REF" > "$RECEIPT/ref.expected"
+      - name: Exact reviewed driver checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 4
+        with:
+          ref: ${{ github.sha }}
+          path: driver
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/proof/scratch-denominator/selected-lower-driver/
+      - name: Exact selected source checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 6
+        with:
+          ref: 517f18cb5499336c7d56f305d6755e08c5480602
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /.zig-version
+            /zig
+            /apps/zxsh/
+            /libs/
+            /vendor/
+            /build/
+            /tests/xsh-contract/
+            /toolchain/SHA256SUMS
+            /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+            /.github/proof/scratch-denominator/selected_ir_probe.zig
+      - name: Exact original two b293 source fixtures
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 4
+        with:
+          repository: laputa-systems/xsh
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+          fetch-depth: 1
+          persist-credentials: false
+          path: reference
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/xsh/basic.xsh
+            /tests/xsh/tooling-test.xsh
+      - name: Authenticate exact source, original fixtures, build overlay and compiler
+        timeout-minutes: 6
+        run: |
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-selected-lower-unit-517f18cb
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-lower-driver"
+          git -C driver show HEAD:.github/workflows/zxsh-selected-lower-unit-517f18cb.yml | cmp "$proof/workflow.yml" -
+          git -C driver rev-parse HEAD > "$RECEIPT/driver.actual"
+          git -C driver rev-parse HEAD^{tree} > "$RECEIPT/driver.tree"
+          git -C driver rev-parse HEAD:.github/workflows/zxsh-selected-lower-unit-517f18cb.yml > "$RECEIPT/workflow.active.blob"
+          (cd "$proof" && sha256sum app-build.zig selection.json prepare.py validate.py workflow.yml selected_ir_root.zig) > "$RECEIPT/driver-files.sha256"
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_REVISION"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git -C reference rev-parse HEAD)" = "$REFERENCE_REVISION"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          test "$(id -u)" -ne 0
+          uname -srm > "$RECEIPT/host.txt"
+          python3 -I "$proof/prepare.py" source reference "$proof" "$RECEIPT" 2>&1 | tee "$RECEIPT/preflight.log"
+          (
+            cd source
+            printf '%s  %s\n' "$ARCHIVE_SHA256" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c -
+            ./zig version | tee "$RECEIPT/zig.version"
+            test "$(cat "$RECEIPT/zig.version")" = 0.17.1
+            compiler="$PWD/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+            printf '%s  %s\n' "$COMPILER_SHA256" "$compiler" | sha256sum -c -
+            sha256sum "$compiler" > "$RECEIPT/compiler.sha256"
+          )
+      - name: Compile only selected native unit artifact and retain before validation
+        id: compile
+        timeout-minutes: 27
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/selected-lower-global"
+          export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/selected-lower-local"
+          prefix="$RUNNER_TEMP/selected-lower-prefix"
+          args=(../../zig build build-selected-coverage-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=false "-Dsource-revision=$SOURCE_REVISION" --prefix "$prefix" -j1 --summary all --color off --verbose)
+          printf '%q ' "${args[@]}" > "$RECEIPT/build.argv"
+          printf '\n' >> "$RECEIPT/build.argv"
+          set +e
+          timeout --signal=TERM --kill-after=30s 23m "${args[@]}" 2>&1 | tee "$RECEIPT/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/build.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/build.tee.status"
+          binary="$prefix/bin/selected-coverage-unit"
+          if test -f "$binary" && test ! -L "$binary"; then
+            printf '%s\n' "$binary" > "$RECEIPT/unit-binary.installed.path"
+            realpath -e "$binary" > "$RECEIPT/unit-binary.installed.realpath"
+            install -m 0755 "$binary" "$RECEIPT/selected-coverage-unit"
+            sha256sum "$RECEIPT/selected-coverage-unit" > "$RECEIPT/unit-binary.sha256"
+            echo 'retained=true' >> "$GITHUB_OUTPUT"
+            LC_ALL=C readelf -h -l -d "$RECEIPT/selected-coverage-unit" > "$RECEIPT/unit-binary.elf" 2>&1
+          fi
+          test "${statuses[0]}" -eq 0
+          test "${statuses[1]}" -eq 0
+          test -x "$RECEIPT/selected-coverage-unit"
+          echo 'built=true' >> "$GITHUB_OUTPUT"
+      - name: Preserve exact emitted binary identity before any direct unit or validator
+        id: retain
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ always() && steps.compile.outputs.retained == 'true' }}
+        with:
+          name: zxsh-selected-lower-compiled-unit-${{ github.run_id }}
+          path: |
+            ${{ env.RECEIPT }}/selected-coverage-unit
+            ${{ env.RECEIPT }}/unit-binary.sha256
+            ${{ env.RECEIPT }}/unit-binary.elf
+            ${{ env.RECEIPT }}/unit-binary.installed.path
+            ${{ env.RECEIPT }}/unit-binary.installed.realpath
+            ${{ env.RECEIPT }}/source.actual
+            ${{ env.RECEIPT }}/tree.actual
+            ${{ env.RECEIPT }}/source-manifest.json
+            ${{ env.RECEIPT }}/selection.json
+          if-no-files-found: error
+      - name: Admit exact compiler graph and defined native tests before any execution
+        id: admit
+        if: ${{ always() && steps.compile.outputs.built == 'true' && steps.retain.outcome == 'success' }}
+        timeout-minutes: 3
+        run: |
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-lower-driver"
+          compiler="$GITHUB_WORKSPACE/source/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+          python3 -I "$proof/validate.py" --pre-run source "$RECEIPT" "$compiler" "$RUNNER_TEMP/selected-lower-local" "$RUNNER_TEMP/selected-lower-prefix" 2>&1 | tee "$RECEIPT/pre-run-validation.log"
+          test "$(cat "$RECEIPT/pre-run.status")" = admitted
+          echo 'admitted=true' >> "$GITHUB_OUTPUT"
+      - name: Execute the retained native unit once in a private workspace
+        if: ${{ always() && steps.admit.outputs.admitted == 'true' }}
+        timeout-minutes: 5
+        run: |
+          test "$(cat "$RECEIPT/pre-run.status")" = admitted
+          sha256sum -c "$RECEIPT/unit-binary.sha256"
+          grep -F 'Advanced Micro Devices X86-64' "$RECEIPT/unit-binary.elf"
+          ! grep -Eq '\bINTERP\b|\(NEEDED\)' "$RECEIPT/unit-binary.elf"
+          work="$RUNNER_TEMP/selected-lower-native"
+          install -d -m 0700 "$work" "$work/home" "$work/tmp"
+          cd "$work"
+          set +e
+          timeout --signal=TERM --kill-after=20s 210s env -i HOME="$work/home" TMPDIR="$work/tmp" PATH=/usr/bin:/bin LC_ALL=C "$RECEIPT/selected-coverage-unit" 2>&1 | tee "$RECEIPT/direct.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/direct.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/direct.tee.status"
+          sha256sum "$RECEIPT/selected-coverage-unit" > "$RECEIPT/unit-binary.after.sha256"
+          cmp "$RECEIPT/unit-binary.sha256" "$RECEIPT/unit-binary.after.sha256"
+          test "${statuses[0]}" -eq 0
+          test "${statuses[1]}" -eq 0
+      - name: Admit exact native unit identities and statuses (no production route)
+        if: always()
+        timeout-minutes: 3
+        run: |
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-lower-driver"
+          compiler="$GITHUB_WORKSPACE/source/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+          python3 -I "$proof/validate.py" --post-run source "$RECEIPT" "$compiler" "$RUNNER_TEMP/selected-lower-local" "$RUNNER_TEMP/selected-lower-prefix" 2>&1 | tee "$RECEIPT/validation.log"
+      - name: Retain raw source overlay, statuses, logs, and exact binary even if red
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zxsh-selected-lower-unit-${{ github.run_id }}
+          path: ${{ env.RECEIPT }}
+          if-no-files-found: error
