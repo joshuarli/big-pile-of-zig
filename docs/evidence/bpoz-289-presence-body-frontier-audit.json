@@ -1,0 +1,595 @@
+{
+  "schema": "bpoz-289-presence-and-body-order-audit-v1",
+  "status": "Read-only checker audit and prospective narrow design only; no source changes, native compatibility claims, graph activation or ticket closure.",
+  "source": {
+    "design_base": "c0b823fe589788f4416a5acd48d9196b293e6223",
+    "tree": "923dffd8c89ac39486a0fc190d4d922b2d1b264a",
+    "checker_blob": "b77bb2001d592e6d84f0667e9be4f603691d35d0",
+    "same_checker_as": "c71a4bf5ea37fc099a85fd4ec51b70603d2ee112",
+    "retained_candidate_source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+    "candidate_tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+    "candidate_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+    "canonical_reference": "b2930301",
+    "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "fixture_blobs": [
+      {
+        "path": "tests/xsh/inferred-body-order.xsh",
+        "blob": "5895cd21fd110462bcb01ae85b4a15af475a42ef",
+        "sha256": "87b8ee3c9e979a22e5bb7f8be26059bdaec199ab6fc5010ec8216a150f5052ad"
+      },
+      {
+        "path": "tests/xsh/full-inference-pattern-guards.xsh",
+        "blob": "58213cf99cc68b9bef31d2dd588ce90da1e57075",
+        "sha256": "984ddc4440a7f15c0996bc0cfe118bbc85b74bc9ad90245abb5804cb047120cf"
+      }
+    ]
+  },
+  "actual": {
+    "native_report_source": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "native_report_artifacts": [
+      18160933269,
+      18162302390
+    ],
+    "native_rows": {
+      "first": {
+        "native/tests/xsh/full-inference-pattern-guards.xsh": {
+          "id": "native/tests/xsh/full-inference-pattern-guards.xsh",
+          "verdict": "match",
+          "tests": {
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_match_with_a_catch_all_arm_infers_a_plain_error_subject": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_tests_infer_a_plain_error_subject": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_fallback_on_a_null_tested_field_matches_its_annotated_twin": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_field_narrowed_record_stored_into_unnarrowed_storage_matches_its_annotated_twin": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_call_of_a_discarded_return_pass_does_not_block_generalization": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_with_equal_closed_branches_is_displayable_in_a_later_interpolation": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guarded_payload_reaches_an_optional_annotation_through_else_if": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_guarded_local_read_inside_a_loop_matches_its_annotated_twin": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_seeded_local_assigned_an_erased_parameter_matches_its_annotated_twin": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_test_over_a_plain_field_is_the_optional_injection_twin": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_whole_record_read_under_a_field_guard_matches_its_annotated_twin": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_guarded_forwarded_generic_method_selects_each_receiver": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_guards_with_a_known_source_stay_forwarded_through_generic_callers": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guard_calls_inside_a_guard_resolve_their_local_binders_from_the_call_output": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_calls_with_effect_clauses_keep_each_guard_scope_own_effects": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_output_survives_rechecking_the_expression": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_source_reads_store_into_optional_fields_as_present_values": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_nested_optional_bindings_on_independent_sources_match_annotations": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_comparison_can_put_the_literal_first": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_accept_each_payload_type": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_on_an_unresolved_subject_match_annotations": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_optional_bindings_keep_payload_requirements_in_the_present_branch": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_ordering_inside_a_guard_keeps_its_operand_domain": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_accept_each_payload_type": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_match_annotations": "unsupported"
+          },
+          "candidate_wall_seconds": 0.14979595199997675
+        },
+        "native/tests/xsh/inferred-body-order.xsh": {
+          "id": "native/tests/xsh/inferred-body-order.xsh",
+          "verdict": "match",
+          "tests": {
+            "tests/xsh/inferred-body-order.xsh::test_inferred_bodies_read_operands_in_order": "unsupported",
+            "tests/xsh/inferred-body-order.xsh::test_inferred_loops_fold_their_items": "unsupported",
+            "tests/xsh/inferred-body-order.xsh::test_inferred_operands_fail_where_they_are_evaluated": "unsupported"
+          },
+          "candidate_wall_seconds": 0.001968135999959486
+        }
+      },
+      "second": {
+        "native/tests/xsh/full-inference-pattern-guards.xsh": {
+          "id": "native/tests/xsh/full-inference-pattern-guards.xsh",
+          "verdict": "match",
+          "tests": {
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_match_with_a_catch_all_arm_infers_a_plain_error_subject": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_tests_infer_a_plain_error_subject": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_fallback_on_a_null_tested_field_matches_its_annotated_twin": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_field_narrowed_record_stored_into_unnarrowed_storage_matches_its_annotated_twin": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_call_of_a_discarded_return_pass_does_not_block_generalization": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_with_equal_closed_branches_is_displayable_in_a_later_interpolation": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guarded_payload_reaches_an_optional_annotation_through_else_if": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_guarded_local_read_inside_a_loop_matches_its_annotated_twin": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_seeded_local_assigned_an_erased_parameter_matches_its_annotated_twin": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_test_over_a_plain_field_is_the_optional_injection_twin": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_whole_record_read_under_a_field_guard_matches_its_annotated_twin": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_guarded_forwarded_generic_method_selects_each_receiver": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_guards_with_a_known_source_stay_forwarded_through_generic_callers": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guard_calls_inside_a_guard_resolve_their_local_binders_from_the_call_output": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_calls_with_effect_clauses_keep_each_guard_scope_own_effects": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_output_survives_rechecking_the_expression": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_source_reads_store_into_optional_fields_as_present_values": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_nested_optional_bindings_on_independent_sources_match_annotations": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_comparison_can_put_the_literal_first": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_accept_each_payload_type": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_on_an_unresolved_subject_match_annotations": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_optional_bindings_keep_payload_requirements_in_the_present_branch": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_ordering_inside_a_guard_keeps_its_operand_domain": "passed",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_accept_each_payload_type": "unsupported",
+            "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_match_annotations": "unsupported"
+          },
+          "candidate_wall_seconds": 0.15459625599987703
+        },
+        "native/tests/xsh/inferred-body-order.xsh": {
+          "id": "native/tests/xsh/inferred-body-order.xsh",
+          "verdict": "match",
+          "tests": {
+            "tests/xsh/inferred-body-order.xsh::test_inferred_bodies_read_operands_in_order": "unsupported",
+            "tests/xsh/inferred-body-order.xsh::test_inferred_loops_fold_their_items": "unsupported",
+            "tests/xsh/inferred-body-order.xsh::test_inferred_operands_fail_where_they_are_evaluated": "unsupported"
+          },
+          "candidate_wall_seconds": 0.00214306500015482
+        }
+      }
+    },
+    "checker_receipt_sha256": "10ca1d6fd98e93db4412636b9eae9d1a977b5c0ab957c8a3a29d8c8ebd639a5c",
+    "checker_method": "24 exact original fixture-derived sources and original generated source substitutions, serialized xsht check only. No example execution including original arithmetic failure case.",
+    "reference_expected_match": 24,
+    "reference_accept": 15,
+    "reference_reject": 9,
+    "candidate_accept": 5,
+    "candidate_reject": 19,
+    "checker_rows": [
+      {
+        "id": "body-order-read",
+        "source": "# Functions with inferred parameters keep the evaluation order of annotated\n# ones, whether an operand is read where it is used or held for later.\nproc inferred_steps(flag) -> Result[Str] {\n  var n = 1\n  let sum = n + (if flag {\n    n += 10\n    n\n  } else { 0 })\n  let parts = [\n    n,\n    if flag {\n      n += 10\n      n\n    } else {\n      0\n    },\n    n,\n  ]\n  if n > 5 and parts.len() == 3 { n += 1 }\n  let row = {count: n, first: parts[0]}\n  Ok(f\"{sum} {parts[0]} {parts[1]} {parts[2]} {row.count} {row.first} {-n} {n in [1, 22]}\")\n}\n\nproc annotated_steps(flag: Bool) -> Result[Str] {\n  var n = 1\n  let sum = n + (if flag {\n    n += 10\n    n\n  } else { 0 })\n  let parts = [\n    n,\n    if flag {\n      n += 10\n      n\n    } else {\n      0\n    },\n    n,\n  ]\n  if n > 5 and parts.len() == 3 { n += 1 }\n  let row = {count: n, first: parts[0]}\n  Ok(f\"{sum} {parts[0]} {parts[1]} {parts[2]} {row.count} {row.first} {-n} {n in [1, 22]}\")\n}\n\nassert inferred_steps(true)? == \"12 11 21 21 22 11 -22 true\"\nassert inferred_steps(true)? == annotated_steps(true)?\nassert inferred_steps(false)? == annotated_steps(false)?\n",
+        "expected_reference_check": 0,
+        "scope": "unchanged inferred/annotated declarations with original test asserts lifted to script",
+        "source_sha256": "c7268c3c23563819fc14ca5563c6da88fbaef12c8dbd1210465517c23884941c",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.01s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "body-order-fold",
+        "source": "pure total(values) {\n  var sum = 0\n  for value in values { sum += value }\n  sum\n}\n\npure nulls(values) {\n  var count = 0\n  for value in values {\n    if value == null { count += 1 } else { count += 0 }\n  }\n\n  count\n}\n\npure extended(values, last) {\n  var out = values\n  for _ in range(3) { out = out + [last] }\n  out\n}\n\npure swapped(pair) {\n  var left = pair[0]\n  var right = pair[1]\n  let kept = left\n  left = right\n  right = kept\n  [left, right]\n}\n\nlet numbers: List[Int?] = [1, null, 3, null]\nlet words = [\"a\", \"b\"]\nassert total([1, 2, 3]) == 6\nassert total([]) == 0\nassert nulls(numbers) == 2\nassert nulls([\"a\"]) == 0\nassert extended(words, \"c\") == [\"a\", \"b\", \"c\", \"c\", \"c\"]\nassert words == [\"a\", \"b\"]\nassert extended([1.5], 2.5).len() == 4\nassert swapped([\"x\", \"y\"]) == [\"y\", \"x\"]\nassert swapped([1, 2]) == [2, 1]\n",
+        "expected_reference_check": 0,
+        "scope": "unchanged pure declarations and original lifted test assertions",
+        "source_sha256": "fbba42cb5befa2c931856ac91a0c3625a0263c8016110c8eeb821614669ec52a",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.01s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: `+` on an inferred type is not supported by zxsh yet\n  <script>:18:29\n    for _ in range(3) { out = out + [last] }\n                              ^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet\n  <script>:18:23\n    for _ in range(3) { out = out + [last] }\n                        ^^^^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      },
+      {
+        "id": "body-order-failure-check-only",
+        "source": "proc shown(value: Int) [io] -> Int {\n  print f\"operand {value}\"\n  value\n}\nproc quotient(value, divisor) [error, io] {\n  var seen = 0\n  for step in range(3) {\n    seen += value / (divisor - step) + shown(step)\n  }\n  seen\n}\nprint ${quotient(6, 1)?}\n",
+        "expected_reference_check": 0,
+        "scope": "original failure script checked only; never execute; unannotated proc overlaps private hold if implementation",
+        "source_sha256": "fe9ee141e5a328148ddb85bee5b81a964f9cfd93c28ca2b7f30a13ba9769d786",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_field_narrowed_record_stored_into_unnarrowed_storage_matches_its_annotated_twin-1",
+        "source": "type Entry = {name: Str, level: Int, link: Str?}\ntype Present = {name: Str, level: Int, link: Str}\nproc inspect(name: Str, level: Int, parent: Entry?) -> Entry {\n  let depth = if parent == null { 0 } else { 1 }\n  {name: name, level: level + depth, link: if level < 2 { \"next\" } else { null }}\n}\nproc chain(count: Int, parent) -> List[Entry] {\n  var entries: List[Entry] = []\n  var previous = parent\n  var index = 0\n  while index < count {\n    let item = inspect(\"n\", index, previous)\n    entries += [item]\n    previous = item\n    index += 1\n  }\n  entries\n}\nproc chain_annotated(count: Int, parent: Entry?) -> List[Entry] {\n  var entries: List[Entry] = []\n  var previous = parent\n  var index = 0\n  while index < count {\n    let item = inspect(\"n\", index, previous)\n    entries += [item]\n    previous = item\n    index += 1\n  }\n  entries\n}\nproc follow(entry: Entry) -> List[Entry] {\n  guard let target = entry.link else { return [] }\n  let _ = target\n  chain(3, entry)\n}\nproc follow_annotated(entry: Entry) -> List[Entry] {\n  guard let target = entry.link else { return [] }\n  let _ = target\n  chain_annotated(3, entry)\n}\nlet linked: Entry = {name: \"a\", level: 0, link: \"b\"}\nlet plain: Entry = {name: \"a\", level: 0, link: null}\nfor entry in [linked, plain] {\n  let inferred = follow(entry)\n  let annotated = follow_annotated(entry)\n  assert inferred == annotated\n  print f\"{inferred.len()} {chain(3, entry).len()}\"\n}\nlet present: Present = {name: \"a\", level: 0, link: \"b\"}\nassert chain(3, present) == chain_annotated(3, present)\nprint f\"{chain(3, present).len()}\"\n",
+        "expected_reference_check": 0,
+        "scope": "original script",
+        "source_sha256": "646349c4e6996b8f05098dab95522b48b945d847a0b5479bec6d1683bcbe418e",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.01s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet\n  <script>:14:5\n      previous = item\n      ^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_field_narrowed_record_stored_into_unnarrowed_storage_matches_its_annotated_twin-2",
+        "source": "type Entry = {name: Str, link: Str?}\nproc length(parent) -> Int {\n  var previous = parent\n  let fresh: Entry = {name: \"x\", link: null}\n  previous = fresh\n  previous.link.len()\n}\nproc follow(entry: Entry) -> Int {\n  guard let target = entry.link else { return 0 }\n  let _ = target\n  length(entry)\n}\nlet linked: Entry = {name: \"a\", link: \"b\"}\nlet rejected = follow(linked)\n",
+        "expected_reference_check": 2,
+        "scope": "original script",
+        "source_sha256": "b3d15d6b2214d18b11551934cf664dfe1839c5a01eb41ebf7d7577fe8a1a078d",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: callable application requirement failed: Length has no canonical result for Str?\n  <script>:11:3\n    length(entry)\n    ^^^^^^^^^^^^^ callable application requirement failed: Length has no canonical result for Str?\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet\n  <script>:5:3\n    previous = fresh\n    ^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.callable-mismatch]: callable application requirement failed: Length has no canonical result for Str?\n  <script>:11:3\n    length(entry)\n    ^^^^^^^^^^^^^ callable application requirement failed: Length has no canonical result for Str?\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_null_guarded_local_read_inside_a_loop_matches_its_annotated_twin-1",
+        "source": "type Slot = {id: Int?}\npure total(slot) -> Int? {\n  let id = slot.id\n  if id == null { return null }\n  var sum = 0\n  for index in range(3) { sum += id + index }\n  sum\n}\npure total_annotated(slot: Slot) -> Int? {\n  let id = slot.id\n  if id == null { return null }\n  var sum = 0\n  for index in range(3) { sum += id + index }\n  sum\n}\nlet present: Slot = {id: 10}\nlet absent: Slot = {id: null}\nfor slot in [present, absent] {\n  let inferred = total(slot) ?? -1\n  let annotated = total_annotated(slot) ?? -1\n  assert inferred == annotated\n  print $inferred\n}\n",
+        "expected_reference_check": 0,
+        "scope": "original script",
+        "source_sha256": "8190cae0f9a7ef370903c9c805fe8807d5a3ea325167f1ef7f8e2eb66e206321",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: arithmetic or ordering on an inferred payload under a null guard is not supported by zxsh yet\n  <script>:6:34\n    for index in range(3) { sum += id + index }\n                                   ^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_null_guarded_local_read_inside_a_loop_matches_its_annotated_twin-negative-false",
+        "source": "type Slot = {id: Int?}\npure total(slot) -> Int? {\n  let id = slot.id\n  var sum = 0\n  for index in range(3) { sum += id + index }\n  sum\n}\nlet present: Slot = {id: 10}\nlet checked = total(present)\n",
+        "expected_reference_check": 2,
+        "scope": "exact generated negative from original test",
+        "source_sha256": "e23306de7b528f636b5411ddb757508ed8055b333d7e1dfcdd363d1a9f5ae46b",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.operator-type]: callable application requirement failed: Add is not defined for Int? and Int\n  <script>:9:15\n  let checked = total(present)\n                ^^^^^^^^^^^^^^ callable application requirement failed: Add is not defined for Int? and Int\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.operator-type]: callable application requirement failed: Add is not defined for Int? and Int\n  <script>:9:15\n  let checked = total(present)\n                ^^^^^^^^^^^^^^ callable application requirement failed: Add is not defined for Int? and Int\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_null_guarded_local_read_inside_a_loop_matches_its_annotated_twin-negative-true",
+        "source": "type Slot = {id: Int?}\npure total(slot: Slot) -> Int? {\n  let id = slot.id\n  var sum = 0\n  for index in range(3) { sum += id + index }\n  sum\n}\nlet present: Slot = {id: 10}\nlet checked = total(present)\n",
+        "expected_reference_check": 2,
+        "scope": "exact generated negative from original test",
+        "source_sha256": "b17d798c40b89b4b767e47f14e61933ff72be47576a95a1c0bd431b0d5cfc463",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.operator-type]: `+` is not defined for Int?\n  <script>:5:34\n    for index in range(3) { sum += id + index }\n                                   ^^ this operand is Int?\nnote: handle `null` with `??` or a null test before using the value\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.operator-type]: `+` is not defined for Int?\n  <script>:5:34\n    for index in range(3) { sum += id + index }\n                                   ^^ this operand is Int?\nnote: handle `null` with `??` or a null test before using the value\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_null_seeded_local_assigned_an_erased_parameter_matches_its_annotated_twin-1",
+        "source": "pure show(name) {\n  var wanted = null\n  wanted = name\n  if wanted != null { f\"<{wanted}>\" } else { \"none\" }\n}\npure show_plain(name: Str) {\n  var wanted = null\n  wanted = name\n  if wanted != null { f\"<{wanted}>\" } else { \"none\" }\n}\npure show_optional(name: Str?) {\n  var wanted = null\n  wanted = name\n  if wanted != null { f\"<{wanted}>\" } else { \"none\" }\n}\nlet absent: Str? = null\nlet present: Str? = \"y\"\nprint show(\"x\")\nprint show_plain(\"x\")\nprint show(present)\nprint show_optional(present)\nprint show(absent)\nprint show_optional(absent)\nprint show(7)\n",
+        "expected_reference_check": 0,
+        "scope": "original script",
+        "source_sha256": "5a35596f3c7e84405998325abda013e370b900ab416bb031436ae2c48b0cbfde",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: an inferred nested or null optional type is not supported by zxsh yet\n  <script>:20:7\n  print show(present)\n        ^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred nested or null optional type is not supported by zxsh yet\n  <script>:22:7\n  print show(absent)\n        ^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_null_seeded_local_assigned_an_erased_parameter_matches_its_annotated_twin-2",
+        "source": "pure label(named) { if named != null { f\"<{named}>\" } else { \"-\" } }\npure first(files) {\n  var named = null\n  if !files.is_empty() { named = files[0] }\n  label(named)\n}\npure first_annotated(files: List[Str]) {\n  var named: Str? = null\n  if !files.is_empty() { named = files[0] }\n  label(named)\n}\nlet none: List[Str] = []\nlet some: List[Str] = [\"a\", \"b\"]\nprint first(some)\nprint first_annotated(some)\nprint first(none)\nprint first_annotated(none)\n",
+        "expected_reference_check": 0,
+        "scope": "original script",
+        "source_sha256": "292a51bc22c13937d13ceaa75a373740fa91caef13e661bb2d1bda37497e6ae7",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_full_inference_null_seeded_local_assigned_an_erased_parameter_matches_its_annotated_twin-negative",
+        "source": "pure show(name) {\n  var wanted = null\n  wanted = name\n  if wanted != null { f\"<{wanted}>\" } else { \"none\" }\n}\nlet rejected: Int = show(\"x\")\n",
+        "expected_reference_check": 2,
+        "scope": "exact decoded quoted negative from original test",
+        "source_sha256": "e66e4be271542bdeffd82049726fd2147d66ed543119fbc3ec7c5a208bd240ed",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:6:21\n  let rejected: Int = show(\"x\")\n                      ^^^^^^^^^ expected Int, found Str\nxsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:6:21\n  let rejected: Int = show(\"x\")\n                      ^^^^^^^^^ expected Int, found Str\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_guards_with_a_known_source_stay_forwarded_through_generic_callers-1",
+        "source": "pure inner(name, compress) -> Str {\n  if let program = compress { f\"{name}:{program}\" } else { \"plain\" }\n}\npure checked(name, compress) -> Str {\n  if compress != null { f\"{name}:{compress}\" } else { \"plain\" }\n}\npure absent(name) -> Str { inner(name, null) }\npure present(name) -> Str { inner(name, \"gz\") }\npure relay(name, compress: Str?) -> Str { inner(name, compress) }\npure relay_twice(name, compress: Str?) -> Str { relay(name, compress) }\npure checked_relay(name, compress: Str?) -> Str { checked(name, compress) }\nlet none: Str? = null\nlet some: Str? = \"xz\"\nassert absent({a: 1}) == \"plain\"\nassert absent(\"a\") == \"plain\"\nassert present(\"a\") == \"a:gz\"\nassert present(3) == \"3:gz\"\nassert relay(\"a\", \"gz\") == \"a:gz\"\nassert relay(\"a\", none) == \"plain\"\nassert relay_twice(1, some) == \"1:xz\"\nassert relay_twice(1, null) == \"plain\"\nassert checked_relay(\"a\", \"gz\") == \"a:gz\"\nassert checked_relay(\"a\", null) == \"plain\"\n",
+        "expected_reference_check": 0,
+        "scope": "original script",
+        "source_sha256": "4e645b4228707322e423dfc1f13a781f09d2e6c1abed42215f79a757226bd76e",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s, lower 0.01s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:7:40\n  pure absent(name) -> Str { inner(name, null) }\n                                         ^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_guards_with_a_known_source_stay_forwarded_through_generic_callers-negative-present",
+        "source": "pure inner(name, compress) -> Str {\n  if let program = compress { f\"{name}:{program}\" } else { \"plain\" }\n}\npure checked(name, compress) -> Str {\n  if compress != null { f\"{name}:{compress}\" } else { \"plain\" }\n}\npure present(name) -> Str { inner(name, \"gz\") }\npure relay(name, compress: Str?) -> Str { inner(name, compress) }\npure relay_twice(name, compress: Str?) -> Str { relay(name, compress) }\npure checked_relay(name, compress: Str?) -> Str { checked(name, compress) }\nlet invalid = present({a: 1})\n",
+        "expected_reference_check": 2,
+        "scope": "exact generated negative (format-string literal braces and call interpolation)",
+        "source_sha256": "26f2a10920f9d21de1c06ecd52844f768daf2783f649f69cec77446b6a7fcc7e",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:11:23\n  let invalid = present({a: 1})\n                        ^^^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: Record cannot be used here: the generic parameter it is bound to is used as displayed text\n  <script>:11:23\n  let invalid = present({a: 1})\n                        ^^^^^^ Record cannot be used here: the generic parameter it is bound to is used as displayed text\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_guards_with_a_known_source_stay_forwarded_through_generic_callers-negative-relay",
+        "source": "pure inner(name, compress) -> Str {\n  if let program = compress { f\"{name}:{program}\" } else { \"plain\" }\n}\npure checked(name, compress) -> Str {\n  if compress != null { f\"{name}:{compress}\" } else { \"plain\" }\n}\npure present(name) -> Str { inner(name, \"gz\") }\npure relay(name, compress: Str?) -> Str { inner(name, compress) }\npure relay_twice(name, compress: Str?) -> Str { relay(name, compress) }\npure checked_relay(name, compress: Str?) -> Str { checked(name, compress) }\nlet invalid = relay({a: 1}, \"gz\")\n",
+        "expected_reference_check": 2,
+        "scope": "exact generated negative (format-string literal braces and call interpolation)",
+        "source_sha256": "3be044d04a0c80467fce0a4af269068d52d4247cf7e9feeeb7fd83f80ef96092",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:11:21\n  let invalid = relay({a: 1}, \"gz\")\n                      ^^^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n\nerr[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:11:29\n  let invalid = relay({a: 1}, \"gz\")\n                              ^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: Record cannot be used here: the generic parameter it is bound to is used as displayed text\n  <script>:11:21\n  let invalid = relay({a: 1}, \"gz\")\n                      ^^^^^^ Record cannot be used here: the generic parameter it is bound to is used as displayed text\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_guards_with_a_known_source_stay_forwarded_through_generic_callers-negative-relay_twice",
+        "source": "pure inner(name, compress) -> Str {\n  if let program = compress { f\"{name}:{program}\" } else { \"plain\" }\n}\npure checked(name, compress) -> Str {\n  if compress != null { f\"{name}:{compress}\" } else { \"plain\" }\n}\npure present(name) -> Str { inner(name, \"gz\") }\npure relay(name, compress: Str?) -> Str { inner(name, compress) }\npure relay_twice(name, compress: Str?) -> Str { relay(name, compress) }\npure checked_relay(name, compress: Str?) -> Str { checked(name, compress) }\nlet invalid = relay_twice({a: 1}, null)\n",
+        "expected_reference_check": 2,
+        "scope": "exact generated negative (format-string literal braces and call interpolation)",
+        "source_sha256": "1a4994371430423ce6bd09bddc55b97e98ad22815ffc65229b257324178c222d",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:11:27\n  let invalid = relay_twice({a: 1}, null)\n                            ^^^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n\nerr[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:11:35\n  let invalid = relay_twice({a: 1}, null)\n                                    ^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: Record cannot be used here: the generic parameter it is bound to is used as displayed text\n  <script>:11:27\n  let invalid = relay_twice({a: 1}, null)\n                            ^^^^^^ Record cannot be used here: the generic parameter it is bound to is used as displayed text\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_guards_with_a_known_source_stay_forwarded_through_generic_callers-negative-checked_relay",
+        "source": "pure inner(name, compress) -> Str {\n  if let program = compress { f\"{name}:{program}\" } else { \"plain\" }\n}\npure checked(name, compress) -> Str {\n  if compress != null { f\"{name}:{compress}\" } else { \"plain\" }\n}\npure present(name) -> Str { inner(name, \"gz\") }\npure relay(name, compress: Str?) -> Str { inner(name, compress) }\npure relay_twice(name, compress: Str?) -> Str { relay(name, compress) }\npure checked_relay(name, compress: Str?) -> Str { checked(name, compress) }\nlet invalid = checked_relay({a: 1}, \"gz\")\n",
+        "expected_reference_check": 2,
+        "scope": "exact generated negative (format-string literal braces and call interpolation)",
+        "source_sha256": "5346a7fbe939990f9d5fe4350f2457a57f1fb72c10358c553e56ec78d98c289d",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:11:29\n  let invalid = checked_relay({a: 1}, \"gz\")\n                              ^^^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n\nerr[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:11:37\n  let invalid = checked_relay({a: 1}, \"gz\")\n                                      ^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: Record cannot be used here: the generic parameter it is bound to is used as displayed text\n  <script>:11:29\n  let invalid = checked_relay({a: 1}, \"gz\")\n                              ^^^^^^ Record cannot be used here: the generic parameter it is bound to is used as displayed text\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_null_comparison_can_put_the_literal_first-1",
+        "source": "pure selected(value) -> Path? {\n  let checked: Path? = if null == value { null } else { value }\n  checked\n}\nlet present: Path? = p\"/\"\nlet absent: Path? = null\nassert selected(present) == present\nassert selected(absent) == null\n",
+        "expected_reference_check": 0,
+        "scope": "original script",
+        "source_sha256": "e42a2d9d3815d2f7a5462e7119133550d841780ff61d98414d4d500bc5e44033",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: an inferred value in nullable storage is not supported by zxsh yet\n  <script>:2:24\n    let checked: Path? = if null == value { null } else { value }\n                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_null_matches_on_an_unresolved_subject_match_annotations-inferred",
+        "source": "pure null_first(a) -> Str { match a { null => \"absent\", else => \"present\" } }\npure bound(a) -> Int { match a { null => 0, x => 1 } }\npure value_arm(a) -> Int { match a { null => 0, 7 => 7, else => 1 } }\npure nested(a) -> Int { match [a] { [null] => 0, else => 1 } }\npure forwarded(a) -> Str { null_first(a) }\nlet some: Int? = 7\nlet none: Int? = null\nprint null_first(7)\nprint null_first(null)\nprint null_first(some)\nprint null_first(none)\nprint bound(3)\nprint bound(null)\nprint value_arm(7)\nprint value_arm(2)\nprint nested(null)\nprint nested(3)\nprint forwarded(null)\nprint forwarded(3)\n",
+        "expected_reference_check": 0,
+        "scope": "exact original source replacement",
+        "source_sha256": "dd0cfe28f809ff93c0ee5df55b0ff55d0369ad16774d4332073ba00094eff478",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:17:14\n  print nested(3)\n               ^ expected Null, found Int\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_null_matches_on_an_unresolved_subject_match_annotations-annotated",
+        "source": "pure null_first(a: Int?) -> Str { match a { null => \"absent\", else => \"present\" } }\npure bound(a: Int?) -> Int { match a { null => 0, x => 1 } }\npure value_arm(a: Int?) -> Int { match a { null => 0, 7 => 7, else => 1 } }\npure nested(a: Int?) -> Int { match [a] { [null] => 0, else => 1 } }\npure forwarded(a: Int?) -> Str { null_first(a) }\nlet some: Int? = 7\nlet none: Int? = null\nprint null_first(7)\nprint null_first(null)\nprint null_first(some)\nprint null_first(none)\nprint bound(3)\nprint bound(null)\nprint value_arm(7)\nprint value_arm(2)\nprint nested(null)\nprint nested(3)\nprint forwarded(null)\nprint forwarded(3)\n",
+        "expected_reference_check": 0,
+        "scope": "exact annotated twin",
+        "source_sha256": "8f88fd27775cc662dca35369365b826259d8ea11b6232ae11d2cea7e21f80234",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.03s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_optional_bindings_keep_payload_requirements_in_the_present_branch-1",
+        "source": "pure render(label) -> Str {\n  if let note = label { f\"{note}\" } else { \"absent\" }\n}\ntype Row = {label: Str?}\npure identity(value) { value }\npure render_call(label) -> Str {\n  if let note = identity(label) { f\"{note}\" } else { \"absent\" }\n}\npure forward(value) { render_call(value) }\npure present_or_null(value) { if let note = value { note } else { null } }\npure exists(value) -> Bool { if let _ = value { true } else { false } }\nvar reads = 0\nproc observed(value) [] { reads += 1; value }\nproc counted(value) [error] -> Result[Str] {\n  if let note = observed(value)? { f\"{note}\" } else { \"absent\" }\n}\npure render_row(row) -> Str {\n  if let note = row.label { f\"{note}\" } else { \"absent\" }\n}\nlet present: Str? = \"typed\"\nlet missing: Str? = null\nlet present_row: Row = {label: present}\nlet missing_row: Row = {label: missing}\nassert render(null) == \"absent\"\nassert render_call(null) == \"absent\"\nassert render_call(\"once\") == \"once\"\nassert forward(null) == \"absent\"\nassert forward(\"forwarded\") == \"forwarded\"\nassert present_or_null(null) == null\nassert present_or_null(\"kept\") == \"kept\"\nassert present_or_null(9) == 9\nassert !exists(null)\nassert exists(7)\nassert counted(null)? == \"absent\"\nassert counted(\"once\")? == \"once\"\nassert reads == 2\nassert render(\"text\") == \"text\"\nassert render(7) == \"7\"\nassert render(present) == \"typed\"\nassert render(missing) == \"absent\"\nassert render_row(present_row) == \"typed\"\nassert render_row(missing_row) == \"absent\"\n",
+        "expected_reference_check": 0,
+        "scope": "original script; ordinary presence family, private proc and structural ownership boundaries",
+        "source_sha256": "6df87df47798d3d03e75d978da69f3b40b1002b63be126d8eb4740033a094496",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: this `if let` pattern is not supported by zxsh yet\n  <script>:7:17\n    if let note = identity(label) { f\"{note}\" } else { \"absent\" }\n                  ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `if let` pattern is not supported by zxsh yet\n  <script>:11:41\n  pure exists(value) -> Bool { if let _ = value { true } else { false } }\n                                          ^^^^^ unsupported\n\nerr[zxsh.unsupported]: this `if let` pattern is not supported by zxsh yet\n  <script>:15:17\n    if let note = observed(value)? { f\"{note}\" } else { \"absent\" }\n                  ^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:29:24\n  assert present_or_null(null) == null\n                         ^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_optional_bindings_keep_payload_requirements_in_the_present_branch-2",
+        "source": "pure render(label) -> Str {\n  if let note = label { f\"{note}\" } else { \"absent\" }\n}\nlet invalid = render({value: 7})\n",
+        "expected_reference_check": 2,
+        "scope": "original script; ordinary presence family, private proc and structural ownership boundaries",
+        "source_sha256": "9959f1c08200c0392699290624a880ecd86ddfdc1cd1561ee347871100b873b2",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.callable-mismatch]: wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\n  <script>:4:22\n  let invalid = render({value: 7})\n                       ^^^^^^^^^^ wrapper argument relationship failed: wrapper requires <type needs an annotation>, found Record\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: callable application requirement failed: field projection requires <type needs an annotation>, found Record\n  <script>:4:15\n  let invalid = render({value: 7})\n                ^^^^^^^^^^^^^^^^^^ callable application requirement failed: field projection requires <type needs an annotation>, found Record\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_unused_optional_bindings_accept_each_payload_type-1",
+        "source": "pure present(a) -> Str { if let x = a { \"present\" } else { \"absent\" } }\nassert present(1) == \"present\"\nassert present(\"text\") == \"present\"\nassert present([1, 2]) == \"present\"\nassert present({k: 1}) == \"present\"\nassert present(null) == \"absent\"\n",
+        "expected_reference_check": 0,
+        "scope": "original script",
+        "source_sha256": "4eb3242140ced5859ef4850c92da65636b7ee901836e7ba07db1754d8b5b40a8",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:6:16\n  assert present(null) == \"absent\"\n                 ^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_unused_optional_bindings_match_annotations-inferred",
+        "source": "pure value_form(a) -> Str { if let x = a { \"present\" } else { \"absent\" } }\npure return_form(a) -> Str {\n  if let x = a { return \"present\" }\n  \"absent\"\n}\npure nested_form(a, b) -> Str {\n  if let x = a { if let y = b { \"both\" } else { \"first\" } } else { \"none\" }\n}\npure forwarded_form(a) -> Str { value_form(a) }\nlet some: Int? = 4\nlet none: Int? = null\nprint value_form(5)\nprint value_form(null)\nprint value_form(some)\nprint value_form(none)\nprint return_form(5)\nprint return_form(null)\nprint nested_form(1, 2)\nprint nested_form(1, null)\nprint nested_form(null, 2)\nprint forwarded_form(5)\nprint forwarded_form(null)\n",
+        "expected_reference_check": 0,
+        "scope": "exact original source replacement",
+        "source_sha256": "f1ad19e69bce6bff1c0cb48ed4bc0122a1ceb35b7da6e6aea0b849c2d026310c",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:13:18\n  print value_form(null)\n                   ^^^^ unsupported\n\nerr[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:17:19\n  print return_form(null)\n                    ^^^^ unsupported\n\nerr[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:19:22\n  print nested_form(1, null)\n                       ^^^^ unsupported\n\nerr[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:20:19\n  print nested_form(null, 2)\n                    ^^^^ unsupported\n\nerr[zxsh.unsupported]: a presence pattern with no inferred payload type is not supported by zxsh yet\n  <script>:22:22\n  print forwarded_form(null)\n                       ^^^^ unsupported\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_unused_optional_bindings_match_annotations-annotated",
+        "source": "pure value_form(a: Int?) -> Str { if let x = a { \"present\" } else { \"absent\" } }\npure return_form(a: Int?) -> Str {\n  if let x = a { return \"present\" }\n  \"absent\"\n}\npure nested_form(a: Int?, b: Int?) -> Str {\n  if let x = a { if let y = b { \"both\" } else { \"first\" } } else { \"none\" }\n}\npure forwarded_form(a: Int?) -> Str { value_form(a) }\nlet some: Int? = 4\nlet none: Int? = null\nprint value_form(5)\nprint value_form(null)\nprint value_form(some)\nprint value_form(none)\nprint return_form(5)\nprint return_form(null)\nprint nested_form(1, 2)\nprint nested_form(1, null)\nprint nested_form(null, 2)\nprint forwarded_form(5)\nprint forwarded_form(null)\n",
+        "expected_reference_check": 0,
+        "scope": "exact annotated twin",
+        "source_sha256": "eefcd3c64c24fe7cfc19d9f8a7a9b0f0414f6051377f7d6399c5b6b44ccc94aa",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    ]
+  },
+  "findings": [
+    {
+      "family": "body-order",
+      "actual": "all3 native unsupported in both final600 reports; retained781 checker accepts operand-read and failure-order scripts in isolation but fold refuses `out = out + [last]` (open `+` and variable store). No runtime ordering, output, fault timing or native completion claimed."
+    },
+    {
+      "family": "storage/loop",
+      "actual": "Field-narrowed record store positive still unsupported; negative has exact reference Length callable mismatch plus extra unsupported store. Null-guarded arithmetic positive unsupported; both negative unguarded variants reject. Null-seeded chained case now checker-pass, first optional parameter case still nested/null optional unsupported."
+    },
+    {
+      "family": "presence",
+      "actual": "Four native IDs fail presence-payload closure/conditional generic calls, exact primary sources still checker-refuse; annotated twin passes. All four generated forwarded-display negatives refuse but b293 uses check.callable-mismatch versus retained781 check.type-mismatch. Must preserve refusal and improve diagnostics separately."
+    },
+    {
+      "family": "null comparison and match",
+      "actual": "literal-first null comparison nullable-storage refusal; Null nested match progressed from final600 unsupported to retained781 `nested(3)` expected Null found Int. Annotated counterpart checker-pass. Distinct inferred list/nullable storage, no structural alias/duplicate fix implied."
+    }
+  ],
+  "design": {
+    "scope": "Future isolated ordinary present-pattern inference; do not touch text/structural record/list/alias/duplicate, pure proc-return classifier, module/default, native graph or stored reference/ratchet. Rebase onto exact latest structural successor after review; current hunk map relative to c0b b77bb only.",
+    "hunks": [
+      {
+        "site": "checkIfLet 26636–26670 / narrowPresentPattern 26247",
+        "current": "Open .variable ordinary present projection requires branch.name!=null and subject syntax name/field. Thus identity(label) and observed(value)? return valid open variable but checker refuses; `_` discard cannot project. NarrowPresentPattern already only writes narrowing for actual places via projection().",
+        "future": "Allow the existing inferProjection(subject,.present_payload) only for active inferred ordinary non-continuation present pattern on checked Type.variable; no Any, record/list/text, tag, pattern-test, arbitrary open aggregate or guard Result broadening. Treat named, discard and evaluated call/try expression identically by their checked type, not a new spelling whitelist. Retain lexical narrowing only for verified place; no re-evaluation. lower.ifLet L9158 evaluates expression once, gets subject type, selects Null fallback before capture, already suitable for effectful/propagating subject; preserve that path."
+      },
+      {
+        "site": "applyCallProjections 32879; canCloseNullPresencePayload 33821; resolvePresentPayload 33843",
+        "current": "For exact Null subject and open payload current closure requires canClose... `constrained` true. Unused capture has no display/store requirement, hence false. Any unrelated operator/display is also rejected even when guarded by unreachable present arm. Root appearing in return, param, other projection or reachable operator must stay open/refused.",
+        "future": "First prove fully unused/no-escape payload across scheme params, ret, expressions and projection/operator uses (current guardLocalType 32604 plus explicit no surviving semantic obligation). Then reuse existing Null closure at 32879, never fabricate reachable payload or Any. Binder slot is typed only for verification; lower.ifLet exact subject Null does not emit binding. Each independent subject has independent guard. If payload appears in return (present_or_null), other storage, or unresolved optional nesting, hold until canonical return/instance proof; no global needsNestedOptional exemption."
+      },
+      {
+        "site": "checkIfLet matched arm 26750 onward; branchValueAssuming 25899–25946, GuardedRequirement 461/541",
+        "current": "if-value null comparison has existing lexical operator/projection/guard/call and expression marks. Ordinary if-let only marks copied-storage scope and does not retain general present-arm lineage for display requirements, so inner(name,compress) incorrectly rejects absent({a:1}) even when compress statically Null.",
+        "future": "Reuse existing guard representation: capture matched-arm operator/projection/guard/call/expression ranges only after evaluating ordinary subject and establishing the presence projection, preserve the exact source Type variable and present=true. Attach only obligations syntactically inside matched lexical arm; keep subject effects/calls before guard, fallback requirements unaffected, invalid structural recovery and ordinary let untouched. Never skip merely because branch might be null: inactiveNullRequirement only exact specialized Null. Guarded payload display remains enforced for any concrete/potential present case."
+      },
+      {
+        "site": "applyCallProjections forwarding 32771–32828; applyOperatorRequirements 34584–34610; inactiveNullRequirement 32577; forwardCallbackRequirement 32985",
+        "current": "Ordinary open projection/operator forwarding re-adds substituted requirement to caller but drops guarded source identity. Specialized known-null can skip currently marked requirements before forwarding; callback-specific forward preserves its guard. Generic wrappers can otherwise lose source guarantee.",
+        "future": "Propagate existing guard-source records through type substitution only for forwarded ordinary present obligations, remapping requirement index and preserving all source conjunctions. Skip only exact static Null; an annotation Str? remains possibly present even when one call supplies null. Held if guard identity cannot be proved in the existing scheme. Leave callback/effect/default/SCC mechanisms unchanged; no broad guard/effect weakening."
+      }
+    ],
+    "acceptance": [
+      "All original 4 generic-presence native IDs and 16 existing pattern guard positive IDs on exact linked product, original negative variants and exact diagnostics, and existing protected tests; do not use 24 checker scripts as native substitutes.",
+      "For unused capture and `_`, Null, Int, Str, List, Record, typed optional, nested independent sources, statement/value/forwarded forms and no scope leakage. For call/result subject, effectful observed(value)? increments reads exactly once even if null, and propagates failures before conditional; actual runtime and verifier gates mandatory.",
+      "Known absent({a:1}) accepts; present({a:1}) and relay_twice({a:1},null) remain refused (typed optional is not statically Null). Preserve guarded display constraints and actual error family/label tests. No broad Any acceptance or nullable type fabrication.",
+      "Source and product hashes exact, CI not active; do not integrate private proc HOLD or structural duplicate unless separately qualified."
+    ],
+    "held": [
+      "present_or_null(null) payload escapes into optional return; implement only with exact checked result/instance canonicalization for proven absent branch, not global needsNestedOptional relaxation.",
+      "Nested optional storage, inferred list nested match, field store and inferred arithmetic in loop, literal-first nullable storage are separate. Root's private-proc HOLD and structural duplicate/pipe lane must not be duplicated.",
+      "No application/native execution in this audit; original runtime scheduler/failure/order/coverage gates pending."
+    ]
+  }
+}
