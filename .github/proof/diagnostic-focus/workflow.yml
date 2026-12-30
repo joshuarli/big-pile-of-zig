@@ -1,0 +1,265 @@
+name: ZXSH focused diagnostic successor qualification
+# Inert until exact coordinator activation on the unique proof ref.
+on:
+  push:
+    branches: [proof/zxsh-diagnostic-focused-066bdf2]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-diagnostic-focused-066bdf2
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  CANDIDATE_REVISION: 066bdf2d3406e497fee8f4d9683ba656f0c2419b
+  CANDIDATE_TREE: 45204c870779945c739395832689b42c63a79794
+jobs:
+  diagnostic:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: driver
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/proof/diagnostic-focus/
+            /docs/evidence/zxsh-066b-diagnostic-focus-plan.json
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: candidate
+          ref: 066bdf2d3406e497fee8f4d9683ba656f0c2419b
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: laputa-systems/xsh
+          path: reference
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Authenticate source, exact original oracles and focused overlay
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          proof=driver/.github/proof/diagnostic-focus
+          plan=driver/docs/evidence/zxsh-066b-diagnostic-focus-plan.json
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-diagnostic-focused-066bdf2
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          test "$(git -C driver diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/zxsh-diagnostic-focused-proof.yml
+          test "$(git -C driver rev-parse HEAD:.github/workflows/zxsh-diagnostic-focused-proof.yml)" = "$(git -C driver rev-parse HEAD:.github/proof/diagnostic-focus/workflow.yml)"
+          test "$(git -C driver hash-object docs/evidence/zxsh-066b-diagnostic-focus-plan.json)" = 9953340812911c24deb48bd014b3dc9d31323a12
+          for row in \
+            'admit.py bec7c87cf9845217f63b587e1c4a75ecde259150' \
+            'app-build.zig b150b749bfa1bef2ecbb10a1104277c6e67a36b3' \
+            'closed-oracle.json 462236db1d3ee9eebcc4f1f32f3c801b2036a253' \
+            'grouped-oracle.json b2a6ed989a1317ddc1f52b619bad4a82b665d08b' \
+            'prepare.sh 51aa95c07d5da02135aa6b41aa318404d605e335' \
+            'run-gates.py 4bbf568cb0a5a304a79dc1117c57b7d929b2e260' \
+            'run-scope.sh 03219a55d2d5acc3fe7a138964b7f621cf997e09' \
+            'spread-receipt.json 8474d85afded194f63374471ec861194e1db4001' \
+            'text-pattern-selection.json 28897b8517657f990f1d473803cf0ac92402ba07' \
+            'zxsh-parity.py d29c5db1b4911d8f828d2b91244bf3cf4a87fe4d' \
+            'zxsh_native.py d8cb9851ad45dbe15736bcd62c10c48e96cf7ab5'; do
+            read -r name expected <<< "$row"
+            test "$(git hash-object "$proof/$name")" = "$expected"
+          done
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          test "$(git -C reference rev-parse HEAD)" = b29303014216eda9e3ec3625f37d1b89d9003c34
+          test -z "$(git -C reference status --porcelain --untracked-files=all)"
+          test "$(git -C candidate hash-object apps/zxsh/build.zig)" = 468e2404e827ccf3b65becdce75c5677fea2eb99
+          test "$(git -C candidate hash-object apps/zxsh/src/check.zig)" = 4c68d29e6d071a3878c969be2bb9945a8bf9d679
+          test "$(git -C candidate hash-object apps/zxsh/src/parser.zig)" = 9053bffd6180520bb75e3e09baf7b546b230c009
+          test "$(git -C candidate hash-object apps/zxsh/src/tests.zig)" = a091c8755e20bf89b5fce6f01653d0de347ea029
+          test "$(git -C candidate hash-object apps/zxsh/src/ast.zig)" = 3ae81835765bf905157bd9510ce1d9aee2b1414d
+          test "$(git -C candidate hash-object apps/zxsh/src/lower.zig)" = 35d6a62fbe293de095b8254b2958aac062a2e20f
+          test "$(git -C candidate hash-object apps/zxsh/src/loader.zig)" = 299dbf2d80ea3cc0331666f4cf1bf3ffa91ac92e
+          test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = 6b3a60f45f1b5997b373039626e3a50eaf9e5a24
+          test "$(git -C candidate hash-object apps/zxsh/compat/pins.json)" = dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f
+          inventory=apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34
+          test "$(git -C candidate hash-object "$inventory/reference.json")" = b5f45051eeedbee20fa6068af67b32e9cb25efe5
+          test "$(git -C candidate hash-object "$inventory/tests.tsv")" = 591834f76a56640ff6cf6a6f50c30cb811718e71
+          test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          jq -e '.source=="066bdf2d3406e497fee8f4d9683ba656f0c2419b" and .tree=="45204c870779945c739395832689b42c63a79794" and (.gates.linked_unit.named|length)==15 and .gates.linked_unit.anonymous==["tests.test_0","zxsh.test_0"] and (.gates.native_exact.selected|length)==4 and (.gates.grouped.rows|length)==4 and (.gates.closed_payload.rows|length)==11 and .gates.text.row.id=="original-08" and (.retained_holds.held_native31|length)==31' "$plan" >/dev/null
+          python3 -I -B - "$proof/app-build.zig" "$plan" <<'PY'
+          import json,pathlib,re,sys
+          overlay,manifest=map(pathlib.Path,sys.argv[1:])
+          plan=json.loads(manifest.read_bytes())
+          old=pathlib.Path("candidate/apps/zxsh/build.zig").read_bytes()
+          new=overlay.read_bytes()
+          marker=b"    // Inert proof-only build overlay:"
+          assert new.count(marker)==1
+          start=new.index(marker); end=new.rindex(b"}")
+          assert new[:start]+new[end:]==old
+          extra=new[start:end].decode()
+          assert extra.count("b.addTest(")==1 and extra.count("b.addInstallArtifact(shared_unit")==1
+          assert "root_module = tests.root_module" in extra and "addRunArtifact" not in extra
+          filters=re.findall(r'^        "([^"]+)",$',extra,re.M)
+          assert filters==[r["name"] for r in plan["gates"]["linked_unit"]["named"]]
+          for row in plan["gates"]["linked_unit"]["named"]:
+              assert ('test "'+row["name"]+'" {') in (pathlib.Path("candidate")/row["source"]).read_text()
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897" > "$RUNNER_TEMP/reference-artifact.json"
+          jq -e '.id==17962940897 and .size_in_bytes==48601123 and .digest=="sha256:5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5" and .expired==false and .workflow_run.id==52070968462' "$RUNNER_TEMP/reference-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          printf '%s  %s\n' 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 "$RUNNER_TEMP/reference.zip" | sha256sum -c -
+      - name: Build the exact graph once, materialize raw outputs
+        id: graph
+        timeout-minutes: 45
+        run: |
+          proof="$PWD/driver/.github/proof/diagnostic-focus"
+          plan="$PWD/driver/docs/evidence/zxsh-066b-diagnostic-focus-plan.json"
+          bash "$proof/prepare.sh" "$PWD/candidate" "$PWD/reference" "$RUNNER_TEMP/reference.zip" "$proof" "$plan"
+      - name: Retain emitted triplet and raw graph evidence before validators
+        id: product_raw
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zxsh-066b-diagnostic-raw-products
+          path: |
+            /srv/bpoz-q/evidence/products/
+            /srv/bpoz-q/evidence/products.sha256
+            /srv/bpoz-q/evidence/product.json
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/source.tree
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/build.log
+            /srv/bpoz-q/evidence/build.status
+            /srv/bpoz-q/evidence/build.tee.status
+            /srv/bpoz-q/evidence/source-restore.status
+            /srv/bpoz-q/evidence/source-manifest.status
+            /srv/bpoz-q/evidence/source-before.sha256
+            /srv/bpoz-q/evidence/source-after.sha256
+            /srv/bpoz-q/evidence/reference.archive.sha256
+            /srv/bpoz-q/evidence/reference-receipt.json
+            ${{ runner.temp }}/reference-artifact.json
+          if-no-files-found: error
+      - name: Retain emitted linked unit and raw graph evidence before validators
+        id: unit_raw
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zxsh-066b-diagnostic-raw-unit
+          path: /srv/bpoz-q/evidence/raw-unit/
+          if-no-files-found: error
+      - name: Admit graph, static binaries, exact filters and defined unit names
+        id: admit
+        if: always() && steps.graph.outcome == 'success' && steps.product_raw.outcome == 'success' && steps.unit_raw.outcome == 'success'
+        timeout-minutes: 5
+        run: |
+          root=/srv/bpoz-q
+          evidence="$root/evidence"
+          python3 -I -B "$root/proof/admit.py" "$root" 2>&1 | tee "$evidence/graph-admission.log"
+          test -f "$evidence/graph-admission.json"
+          fixture=bpoz-linux-fixtures
+          label="$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT.diag"
+          image=$(jq -er .build.fixture "$root/proof/plan.json")
+          # One disposable ordinary fixture, no host sysctl or privilege changes.
+          docker run -d --init --platform linux/amd64 --name "$fixture" --label "org.laputa.zxsh-proof=$label" \
+            -v "$root:$root" -w "$root/bpoz" --security-opt apparmor=unconfined "$image" \
+            sh -ec 'touch /ready; exec tail -f /dev/null' >"$evidence/fixture.id"
+          id=$(cat "$evidence/fixture.id")
+          [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+          test "$(docker inspect --format '{{.Id}} {{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "$id /$fixture $label"
+          for ((i=0; i<90; i++)); do
+            if docker exec "$id" test -e /ready; then break; fi
+            sleep 1
+          done
+          docker exec "$id" test -e /ready
+          docker inspect --format '{{.Id}} {{.Config.Image}} {{.Image}} {{.HostConfig.SecurityOpt}}' "$id" >"$evidence/fixture"
+          bin="$root/bpoz/zig-out/bin"
+          docker exec --user 1000:1000 --workdir "$root/bpoz" "$id" sh -ec '
+            test "$(id -u):$(id -g)" = 1000:1000
+            grep -Eq "^CapEff:[[:space:]]+0000000000000000$" /proc/self/status
+            test "$(stat -c "%a %u:%g" /srv/bpoz-q/work)" = "700 1000:1000"
+            for f in /srv/bpoz-q/proof/*; do test -r "$f" && test -f "$f"; done
+            test -x /srv/bpoz-q/evidence/raw-unit/shared-focused-test
+          ' >"$evidence/fixture-admission.txt"
+          docker exec --user 1000:1000 --workdir "$root/bpoz" "$id" \
+            python3.15 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"scripts"); from zxsh_native import require_musl,require_static_linux; require_musl(Path(sys.argv[1])); require_musl(Path(sys.argv[2])); require_static_linux(Path(sys.argv[3])); print("static Linux x86-64; zxsh and zxsht musl verified")' \
+            "$bin/zxsh" "$bin/zxsht" "$bin/xsh-test-helper" >"$evidence/product-abi.log" 2>&1
+          test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
+          docker exec --user 1000:1000 "$id" "$bin/zxsh" --version >"$evidence/product.version"
+          case "$(cat "$evidence/product.version")" in xsh*" ($CANDIDATE_REVISION)") ;; *) exit 1 ;; esac
+      - name: Exact fifteen named and two anonymous linked units
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 9
+        run: bash driver/.github/proof/diagnostic-focus/run-scope.sh unit
+      - name: Exact grouped pattern scripts 7 through 10
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 6
+        run: bash driver/.github/proof/diagnostic-focus/run-scope.sh grouped
+      - name: Exact closed payload checker and sole failed direct interpreter row
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 15
+        run: bash driver/.github/proof/diagnostic-focus/run-scope.sh closed
+      - name: Exact previously divergent text original08 only
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 3
+        run: bash driver/.github/proof/diagnostic-focus/run-scope.sh text
+      - name: Four affected exact original native IDs, not whole fixture files
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 15
+        run: bash driver/.github/proof/diagnostic-focus/run-scope.sh native
+      - name: Preserve narrow disposition without full promotion
+        if: always() && steps.admit.outcome == 'success'
+        run: |
+          evidence=/srv/bpoz-q/evidence
+          printf '%s\n' 'Focused diagnostic proof only; no production/release/reference/ratchet promotion.' \
+            'Malformed grouped comma primary exact only; secondary cascade retained, not full diagnostic parity.' \
+            'Three ordinary refusal-only, four structural and 31 unrun native holds remain.' \
+            'Prior full gates and BPOZ342/#212 holds unchanged; no broad green scopes repeated.' >"$evidence/scope.txt"
+          test "$(cat "$evidence/unit.status")" = 0
+          jq -e '.accepted==true' "$evidence/unit.result.json"
+          for mode in grouped closed text native; do
+            test "$(cat "$evidence/$mode.status")" = 0
+            jq -e '.accepted==true and .product_hashes_unchanged==true' "$evidence/$mode/result.json"
+          done
+      - name: Retain focused raw diagnostics, statuses and graph admission even on red
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zxsh-066b-diagnostic-focused
+          path: |
+            /srv/bpoz-q/evidence/*.log
+            /srv/bpoz-q/evidence/*.status
+            /srv/bpoz-q/evidence/*.stdout
+            /srv/bpoz-q/evidence/*.stderr
+            /srv/bpoz-q/evidence/*.sha256
+            /srv/bpoz-q/evidence/*.json
+            /srv/bpoz-q/evidence/*.elf
+            /srv/bpoz-q/evidence/*.zig
+            /srv/bpoz-q/evidence/fixture*
+            /srv/bpoz-q/evidence/bpoz
+            /srv/bpoz-q/evidence/source.tree
+            /srv/bpoz-q/evidence/host
+            /srv/bpoz-q/evidence/unit-symbols.*
+            /srv/bpoz-q/evidence/unit.argv
+            /srv/bpoz-q/evidence/scope.txt
+            /srv/bpoz-q/evidence/grouped/
+            /srv/bpoz-q/evidence/closed/
+            /srv/bpoz-q/evidence/text/
+            /srv/bpoz-q/evidence/native/
+          if-no-files-found: error
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: |
+          path=/srv/bpoz-q/evidence/fixture.id
+          if test -s "$path"; then
+            id=$(cat "$path")
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            label="$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT.diag"
+            if docker inspect "$id" >/dev/null 2>&1; then
+              test "$(docker inspect --format '{{.Id}} {{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "$id /bpoz-linux-fixtures $label"
+              docker rm -f "$id" >/dev/null
+            fi
+          fi

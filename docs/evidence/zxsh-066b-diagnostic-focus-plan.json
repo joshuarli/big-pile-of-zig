@@ -60,7 +60,8 @@
     "fixture_blobs": {
       "tests/xsh/pattern-aliases.xsh": "9d057f2c158c89b41395f83e935daa22816f8dbc",
       "tests/xsh/named-argument-spreading.xsh": "8ec6d44596ec89ae1d55866fcf1886dddc859881",
-      "tests/xsh/string-patterns.xsh": "7034c803828a29005ef4ed97af03de77f37f7a9c"
+      "tests/xsh/string-patterns.xsh": "7034c803828a29005ef4ed97af03de77f37f7a9c",
+      "tests/xsh/list-pattern.xsh": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8"
     },
     "text_fixture_sha256": "b37a0db16e1f5c728a34019b3f01b1720f7f448df1a84c6e83a053cd9e825e43"
   },
