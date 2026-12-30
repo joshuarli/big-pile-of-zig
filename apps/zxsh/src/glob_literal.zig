@@ -12,7 +12,7 @@ const Step = struct {
 
 /// Returns sorted, unique path spellings owned by the caller's scratch arena.
 pub fn expand(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, pattern: []const u8) Error![]const []const u8 {
-    if (std.mem.indexOfScalar(u8, pattern, 0) != null) return error.InvalidGlobPattern;
+    if (std.mem.findScalar(u8, pattern, 0) != null) return error.InvalidGlobPattern;
     const first = std.mem.trimStart(u8, pattern, "/");
     if (first.len == 0) return &.{};
 
@@ -32,7 +32,7 @@ pub fn expand(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, pattern: []
         if (recursive) try pending.append(arena, .{ .path = step.path, .remaining = remaining });
 
         const host_path = if (step.path.len == 0) cwd else if (step.path[0] == '/') step.path else try appendComponent(arena, cwd, step.path);
-        if (!recursive and std.mem.indexOfAny(u8, component, "*?[") == null) {
+        if (!recursive and std.mem.findAny(u8, component, "*?[") == null) {
             const next = try appendComponent(arena, host_path, component);
             // XSH treats failed literal component probes as non-matches.
             const directory = switch (probe(std.c.AT.FDCWD, next, true)) {
