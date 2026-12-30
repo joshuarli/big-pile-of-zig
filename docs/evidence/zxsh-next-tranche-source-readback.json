@@ -1,0 +1,355 @@
+{
+  "status": "SOURCE_ONLY_INERT_NO_NATIVE_OR_PRODUCT_QUALIFICATION",
+  "parent": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+  "parent_tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+  "cohorts": {
+    "text": "6787732fced727c883b889e1a6ace2e22cb9ef80",
+    "netfake": "bea9ba14d7da35c27e082ef357c04ff08853e8cb",
+    "grep": "fce35c70ce76d25d317e725969a22316e02de7c7"
+  },
+  "rows": [
+    {
+      "path": "apps/zxsh/src/ast.zig",
+      "preimage": "c8b2954033472893c62a25b631b40941dc2a22fd",
+      "postimage": "000863abc583727b871b3657d417b9bf51f96432",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "000863abc583727b871b3657d417b9bf51f96432",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "preimage": "dcc6174e224501519b00fdd705ed17518ae8c801",
+      "postimage": "f27afb8369aad6ec51a3e564b49ba666fd6abcc0",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "dfa787b5aada0bc060e332fc57e338a87122681f",
+          "status": "modified",
+          "final_text_source_blob": "f27afb8369aad6ec51a3e564b49ba666fd6abcc0"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/eval.zig",
+      "preimage": "bb0c5be79dd9ea2135b58899580e76357e1d4192",
+      "postimage": "9da4f3a99f42c75f9014ebc2767f15686d72d25a",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "8bd14c53833eab812467bdc31ba8910b6434bbd6",
+          "status": "modified"
+        },
+        {
+          "cohort": "netfake",
+          "source_blob": "6a411590f14a8db81a693f46dae57d943062493a",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/grep-scope-fixture/README.md",
+      "preimage": null,
+      "postimage": "98690c20ff843a8407aed339c15ce77d60d54bcd",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "grep",
+          "source_blob": "98690c20ff843a8407aed339c15ce77d60d54bcd",
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/grep-scope-fixture/oracle.json",
+      "preimage": null,
+      "postimage": "4525ba5bc6bc262c96ea4d3757a2dabe05c6f620",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "grep",
+          "source_blob": "4525ba5bc6bc262c96ea4d3757a2dabe05c6f620",
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_net.zig",
+      "preimage": "44b7e34c35e2233e128b919803d5b7c2ef7737fc",
+      "postimage": "e5b047291ff4b69bac4f7b78602c3dd09b10580d",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "netfake",
+          "source_blob": "e5b047291ff4b69bac4f7b78602c3dd09b10580d",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/ir.zig",
+      "preimage": "50dcf4c5b0d742830d059b887e0928cc55c8d6ff",
+      "postimage": "c061c60edb077faf45e020606529cc0bc44d24da",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "c061c60edb077faf45e020606529cc0bc44d24da",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/lower.zig",
+      "preimage": "7a565706a8418fa0e975cfdc8faf04d61ef14b5f",
+      "postimage": "fc51530730f3212d52d7801aca779b9dc65744be",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "fc51530730f3212d52d7801aca779b9dc65744be",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/parser.zig",
+      "preimage": "f5a135c8a8cafedf7c3b3d4b9d6d5d6d709e025e",
+      "postimage": "a85b937f79866300fa93c0ea7c66af7f7c433f67",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "a85b937f79866300fa93c0ea7c66af7f7c433f67",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/prepared_cache.zig",
+      "preimage": "a2b86f39d97eff529bae69724764c299a81e711b",
+      "postimage": "d6d9c34b8dda9121af36eb970c594fb44311668a",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "d6d9c34b8dda9121af36eb970c594fb44311668a",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/test_netlink_adapter.zig",
+      "preimage": null,
+      "postimage": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "netfake",
+          "source_blob": "34cf40dbd04bd7a8755a3d79824a9b55834c9db4",
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/test_netlink_fake.zig",
+      "preimage": null,
+      "postimage": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "netfake",
+          "source_blob": "12564e65058c01b62006b9d5d8c9a90d238a5b7a",
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "preimage": "2cbef3de8544d7bb4e70fd16e67c099cd1128cf2",
+      "postimage": "90c185eb2d5c9b7e512ca30eb4b135eb0093b59a",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "d6cfc48df667a62aceeaf0df836537820040e25a",
+          "status": "modified",
+          "final_text_source_blob": "c1bc4d2e3689a9251644e05bc1c803ae8a0413dc"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/text_pattern.zig",
+      "preimage": null,
+      "postimage": "675b567ec524d34f0e4eef8a70f317587a11e623",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "675b567ec524d34f0e4eef8a70f317587a11e623",
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/text_pattern_oracle.zig",
+      "preimage": null,
+      "postimage": "a3b6cb396f207545d40a5e3981b0e3b247547b72",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "a3b6cb396f207545d40a5e3981b0e3b247547b72",
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/text_pattern_plan.zig",
+      "preimage": null,
+      "postimage": "f1b50462958aafc3d7d9128b6f10d93ca063eae9",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "f1b50462958aafc3d7d9128b6f10d93ca063eae9",
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/verify.zig",
+      "preimage": "d8abea052c6eebe02fd0182c9e2525f09e66181b",
+      "postimage": "028cfcd57928a056386b476abbe345f59e846955",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "028cfcd57928a056386b476abbe345f59e846955",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/xsht_format.zig",
+      "preimage": "444859406e499a60504f38d39aea4cbad863a46a",
+      "postimage": "db2ee381a6f5ade4a162d13814f3d6b22f88abc2",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "db2ee381a6f5ade4a162d13814f3d6b22f88abc2",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/xsht_grep.zig",
+      "preimage": "34b3549362ec4e43d83c90fffc49687df0e6127a",
+      "postimage": "5c24659880605ab6efd4cb9eab4bb9c548c2b268",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "grep",
+          "source_blob": "5c24659880605ab6efd4cb9eab4bb9c548c2b268",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/xsht_grep_match.zig",
+      "preimage": "2aa99a81869fb7a1484a6ef221f77915d4d2bf36",
+      "postimage": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "grep",
+          "source_blob": "9c843cab0b3fb3e9ed991f59de6cf9c855145a50",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/xsht_lint.zig",
+      "preimage": "00f69893c3b7d9e09681f728920cfddaee0289bb",
+      "postimage": "d3d74b73b957e4f087bba2d5769f36b026684bd6",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "d3d74b73b957e4f087bba2d5769f36b026684bd6",
+          "status": "modified"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/xsht_scopes.zig",
+      "preimage": "eac3bb355cbcf3edd489d6aa8d0955f2176e7c6e",
+      "postimage": "81d78e84c77e4d97cc24bbe5507963af8631c2aa",
+      "mode": "100644",
+      "source": [
+        {
+          "cohort": "text",
+          "source_blob": "81d78e84c77e4d97cc24bbe5507963af8631c2aa",
+          "status": "modified"
+        }
+      ]
+    }
+  ],
+  "overlap_proof": {
+    "eval": "Exact contextless forward+reverse postimage match for prior count/scratch, text (2 hunks) and netfake (10 additions); clean merge-file; no dropped prior hunks.",
+    "tests": "Exact clean scratch/text merge plus explicit 2 netfake registrations once; final recovery tests additive exact suffix 4004 bytes; prior 10 direct imports preserved; ast-check final eval/tests/check passed.",
+    "base_correction": "All 22 preimages identical on b149 and 781; coverage_sites Kind correction retained."
+  },
+  "holds": [
+    "No #212 scoped missing runtime hunks",
+    "No full native proof or original ID closure",
+    "No pin, selection, ratchet or workflow changes",
+    "No experimental release",
+    "No later grep pipeline successor"
+  ],
+  "source": {
+    "commit": "a376338c5c983b7720216fadd9c4d91bacc89b13",
+    "tree": "dad370271fc863f079153df7c723fe9a5a544f1d"
+  },
+  "remote_readback": {
+    "before_blobs": 21218,
+    "after_blobs": 21225,
+    "changed": 22,
+    "modified": 15,
+    "added": 7,
+    "other_changed_or_mode": 0,
+    "complete_tree_not_truncated": true,
+    "compare_sha256": "4e1702530043a07e1ae8c6e35ef5031d2920b7defa34ec3d16d3090d94306c4e",
+    "tree_sha256": "4a346fd8c6bd94b4a86ce7d02428864fb00a633de3488f6fe3228317984267ac"
+  },
+  "overlap_receipts": {
+    "eval.netfake-reused.post": "6fb778dbfd279fd8a2c36bc16e5a1f2fefffdd856708f73c643ec18f05b0149c",
+    "eval.netfake-src.post": "6fb778dbfd279fd8a2c36bc16e5a1f2fefffdd856708f73c643ec18f05b0149c",
+    "eval.pattern-reused.post": "d1098063b104e6d030cffec1dad47abcc84a0b2a67336e4bb63132cdcd9c2c91",
+    "eval.pattern-src.post": "d1098063b104e6d030cffec1dad47abcc84a0b2a67336e4bb63132cdcd9c2c91",
+    "eval.prior-reused.post": "add9546b1919178daeafd2a5cfe0b0a791112974f9b071a486ed541a0a6388aa",
+    "eval.prior-src.post": "add9546b1919178daeafd2a5cfe0b0a791112974f9b071a486ed541a0a6388aa",
+    "eval.scratch-reused.post": "6897f671e42d5197f4c2a64cce7523e8db7551be9722654b44bfded0ed044c51",
+    "eval.scratch-src.post": "6897f671e42d5197f4c2a64cce7523e8db7551be9722654b44bfded0ed044c51",
+    "tests.pattern-reused.post": "d1bf183872f662d45c9be1f51f988fbc32d2bd9abd4ed77cf3c0dac2de42725a",
+    "tests.pattern-src.post": "d1bf183872f662d45c9be1f51f988fbc32d2bd9abd4ed77cf3c0dac2de42725a",
+    "tests.scratch-reused.post": "f8fef546578bc6685e6ea68666fac27d7fdafa1fa9239e79fd1cf0017f5b19cc",
+    "tests.scratch-src.post": "f8fef546578bc6685e6ea68666fac27d7fdafa1fa9239e79fd1cf0017f5b19cc"
+  },
+  "ast_check": {
+    "compiler_version": "0.17.1",
+    "files": [
+      "apps/zxsh/src/eval.zig",
+      "apps/zxsh/src/check.zig",
+      "apps/zxsh/src/tests.zig"
+    ],
+    "status": "0 (syntax only)"
+  }
+}
