@@ -1,0 +1,7 @@
+1/6 parser.test.removed repeat reports both exact migration notes and recovers a range tree...OK
+2/6 parser.test.repeat migration trims only one enclosing count pair...OK
+3/6 parser.test.removed repeat migration spans a raw multiline count token...OK
+4/6 parser.test.unsupported generic schema arguments remain unsupported syntax...OK
+5/6 parser.test.statement match arms may end at their block but value arms still need separators...OK
+6/6 parser.test.grouped accept expressions retain authored options and command boundaries...OK
+All 6 tests passed.

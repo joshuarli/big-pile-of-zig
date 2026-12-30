@@ -1,0 +1,1386 @@
+{
+  "source": "c0b823fe589788f4416a5acd48d9196b293e6223",
+  "tree": "923dffd8c89ac39486a0fc190d4d922b2d1b264a",
+  "parser": "0ed805ea5e4b8534eda13e6a0aac8c794a60fd18",
+  "toolchain_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "sources": [
+    {
+      "path": "parser.zig",
+      "blob": "0ed805ea5e4b8534eda13e6a0aac8c794a60fd18",
+      "sha256": "c6dc1446e4c8a3423438e845147b58d810e5b5a8d1c088f984ad3ef7e701d14e"
+    },
+    {
+      "path": "ast.zig",
+      "blob": "000863abc583727b871b3657d417b9bf51f96432",
+      "sha256": "483e25bee9a7e772e503a1ba2ca825d46e3231ef62f38923d143c5977db04ee5"
+    },
+    {
+      "path": "ir.zig",
+      "blob": "c061c60edb077faf45e020606529cc0bc44d24da",
+      "sha256": "701b0849737101308123dc53d1d2160e02788644389670f280dd793c6dbe03d6"
+    },
+    {
+      "path": "types.zig",
+      "blob": "5bf3ed36de95a62b7edb40b42f40af37c2ac315e",
+      "sha256": "1b10b2710824e6890d249f1393216ee85312ce1a33a5da5e1680f2099499dccf"
+    },
+    {
+      "path": "source.zig",
+      "blob": "060555f25856acf3a21b6f0733771bf4fb2c5168",
+      "sha256": "5872d7a2eece39795c8adf7195acbee8669a8f7fd3438b55d1a956cac78b470e"
+    },
+    {
+      "path": "host.zig",
+      "blob": "3cb73df342f0c5ea8aa32a0430a1290e211e859d",
+      "sha256": "d73ba7e1f947203cf5e2069f1886cc3489d0c2079380b5a1670647e41ce5f349"
+    },
+    {
+      "path": "diag.zig",
+      "blob": "d1a89b17aea21390ae1a8b36a95b02fd17cb5a22",
+      "sha256": "4468a14405bf3ae6549daa436a244b0c676011f70ee5f37def5e4ceed1d2dfd6"
+    },
+    {
+      "path": "regex_literal.zig",
+      "blob": "4688581be6d84c29086260254c387d601c3f8b92",
+      "sha256": "3fcb1ac2f40861c94d32b7faddd450533f6d19f6f5af0b64d1640c060f365902"
+    },
+    {
+      "path": "lexer.zig",
+      "blob": "674899b1daafe36252218310416eba2cee61c5e0",
+      "sha256": "b78f81ed8a5b11d4397d422db2e1d295114d64249d3a83b5677717393ae9e488"
+    },
+    {
+      "path": "archive_codec.zig",
+      "blob": "1528c7016d643b081248032cec514133bf2cd7c8",
+      "sha256": "11fa9b611353b1e74f3ca613809d2cc30e891936116e472879cc75922e346863"
+    },
+    {
+      "path": "archive_extract.zig",
+      "blob": "fa6872cfee8e6d9728c37464ba72fadaab5baccd",
+      "sha256": "61af2a24c241a5796af2a8674298cb4376aa32d0186eba97df50426b29f8aae1"
+    },
+    {
+      "path": "archive_list.zig",
+      "blob": "82d7981c3b16400c02c7604ce2597c285d67601d",
+      "sha256": "3f46e4f37a251c2d8c2d201d3d6fd2d2d8170fb21f3f26c295e15c44c102e24e"
+    },
+    {
+      "path": "fs_root_contract.zig",
+      "blob": "56abd72125e5b373fc718aca3cd6e78ba6d7b473",
+      "sha256": "f29db3ff6a5844793903149a798232b900fab2be28b1fc257a048cae645f0335"
+    },
+    {
+      "path": "host_codec_sequence.zig",
+      "blob": "fc82c4b6aec91cd3d0121e19ca68bf3a5c8b6529",
+      "sha256": "f017431e37137c730ebb1e25f442052b7b1a1f323c541412fc363405e64d83a8"
+    },
+    {
+      "path": "host_http.zig",
+      "blob": "39f7e1c667feee444da1bea778225f88c4def44b",
+      "sha256": "ff5d30f2f66793388864cc950f0b7b9f53b9917d531dbc5760caa693308a91fe"
+    },
+    {
+      "path": "host_mime.zig",
+      "blob": "95cdc15c397c6731c637de6d6752ade6c78af70c",
+      "sha256": "2d9411a5d4a5c89123a46bac2388129c334cd4b9edfeef3e39c22d383e2f3ce1"
+    },
+    {
+      "path": "host_net.zig",
+      "blob": "82ef9957bc5e4edb665f2e8ba15704579201991e",
+      "sha256": "ace4ace6aba2ce5d468d6b1843fbad099330476152fc0d88cdc445a92db8f771"
+    },
+    {
+      "path": "host_ssh.zig",
+      "blob": "7558801ae7828715b29321510cc427a443d597a4",
+      "sha256": "eccdd2ac94efb4f0b3502a8da1b8807e211fe167884ddaeb717fd6c1142850b6"
+    },
+    {
+      "path": "linux_net_constants.zig",
+      "blob": "4b69d0939911d72d6e553c4b8e64fa27f023341b",
+      "sha256": "610a8ab468e939e0ad83b58172173e2384deee67693f9675062292574b366843"
+    },
+    {
+      "path": "host_stat.zig",
+      "blob": "7a19c9090aadda329f4a2848a68ad762d07aed03",
+      "sha256": "6119541cf8999e8cb5cca9684151d3656690122a7501602cae28d63f5ee31af1"
+    }
+  ],
+  "packages": [
+    {
+      "path": "libs/regex/.development",
+      "blob": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    },
+    {
+      "path": "libs/regex/LICENSE",
+      "blob": "b116a4d90b19752013460c0cd9e8005332c3952c"
+    },
+    {
+      "path": "libs/regex/README.md",
+      "blob": "6bb6c93840dcf06628e89668c1357e493ec4ce66"
+    },
+    {
+      "path": "libs/regex/THIRD_PARTY.md",
+      "blob": "cf2f57d06b0362acf653d0bb79b20bd35ad4ebd9"
+    },
+    {
+      "path": "libs/regex/build.zig",
+      "blob": "d1fbeb85fb6fddbad5d1435f76a563d52e2c40be"
+    },
+    {
+      "path": "libs/regex/build.zig.zon",
+      "blob": "4723d7f73b728f673c996fe259e1a99d2ccd4635"
+    },
+    {
+      "path": "libs/regex/deps/aegis/.donor",
+      "blob": "d95c407e98027669e85e59077cc8ca0e247b6057"
+    },
+    {
+      "path": "libs/regex/deps/aegis/LICENSE",
+      "blob": "b116a4d90b19752013460c0cd9e8005332c3952c"
+    },
+    {
+      "path": "libs/regex/deps/aegis/README.md",
+      "blob": "23e222fc085cb6c49fc591c2670557482df33b5f"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Atomic.zig",
+      "blob": "4ceffbbbc45a8e8f3c48d7462f27f2f5e0ca44a4"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/BlockingGuarded.zig",
+      "blob": "7e24a232c740b916af5f786d93a8d3f7b79aeea0"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Condition.zig",
+      "blob": "ca8039a4952c31cea4e733c6f2af0ccc1c3361bb"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Confined.zig",
+      "blob": "8215eef9cbe5629c608ca574646732b88340ab95"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Guarded.zig",
+      "blob": "561f5b3f9f9237b22a296bde249aff91034fecbc"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Guarded_test.zig",
+      "blob": "e8a7bc42dc0768fd9b9decca1d66840838cc4816"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Lazy.zig",
+      "blob": "6ddfe4a3f15fd6b255ee21007e1e01c66a04c40d"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Once.zig",
+      "blob": "3f9f3223a574e73ed61443f32ab7806e1293619b"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Order.zig",
+      "blob": "45e0bff693a7aafa1b159512ea8d7c8daa94272c"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Pulse.zig",
+      "blob": "330763d9bbef08bbe55fd775ec825d38040564c8"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Region.zig",
+      "blob": "66ee69e38678e43117c92d0129b5755948a5878d"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Region_test.zig",
+      "blob": "5052f58639959d8c09549afcc7b65b15de32eb00"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/RwGuarded.zig",
+      "blob": "cf8b4e1ec4d78aaa8684d5ded301f64f0a805c3e"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Shared.zig",
+      "blob": "7924fcacbcb57de8c3ad3badd74be64663fb50e6"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/Signal.zig",
+      "blob": "fd073dc52398792d487ae6576eef57db689dfa5e"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/SpinRwGuarded.zig",
+      "blob": "6feaf1fb6b905424997b3d61c51695b7a7f94c22"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/assert.zig",
+      "blob": "fefb80c8c1a0dd22327bc990a057095d866652d1"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/bounded.zig",
+      "blob": "189e750211657400fd8f546e73098e34576b4aea"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/err.zig",
+      "blob": "5abf4699c414274229b2b66d77d985f5a7c6537f"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/err_test.zig",
+      "blob": "bbfd0247fb89a60b14433d119e0c60619ad1d8d8"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/flat.zig",
+      "blob": "8d41ebe47a6e91959c4ab6ac9d62140e21ee2b19"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/flat_test.zig",
+      "blob": "738816244077c549e3e586c2e9d36b279739c3c9"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle.zig",
+      "blob": "be329aa3b0042b47f9e0020a7792552aa8f2a698"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/Domain.zig",
+      "blob": "fcec300561f87530273e05d53b8234c1db95ce94"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/dense.zig",
+      "blob": "ea1aa7ec393d2d4d54f0503fe45863dab9fbe728"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/index.zig",
+      "blob": "56c520c9f9a265df5a62ed179a6bdc49d7a69699"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/offset.zig",
+      "blob": "6c7997a23a4f366e65d4e0e93bb1188c63f92884"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/overlap.zig",
+      "blob": "eb4a707b0edb2f22fe9d872ba577c5b61bfd2916"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/run_pool.zig",
+      "blob": "bf23082436be393882e5619a126652a59ab3b928"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/secondary.zig",
+      "blob": "1b7edd02a0c587d46c092cefedcc7b2f5b83c2f8"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle/slot_pool.zig",
+      "blob": "50b876ac0c3c17b0f455ab058a52f5e9640c6123"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/handle_test.zig",
+      "blob": "b19f80b51c856a646cf79ab34fb4bc36b6c4b3b0"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/id.zig",
+      "blob": "59e4ee71dd061e3fc594e3ef05e73e2ca0451057"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/input.zig",
+      "blob": "281da0d79747e89216fa8a7ac7c1a551fa7c5d48"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/input_test.zig",
+      "blob": "a6adb9251434ca3b2d3f09811f6e036c09941675"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/int.zig",
+      "blob": "e4a6a4147b60ab2823e2381b848a305005dfb912"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/int_test.zig",
+      "blob": "2b41a061740a5741fddaeb6f96942c3a6aa06577"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/interior.zig",
+      "blob": "56c1cd35b5a959706367ddf7f181b3e5de0be18b"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/io.zig",
+      "blob": "081dc8bc53c601d2e66d535b3c28959e53261260"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/measure.zig",
+      "blob": "39c389766e9c0c86246a94bb898a509451ab1dce"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/move.zig",
+      "blob": "0e3f9239e9c2137c7e56a11de7228c2c5c6a43c4"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/own.zig",
+      "blob": "5efe76b0cf62e614e973257494e964ebc0aaa166"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/parts.zig",
+      "blob": "2b5ece1ed4ceeb1d43353f7848355ea7252c1a8c"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/parts_test.zig",
+      "blob": "48a2a3870dbb3f7f7887309991c8269d4fd622fd"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/points.zig",
+      "blob": "8c84100ef2dd65dc71c25be09e7ae926a1678ca0"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/points_test.zig",
+      "blob": "7fb1734549fccfe5ab3c10ff8534bb3bd3f8b7e1"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/root.zig",
+      "blob": "b57619448c4d92d1d0d729f14e6810cca2bccd36"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/scalar.zig",
+      "blob": "d19122783ad8a32ab45391919f1ee31031b99b89"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/scope.zig",
+      "blob": "ba51943a4db0fd29967129d0d3d7ce3429052251"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/scope/ref.zig",
+      "blob": "fe1ee275a0307e182f2a85d1ad1d4df9981faf67"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/scope/slot.zig",
+      "blob": "80ae8d99ecd1ee734fe24144e3d1cc6ebc878ac9"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/scope/table.zig",
+      "blob": "6cc42bec96c9f4d1e8a807871fd8d41a31e7fc1b"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/scope_test.zig",
+      "blob": "d16feb8b3d4a9f54c28fdeaf0bea9c92532008f1"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret.zig",
+      "blob": "402be1bc7a5b27fa01eae6cbae6bd478e7ee52e4"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/SecretBytes.zig",
+      "blob": "71791d342ab8bd5df213707f0652921e379b5a95"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/bytes_test.zig",
+      "blob": "0c7c5433afc35eb8e9d785de29f2b003ecc7d73b"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/inline.zig",
+      "blob": "de743b8baea29d4963083fa58fb4647ac1198186"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/inline_test.zig",
+      "blob": "75cf469cda84c790351643aab81aa16ec3dacf6d"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/machine.zig",
+      "blob": "b69a94d5abbb11950b7833dad3d3ba167e47ea3b"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/machine_test.zig",
+      "blob": "1f620a1978049370eef2f024088ba51706f854f3"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/profiles.zig",
+      "blob": "8802eb5dfa89626b8e56f4da03ea30f1d36a6427"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/value.zig",
+      "blob": "c812b60c42b30883e421f1e2f174c4fa3879174a"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/secret/value_test.zig",
+      "blob": "6bcf36c2a40ef1eb017aa248bb71cf46d2483a78"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/state.zig",
+      "blob": "62a780c6ddaf228dfb473a8e0904d92675b66e0b"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/state/carrying.zig",
+      "blob": "f91fd54d549b7e6e2b5a51336719b79c54370dc6"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/state/edge.zig",
+      "blob": "34e8bc470980a9058d1fc730d488477f11839616"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/state/machine.zig",
+      "blob": "a7cf6447148f532f30f472e2aedde0a353193c08"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/state/runtime.zig",
+      "blob": "5ef8c90850e51fa91c44cc72351cc13f60d05c08"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/state/stage.zig",
+      "blob": "2572757ec118c5028ac951aa1abb7ed6d6c493b8"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/state_test.zig",
+      "blob": "07afa60020dbe1e876ac2653a4d6fdbd4e489ba5"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/sync.zig",
+      "blob": "18fc0a6cd4878e0946abf3dc3b393217c42c1ea5"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/Material.zig",
+      "blob": "cfc74236aec7281df3b9e3e43f2f9952acfafdf3"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/abi_test.zig",
+      "blob": "0afd823ea93e48bdde34aea47bb2da97ceaf5191"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/boundaries_test.zig",
+      "blob": "3160cc73802c477c31b5bcd6efaaff28ddd37df1"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/bounded_test.zig",
+      "blob": "e5d0a5413ed2a2f640c3c7e0f2d311e641a679e5"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/consumers_test.zig",
+      "blob": "e6ff037fe086d4f80c55557f33d83a2989fe29b4"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/foundations_test.zig",
+      "blob": "4414294e344a41f3ed36a004a16b30eaf347d501"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/gaps_test.zig",
+      "blob": "5f7776ac306e19f8b12d8ed683aeac03d12b22fd"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/instances_test.zig",
+      "blob": "1ba7f5016649a64657e80a2e8f0bca4877f4de35"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/pulse_test.zig",
+      "blob": "e8c82da187ba8359267fb680d0a92920dee67f19"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/rounds_test.zig",
+      "blob": "7ecf706896c4df0551c6178a48ca4206a891b159"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/sync_test.zig",
+      "blob": "9612f3b19e4bfa573c1b3fca3eaa9d8098b4ada6"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/testing/text_test.zig",
+      "blob": "642ad3228b6c6598e831dc0ceb2c567e0b1f0e80"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/tests.zig",
+      "blob": "d58b666d7df9e2f6fd4c012a90ccf16468c89445"
+    },
+    {
+      "path": "libs/regex/deps/aegis/src/units.zig",
+      "blob": "ac1cee2cc00be67bdcb86b74e86227211b9e8414"
+    },
+    {
+      "path": "libs/regex/deps/ladar/.donor",
+      "blob": "b834c9cac05bb09408052445f0ec7468048de392"
+    },
+    {
+      "path": "libs/regex/deps/ladar/LICENSE",
+      "blob": "b116a4d90b19752013460c0cd9e8005332c3952c"
+    },
+    {
+      "path": "libs/regex/deps/ladar/README.md",
+      "blob": "31efba26cee286fa12d041c32054320f7b794c71"
+    },
+    {
+      "path": "libs/regex/deps/ladar/src/cpu.zig",
+      "blob": "9f56804fbea18c21ed78cb46b2771ac030bded46"
+    },
+    {
+      "path": "libs/regex/deps/ladar/src/system.zig",
+      "blob": "6be39a5f9ef40c37d94da6117d3fdf705d2c7438"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/.donor",
+      "blob": "d77720a57c420fa7cf27d12abd1ca133335d81d6"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/LICENSE",
+      "blob": "b116a4d90b19752013460c0cd9e8005332c3952c"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/README.md",
+      "blob": "904444d353ccfad992f30041516d42e8281f41bc"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/UNICODE-LICENSE.txt",
+      "blob": "56da58912807030b451a4700687d5bd02c72d6ed"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/WHATWG-LICENSE.txt",
+      "blob": "f690e71965909bac7e62b84603ade9fa7a9cca54"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/bidi.zig",
+      "blob": "157daeecc269b11dfaa3934e0f09a7ebff3f49fa"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/canonical.zig",
+      "blob": "72d6552a4515248e907e1fc495fe67b900d1f2c3"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/case.zig",
+      "blob": "ff5ae8db6bfeea816b749296c712170e4ed6ad20"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/classes.zig",
+      "blob": "aa39317f272359b124b9066495172c00ccdb0289"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/collation.zig",
+      "blob": "3a9eb76a13f636769cd0a56c0ffb9525eda527d6"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data.zig",
+      "blob": "c7c4e2802e0dcbb3b605d5892342235d9002acae"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/bidi.zig",
+      "blob": "448e1896776ea47164a01930497175049cc959d9"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/casing.zig",
+      "blob": "fbf064fe4713825c67d7fb14de7fc8375e72a4ef"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/cluster.zig",
+      "blob": "790ae4617a97581f4805fa1d14e18e3f4480d64f"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/collation.zig",
+      "blob": "95a31f60787e2dbe845f672b78fd9c0d3c759b2e"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/core.zig",
+      "blob": "bf484e971298a22b845c52ecdfae3719965f5e4e"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/east_asian_width.zig",
+      "blob": "e1bc4215788e1da801e293851a00a31a754ce42d"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/emoji.zig",
+      "blob": "8c1148591dd8eab14e4e8d7a43e91ed30d4d0034"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/encoding.zig",
+      "blob": "07fc073cf234f26603b2780df741a2ff361e842f"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/general_category.zig",
+      "blob": "6738109cd1945cb4014d505c94da25b36c0defad"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/idna.zig",
+      "blob": "ba4b8a0e9924bd8acadb83096e7c58b7faf263aa"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/line_break.zig",
+      "blob": "c52c8e6aa8d4df0f41f3bbc534c0e9991a30b857"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/normalization.zig",
+      "blob": "26365baec8a0638315ad8caad17e9dc79b52c5fa"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/ranges.zig",
+      "blob": "9d3476fbf41183ce70b8adaff4461ede862a3416"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/script.zig",
+      "blob": "34a09e3f793546965c8fb035fb71c78651123792"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/security.zig",
+      "blob": "5ae7f9b1ab799478d49df41686a2ccd41486307d"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/sentence_break.zig",
+      "blob": "964bb7757ed54a16c055059c5365cc0e6ee03f6e"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/word_break.zig",
+      "blob": "057372724b1e0e2f15856eece1576d870153e506"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/data/wrapping.zig",
+      "blob": "beba7ee6612a5b60cb1c2571d393bbce9e8f0b28"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/domains.zig",
+      "blob": "d2d760d0ebbfb0b3ad753c863c6e6edbfe16b07f"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/encoding.zig",
+      "blob": "480e7d2c8f7b025a43712e53dcaad8502a327cea"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/grapheme.zig",
+      "blob": "1e6494dfffc17bfa9dc4d835880cc7e92abd42be"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/idna.zig",
+      "blob": "4accd567d88e979dad5a9415c8c99f17739c63af"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/line.zig",
+      "blob": "92ff5d40b42e3c8b6e896817dfaa9ff01a335194"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/normalize.zig",
+      "blob": "b08ba9a13ba94e8a70aba5f5ecd3dca0a710178d"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/properties.zig",
+      "blob": "557716ef97d6d7670f28eca534a34f8251ad7fb8"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/punycode.zig",
+      "blob": "072550a908cc026d8418f30db157eb789f2098e6"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/records.zig",
+      "blob": "dde3985fd411592d02fee716ebdfc44ba5789e54"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/security.zig",
+      "blob": "79d60074a4ae5d03ec6231db120f1ff3b85d09d1"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/sentence.zig",
+      "blob": "fe8df8eed306a2ec9f52993399c34b2e014ca7f2"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/table.zig",
+      "blob": "d44b9f849d9c8563c64360d58f8162297c819f26"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/bidi_test.zig",
+      "blob": "eded21d2006f35c8b76e629a8c99da61a9cec62b"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/case_test.zig",
+      "blob": "414d0800ba4f91334a1ebdd60ff9576ff8bbd643"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/collation_test.zig",
+      "blob": "9ef51f7de0802f9920aa80df85fdcc552281eaaa"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/conformance_test.zig",
+      "blob": "4691db45c3efea8a41c1146c9ec36267c42be6cb"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/encoding_test.zig",
+      "blob": "8706c3eb1c0bf32758d8f1f594ca0a730886a8aa"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/fuzz_test.zig",
+      "blob": "521bdf9d50fcf8f58e0c219d80380f96fc39805b"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/idna2008_test.zig",
+      "blob": "2d68b1dd60bf27e2f36fa2049eae93fb65b553d5"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/idna_test.zig",
+      "blob": "6260e06a47848aed6cf1a2dc821ba4f98ad45b65"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/normalize_test.zig",
+      "blob": "62c869229010fc73869857788095e0cebe7a6430"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/oracle.zig",
+      "blob": "2460f88d43915f34f6e6c40e1d6a4623e644af24"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/properties_test.zig",
+      "blob": "0720d0debd708838291e862a4351d3cac82e3b42"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/testing/security_test.zig",
+      "blob": "c70558e35f8e8f5a3e92b47cc82297b4366a5792"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/tests.zig",
+      "blob": "cdf6369a15d5f1dd38328290b5d0a802ea3bf728"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/utf8.zig",
+      "blob": "913be760c42ae84d8ca7847eacc419b96513a670"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/width.zig",
+      "blob": "ab65e0159c2365f0948b85ca82c2dfed4c15f789"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/word.zig",
+      "blob": "494325b9286819b84f00376c6a8a5d69585363cc"
+    },
+    {
+      "path": "libs/regex/deps/xenoglyph/src/xenoglyph.zig",
+      "blob": "50fb70554ac1ea0ba877dd750def7a14e8cb75da"
+    },
+    {
+      "path": "libs/regex/donor/.donor",
+      "blob": "419a4ce85315453392a7dc3f779359d171e17484"
+    },
+    {
+      "path": "libs/regex/donor/LICENSE",
+      "blob": "b116a4d90b19752013460c0cd9e8005332c3952c"
+    },
+    {
+      "path": "libs/regex/donor/LICENSES/re2-BSD.txt",
+      "blob": "09e5ec1c74c187adc8fde6c74308c3492ef31f77"
+    },
+    {
+      "path": "libs/regex/donor/LICENSES/regex-MIT.txt",
+      "blob": "39d4bdb5acd313c1a92dbeaa1c379aaf0596a315"
+    },
+    {
+      "path": "libs/regex/donor/LICENSES/test262-BSD.txt",
+      "blob": "a56b038f0e01b05b004d92097d4601ba629afdf3"
+    },
+    {
+      "path": "libs/regex/donor/README.md",
+      "blob": "2cf7515db98b110bd8f3d1085a92dd14754a92ce"
+    },
+    {
+      "path": "libs/regex/donor/src/Automaton.zig",
+      "blob": "d863f1b8ec4c299a3cccad4efe59195f76cad795"
+    },
+    {
+      "path": "libs/regex/donor/src/Charged.zig",
+      "blob": "3d82df992c0ee6e002959275708433c18166033f"
+    },
+    {
+      "path": "libs/regex/donor/src/Hir.zig",
+      "blob": "d3f6028794e0d56911ca55ee3ff246946d6eff8b"
+    },
+    {
+      "path": "libs/regex/donor/src/Limits.zig",
+      "blob": "ca083faaeea1733b4641926c64748de44b3886ce"
+    },
+    {
+      "path": "libs/regex/donor/src/Nfa.zig",
+      "blob": "691aa9b8d5a67e57caf56c2d1ee569d0a0cb241a"
+    },
+    {
+      "path": "libs/regex/donor/src/Regex.zig",
+      "blob": "201078f8009b23ed848159c66753b8c191c8d1c9"
+    },
+    {
+      "path": "libs/regex/donor/src/Set.zig",
+      "blob": "de30b74622b9e400d12e31ce36c1ff1eae6233e6"
+    },
+    {
+      "path": "libs/regex/donor/src/SparseSet.zig",
+      "blob": "25612e5ee3f111b67dedc66ad09c8159f60ba228"
+    },
+    {
+      "path": "libs/regex/donor/src/Syntax.zig",
+      "blob": "e180f3ce6973d97c7779e9301226b29957778ce3"
+    },
+    {
+      "path": "libs/regex/donor/src/automaton_test.zig",
+      "blob": "9fc9c5a6a21a607f8f93a393f104fb17680e3fe2"
+    },
+    {
+      "path": "libs/regex/donor/src/backtrack.zig",
+      "blob": "09ef5d75c793f7428ab87cb5790e58023d1fe789"
+    },
+    {
+      "path": "libs/regex/donor/src/blocks.zig",
+      "blob": "506346f9dfc5239da23715201fe16e58a21baaa2"
+    },
+    {
+      "path": "libs/regex/donor/src/ecma_verdicts_test.zig",
+      "blob": "4de2fe5a47a24cb325ff1317e502bc98c203ab32"
+    },
+    {
+      "path": "libs/regex/donor/src/fuzz.zig",
+      "blob": "ea1d88ff38673154a9f2981a981ad18bcee19779"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/inner.zig",
+      "blob": "046d50cc53d5bde19bb599707602b1fe7437b557"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/literals.zig",
+      "blob": "641226517f8f55a771d27edc8245fa274196510c"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/literals_test.zig",
+      "blob": "e5cb4079fd1ba1897fcc931c0562231237a79df5"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/ranges.zig",
+      "blob": "4f6696aacedd216c672441ffa4f64b8cdf29064e"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/ranges_test.zig",
+      "blob": "6e0416708caca518655fc0662f79d4aacd13e615"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/suffix.zig",
+      "blob": "86038940a29c55f3f8eac86076a8596ad31ce7a6"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/translate.zig",
+      "blob": "0942b9821b8d2a7e619500643756e2257352dd1a"
+    },
+    {
+      "path": "libs/regex/donor/src/hir/translate_test.zig",
+      "blob": "106f998c0602973aa1fee68fd2f782911f915c4e"
+    },
+    {
+      "path": "libs/regex/donor/src/kernels/arm_neon.zig",
+      "blob": "6f392ef900919d470c438644fb19c6acafc71e40"
+    },
+    {
+      "path": "libs/regex/donor/src/kernels/teddy.zig",
+      "blob": "d51fd3ce12e5061502b3374411c33f8b248560d7"
+    },
+    {
+      "path": "libs/regex/donor/src/kernels/x86_avx2.zig",
+      "blob": "bb1f9432f245ea00851b6268c71d0ee88aa4245f"
+    },
+    {
+      "path": "libs/regex/donor/src/kernels/x86_ssse3.zig",
+      "blob": "929565ecb0b8b9e1ca757a43817add9caf7854e0"
+    },
+    {
+      "path": "libs/regex/donor/src/lazy.zig",
+      "blob": "15d607d9890bec973b1b9f73f99d42a20e071637"
+    },
+    {
+      "path": "libs/regex/donor/src/lookaround_test.zig",
+      "blob": "4c21bad0dd0381e3e9dc654718e99673e033681f"
+    },
+    {
+      "path": "libs/regex/donor/src/nfa/compile.zig",
+      "blob": "40290e8de690c34bb13fcd4687ff2668952e1b76"
+    },
+    {
+      "path": "libs/regex/donor/src/nfa/compile_test.zig",
+      "blob": "18288681d9a3b7007c22bb25b8e21c9ffd954109"
+    },
+    {
+      "path": "libs/regex/donor/src/nfa/look.zig",
+      "blob": "a8fd2ffdf7735ab77919042811cd7e5fe2327fd8"
+    },
+    {
+      "path": "libs/regex/donor/src/nfa/utf8.zig",
+      "blob": "d7f9299ae8d9ce9a4bdc9dcb94166ec4fba3d1ff"
+    },
+    {
+      "path": "libs/regex/donor/src/onepass.zig",
+      "blob": "b05e653d133ac0194226fbc304184174b7327ada"
+    },
+    {
+      "path": "libs/regex/donor/src/oracle.zig",
+      "blob": "8b1d54e466029632b9ad09364b9eb3c5d9482590"
+    },
+    {
+      "path": "libs/regex/donor/src/oracle_test.zig",
+      "blob": "6bc94743bd101e38f1b84a7f16d9ab67e6581102"
+    },
+    {
+      "path": "libs/regex/donor/src/pikevm.zig",
+      "blob": "22ffa13e456c4a97f2e6e77e1b39da58e04b6bdb"
+    },
+    {
+      "path": "libs/regex/donor/src/prefilter.zig",
+      "blob": "79c26c4afdddfa09e5ebb1d12af0c44f57084a26"
+    },
+    {
+      "path": "libs/regex/donor/src/prefilter/rank.zig",
+      "blob": "663a1b5487d5f5be178915ad1ab7790d2b50e967"
+    },
+    {
+      "path": "libs/regex/donor/src/python_classes.zig",
+      "blob": "d4b3162acfb5102055ade8d5ba645f0058ceb391"
+    },
+    {
+      "path": "libs/regex/donor/src/re2_search_test.zig",
+      "blob": "5150ea7df5cdf8c51e480d108ae3519079f1f27a"
+    },
+    {
+      "path": "libs/regex/donor/src/regex_suite_test.zig",
+      "blob": "514575380b662b73dc5b19265dc30cefa9e6c283"
+    },
+    {
+      "path": "libs/regex/donor/src/regex_test.zig",
+      "blob": "c88ee0eb4d48bc298152760d4bec842776cc0623"
+    },
+    {
+      "path": "libs/regex/donor/src/replace_test.zig",
+      "blob": "2ca8f7e78d2fb269d91a8d2de7900b3058766ebc"
+    },
+    {
+      "path": "libs/regex/donor/src/set_test.zig",
+      "blob": "9e783cec89e73b99e5727da2159088219d5bd2e8"
+    },
+    {
+      "path": "libs/regex/donor/src/spectra.zig",
+      "blob": "0cdf42a88db99147716f888414b7665302878142"
+    },
+    {
+      "path": "libs/regex/donor/src/strategy.zig",
+      "blob": "c9c11e58c91ec56ae06ce4df1da32c07000058b0"
+    },
+    {
+      "path": "libs/regex/donor/src/sweep_queries_test.zig",
+      "blob": "ba26ef7bdeeebb64a9e456e9cbd0cf0bf322b94a"
+    },
+    {
+      "path": "libs/regex/donor/src/syntax/Ast.zig",
+      "blob": "eaac632839ead33499cc82fd514391417abc5033"
+    },
+    {
+      "path": "libs/regex/donor/src/syntax/diagnostic.zig",
+      "blob": "1a09c1260f364cba3f62690367cadd571f90aa18"
+    },
+    {
+      "path": "libs/regex/donor/src/syntax/ecma.zig",
+      "blob": "a0f2a9494059666cad2410b3b1f1c1b006cd3696"
+    },
+    {
+      "path": "libs/regex/donor/src/syntax/ecma_test.zig",
+      "blob": "b549d68e1fc1dadee88e0e67568c7a747f3ca9ba"
+    },
+    {
+      "path": "libs/regex/donor/src/syntax/parse.zig",
+      "blob": "566f759ef40afdb96945b61b92f9e6757fc3a89e"
+    },
+    {
+      "path": "libs/regex/donor/src/syntax/parse_test.zig",
+      "blob": "429aacad2a166e8e0aab35c3d319e921db1ed679"
+    },
+    {
+      "path": "libs/regex/donor/src/test262_test.zig",
+      "blob": "3f948b91b3800507b28b8c38485231ed819dff3a"
+    },
+    {
+      "path": "libs/regex/donor/src/testing/backtrack.zig",
+      "blob": "4e1390e3f39b61e6a9721dd015ed06ba6ffb66a8"
+    },
+    {
+      "path": "libs/regex/donor/src/testing/ecma.zig",
+      "blob": "c43d33b7ba89b78776eff1a68061578ec7fd7625"
+    },
+    {
+      "path": "libs/regex/donor/src/testing/grammar.zig",
+      "blob": "6e886fb9c6ca7c3274a421648fc18501268f6227"
+    },
+    {
+      "path": "libs/regex/donor/src/testing/nfa_dump.zig",
+      "blob": "e758fadeaa9e58354895278541296d0a4f4bece6"
+    },
+    {
+      "path": "libs/regex/donor/src/tests.zig",
+      "blob": "a5176e299a0b505c24681cf6109f991538e79a7e"
+    },
+    {
+      "path": "libs/regex/donor/src/utf8.zig",
+      "blob": "a62ec455148c7b9af8bf3df8a3622c2d36fa7b02"
+    },
+    {
+      "path": "libs/regex/donor/src/v8_replace_test.zig",
+      "blob": "f6980f73c8c917d1712367c3552986c956592236"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/LICENSE-APACHE",
+      "blob": "16fe87b06e802f094b3fbb0894b137bca2b16ef1"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/LICENSE-MIT",
+      "blob": "39d4bdb5acd313c1a92dbeaa1c379aaf0596a315"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/README.md",
+      "blob": "dcac6719f4f0768b863fdd66ec70f9b139da0e94"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/anchored.toml",
+      "blob": "0f2248d098716e8acd623a679786f1601f25d1d0"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/bytes.toml",
+      "blob": "346e36971d4335f768783ac7f1023044231a76ae"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/crazy.toml",
+      "blob": "aed46ea1570f1159efe29744afb0bebf7ed3d308"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/crlf.toml",
+      "blob": "9e2d3761af7271ad620d261a1f9dee75d9ebb688"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/earliest.toml",
+      "blob": "951689358e65160e0bb4e39a851ecf246fec3b0c"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/empty.toml",
+      "blob": "7dfd8027a4410fc3d1e8a0507cb93093e31a3ae3"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/expensive.toml",
+      "blob": "b70e42f9bb15cace305a914d1b77cd91ac56a950"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/flags.toml",
+      "blob": "30b412ca65079d449ec007f52e216adafbed5ae6"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/fowler/basic.toml",
+      "blob": "92b4e4cf724c343a96379ac2fab6c0e98fb4db7e"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/fowler/nullsubexpr.toml",
+      "blob": "2f1f0183edf4da111197e32a9bcd789bbc7af723"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/fowler/repetition.toml",
+      "blob": "d6a711202209b2403a5b058dbd18c92c903d371b"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/iter.toml",
+      "blob": "329b9f031b21849e5c311e13c0477885ef700669"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/leftmost-all.toml",
+      "blob": "e3fd950b6ba1ae8d0e9f4a59294cfa5502862e9d"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/line-terminator.toml",
+      "blob": "a398dafa2ecf99c2117cebabe49c14af5c7d98ad"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/misc.toml",
+      "blob": "c65531f5d9065acb51db05cb9f76548d7e321939"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/multiline.toml",
+      "blob": "3acc901d50af2075a742529dd39f27d212ae6164"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/no-unicode.toml",
+      "blob": "0ddac4c96d116fab377624bcfe636dbed36f1615"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/overlapping.toml",
+      "blob": "7bcd45a2f78e13d273e757cea0e5f22427d7cfe1"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/regression.toml",
+      "blob": "9956dd7be17a3d97807b98bc2c3b767850d9fa15"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/set.toml",
+      "blob": "049e8a89d1bcb843390ba0d37baf4de5f933beee"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/substring.toml",
+      "blob": "69595ce851de3206f3bcb8ef28e37837bfa7cd3b"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/unicode.toml",
+      "blob": "f4ac76bae65c127a6ab1ef4da1d1d36ba2aac1b3"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/utf8.toml",
+      "blob": "39e284b38280392f511a045d58ce2e03f2a228d7"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/word-boundary-special.toml",
+      "blob": "2b5a2a0acf93784592c31005df7d7ce545f637bc"
+    },
+    {
+      "path": "libs/regex/donor/testdata/regex/word-boundary.toml",
+      "blob": "1d86fc9bb3b235d11970ed058cf1e5db23025910"
+    },
+    {
+      "path": "libs/regex/src/BACKTRACK-LICENSE",
+      "blob": "39d4bdb5acd313c1a92dbeaa1c379aaf0596a315"
+    },
+    {
+      "path": "libs/regex/src/Backtrack.zig",
+      "blob": "a5abfad537379683b561b93564877bbd34291f2d"
+    },
+    {
+      "path": "libs/regex/src/root.zig",
+      "blob": "4bb4508a97d997efe82ada045f7bd7695df97013"
+    },
+    {
+      "path": "libs/regex/src/tests.zig",
+      "blob": "8ffbb9107edf49729922426164bfbd23d7b728df"
+    },
+    {
+      "path": "libs/regex/test/fuzz.zig",
+      "blob": "3b0e8306d91aa6eb855955034f2b8b290c574440"
+    },
+    {
+      "path": "libs/regex/test/property.zig",
+      "blob": "38cbe2db9bcbb97619070ac61746e1bfdce4872f"
+    },
+    {
+      "path": "libs/text/.development",
+      "blob": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    },
+    {
+      "path": "libs/text/.envrc",
+      "blob": "6a464572b346a67b5e53fcd3dea5fe5421a909f8"
+    },
+    {
+      "path": "libs/text/.gitattributes",
+      "blob": "bd89f2025c8df7e34e4686b4c28d60b92febd803"
+    },
+    {
+      "path": "libs/text/.github/actionlint.yaml",
+      "blob": "6d1a73ae961b58e973153790403855b4b7997cf0"
+    },
+    {
+      "path": "libs/text/.github/workflows/ci.yml",
+      "blob": "c3368f2855cfd5aae547dee585da934bd136e1aa"
+    },
+    {
+      "path": "libs/text/.github/workflows/release.yml",
+      "blob": "8f2281c1a7c068a2d6b74770a00b9850108e14e2"
+    },
+    {
+      "path": "libs/text/.github/workflows/zizmor.yml",
+      "blob": "c0d23e64568d10ba0ce43841cdbe1ff90b25f08d"
+    },
+    {
+      "path": "libs/text/.gitignore",
+      "blob": "cb7cb4fbcd4ea3f1ff9acdc48363040da88f29d0"
+    },
+    {
+      "path": "libs/text/.oxfmtrc.jsonc",
+      "blob": "4b184bda0f8796913b74d690a2ebe9e0e6f7dce5"
+    },
+    {
+      "path": "libs/text/AGENTS.md",
+      "blob": "3e8832214bf1888ccb80f7eea55b06819b7e7a82"
+    },
+    {
+      "path": "libs/text/CHANGELOG.md",
+      "blob": "1201a20c0592f6f58bc8067d05d5cca8d125456c"
+    },
+    {
+      "path": "libs/text/LICENSE",
+      "blob": "4bfd4512153c00115c644050aec7ac97238b6f83"
+    },
+    {
+      "path": "libs/text/LICENSE-UNICODE",
+      "blob": "56da58912807030b451a4700687d5bd02c72d6ed"
+    },
+    {
+      "path": "libs/text/README.md",
+      "blob": "42680e909c0bae8d19d4e5a874c65788a15cc323"
+    },
+    {
+      "path": "libs/text/THIRD_PARTY.md",
+      "blob": "c81062cdbd11db2fb391cb4f96a363571386634c"
+    },
+    {
+      "path": "libs/text/bench/bench.zig",
+      "blob": "1ca0d3dd0b41b89ae3c7e2a972b1354c76e54604"
+    },
+    {
+      "path": "libs/text/build.zig",
+      "blob": "1403388714c86739a3e3fba641d9c43cb46821de"
+    },
+    {
+      "path": "libs/text/build.zig.zon",
+      "blob": "6bce13a909e0c3b9591480957bdcf922b91fd71e"
+    },
+    {
+      "path": "libs/text/docs/slop/uucode-comparison.md",
+      "blob": "f9335e4b133c1a6a5a0e05d566ca78419b1d992c"
+    },
+    {
+      "path": "libs/text/flake.lock",
+      "blob": "90e7de5769b9971c8cc148414cd2755ba556ff7c"
+    },
+    {
+      "path": "libs/text/flake.nix",
+      "blob": "10dd3ac7296120d1df37378c1401db8b792f6c98"
+    },
+    {
+      "path": "libs/text/justfile",
+      "blob": "7a72d3915d166d745af539d0618d81e778a19077"
+    },
+    {
+      "path": "libs/text/src/bidi.zig",
+      "blob": "7f383d7b5027e539eafe0809ef0b92006879ed78"
+    },
+    {
+      "path": "libs/text/src/normalize.zig",
+      "blob": "7335e4d786119bae3d6fb0ba4e4ace4441237d2e"
+    },
+    {
+      "path": "libs/text/src/root.zig",
+      "blob": "11eb4a6b73d53b24843c33a1081a2b857ed8ac44"
+    },
+    {
+      "path": "libs/text/src/segment.zig",
+      "blob": "0afeae574e529b63f4851a062814d4cb7971d3df"
+    },
+    {
+      "path": "libs/text/src/tables.zig",
+      "blob": "264696c3d43e91639863e2fe7923e1cc4f2ddde4"
+    },
+    {
+      "path": "libs/text/src/unicode.zig",
+      "blob": "5bacee22b2e9265549ea3952ae1f2baac440a5a1"
+    },
+    {
+      "path": "libs/text/src/xsh.zig",
+      "blob": "a2305d9b6f73c2cb6b50572b47f88864fbaaeecb"
+    },
+    {
+      "path": "libs/text/src/xsh_contract_test.zig",
+      "blob": "1457b1625f917fcc079a80642461c1f234e00196"
+    },
+    {
+      "path": "libs/text/tools/gen.zig",
+      "blob": "887270886e467c3c008e1b7958bf53928aff49a5"
+    }
+  ],
+  "generated_text_options_sha256": "a11b49ded0dee0ba54d34697736b3694e29949d3ce13b0347add407dfdbd1926",
+  "filters": [
+    "grouped accept expressions retain authored options and command boundaries",
+    "unsupported generic schema arguments remain unsupported syntax",
+    "statement match arms may end at their block but value arms still need separators",
+    "removed repeat reports both exact migration notes and recovers a range tree",
+    "repeat migration trims only one enclosing count pair",
+    "removed repeat migration spans a raw multiline count token"
+  ],
+  "argv": [
+    "/tmp/bpoz-buildlib-gate.4cInHjO3/zig-0.17.1-x86_64-unknown-linux-musl/bin/zig",
+    "test",
+    "--cache-dir",
+    "/workspace/scratch/6e35abd95a32/bpoz-parser-union.kmoor8/cache",
+    "--global-cache-dir",
+    "/workspace/scratch/6e35abd95a32/bpoz-parser-union.kmoor8/global",
+    "--test-filter",
+    "grouped accept expressions retain authored options and command boundaries",
+    "--test-filter",
+    "unsupported generic schema arguments remain unsupported syntax",
+    "--test-filter",
+    "statement match arms may end at their block but value arms still need separators",
+    "--test-filter",
+    "removed repeat reports both exact migration notes and recovers a range tree",
+    "--test-filter",
+    "repeat migration trims only one enclosing count pair",
+    "--test-filter",
+    "removed repeat migration spans a raw multiline count token",
+    "-ODebug",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "--dep",
+    "regex",
+    "--dep",
+    "text",
+    "-Mroot=/workspace/scratch/6e35abd95a32/bpoz-parser-union.kmoor8/src/parser.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "--dep",
+    "spectra",
+    "-Mregex=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/src/root.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "--dep",
+    "build_options=build_options0",
+    "-Mtext=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/text/src/root.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "--dep",
+    "aegis=aegis1",
+    "--dep",
+    "xenoglyph",
+    "--dep",
+    "ladar",
+    "--dep",
+    "kernels_teddy",
+    "--dep",
+    "kernels_x86_ssse3",
+    "--dep",
+    "kernels_x86_avx2",
+    "-Mspectra=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/spectra.zig",
+    "-Mbuild_options0=/workspace/scratch/6e35abd95a32/bpoz-parser-union.kmoor8/src/text-options.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "-Maegis1=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/deps/aegis/src/root.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "--dep",
+    "aegis=aegis1",
+    "-Mxenoglyph=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/deps/xenoglyph/src/xenoglyph.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "--dep",
+    "aegis=aegis1",
+    "-Mladar=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/deps/ladar/src/cpu.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul",
+    "--dep",
+    "aegis=aegis1",
+    "-Mkernels_teddy=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/kernels/teddy.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux.5.10...7.2-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+pclmul+ssse3",
+    "--dep",
+    "kernels_teddy",
+    "-Mkernels_x86_ssse3=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/kernels/x86_ssse3.zig",
+    "-Osafe",
+    "-target",
+    "x86_64-linux.5.10...7.2-musl",
+    "-mcpu",
+    "x86_64_v3+adx+aes+avx2+pclmul",
+    "--dep",
+    "kernels_teddy",
+    "-Mkernels_x86_avx2=/workspace/scratch/6e35abd95a32/bpoz-linux-closure.FWg4ew/repo/libs/regex/donor/src/kernels/x86_avx2.zig"
+  ]
+}

@@ -1,0 +1,220 @@
+{
+  "status": "NATIVE_PARSER_LEAF_6_OF_6_PASS_SOURCE_UNION_INERT_NO_APPLICATION_QUALIFICATION",
+  "source": "c0b823fe589788f4416a5acd48d9196b293e6223",
+  "tree": "923dffd8c89ac39486a0fc190d4d922b2d1b264a",
+  "source_parent": "c71a4bf5ea37fc099a85fd4ec51b70603d2ee112",
+  "preimages": {
+    "repeat": {
+      "source": "e707f29ca10c71d80abbec0a3196f0e289e952d1",
+      "tree": "dee69ef96b1f880e24065fa34a703579af027dd3",
+      "parser": "a27afe26f08b135b3dacdd9b2a46485bcbc137fa",
+      "selection": "6b3a60f45f1b5997b373039626e3a50eaf9e5a24",
+      "receipt": "31eeaa9fae6afecc16d4a75573b48e9f44d50cdb",
+      "receipt_blob": "c8e5bd44df34697f8542f600ac724e3557aade6d"
+    },
+    "grouped_accept": {
+      "source": "ad9e0cc92bcce8e4bf63f8b3341631a4c416acac",
+      "tree": "1ecb604c363be632f90f7b0c3de2b6481532dd06",
+      "parser": "7356197a066e541b0530959ccfff2535ad943ce7",
+      "tests": "38ad38e85f833576834e34dbf54ae83205a9ae2a",
+      "receipt": "6cfd734454737f33fee682fd3b0d3a866a822e55",
+      "receipt_blob": "e80454a9740221d64eb290deaef57d8b9eaf13c9"
+    }
+  },
+  "source_entries": [
+    {
+      "path": "apps/zxsh/src/parser.zig",
+      "sha": "0ed805ea5e4b8534eda13e6a0aac8c794a60fd18",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "sha": "38ad38e85f833576834e34dbf54ae83205a9ae2a",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/selection.tsv",
+      "sha": "6b3a60f45f1b5997b373039626e3a50eaf9e5a24",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+      "sha": "f48c8dd3934d03e40a9c008eb4f197a3d46cefb3",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+      "sha": "52d99174fab780f93e7f8e22465a311fa78575c9",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+      "sha": "aa7704e8e3db7f73fe0cded4dfdccb49a0f9ec8d",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+      "sha": "a12c82b4de98eb5a68336d5e74d0e9fc2dc8bad6",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+      "sha": "d307b80e631385b944a34fd584756cb2e3594f3d",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+      "sha": "440f9d93fc19b5ecebd02a3b6246ee7b258682c2",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+      "sha": "b6bc3003ce7328f06372c735fd4d41e03f0aef3a",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+      "sha": "c73b8979df5a44bd6725ad038dc10b293583b1fb",
+      "mode": "100644",
+      "type": "blob"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+      "sha": "eaa615fcd2edfe4cec359deddb2090a9b0d89f09",
+      "mode": "100644",
+      "type": "blob"
+    }
+  ],
+  "source_union": {
+    "accept_change": "single unique scanCommand guard replacement + exact 4233-byte EOF test append; reverse reconstructed exact repeat parser",
+    "tests": "exact grouped accept postimage, old byte prefix",
+    "selection": "exact repeat postimage, original full prefix and nine exact unique selected fixtures",
+    "source_scope": "12 changed source/fixture paths only. No checker/eval/IR/runtime/formatter/coverage/private-proc/structural/driver/ratchet/release change."
+  },
+  "native_leaf": {
+    "toolchain_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "target": "x86_64-linux-musl",
+    "root": "parser.zig",
+    "mode": "Debug",
+    "execution_status": 0,
+    "observed": 6,
+    "passed": 6,
+    "skipped": 0,
+    "filters": [
+      "grouped accept expressions retain authored options and command boundaries",
+      "unsupported generic schema arguments remain unsupported syntax",
+      "statement match arms may end at their block but value arms still need separators",
+      "removed repeat reports both exact migration notes and recovers a range tree",
+      "repeat migration trims only one enclosing count pair",
+      "removed repeat migration spans a raw multiline count token"
+    ],
+    "verified_immutable_inputs": "19 prior exact source files, parser replacement authenticated separately; additional host_stat; generated text options; 289 package entries. Source and package digests unchanged after test. Separate cache and temporary directory; no application graph or product build."
+  },
+  "unexecuted_gates": {
+    "original_native": [
+      "tests/xsh/repeat.xsh::test_range_loop_formats_as_written",
+      "tests/xsh/repeat.xsh::test_repeat_and_times_stay_ordinary_names",
+      "tests/xsh/repeat.xsh::test_repeat_at_script_top_level",
+      "tests/xsh/repeat.xsh::test_repeat_body_is_checked_as_a_loop_body",
+      "tests/xsh/repeat.xsh::test_repeat_break_and_continue_target_the_repeat",
+      "tests/xsh/repeat.xsh::test_repeat_count_must_be_an_int",
+      "tests/xsh/repeat.xsh::test_repeat_count_reads_the_value_before_the_loop",
+      "tests/xsh/repeat.xsh::test_repeat_evaluates_the_count_once",
+      "tests/xsh/repeat.xsh::test_repeat_failure_traceback_names_the_written_lines",
+      "tests/xsh/repeat.xsh::test_repeat_is_a_match_arm_statement",
+      "tests/xsh/repeat.xsh::test_repeat_needs_times_before_the_block",
+      "tests/xsh/repeat.xsh::test_repeat_negative_count_follows_range",
+      "tests/xsh/repeat.xsh::test_repeat_nests",
+      "tests/xsh/repeat.xsh::test_repeat_runs_the_block_count_times",
+      "tests/xsh/repeat.xsh::test_repeat_statement_is_rejected_with_the_range_loop_to_write"
+    ],
+    "paired": [
+      {
+        "id": "local/bpoz287-repeat/original-two-errors",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+        "blob": "f48c8dd3934d03e40a9c008eb4f197a3d46cefb3"
+      },
+      {
+        "id": "local/bpoz287-repeat/nested-and-not-enclosing",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+        "blob": "52d99174fab780f93e7f8e22465a311fa78575c9"
+      },
+      {
+        "id": "local/bpoz287-repeat/ordinary-count",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+        "blob": "aa7704e8e3db7f73fe0cded4dfdccb49a0f9ec8d"
+      },
+      {
+        "id": "local/bpoz287-repeat/nested-body-recovery",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+        "blob": "a12c82b4de98eb5a68336d5e74d0e9fc2dc8bad6"
+      },
+      {
+        "id": "local/bpoz287-repeat/contextual-names-and-range",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+        "blob": "d307b80e631385b944a34fd584756cb2e3594f3d"
+      },
+      {
+        "id": "local/bpoz287-repeat/ordinary-stream-repeat",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+        "blob": "440f9d93fc19b5ecebd02a3b6246ee7b258682c2"
+      },
+      {
+        "id": "local/bpoz287-repeat/multiline-token-head",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+        "blob": "b6bc3003ce7328f06372c735fd4d41e03f0aef3a"
+      },
+      {
+        "id": "local/bpoz287-repeat/quoted-unbalanced-count",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+        "blob": "c73b8979df5a44bd6725ad038dc10b293583b1fb"
+      },
+      {
+        "id": "local/bpoz287-repeat/comment-after-head",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+        "blob": "eaa615fcd2edfe4cec359deddb2090a9b0d89f09"
+      }
+    ],
+    "grouped_application_unit": "tests.test.grouped accept expressions keep checked policy admission and refusal",
+    "grouped_formatter": "tests/xsh/formatter-layout.xsh::test_fmt_keeps_accept_policy_expressions",
+    "qualification": "full linked app/native and paired byte diagnostics still mandatory",
+    "holds": [
+      "malformed generic repeat/multiline/comment-depth generic diagnostic controls not selected; evidence only",
+      "adjacent accept token boundary (codes)sh, timeout/cpumax grouping held",
+      "golden other splice/assignment, Module[Plugin], wire nonliteral, command-continuation stderr pipeline held; no formatter edits or false pass",
+      "private-proc/structural other owners may add later; root decides latest source and exact manifests before activation"
+    ]
+  },
+  "raw": [
+    {
+      "file": "manifest.json",
+      "blob": "2465a44edeb0f3ffa633e0a351a5b1a850a9b039",
+      "sha256": "5d6eea4d65ac8d5074198ec34c3e62a7fe72fe54f4ab5801de10ac633a8250be"
+    },
+    {
+      "file": "argv.json",
+      "blob": "d44e09ad5419c5c1b5c4523d72505a1bc541a43e",
+      "sha256": "1bf9fc0fcc21b2faa983bf53665dee154a08500704bb47fb471af425b9387818"
+    },
+    {
+      "file": "native.log",
+      "blob": "642a35eb360902e6f0f4df2ab25afaac5159b5e9",
+      "sha256": "0ed0f4eeecbd9803286840a163417c8fa3b57810d8453c4746bdf323ad65822a"
+    },
+    {
+      "file": "native.status",
+      "blob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    }
+  ]
+}
