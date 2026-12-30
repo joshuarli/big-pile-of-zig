@@ -1,4 +1,5 @@
 const std = @import("std");
+const c_translation = @import("c_translation");
 
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
@@ -20,17 +21,13 @@ pub fn build(b: *std.Build) !void {
         .root_module = harness_mod,
     });
 
-    const puff_c = b.addTranslateC(.{
+    const puff_c = c_translation.add(b, .{
         .root_source_file = b.path("src/puff_c.h"),
         .target = target,
         .optimize = optimize,
     });
     puff_c.addIncludePath(b.path("donor/lib/puff"));
-    const puff_module = b.createModule(.{
-        .root_source_file = puff_c.getOutput(),
-        .target = target,
-        .optimize = optimize,
-    });
+    const puff_module = puff_c.bareModule(null);
     const puff_mod = b.createModule(.{
         .root_source_file = b.path("src/deflate_puff.zig"),
         .target = target,

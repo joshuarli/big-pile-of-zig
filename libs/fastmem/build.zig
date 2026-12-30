@@ -1,4 +1,5 @@
 const std = @import("std");
+const c_translation = @import("c_translation");
 
 fn developmentMode(b: *std.Build) !bool {
     if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
@@ -278,12 +279,12 @@ pub fn build(b: *Build) !void {
 
     // The C surface of the two bench binaries. Zig 0.17 removed `@cImport`;
     // the headers are translated here and imported as the "c" module.
-    const bench_c = b.addTranslateC(.{
+    const bench_c = c_translation.add(b, .{
         .root_source_file = b.path("src/bench_c.h"),
         .target = target,
         .optimize = .fast,
     });
-    const probe_c = b.addTranslateC(.{
+    const probe_c = c_translation.add(b, .{
         .root_source_file = b.path("src/probe_c.h"),
         .target = target,
         .optimize = .fast,

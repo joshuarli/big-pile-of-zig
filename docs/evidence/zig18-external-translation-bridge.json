@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "base": "86d5049ad6d3e03e23344033f7950dc86eaddfaa",
+  "status": "SOURCE_ONLY_HOLD",
+  "stable_native_hash": "translate_c-3.0.0-dev.5-Q_BUWrNrBwAUdJRx9GiviM-EpTLd5J3WfRCBdKTnevvD",
+  "dev_native_hash_status": "Aro local archive fetch timed out 120s; translate-c fetch not reached",
+  "stable_fmt_parsed": 17,
+  "python_path_controls": 8,
+  "files": [
+    {
+      "sha256": "758ebba058fd06a0fd0765e443a407f863feb749f5a7daba9cfa0db7bec654b4",
+      "path": "libs/crypto/src/build/translate_c.zig"
+    },
+    {
+      "sha256": "4ece2a9938eb33610561b42fb41deebbc238c78098e9f1ab737cbb41948c6cb6",
+      "path": "libs/tls/src/build/translate_c.zig"
+    },
+    {
+      "sha256": "039cc954637bfe97f6cd801267f4b66aacf967fa657c3ce78d6433171e984a6a",
+      "path": "tools/fuzz/build.zig"
+    },
+    {
+      "sha256": "c344bdb228777c9d054dea232eebdd1063314f64a5a0939a58480ed38a90a20a",
+      "path": "libs/crypto/build.zig.zon"
+    },
+    {
+      "sha256": "f80de29e3d76eaaeacb27ce4c41e22130adc3a44994aae3fb2aa5cfaa460b5f4",
+      "path": "libs/tls/build.zig.zon"
+    },
+    {
+      "sha256": "8e4c47d76e83e1c7b8cfb59696ddb00d38ac8c6fc37f9a6209a0e0b4dc1f92b1",
+      "path": "libs/datetime/build.zig.zon"
+    },
+    {
+      "sha256": "df07b26bf8633c38facf714ed87ef724df57d6e8d06a7a8c3dee05e4051a63c0",
+      "path": "libs/fastmem/build.zig.zon"
+    },
+    {
+      "sha256": "68812b1a94ce22dc6e507473a414e575e93a676364120afe2944fb5688f51243",
+      "path": "libs/walk/build.zig.zon"
+    },
+    {
+      "sha256": "fd205b73d52017be89241c85b33d5fe43d97a18210899fc1d4fca0591a8dbf91",
+      "path": "libs/websocket/build.zig.zon"
+    },
+    {
+      "sha256": "bd0de8fde80e0f55a45b80833935edb54c55433e959ddb23d239d1fef1b89a0a",
+      "path": "tools/fuzz/build.zig.zon"
+    },
+    {
+      "sha256": "f69976a41bd6c2eecc7fcccb05c8340fc58a68d3cc742a81b051d9a4019cb470",
+      "path": "libs/datetime/build.zig"
+    },
+    {
+      "sha256": "9e8b5ec2d733872808f55efed76fa0f6168590071eee81abd1c59eb6a3d3a825",
+      "path": "libs/fastmem/build.zig"
+    },
+    {
+      "sha256": "908b5b748a3e98c12c69300d7a684da6010bf0f3be480dead97204dacbdf4140",
+      "path": "libs/walk/build.zig"
+    },
+    {
+      "sha256": "f201dab818b2514642e49aebae34475f0f9ec53e89b656ae558b7b29844ac906",
+      "path": "libs/websocket/build.zig"
+    },
+    {
+      "sha256": "8b5a4eb276669e858257bfa3372ea08d1d20f8e8edafe278e60211a0b82bd024",
+      "path": "support/c-translation/build.zig"
+    },
+    {
+      "sha256": "dc38229ca0e6e6229ae6be63d7ca38a5156127e2e4a4cc876af9adf1d19e61c2",
+      "path": "support/c-translation/build.zig.zon"
+    },
+    {
+      "sha256": "a329049c4864d0b5502e9c215de199dee4602cfd8a6564ee959b063033529625",
+      "path": "support/c-translation/src/Translator.zig"
+    },
+    {
+      "sha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177",
+      "path": "support/c-translation/LICENSE"
+    },
+    {
+      "sha256": "f2145314a7b67897acccf10b9b3d7a4bc50dcc725fefdd355fc97ea7cda4d60d",
+      "path": "scripts/export.py"
+    }
+  ]
+}

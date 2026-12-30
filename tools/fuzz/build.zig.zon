@@ -4,6 +4,7 @@
     .fingerprint = 0x833d426a9792696,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .c_translation = .{ .path = "../../support/c-translation" },
         .compress = .{ .path = "../../libs/compress" },
     },
     .paths = .{

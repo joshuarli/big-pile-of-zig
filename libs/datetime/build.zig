@@ -1,4 +1,5 @@
 const std = @import("std");
+const c_translation = @import("c_translation");
 
 fn developmentMode(b: *std.Build) !bool {
     if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
@@ -19,7 +20,7 @@ pub fn build(b: *std.Build) !void {
         .target = target,
         .optimize = optimize,
     });
-    const host_c_step = b.addTranslateC(.{
+    const host_c_step = c_translation.add(b, .{
         .root_source_file = b.path("src/host_c.h"),
         .target = target,
         .optimize = optimize,

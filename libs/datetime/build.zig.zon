@@ -3,7 +3,9 @@
     .version = "0.1.0",
     .fingerprint = 0x93f3c6ca9db9cf89,
     .minimum_zig_version = "0.17.1",
-    .dependencies = .{},
+    .dependencies = .{
+        .c_translation = .{ .path = "../../support/c-translation" },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",

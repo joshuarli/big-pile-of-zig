@@ -4,6 +4,7 @@
     .fingerprint = 0xacfd1db357db00db,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .c_translation = .{ .path = "../../support/c-translation" },
         .crypto = .{ .path = "../crypto" },
         // Production: fixed-capacity containers and memory scans shared with
         // the rest of the baskingspot tree. Not lazy — the library imports it.

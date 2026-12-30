@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -14,6 +15,7 @@ from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'zig-out' / 'export'
+C_TRANSLATION_SUPPORT = (ROOT / 'support' / 'c-translation').resolve()
 
 EXTRA_INPUTS = {
     'compress': ('donor/aegis/src',),
@@ -69,6 +71,8 @@ class DependencySpan:
 @dataclass(frozen=True)
 class DependencyFields:
     path: Token | None
+    url: Token | None
+    hash: Token | None
     lazy: bool
 
 @dataclass(frozen=True)
@@ -76,12 +80,21 @@ class DependencyEntry:
     key: str
     open: int
     close: int
-    path: Token
+    path: Token | None
+    url: Token | None
+    hash: Token | None
     lazy: bool
 
-class DependencyManifest(TypedDict):
+class LocalDependencyManifest(TypedDict):
     path: str
     lazy: bool
+
+class RemoteDependencyManifest(TypedDict):
+    url: str
+    hash: str
+    lazy: bool
+
+DependencyManifest = LocalDependencyManifest | RemoteDependencyManifest
 
 class ExportResult(TypedDict):
     dependencies: dict[str, DependencyManifest]
@@ -211,13 +224,15 @@ def dependency_entries(tokens: list[Token], pairs: dict[int, int], open_index: i
 
 def entry_fields(tokens: list[Token], pairs: dict[int, int], entry: DependencySpan) -> DependencyFields:
     path_token = None
+    url_token = None
+    hash_token = None
     lazy = False
     depth = 0
     index = entry.open + 1
     close_index = entry.close
     while index < close_index:
         token = tokens[index]
-        if depth == 0 and token.kind == 'atom' and token.value in {'.path', '.lazy'}:
+        if depth == 0 and token.kind == 'atom' and token.value in {'.path', '.url', '.hash', '.lazy'}:
             if tokens[index + 1].kind != '=':
                 raise ValueError(f'expected assignment after {token.value}')
             value = tokens[index + 2]
@@ -225,6 +240,14 @@ def entry_fields(tokens: list[Token], pairs: dict[int, int], entry: DependencySp
                 if value.kind != 'string':
                     raise ValueError('dependency path is not a string')
                 path_token = value
+            elif token.value == '.url':
+                if value.kind != 'string':
+                    raise ValueError('dependency url is not a string')
+                url_token = value
+            elif token.value == '.hash':
+                if value.kind != 'string':
+                    raise ValueError('dependency hash is not a string')
+                hash_token = value
             elif value.kind == 'atom' and value.value == 'true':
                 lazy = True
         if token.kind == '{':
@@ -232,7 +255,7 @@ def entry_fields(tokens: list[Token], pairs: dict[int, int], entry: DependencySp
         elif token.kind == '}':
             depth -= 1
         index += 1
-    return DependencyFields(path=path_token, lazy=lazy)
+    return DependencyFields(path=path_token, url=url_token, hash=hash_token, lazy=lazy)
 
 def parse_manifest(zon_path: Path) -> tuple[str, list[Token], dict[int, int], list[DependencyEntry], tuple[int, int, int]]:
     text = zon_path.read_text(encoding='utf-8')
@@ -248,12 +271,22 @@ def parse_manifest(zon_path: Path) -> tuple[str, list[Token], dict[int, int], li
     for entry in dependency_entries(tokens, pairs, dependencies_location[1]):
         fields = entry_fields(tokens, pairs, entry)
         if fields.path is None:
-            raise ValueError(f'dependency {entry.key} is not a local path: {zon_path}')
+            # Only the isolated experimental translator may carry an external,
+            # lazy, immutable dependency. No production remote edge is admitted.
+            if (zon_path.parent.resolve() != C_TRANSLATION_SUPPORT or entry.key != 'translate_c'
+                    or not fields.lazy or fields.url is None or fields.hash is None
+                    or re.fullmatch(r'https://codeberg\.org/ziglang/translate-c/archive/[0-9a-f]{40}\.tar\.gz', fields.url.value) is None
+                    or re.fullmatch(r'translate_c-[0-9A-Za-z.\-]+-[A-Za-z0-9_\-]{44}', fields.hash.value) is None):
+                raise ValueError(f'dependency {entry.key} is not an admitted pinned lazy translator: {zon_path}')
+        elif fields.url is not None or fields.hash is not None:
+            raise ValueError(f'mixed local/remote dependency {entry.key}: {zon_path}')
         entries.append(DependencyEntry(
             key=entry.key,
             open=entry.open,
             close=entry.close,
             path=fields.path,
+            url=fields.url,
+            hash=fields.hash,
             lazy=fields.lazy,
         ))
     return text, tokens, pairs, entries, paths_location
@@ -263,7 +296,7 @@ VENDOR_PACKAGES = tuple((ROOT / 'vendor' / name).resolve() for name in ('zio', '
 def rewritten_path(pkg: Path, raw_path: str, lazy: bool, zon_path: Path) -> str:
     source = (pkg / raw_path).resolve()
     libs = (ROOT / 'libs').resolve()
-    if source.parent == libs or source in VENDOR_PACKAGES:
+    if source.parent == libs or source in VENDOR_PACKAGES or source == C_TRANSLATION_SUPPORT:
         return f'../{source.name}'
     if not lazy:
         raise ValueError(f'production dependency escapes libs/: {zon_path}: {raw_path}')
@@ -348,6 +381,15 @@ def export_package(pkg: Path, out: Path) -> ExportResult:
     dependency_manifest: dict[str, DependencyManifest] = {}
     for entry in entries:
         path_token = entry.path
+        if path_token is None:
+            if entry.url is None or entry.hash is None or not entry.lazy:
+                raise ValueError(f'incomplete translator dependency: {zon_path}')
+            dependency_manifest[entry.key] = {
+                'url': entry.url.value,
+                'hash': entry.hash.value,
+                'lazy': True,
+            }
+            continue
         rewritten = rewritten_path(pkg, path_token.value, entry.lazy, zon_path)
         replacements.append((path_token.start, path_token.end, zon_string(rewritten)))
         dependency_manifest[entry.key] = {
@@ -428,7 +470,7 @@ def publish_export(out: Path, packages: list[Path]) -> None:
 def main(out: Path = OUT) -> None:
     # A gate snapshot that consumes only libraries leaves apps/ out.
     apps = ROOT / 'apps'
-    candidates = (*(ROOT / 'libs').iterdir(), *(apps.iterdir() if apps.is_dir() else ()), *VENDOR_PACKAGES)
+    candidates = (*(ROOT / 'libs').iterdir(), *(apps.iterdir() if apps.is_dir() else ()), *VENDOR_PACKAGES, C_TRANSLATION_SUPPORT)
     packages = sorted(path for path in candidates if (path / 'build.zig.zon').is_file())
     publish_export(out, packages)
     print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')

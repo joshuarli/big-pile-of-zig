@@ -1,4 +1,5 @@
 const std = @import("std");
+const c_translation = @import("c_translation");
 
 fn developmentMode(b: *std.Build) !bool {
     if (comptime @hasDecl(std.Build, "root")) b.dependOnFileMetadata(b.path(".development"));
@@ -64,12 +65,12 @@ pub fn build(b: *std.Build) !void {
     // permessage-deflate in the test scaffolding needs zlib. Zig 0.17 has no
     // `@cImport`, so the build translates `test/zlib.h` and the echo programs
     // import the result as `c`.
-    const zlib_c = b.addTranslateC(.{
+    const zlib_c = c_translation.add(b, .{
         .root_source_file = b.path("test/zlib.h"),
         .target = target,
         .optimize = optimize,
+        .link_system_libs = &.{.{ .name = "zlib", .options = .{ .use_pkg_config = .force } }},
     });
-    zlib_c.linkSystemLibrary("zlib", .{ .use_pkg_config = .force });
     const zlib = zlib_c.createModule();
 
     const echo_server = b.addExecutable(.{

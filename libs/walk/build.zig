@@ -1,4 +1,5 @@
 const std = @import("std");
+const c_translation = @import("c_translation");
 const builtin = @import("builtin");
 
 fn developmentMode(b: *std.Build) !bool {
@@ -28,7 +29,7 @@ pub fn build(b: *std.Build) !void {
         .imports = &.{.{ .name = "dirent", .module = dirent_mod }},
     });
 
-    const c_header = b.addTranslateC(.{
+    const c_header = c_translation.add(b, .{
         .root_source_file = b.path("include/zlob.h"),
         .target = target,
         .optimize = optimize,

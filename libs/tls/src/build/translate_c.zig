@@ -19,6 +19,7 @@
 //! imported-module system libs still propagate through those declarations.
 
 const std = @import("std");
+const c_translation = @import("c_translation");
 const Build = std.Build;
 const crypto_libs = @import("crypto_libs.zig");
 const mem = std.mem;
@@ -40,23 +41,25 @@ pub fn addModules(b: *Build, opts: struct {
     /// every header search agrees with the link lines (#223).
     libs: crypto_libs.Libraries,
 }) Modules {
-    const openssl_c = b.addTranslateC(.{
+    const openssl_c = c_translation.add(b, .{
         .root_source_file = b.path("src/crypto/openssl_c.h"),
         .target = opts.target,
         .optimize = opts.optimize,
+        .link_system_libs = if (opts.target.query.isNative()) &.{.{ .name = opts.libs.crypto }} else &.{},
     });
     openssl_c.defineCMacro("_FORTIFY_SOURCE", "0");
-    linkCrypto(b, openssl_c, opts.libs.crypto);
+    linkCrypto(b, openssl_c, opts.libs.crypto, opts.target);
 
-    const openssl_ssl = b.addTranslateC(.{
+    const openssl_ssl = c_translation.add(b, .{
         .root_source_file = b.path("bench/c_ssl.h"),
         .target = opts.target,
         .optimize = opts.optimize,
+        .link_system_libs = if (opts.target.query.isNative()) &.{.{ .name = opts.libs.ssl }} else &.{},
     });
     openssl_ssl.defineCMacro("_FORTIFY_SOURCE", "0");
-    linkCrypto(b, openssl_ssl, opts.libs.ssl);
+    linkCrypto(b, openssl_ssl, opts.libs.ssl, opts.target);
 
-    const pty_c = b.addTranslateC(.{
+    const pty_c = c_translation.add(b, .{
         .root_source_file = b.path("src/test/pty_c.h"),
         .target = opts.target,
         .optimize = opts.optimize,
@@ -67,9 +70,9 @@ pub fn addModules(b: *Build, opts: struct {
     pty_c.defineCMacro("_FORTIFY_SOURCE", "0");
 
     return .{
-        .openssl_c = bareModule(b, openssl_c),
-        .openssl_ssl = bareModule(b, openssl_ssl),
-        .pty_c = bareModule(b, pty_c),
+        .openssl_c = openssl_c.bareModule(true),
+        .openssl_ssl = openssl_ssl.bareModule(true),
+        .pty_c = pty_c.bareModule(true),
     };
 }
 
@@ -79,26 +82,12 @@ pub fn addModules(b: *Build, opts: struct {
 /// variants) gets no pkg-config resolution from the compiler: the -l would
 /// fail with empty search paths, so spell the includedir out and skip the
 /// library — translation reads headers only.
-fn linkCrypto(b: *Build, tc: *Build.Step.TranslateC, module: []const u8) void {
-    if (tc.target.query.isNative()) {
-        tc.linkSystemLibrary(module, .{});
-        return;
-    }
+fn linkCrypto(b: *Build, tc: c_translation.Translation, module: []const u8, target: Build.ResolvedTarget) void {
+    if (target.query.isNative()) return;
     const includedir = mem.trim(
         u8,
         b.run(&.{ "pkg-config", "--variable=includedir", module }),
         "\n\r ",
     );
     tc.addIncludePath(.{ .cwd_relative = includedir });
-}
-
-/// A module over the translated output, without the step's system-lib link
-/// objects — linking stays each consumer's own declaration.
-fn bareModule(b: *Build, tc: *Build.Step.TranslateC) *Build.Module {
-    return b.createModule(.{
-        .root_source_file = tc.getOutput(),
-        .target = tc.target,
-        .optimize = tc.optimize,
-        .link_libc = tc.link_libc,
-    });
 }

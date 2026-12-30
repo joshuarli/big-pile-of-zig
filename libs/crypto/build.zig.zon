@@ -4,6 +4,7 @@
     .fingerprint = 0x68282885d21e86f5, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .c_translation = .{ .path = "../../support/c-translation" },
         .testingx = .{
             .path = "../testingx",
             .lazy = true,

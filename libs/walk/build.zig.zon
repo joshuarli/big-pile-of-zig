@@ -4,6 +4,7 @@
     .fingerprint = 0x8d917a5521019cf4,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .c_translation = .{ .path = "../../support/c-translation" },
         .rootfs = .{ .path = "../rootfs" },
         .zio = .{ .path = "../../vendor/zio" },
     },
