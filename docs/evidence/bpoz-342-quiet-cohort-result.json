@@ -20,7 +20,8 @@
     "size_bytes": 93455591,
     "sha256": "d56ed2b83f4343c81dcc2c12d62a9121ce4648c4625db2a6be06c0ee5c96a73c",
     "url": "https://github.com/joshuarli/big-pile-of-zig/actions/runs/52669373512/artifacts/18207144284",
-    "verification": "Artifact metadata and workflow log show all 25 manifest checks, four static ELF checks. Large input ZIP not independently downloaded by coordinator."
+    "verification": "Coordinator independently downloaded complete ZIP, verified exact metadata SHA and both member CRCs, inner tar digest sidecar, all 25 manifest files and no extra files except the manifest. Workflow independently verified the four static ELF identities. No binaries were executed by coordinator.",
+    "inner_tar_sha256": "48468cdeb62bf31792e6a1f7536dd15963fa404c9977d331885f29206dec6ad5"
   },
   "host_observations": {
     "architecture": "x86_64",
