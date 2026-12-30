@@ -1,13 +1,1 @@
-{
-  "kind": "ticket",
-  "version": 2,
-  "ref": {
-    "repo": "joshuarli/big-pile-of-zig",
-    "id": "BPOZ-328"
-  },
-  "title": "One Linux reference test needs a host that allows user namespaces",
-  "priority": "P2",
-  "state": "open",
-  "problem": "The 6aa5a740 Rust reference has one failure among 17,829 tests: bwrap cannot create a namespace in the fixture. The native gate reports the case as not measured. The profile deadline difference seen at 065c8f98 did not recur at this pin. Where: formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home.",
-  "recommendation": "Restore the qualified binaries with scripts/zxsh-inventory.py --restore-linux-reference and recheck this case on an authorized namespace-capable host. Keep the retained outcome intact."
-}
+{"capabilities":["linux-user-namespaces"],"done_when":["Restore the qualified Linux reference and run formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home on a namespace-capable host. Demonstrate the sandbox ran and both protections hold. Preserve the namespace refusal at 6aa5a740 and b2930301 separately from measured passes."],"kind":"ticket","priority":"P2","problem":"The 6aa5a740 Rust reference has one failure among 17,829 tests: bwrap cannot create a namespace in the fixture. The native gate reports the case as not measured. The profile deadline difference seen at 065c8f98 did not recur at this pin. Where: formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home.","recommendation":"Restore the qualified binaries with scripts/zxsh-inventory.py --restore-linux-reference and recheck this case on an authorized namespace-capable host. Keep the retained outcome intact.","ref":{"id":"BPOZ-328","repo":"joshuarli/big-pile-of-zig"},"scope":["scripts/zxsh-inventory.py","apps/zxsh/compat/inventory","apps/zxsh/compat/progress"],"state":"open","title":"One Linux reference test needs a host that allows user namespaces","version":2}
