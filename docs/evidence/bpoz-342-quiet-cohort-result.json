@@ -1,0 +1,63 @@
+{
+  "ticket": "BPOZ-342",
+  "state": "HOLD_NO_WRONG_SUCCESS_OBSERVED",
+  "source": "e1c4750a39d6df00944efbf97affa4b72712c7a6",
+  "run": 52669373512,
+  "job": 162996634913,
+  "checked_at": "2026-12-30T03:34:00Z",
+  "artifact": {
+    "id": 18207112351,
+    "size_bytes": 45997,
+    "sha256": "d5b56bc054586b44ddfd0ea03fcbdcaf805c347ba548855d2e0517333d2448b9",
+    "zip_entries_crc_verified": 2,
+    "inner_tar_sha256": "3dbf37defdcbe12959c110308231d1b9d70b4b109ab456d28ed0bebca2baf920",
+    "input_manifest_present_result_members_verified": 11,
+    "input_manifest_total_entries": 25,
+    "url": "https://github.com/joshuarli/big-pile-of-zig/actions/runs/52669373512/artifacts/18207112351"
+  },
+  "portable_input_artifact": {
+    "id": 18207144284,
+    "size_bytes": 93455591,
+    "sha256": "d56ed2b83f4343c81dcc2c12d62a9121ce4648c4625db2a6be06c0ee5c96a73c",
+    "url": "https://github.com/joshuarli/big-pile-of-zig/actions/runs/52669373512/artifacts/18207144284",
+    "verification": "Artifact metadata and workflow log show all 25 manifest checks, four static ELF checks. Large input ZIP not independently downloaded by coordinator."
+  },
+  "host_observations": {
+    "architecture": "x86_64",
+    "kernel": "7.0.0-1024-azure",
+    "physical_host_exclusivity": "unobservable",
+    "selected_vcpu": 2,
+    "smt_sibling": 3,
+    "monitor_vcpu": 0,
+    "preflight_max_utilization": 0.009900990099009901,
+    "active_intervals": 68,
+    "max_selected_utilization": 0.10101010101010101,
+    "max_sibling_utilization": 0.06,
+    "total_steal_ticks": 0,
+    "all_child_launch_affinity": [
+      2
+    ],
+    "quiet_admitted": true
+  },
+  "independent_recount": {
+    "rows": 320,
+    "distinct_arm_ordinal": 320,
+    "status_3": 320,
+    "model_match": true,
+    "wrong_success": 0,
+    "per_arm": {
+      "acf": 64,
+      "f95": 64,
+      "rust": 64,
+      "diagnostic-armed": 64,
+      "diagnostic-unarmed": 64
+    }
+  },
+  "after_binary_sha256": {
+    "acf": "f662318fd9ccbe0779e8d2dff03606a534aa34acbd678d94d6bbb1edb158f442",
+    "diagnostic": "fd9c8172f38559e76309691edaaa3acd7e9c370e46cabbfbe2b6525f56dd9f39",
+    "f95": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+    "rust": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+  },
+  "disposition": "Observed quiet native cloud capacity sufficed for this cohort but did not reproduce or causally explain the earlier wrong successful termination. No gate, deadline, pin, acceptance or release change. Driver returned 3 by design to preserve the hold. Independent work may continue."
+}
