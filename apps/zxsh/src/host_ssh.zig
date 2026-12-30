@@ -127,7 +127,7 @@ const Reader = struct {
     }
 
     fn refuse(self: *Reader, variant: Variant, comptime format: []const u8, args: anytype) (Refusal || error{OutOfMemory}) {
-        self.failure = .{ .variant = variant, .message = try std.fmt.allocPrint(self.arena, format, args) };
+        self.failure = .{ .variant = variant, .message = try self.arena.print(format, args) };
         return error.Refused;
     }
 
@@ -219,7 +219,7 @@ pub fn parseFingerprint(arena: std.mem.Allocator, text: []const u8) error{OutOfM
     const rendered = try arena.alloc(u8, std.base64.standard_no_pad.Encoder.calcSize(size));
     if (!std.mem.eql(u8, std.base64.standard_no_pad.Encoder.encode(rendered, decoded), encoded)) return not_base64;
     if (size != 32) return .{ .invalid = "fingerprint must be a SHA-256 digest" };
-    return .{ .canonical = try std.fmt.allocPrint(arena, "{s}{s}", .{ prefix, encoded }) };
+    return .{ .canonical = try arena.print("{s}{s}", .{ prefix, encoded }) };
 }
 
 /// The fingerprint XSH prints for a host key blob.
@@ -227,7 +227,7 @@ pub fn fingerprintOf(arena: std.mem.Allocator, blob: []const u8) error{OutOfMemo
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(blob, &digest, .{});
     var encoded: [43]u8 = undefined;
-    return std.fmt.allocPrint(arena, "SHA256:{s}", .{std.base64.standard_no_pad.Encoder.encode(&encoded, &digest)});
+    return arena.print("SHA256:{s}", .{std.base64.standard_no_pad.Encoder.encode(&encoded, &digest)});
 }
 
 extern "c" fn strerror(c_int) [*:0]const u8;
@@ -235,7 +235,7 @@ extern "c" fn strerror(c_int) [*:0]const u8;
 /// Rust's rendering of an OS error, which XSH messages embed.
 pub fn osError(arena: std.mem.Allocator, code: std.posix.E) error{OutOfMemory}![]const u8 {
     const number = @intFromEnum(code);
-    return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
+    return arena.print("{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
 
 fn readKnownHosts(reader: *Reader, path: []const u8) (Refusal || error{OutOfMemory})![]const u8 {
