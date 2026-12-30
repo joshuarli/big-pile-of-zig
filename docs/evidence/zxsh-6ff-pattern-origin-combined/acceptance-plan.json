@@ -1,0 +1,42 @@
+{
+  "schema": "zxsh-combined-diagnostic-plan-v1",
+  "source": {
+    "commit": "346aa75ea3929912b31e2bc08a5d8fbf824b0c7f",
+    "tree": "950c2777150d5615ff7635f468fa2ba2f36465cc",
+    "branch": "dot/zxsh-6ff-pattern-origin-combined-source"
+  },
+  "base": {
+    "commit": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+    "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d"
+  },
+  "qualification_status": "inert_source_only_pending_combined_linked_and_native_qualification",
+  "gate": {
+    "native_ids": [
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns"
+    ],
+    "linked": [
+      "fieldless dynamic record list patterns preserve exact reference selection and aliases",
+      "fieldless dynamic record list patterns retain conservative exhaustiveness and exact refusals",
+      "fieldless dynamic record list pattern scope never permits projected open fields",
+      "fieldless dynamic record predicate uses verified Any tag without material field projection",
+      "grouped qualified nominal error fields preserve variant and original alias identity",
+      "grouped qualified nominal error fields retain exact alias binding and primary diagnostics",
+      "grouped qualified nominal error field scope refuses broader and malformed forms",
+      "module graph origin evidence preserves alias identity and distinct acquisition kinds",
+      "module graph fingerprint and file closure retain origin evidence",
+      "root-bound source refuses external and replaced roots before consuming bytes"
+    ],
+    "preserve": "Prior 6ff focused diagnostic gates and pre-existing native/linked/negative scopes, exact raw artifacts, independent candidate/reference, no canonical promotion until accepted. Integration coordinator owns one combined graph after active 6ff."
+  },
+  "pinned_reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "retain_prior_evidence": "Original 6ff diagnostic proof separately. Preserve exact gates; rerun only scope dependencies that new candidate can affect. Do not silently widen held semantics or treat source/leaf as linked qualification.",
+  "exclusions": [
+    "loader comparison-only nominal provenance map",
+    "private inferred procedure return HOLD",
+    "general module inference",
+    "unrelated source or tests",
+    "workflow activation",
+    "canonical reference pin/ratchet/release/ticket closure"
+  ]
+}

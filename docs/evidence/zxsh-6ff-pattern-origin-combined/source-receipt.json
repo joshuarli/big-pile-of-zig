@@ -1,0 +1,155 @@
+{
+  "schema": "zxsh-6ff-pattern-origin-combined-source-receipt-v1",
+  "disposition": "inert_source_only_pending_combined_linked_and_native_qualification",
+  "base": {
+    "commit": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+    "tree": "7db0b9e15c8a5ee37ba4466c73a7c88e1ddad09d"
+  },
+  "slices": [
+    {
+      "source": "7020cc425c4cfe945e999bff99dee2d2080432f5",
+      "tree": "06dff2ed8b44b80d4a37aa6e04df0765e1417038",
+      "proof": "1ca818e3d7c07968fe1cd622b4c9559f75353ab4",
+      "receipt": "ce614880b61759a27f54650b31493cf6c67c9271",
+      "scope": "fieldless dynamic record list patterns"
+    },
+    {
+      "source": "d879515594066405ca0dd99a7153d0e220393e84",
+      "tree": "96553f758e2439695099dd9f7367b8e3c4eba3c2",
+      "proof": "b696e20975334f19358d802e45096e3d27adeee0",
+      "receipt": "e6e509ba14b22f01827d0145713adc52ed1136a5",
+      "scope": "grouped qualified nominal Error field match"
+    },
+    {
+      "source": "26ffb0e39f0cefc906f12740a7df70a181f977a9",
+      "tree": "9a453ae54bf57cbbd0ce5da556121af332dfba96",
+      "receipt": "f8141fb26de001451b3fe15b73048426d703fa1e",
+      "scope": "original module origin provenance only, comparison map excluded"
+    }
+  ],
+  "paths": [
+    {
+      "path": "apps/zxsh/src/ast.zig",
+      "base": "000863abc583727b871b3657d417b9bf51f96432",
+      "after": "3ae81835765bf905157bd9510ce1d9aee2b1414d",
+      "source": "d879",
+      "additions": 3,
+      "deletions": 0
+    },
+    {
+      "path": "apps/zxsh/src/parser.zig",
+      "base": "d1df638e48456d1d1ece1b88a25d5128651a0d87",
+      "after": "f9cb5ad57cb6ba5a6916619ea6e584ec6cb01061",
+      "source": "d879",
+      "additions": 58,
+      "deletions": 2
+    },
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "base": "4c9e3b5374e04f790bb7bd6c1e8bb8ff156dd8c4",
+      "fieldless": "3b20b1176dbb087bec6875044c2bcfe553097e50",
+      "nominal": "4ae2457821d68beb276f1fddc78ab88027851859",
+      "after": "4c68d29e6d071a3878c969be2bb9945a8bf9d679",
+      "additions": 29,
+      "deletions": 0,
+      "hunks": [
+        {
+          "base": "11551,6",
+          "new": "11551,15",
+          "slice": "d879"
+        },
+        {
+          "base": "11889,6",
+          "new": "11898,15",
+          "slice": "d879"
+        },
+        {
+          "base": "12583,6",
+          "new": "12601,10",
+          "slice": "d879"
+        },
+        {
+          "base": "26380,6",
+          "new": "26402,13",
+          "slice": "7020"
+        }
+      ]
+    },
+    {
+      "path": "apps/zxsh/src/lower.zig",
+      "base": "cacac54a378d85052568cbdfafe42c4004f08f9b",
+      "after": "35d6a62fbe293de095b8254b2958aac062a2e20f",
+      "source": "7020",
+      "additions": 8,
+      "deletions": 0
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "base": "addc92aea5d064bad8341165b493564f5fcd0065",
+      "fieldless": "940e40fa3fb1adb004dcc269e3743e01ac2defb8",
+      "nominal": "f2225e6d77578c95dc15e547ea6e0daf71b1c1eb",
+      "after": "a091c8755e20bf89b5fce6f01653d0de347ea029",
+      "source": "base byte-identical + 7020 exact suffix + d879 exact suffix",
+      "additions": 311,
+      "deletions": 0
+    },
+    {
+      "path": "apps/zxsh/src/loader.zig",
+      "base": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+      "after": "299dbf2d80ea3cc0331666f4cf1bf3ffa91ac92e",
+      "source": "26ff",
+      "additions": 119,
+      "deletions": 15
+    }
+  ],
+  "validation": {
+    "exact_checker_unique_preimage": true,
+    "disjoint_hunks": true,
+    "tests_prefix_byte_identical": true,
+    "deduplicated_slice_append_once": true,
+    "combined_ast_check": [
+      "check.zig",
+      "tests.zig"
+    ],
+    "zig_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "no_candidate_linked_or_native_claim": true,
+    "peer": "Integration independent exact union PASS. Seven fieldless checker lines only beyond d879, three independent nominal hunks only beyond 7020. Original tests prefix 1,770,375 bytes and Git blob addc92ae; complete union bytes fieldless full file plus exact nominal suffix once. All four remaining postimage Git hashes checked. No candidate build/activation.",
+    "original_test_names": 1224,
+    "final_test_names": 1231,
+    "duplicate_test_names": 0,
+    "original_test_bytes": 1770375,
+    "final_test_bytes": 1800580
+  },
+  "gate": {
+    "native_ids": [
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns"
+    ],
+    "linked": [
+      "fieldless dynamic record list patterns preserve exact reference selection and aliases",
+      "fieldless dynamic record list patterns retain conservative exhaustiveness and exact refusals",
+      "fieldless dynamic record list pattern scope never permits projected open fields",
+      "fieldless dynamic record predicate uses verified Any tag without material field projection",
+      "grouped qualified nominal error fields preserve variant and original alias identity",
+      "grouped qualified nominal error fields retain exact alias binding and primary diagnostics",
+      "grouped qualified nominal error field scope refuses broader and malformed forms",
+      "module graph origin evidence preserves alias identity and distinct acquisition kinds",
+      "module graph fingerprint and file closure retain origin evidence",
+      "root-bound source refuses external and replaced roots before consuming bytes"
+    ],
+    "preserve": "Prior 6ff focused diagnostic gates and pre-existing native/linked/negative scopes, exact raw artifacts, independent candidate/reference, no canonical promotion until accepted. Integration coordinator owns one combined graph after active 6ff."
+  },
+  "excluded": [
+    "loader comparison-only nominal provenance map",
+    "private inferred procedure return HOLD",
+    "general module inference",
+    "unrelated source or tests",
+    "workflow activation",
+    "canonical reference pin/ratchet/release/ticket closure"
+  ],
+  "source": {
+    "commit": "346aa75ea3929912b31e2bc08a5d8fbf824b0c7f",
+    "tree": "950c2777150d5615ff7635f468fa2ba2f36465cc",
+    "branch": "dot/zxsh-6ff-pattern-origin-combined-source"
+  }
+}
