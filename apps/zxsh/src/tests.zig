@@ -17620,7 +17620,10 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\  let dir = test.temp_dir(ctx)?
         \\  let plan = process.command_argv(p"/does-not-exist", ["x"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
         \\  let status = process.run(plan)?
-        \\  if let Ok(_) = status.exit_code() { assert false }
+        \\  assert status.kind == "exec" and ! status.ok and ! status.exited() and ! status.signaled()
+        \\  for outcome in [status.exit_code(), status.signal_number(), status.shell_code()] {
+        \\    if let Err(failure) = outcome { assert failure.message == "the program did not start: executable not found: \"/does-not-exist\"" } else { assert false }
+        \\  }
         \\}
         \\test raw_argv { |ctx|
         \\  let dir = test.temp_dir(ctx)?
@@ -17656,7 +17659,10 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\  let dir = test.temp_dir(ctx)?
         \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "exit 0"], p"/does-not-exist", {}, b"", fp"{dir}/out", fp"{dir}/err")
         \\  let status = process.run(plan)?
-        \\  if let Err(failure) = status.exit_code() { assert failure.message == "status was not an exit" } else { assert false }
+        \\  assert status.kind == "exec" and ! status.ok and ! status.exited() and ! status.signaled()
+        \\  for outcome in [status.exit_code(), status.signal_number(), status.shell_code()] {
+        \\    if let Err(failure) = outcome { assert failure.message == "the program did not start: executable not found: \"/bin/sh\"" } else { assert false }
+        \\  }
         \\}
         \\test signaled { |ctx|
         \\  let dir = test.temp_dir(ctx)?
