@@ -54,7 +54,7 @@ const Search = struct {
             const text = std.mem.trimEnd(u8, body(first).span.slice(self.source), " \t\r\n");
             const last = std.mem.trimEnd(u8, self.source[0..body(items[end - 1]).span.end], " \t\r\n").len;
             const span: Span = .{ .start = first.pattern.span.start, .end = @intCast(last) };
-            if (std.mem.indexOfScalar(u8, span.slice(self.source), '#') != null) continue;
+            if (std.mem.findScalar(u8, span.slice(self.source), '#') != null) continue;
             var written: std.ArrayList(u8) = .empty;
             for (items[start..end], 0..) |arm, index| {
                 if (index != 0) try written.appendSlice(self.arena, " | ");

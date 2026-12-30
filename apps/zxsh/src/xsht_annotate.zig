@@ -68,7 +68,7 @@ pub fn rewrite(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const z
             if (policy.params or (policy.exports and function.exported)) {
                 for (function.params, info.params) |param, ty| {
                     if (param.ty != null or !nameable(table, ty, false)) continue;
-                    const clause = try std.fmt.allocPrint(arena, ": {s}", .{try facts.table.name(arena, ty)});
+                    const clause = try arena.print(": {s}", .{try facts.table.name(arena, ty)});
                     const value = param.default orelse continue;
                     try changes.append(arena, try clauseEdit(arena, text, assignBefore(text, value.span.start) orelse continue, clause));
                 }
@@ -82,7 +82,7 @@ pub fn rewrite(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const z
                 try facts.table.name(arena, info.ret)
             else
                 continue;
-            try changes.append(arena, try clauseEdit(arena, text, function.body.span.start, try std.fmt.allocPrint(arena, " -> {s}", .{annotation})));
+            try changes.append(arena, try clauseEdit(arena, text, function.body.span.start, try arena.print(" -> {s}", .{annotation})));
         },
         .let => |binding| {
             if (binding.name == null or binding.ty != null or binding.fields != null or (if (binding.exported) !policy.exports else !policy.locals)) continue;
@@ -91,7 +91,7 @@ pub fn rewrite(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const z
             const ty = facts.globals.items[ref.global];
             if (!nameable(table, ty, !binding.exported)) continue;
             const assign = assignBefore(text, binding.value.span.start) orelse continue;
-            try changes.append(arena, try clauseEdit(arena, text, assign, try std.fmt.allocPrint(arena, ": {s}", .{try facts.table.name(arena, ty)})));
+            try changes.append(arena, try clauseEdit(arena, text, assign, try arena.print(": {s}", .{try facts.table.name(arena, ty)})));
         },
         else => {},
     };
@@ -100,7 +100,7 @@ pub fn rewrite(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const z
 }
 
 fn assignBefore(text: []const u8, end: u32) ?u32 {
-    return @intCast(std.mem.lastIndexOfScalar(u8, text[0..end], '=') orelse return null);
+    return @intCast(std.mem.findScalarLast(u8, text[0..end], '=') orelse return null);
 }
 
 /// Inserts `clause` after the text before `offset` on its line, with one space
@@ -109,7 +109,7 @@ fn clauseEdit(arena: std.mem.Allocator, text: []const u8, offset: u32, clause: [
     const at: u32 = @intCast(std.mem.trimEnd(u8, text[0..offset], " \t").len);
     return .{
         .span = .{ .start = at, .end = at },
-        .replacement = if (at == offset) try std.fmt.allocPrint(arena, "{s} ", .{clause}) else clause,
+        .replacement = if (at == offset) try arena.print("{s} ", .{clause}) else clause,
     };
 }
 

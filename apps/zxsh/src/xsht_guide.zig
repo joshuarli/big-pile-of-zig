@@ -13,7 +13,7 @@ const porting = [_]Topic{
 const Topic = struct { name: []const u8, title: []const u8, text: []const u8 };
 
 fn guide(name: []const u8, text: []const u8) Topic {
-    const end = std.mem.indexOfScalar(u8, text, '\n').?;
+    const end = std.mem.findScalar(u8, text, '\n').?;
     return .{ .name = name, .title = text["# ".len..end], .text = std.mem.trimEnd(u8, text, "\n") };
 }
 

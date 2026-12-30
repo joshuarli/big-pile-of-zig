@@ -58,7 +58,7 @@ pub const Follow = struct {
     }
 
     fn is(self: Follow, tokens: []const FollowToken) bool {
-        return std.mem.indexOfScalar(FollowToken, tokens, self.token) != null;
+        return std.mem.findScalar(FollowToken, tokens, self.token) != null;
     }
 };
 
@@ -388,7 +388,7 @@ fn leadNeeds(expr: *const Expr, lead: Lead, context: Context) bool {
 }
 
 fn readsAsShorthand(name: []const u8) bool {
-    if (std.mem.indexOfScalar(u8, name, '-') != null) return false;
+    if (std.mem.findScalar(u8, name, '-') != null) return false;
     return switch (syntax.keywordNamed(name) orelse return true) {
         .true, .false, .null, .@"return", .@"break", .@"continue" => false,
         else => true,
