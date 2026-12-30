@@ -1,0 +1,206 @@
+{
+  "status": "INERT_SOURCE_UNION_PLAN_ONLY_NO_MERGED_POSTIMAGE_NO_IMPLEMENTATION_NO_ACTIVATION",
+  "base": {
+    "source": "c71a4bf5ea37fc099a85fd4ec51b70603d2ee112",
+    "tree": "b0d10ca6e384bb7b41ceb46caac81d64eb5a4b43",
+    "parser": "a85b937f79866300fa93c0ea7c66af7f7c433f67",
+    "tests": "683c2a546f5202bcaae18fd7df612e5177dc0160",
+    "selection": "f4ea34aed0786063657e3522c9a5e2171b3c42b8"
+  },
+  "parents": {
+    "repeat": {
+      "source": "e707f29ca10c71d80abbec0a3196f0e289e952d1",
+      "tree": "dee69ef96b1f880e24065fa34a703579af027dd3",
+      "parser": "a27afe26f08b135b3dacdd9b2a46485bcbc137fa",
+      "selection": "6b3a60f45f1b5997b373039626e3a50eaf9e5a24",
+      "receipt": "31eeaa9fae6afecc16d4a75573b48e9f44d50cdb",
+      "receipt_blob": "c8e5bd44df34697f8542f600ac724e3557aade6d"
+    },
+    "grouped_accept": {
+      "source": "ad9e0cc92bcce8e4bf63f8b3341631a4c416acac",
+      "tree": "1ecb604c363be632f90f7b0c3de2b6481532dd06",
+      "parser": "7356197a066e541b0530959ccfff2535ad943ce7",
+      "tests": "38ad38e85f833576834e34dbf54ae83205a9ae2a",
+      "receipt": "6cfd734454737f33fee682fd3b0d3a866a822e55",
+      "receipt_blob": "e80454a9740221d64eb290deaef57d8b9eaf13c9"
+    }
+  },
+  "merge_plan": {
+    "parser": "Start with exact e707 parser; retain parseRepeat+stripRepeatCountParens and its three tests inserted before existing unsupported generic test; independently apply ad9 only its unique scanCommand guard `option_kind != .accept` and append its named test after preexisting end-of-file statement-match test. Original c71 test content untouched. Exact non-overlap anchors around functions and EOF; combined expected delta against c71 +191/-12, no checker/eval/IR/formatter changes. Do not generate merged postimage until root authorization.",
+    "tests": "Use ad9 exact38ad postimage if c71 base remains; if approved private-proc successor appends tests, preserve both append sets exactly, do not overwrite newer checker/test work. Existing direct @import(parser.zig) in tests at line2391 already registers parser; no extra anonymous registration.",
+    "selection": "Use exact e7076b3a postimage; remote full c71 content is exact byte prefix, 6,561 prior unique IDs \u21926,570 unique exactly +9, no duplicate or deletion, no grouped-accept duplicate rows. If other approved append exists, union each new ID once preserving original raw prefix and exact fixture blobs.",
+    "paths": {
+      "parser": "one combined file to create only after approval",
+      "tests": "exact ad9 file",
+      "selection": "exact e707 file",
+      "fixtures": [
+        {
+          "id": "local/bpoz287-repeat/original-two-errors",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+          "blob": "f48c8dd3934d03e40a9c008eb4f197a3d46cefb3"
+        },
+        {
+          "id": "local/bpoz287-repeat/nested-and-not-enclosing",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+          "blob": "52d99174fab780f93e7f8e22465a311fa78575c9"
+        },
+        {
+          "id": "local/bpoz287-repeat/ordinary-count",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+          "blob": "aa7704e8e3db7f73fe0cded4dfdccb49a0f9ec8d"
+        },
+        {
+          "id": "local/bpoz287-repeat/nested-body-recovery",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+          "blob": "a12c82b4de98eb5a68336d5e74d0e9fc2dc8bad6"
+        },
+        {
+          "id": "local/bpoz287-repeat/contextual-names-and-range",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+          "blob": "d307b80e631385b944a34fd584756cb2e3594f3d"
+        },
+        {
+          "id": "local/bpoz287-repeat/ordinary-stream-repeat",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+          "blob": "440f9d93fc19b5ecebd02a3b6246ee7b258682c2"
+        },
+        {
+          "id": "local/bpoz287-repeat/multiline-token-head",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+          "blob": "b6bc3003ce7328f06372c735fd4d41e03f0aef3a"
+        },
+        {
+          "id": "local/bpoz287-repeat/quoted-unbalanced-count",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+          "blob": "c73b8979df5a44bd6725ad038dc10b293583b1fb"
+        },
+        {
+          "id": "local/bpoz287-repeat/comment-after-head",
+          "path": "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+          "blob": "eaa615fcd2edfe4cec359deddb2090a9b0d89f09"
+        }
+      ]
+    },
+    "total_changed_paths": 12,
+    "conflicts": "Both branches parent exact c71; repeat changes parser function near L4642 and tests insertion before existing first test, grouped changes scanCommand at L5019 and appends parser test at EOF; latter tests.zig append after c71 spread. Current next22 frozen graph unchanged; base must be re-evaluated if private-proc/structural or other root-approved source supersedes c71. Do not merge whole branch via replacement or live PR."
+  },
+  "qualification_plan": {
+    "previous_shared_named_units": 94,
+    "previous_shared_anonymous": 2,
+    "conditional_named_additions": [
+      "parser.test.removed repeat reports both exact migration notes and recovers a range tree",
+      "parser.test.repeat migration trims only one enclosing count pair",
+      "parser.test.removed repeat migration spans a raw multiline count token",
+      "parser.test.grouped accept expressions retain authored options and command boundaries",
+      "parser.test.unsupported generic schema arguments remain unsupported syntax",
+      "parser.test.statement match arms may end at their block but value arms still need separators",
+      "tests.test.closed named spreads preserve original payload and native scalar execution",
+      "tests.test.closed named spreads preserve reference diagnostics without lowering invalid plans",
+      "tests.test.closed named spreads stop after propagation and check UInt publication",
+      "tests.test.closed named spreads keep excluded constructor forms rejected",
+      "tests.test.closed named spread snapshots release projected references on every allocation failure",
+      "tests.test.closed named spreads never publish a Unit or poisoned operand plan",
+      "tests.test.closed find spreads materialize checked integer starts without relabeling",
+      "tests.test.grouped accept expressions keep checked policy admission and refusal"
+    ],
+    "conditional_named_unit_total_if_prior_plan_unchanged": 108,
+    "conditional_total_including_existing_anonymous": 110,
+    "notes": "Counts only arithmetic vs existing next-plan reference, not final denominator. Existing seven c71 named spread units + three repeat parser + one grouped parser + one grouped app static + two unchanged parser regression units; dedup every exact selector against latest root-approved manifest and verify compiled inventory. No new anonymous tests.",
+    "pair_additions": [
+      {
+        "id": "local/bpoz287-repeat/original-two-errors",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/original-two-errors.xsh",
+        "blob": "f48c8dd3934d03e40a9c008eb4f197a3d46cefb3"
+      },
+      {
+        "id": "local/bpoz287-repeat/nested-and-not-enclosing",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-and-not-enclosing.xsh",
+        "blob": "52d99174fab780f93e7f8e22465a311fa78575c9"
+      },
+      {
+        "id": "local/bpoz287-repeat/ordinary-count",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-count.xsh",
+        "blob": "aa7704e8e3db7f73fe0cded4dfdccb49a0f9ec8d"
+      },
+      {
+        "id": "local/bpoz287-repeat/nested-body-recovery",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/nested-body-recovery.xsh",
+        "blob": "a12c82b4de98eb5a68336d5e74d0e9fc2dc8bad6"
+      },
+      {
+        "id": "local/bpoz287-repeat/contextual-names-and-range",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/contextual-names-and-range.xsh",
+        "blob": "d307b80e631385b944a34fd584756cb2e3594f3d"
+      },
+      {
+        "id": "local/bpoz287-repeat/ordinary-stream-repeat",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/ordinary-stream-repeat.xsh",
+        "blob": "440f9d93fc19b5ecebd02a3b6246ee7b258682c2"
+      },
+      {
+        "id": "local/bpoz287-repeat/multiline-token-head",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/multiline-token-head.xsh",
+        "blob": "b6bc3003ce7328f06372c735fd4d41e03f0aef3a"
+      },
+      {
+        "id": "local/bpoz287-repeat/quoted-unbalanced-count",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/quoted-unbalanced-count.xsh",
+        "blob": "c73b8979df5a44bd6725ad038dc10b293583b1fb"
+      },
+      {
+        "id": "local/bpoz287-repeat/comment-after-head",
+        "path": "apps/zxsh/parity/cases/bpoz287-repeat/comment-after-head.xsh",
+        "blob": "eaa615fcd2edfe4cec359deddb2090a9b0d89f09"
+      }
+    ],
+    "prior_focused_pair_count": 53,
+    "conditional_focused_pair_total_if_unchanged": 62,
+    "pair_gate": "Require nine exact paired outputs/status/full normalized-path diagnostic stderr including repeat notes; no comparator relaxation. The complete stored selection 6,570 rows is distinct from focused 62 candidate selection. Preserve old53 and all canonical passing.",
+    "repeat_original_native_source_blob": "aef71cec873e21c17d1f0964722b8ee35c75e416",
+    "repeat_original_native_ids": [
+      "tests/xsh/repeat.xsh::test_range_loop_formats_as_written",
+      "tests/xsh/repeat.xsh::test_repeat_and_times_stay_ordinary_names",
+      "tests/xsh/repeat.xsh::test_repeat_at_script_top_level",
+      "tests/xsh/repeat.xsh::test_repeat_body_is_checked_as_a_loop_body",
+      "tests/xsh/repeat.xsh::test_repeat_break_and_continue_target_the_repeat",
+      "tests/xsh/repeat.xsh::test_repeat_count_must_be_an_int",
+      "tests/xsh/repeat.xsh::test_repeat_count_reads_the_value_before_the_loop",
+      "tests/xsh/repeat.xsh::test_repeat_evaluates_the_count_once",
+      "tests/xsh/repeat.xsh::test_repeat_failure_traceback_names_the_written_lines",
+      "tests/xsh/repeat.xsh::test_repeat_is_a_match_arm_statement",
+      "tests/xsh/repeat.xsh::test_repeat_needs_times_before_the_block",
+      "tests/xsh/repeat.xsh::test_repeat_negative_count_follows_range",
+      "tests/xsh/repeat.xsh::test_repeat_nests",
+      "tests/xsh/repeat.xsh::test_repeat_runs_the_block_count_times",
+      "tests/xsh/repeat.xsh::test_repeat_statement_is_rejected_with_the_range_loop_to_write"
+    ],
+    "repeat_protected14": [
+      "tests/xsh/repeat.xsh::test_range_loop_formats_as_written",
+      "tests/xsh/repeat.xsh::test_repeat_and_times_stay_ordinary_names",
+      "tests/xsh/repeat.xsh::test_repeat_at_script_top_level",
+      "tests/xsh/repeat.xsh::test_repeat_body_is_checked_as_a_loop_body",
+      "tests/xsh/repeat.xsh::test_repeat_break_and_continue_target_the_repeat",
+      "tests/xsh/repeat.xsh::test_repeat_count_must_be_an_int",
+      "tests/xsh/repeat.xsh::test_repeat_count_reads_the_value_before_the_loop",
+      "tests/xsh/repeat.xsh::test_repeat_evaluates_the_count_once",
+      "tests/xsh/repeat.xsh::test_repeat_failure_traceback_names_the_written_lines",
+      "tests/xsh/repeat.xsh::test_repeat_is_a_match_arm_statement",
+      "tests/xsh/repeat.xsh::test_repeat_needs_times_before_the_block",
+      "tests/xsh/repeat.xsh::test_repeat_negative_count_follows_range",
+      "tests/xsh/repeat.xsh::test_repeat_nests",
+      "tests/xsh/repeat.xsh::test_repeat_runs_the_block_count_times"
+    ],
+    "repeat_intended_gain": [
+      "tests/xsh/repeat.xsh::test_repeat_statement_is_rejected_with_the_range_loop_to_write"
+    ],
+    "grouped_accept_original_intended_gain": "tests/xsh/formatter-layout.xsh::test_fmt_keeps_accept_policy_expressions",
+    "grouped_accept_static_unit": "tests.test.grouped accept expressions keep checked policy admission and refusal",
+    "grouped_accept_direct_fmt": "After new linked candidate, exact private fixture CLI check/fmt/fmt--check output compare on original keeps_accept_policy_expressions and positive/negative controls from e80454a9, no local XSH script execution. Require checker code+label negatives and unchanged files; record known preexisting span mismatch explicitly, no gate waiver.",
+    "held": [
+      "malformed generic repeat/multiline/comment-depth generic diagnostic controls not selected; evidence only",
+      "adjacent accept token boundary (codes)sh, timeout/cpumax grouping held",
+      "golden other splice/assignment, Module[Plugin], wire nonliteral, command-continuation stderr pipeline held; no formatter edits or false pass",
+      "private-proc/structural other owners may add later; root decides latest source and exact manifests before activation"
+    ]
+  }
+}
