@@ -1,0 +1,362 @@
+name: ZXSH closed selected same-program text coverage product proof
+# Inert reviewed driver: activate once only by copying this exact file to the
+# real workflow path on the coordinator-approved unique proof ref.
+on:
+  push:
+    branches: [proof/zxsh-selected-text-coverage-826c0f43]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-selected-text-coverage-826c0f43
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  product:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 85
+    env:
+      SOURCE_REVISION: 826c0f43d1837a7fd255f62353f3bffc35d2ac11
+      SOURCE_TREE: 386e44dce39226ab1a8ff79c53c0c1e40d0137df
+      REFERENCE_REVISION: b29303014216eda9e3ec3625f37d1b89d9003c34
+      ARCHIVE_SHA256: ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335
+      COMPILER_SHA256: 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
+      RECEIPT: ${{ github.workspace }}/zxsh-selected-product-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Initialize bounded receipt even on red
+        run: |
+          mkdir "$RECEIPT"
+          for status in build build.tee direct direct.tee preflight pre-run; do printf 'not-run\n' > "$RECEIPT/$status.status"; done
+          printf 'not-admitted\n' > "$RECEIPT/unit.status"
+          printf '%s\n' "$GITHUB_SHA" > "$RECEIPT/driver.expected"
+          printf '%s\n' "$GITHUB_REF" > "$RECEIPT/ref.expected"
+      - name: Exact reviewed driver checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 4
+        with:
+          ref: ${{ github.sha }}
+          path: driver
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/proof/scratch-denominator/selected-product-driver/
+      - name: Exact selected source checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 6
+        with:
+          ref: 826c0f43d1837a7fd255f62353f3bffc35d2ac11
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitattributes
+            /.gitignore
+            /.zig-version
+            /zig
+            /apps/zxsh/
+            /libs/
+            /vendor/
+            /build/
+            /tests/xsh-contract/
+            /toolchain/SHA256SUMS
+            /toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz
+            /.github/proof/scratch-denominator/selected_worker_probe.zig
+            /.github/proof/scratch-denominator/validate_selected_product_raw.py
+            /docs/evidence/raw/bpoz291-b293-scratch-denominator.json
+      - name: Exact original two b293 source fixtures
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 4
+        with:
+          repository: laputa-systems/xsh
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+          fetch-depth: 1
+          persist-credentials: false
+          path: reference
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/xsh/basic.xsh
+            /tests/xsh/tooling-test.xsh
+            /tests/xsh/coverage-decisions.xsh
+            /Dockerfile.test
+            /Cargo.lock
+            /dev/images.lock
+      - name: Authenticate exact source, original fixtures, build overlay and compiler
+        timeout-minutes: 6
+        run: |
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-selected-text-coverage-826c0f43
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-product-driver"
+          git -C driver show HEAD:.github/workflows/zxsh-selected-text-coverage-826c0f43.yml | cmp "$proof/workflow.yml" -
+          git -C driver rev-parse HEAD > "$RECEIPT/driver.actual"
+          git -C driver rev-parse HEAD^{tree} > "$RECEIPT/driver.tree"
+          git -C driver rev-parse HEAD:.github/workflows/zxsh-selected-text-coverage-826c0f43.yml > "$RECEIPT/workflow.active.blob"
+          (cd "$proof" && sha256sum app-build.zig selection.json prepare.py validate.py workflow.yml selected_worker_root.zig selected_worker_probe.zig validate_raw.py admit_retained.py run_product.py bpoz291-counted-child-replay.xsh) > "$RECEIPT/driver-files.sha256"
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_REVISION"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git -C reference rev-parse HEAD)" = "$REFERENCE_REVISION"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          test "$(id -u)" -ne 0
+          uname -srm > "$RECEIPT/host.txt"
+          python3 -I -B "$proof/prepare.py" source reference "$proof" "$RECEIPT" 2>&1 | tee "$RECEIPT/preflight.log"
+          (
+            cd source
+            printf '%s  %s\n' "$ARCHIVE_SHA256" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c -
+            ./zig version | tee "$RECEIPT/zig.version"
+            test "$(cat "$RECEIPT/zig.version")" = 0.17.1
+            compiler="$PWD/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+            printf '%s  %s\n' "$COMPILER_SHA256" "$compiler" | sha256sum -c -
+            sha256sum "$compiler" > "$RECEIPT/compiler.sha256"
+          )
+      - name: Compile exact product triplet and selected native unit in one DAG, retain before validation
+        id: compile
+        timeout-minutes: 46
+        working-directory: source/apps/zxsh
+        run: |
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/selected-worker-global"
+          export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/selected-worker-local"
+          prefix="$RUNNER_TEMP/selected-worker-prefix"
+          args=(../../zig build install build-selected-worker-unit -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=true "-Dsource-revision=$SOURCE_REVISION" --prefix "$prefix" -j1 --summary all --color off --verbose)
+          printf '%q ' "${args[@]}" > "$RECEIPT/build.argv"
+          printf '\n' >> "$RECEIPT/build.argv"
+          set +e
+          timeout --signal=TERM --kill-after=30s 42m "${args[@]}" 2>&1 | tee "$RECEIPT/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/build.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/build.tee.status"
+          binary="$prefix/bin/selected-worker-unit"
+          if test -f "$binary" && test ! -L "$binary"; then
+            printf '%s\n' "$binary" > "$RECEIPT/unit-binary.installed.path"
+            realpath -e "$binary" > "$RECEIPT/unit-binary.installed.realpath"
+            install -m 0755 "$binary" "$RECEIPT/selected-worker-unit"
+            sha256sum "$RECEIPT/selected-worker-unit" > "$RECEIPT/unit-binary.sha256"
+            echo 'retained=true' >> "$GITHUB_OUTPUT"
+            elf_rc=0
+            LC_ALL=C readelf -h -l -d "$RECEIPT/selected-worker-unit" > "$RECEIPT/unit-binary.elf" 2>&1 || elf_rc=$?
+            printf '%s\n' "$elf_rc" > "$RECEIPT/unit-binary.elf.status"
+          fi
+          mkdir "$RECEIPT/products"
+          for name in zxsh zxsht xsh-test-helper; do
+            product="$prefix/bin/$name"
+            if test -f "$product" && test ! -L "$product"; then
+              install -m0755 "$product" "$RECEIPT/products/$name"
+              elf_rc=0
+              LC_ALL=C readelf -h -l -d "$RECEIPT/products/$name" > "$RECEIPT/$name.elf" 2>&1 || elf_rc=$?
+              printf '%s\n' "$elf_rc" > "$RECEIPT/$name.elf.status"
+              echo 'retained=true' >> "$GITHUB_OUTPUT"
+            fi
+          done
+          python3 -I -B - "$RECEIPT" <<'PYPRODUCT'
+          from pathlib import Path
+          import hashlib, json, sys
+          r=Path(sys.argv[1])
+          result={}
+          for name in ("zxsh","zxsht","xsh-test-helper"):
+              p=r/"products"/name
+              if not p.exists():
+                  continue
+              assert p.is_file() and not p.is_symlink()
+              with p.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+              result[name]={"sha256":digest,"size":p.stat().st_size}
+          (r/"product-manifest.json").write_text(json.dumps(result,indent=2)+"\n")
+          PYPRODUCT
+          test "${statuses[0]}" -eq 0
+          test "${statuses[1]}" -eq 0
+          test -x "$RECEIPT/selected-worker-unit"
+          jq -e 'keys==["xsh-test-helper","zxsh","zxsht"]' "$RECEIPT/product-manifest.json"
+          echo 'built=true' >> "$GITHUB_OUTPUT"
+      - name: Preserve exact emitted product and unit bytes before any direct execution or validator
+        id: retain
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ always() && steps.compile.outputs.retained == 'true' }}
+        with:
+          name: zxsh-selected-product-compiled-${{ github.run_id }}
+          path: |
+            ${{ env.RECEIPT }}/selected-worker-unit
+            ${{ env.RECEIPT }}/products
+            ${{ env.RECEIPT }}/product-manifest.json
+            ${{ env.RECEIPT }}/*.elf
+            ${{ env.RECEIPT }}/*.elf.status
+            ${{ env.RECEIPT }}/build.log
+            ${{ env.RECEIPT }}/unit-binary.sha256
+            ${{ env.RECEIPT }}/unit-binary.elf
+            ${{ env.RECEIPT }}/unit-binary.installed.path
+            ${{ env.RECEIPT }}/unit-binary.installed.realpath
+            ${{ env.RECEIPT }}/source.actual
+            ${{ env.RECEIPT }}/tree.actual
+            ${{ env.RECEIPT }}/source-manifest.json
+            ${{ env.RECEIPT }}/selection.json
+          if-no-files-found: error
+      - name: Admit exact compiler graph, immutable product triplet and native unit symbols before any execution
+        id: admit
+        if: ${{ always() && steps.compile.outputs.built == 'true' && steps.retain.outcome == 'success' }}
+        timeout-minutes: 3
+        run: |
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-product-driver"
+          compiler="$GITHUB_WORKSPACE/source/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+          python3 -I -B "$proof/validate.py" --pre-run source "$RECEIPT" "$compiler" "$RUNNER_TEMP/selected-worker-local" "$RUNNER_TEMP/selected-worker-prefix" 2>&1 | tee "$RECEIPT/pre-run-validation.log"
+          test "$(cat "$RECEIPT/pre-run.status")" = admitted
+          echo 'admitted=true' >> "$GITHUB_OUTPUT"
+      - name: Execute the retained native unit once in a private workspace
+        if: ${{ always() && steps.admit.outputs.admitted == 'true' }}
+        timeout-minutes: 5
+        run: |
+          test "$(cat "$RECEIPT/pre-run.status")" = admitted
+          sha256sum -c "$RECEIPT/unit-binary.sha256"
+          grep -F 'Advanced Micro Devices X86-64' "$RECEIPT/unit-binary.elf"
+          ! grep -Eq '\bINTERP\b|\(NEEDED\)' "$RECEIPT/unit-binary.elf"
+          work="$RUNNER_TEMP/selected-worker-native"
+          mkdir -m 0700 "$work" "$work/home" "$work/tmp"
+          cd "$work"
+          realpath -e "$work" > "$RECEIPT/direct-work-root"
+          test ! -e selected-worker-raw.receipt && test ! -L selected-worker-raw.receipt
+          set +e
+          timeout --signal=TERM --kill-after=20s 210s env -i HOME="$work/home" TMPDIR="$work/tmp" PATH=/usr/bin:/bin LC_ALL=C "$RECEIPT/selected-worker-unit" 2>&1 | tee "$RECEIPT/direct.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[0]}" > "$RECEIPT/direct.status"
+          printf '%s\n' "${statuses[1]}" > "$RECEIPT/direct.tee.status"
+          if test -f selected-worker-raw.receipt && test ! -L selected-worker-raw.receipt; then
+            test "$(stat -c %u selected-worker-raw.receipt)" = "$(id -u)"
+            test "$(stat -c %a selected-worker-raw.receipt)" = 600
+            test "$(stat -c %h selected-worker-raw.receipt)" = 1
+            test "$(stat -c %s selected-worker-raw.receipt)" -le 16777216
+            install -m 0600 selected-worker-raw.receipt "$RECEIPT/selected-worker-raw.receipt"
+            sha256sum "$RECEIPT/selected-worker-raw.receipt" > "$RECEIPT/selected-worker-raw.sha256"
+          fi
+          sha256sum "$RECEIPT/selected-worker-unit" > "$RECEIPT/unit-binary.after.sha256"
+          cmp "$RECEIPT/unit-binary.sha256" "$RECEIPT/unit-binary.after.sha256"
+          test "${statuses[0]}" -eq 0
+          test "${statuses[1]}" -eq 0
+      - name: Admit exact native unit identities, statuses and raw same-process receipt
+        if: always()
+        timeout-minutes: 3
+        run: |
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-product-driver"
+          compiler="$GITHUB_WORKSPACE/source/.work/toolchain/linux-x86_64-$ARCHIVE_SHA256/bin/zig"
+          python3 -I -B "$proof/validate.py" --post-run source "$RECEIPT" "$compiler" "$RUNNER_TEMP/selected-worker-local" "$RUNNER_TEMP/selected-worker-prefix" 2>&1 | tee "$RECEIPT/validation.log"
+      - name: Restore exact authored source even on a red materialized overlay
+        id: restore
+        if: always()
+        timeout-minutes: 3
+        run: |
+          if test ! -d source/.git; then
+            printf 'no exact source checkout\n' > "$RECEIPT/source-restored"
+            exit 0
+          fi
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_REVISION"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-product-driver"
+          app=source/apps/zxsh/build.zig
+          test -f "$app" && test ! -L "$app"
+          expected=$(git -C source rev-parse HEAD:apps/zxsh/build.zig)
+          if test "$(git -C source hash-object apps/zxsh/build.zig)" != "$expected"; then
+            cmp "$app" "$proof/app-build.zig"
+            git -C source show HEAD:apps/zxsh/build.zig > "$app"
+          fi
+          for name in selected_worker_probe.zig selected_worker_root.zig basic.xsh tooling-test.xsh; do
+            path="source/apps/zxsh/src/$name"
+            if test -e "$path" || test -L "$path"; then
+              test -f "$path" && test ! -L "$path"
+              case "$name" in
+                *.zig) cmp "$path" "$proof/$name" ;;
+                *.xsh) cmp "$path" "reference/tests/xsh/$name" ;;
+              esac
+              rm -- "$path"
+            fi
+          done
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          printf 'restored exact authored source\n' > "$RECEIPT/source-restored"
+      - name: Admit prior immutable 781 and b293 products, no additional build
+        id: baseline
+        if: ${{ always() && steps.admit.outputs.admitted == 'true' && steps.restore.outcome == 'success' }}
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-product-driver"
+          root=/srv/bpoz-q
+          test ! -e "$root" && test ! -L "$root"
+          sudo install -d -m0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          mkdir -m0755 "$RECEIPT/product" "$root/tools"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18212781263" > "$RECEIPT/product/baseline-artifact.json"
+          jq -e '.id==18212781263 and .size_in_bytes==55176408 and .digest=="sha256:519d770536056e527efaac031487ee079364a729adfecd989cb56cbda4a0f2ac" and .expired==false and .workflow_run.id==52679531269 and .workflow_run.head_sha=="08b36ee8cc97c77429677f7a426a3ffab59e08b8"' "$RECEIPT/product/baseline-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897" > "$RECEIPT/product/reference-artifact.json"
+          jq -e '.id==17962940897 and .size_in_bytes==48601123 and .digest=="sha256:5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5" and .expired==false and .workflow_run.id==52070968462' "$RECEIPT/product/reference-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18212781263/zip" > "$RUNNER_TEMP/baseline.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          python3 -I -B "$proof/admit_retained.py" source reference "$RUNNER_TEMP/baseline.zip" "$RUNNER_TEMP/reference.zip" "$proof/selection.json" "$RECEIPT/product" "$root/tools"
+          mkdir "$root/tools/zig"
+          for name in zxsh zxsht xsh-test-helper; do
+            install -m0755 "$RECEIPT/products/$name" "$root/tools/zig/$name"
+            cmp "$RECEIPT/products/$name" "$root/tools/zig/$name"
+          done
+          for arm in baseline zig; do
+            for pair in zxsh:xsh zxsht:xsht; do
+              IFS=: read -r from to <<< "$pair"
+              cp -- "$root/tools/$arm/$from" "$root/tools/$arm/$to"
+              cmp "$root/tools/$arm/$from" "$root/tools/$arm/$to"
+            done
+          done
+      - name: Start exact pinned isolated ordinary Linux fixture
+        id: fixture
+        if: ${{ always() && steps.baseline.outcome == 'success' }}
+        timeout-minutes: 6
+        run: |
+          root=/srv/bpoz-q
+          image=oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+          label="$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT.selected"
+          docker run -d --init --platform linux/amd64 --network none --name bpoz-linux-fixtures --label "org.laputa.zxsh-proof=$label" -v "$root:$root" -w "$root" "$image" sh -ec 'exec tail -f /dev/null' > "$RECEIPT/product/fixture.id"
+          id=$(cat "$RECEIPT/product/fixture.id")
+          [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+          test "$(docker inspect --format '{{.Id}} {{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "$id /bpoz-linux-fixtures $label"
+          docker inspect --format '{{.Id}} {{.Config.Image}} {{.Image}} {{.HostConfig.NetworkMode}} {{.HostConfig.SecurityOpt}} {{.HostConfig.Privileged}}' "$id" > "$RECEIPT/product/fixture"
+          docker exec --user 1000:1000 "$id" sh -ec 'test "$(id -u):$(id -g)" = 1000:1000; grep -Eq "^CapEff:[[:space:]]+0000000000000000$" /proc/self/status; for arm in rust baseline zig; do for tool in xsh xsht xsh-test-helper; do test -x "/srv/bpoz-q/tools/$arm/$tool"; done; done'
+      - name: Actual original two native tests, direct process-worker receipt, counted and held routes
+        id: runtime
+        if: ${{ always() && steps.fixture.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-product-driver"
+          python3 -I -B "$proof/run_product.py" run source reference "$RECEIPT" /srv/bpoz-q/tools 2>&1 | tee "$RECEIPT/product/runtime.log"
+      - name: Retain actual raw product fixture receipts before independent validation
+        id: raw
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ always() && steps.fixture.outcome == 'success' }}
+        with:
+          name: zxsh-selected-product-raw-${{ github.run_id }}
+          path: ${{ env.RECEIPT }}/product
+          if-no-files-found: error
+      - name: Independently validate complete actual external worker receipt and all bounded original controls
+        if: ${{ always() && steps.raw.outcome == 'success' }}
+        timeout-minutes: 4
+        run: |
+          proof="$GITHUB_WORKSPACE/driver/.github/proof/scratch-denominator/selected-product-driver"
+          python3 -I -B "$proof/run_product.py" validate source reference "$RECEIPT" /srv/bpoz-q/tools 2>&1 | tee "$RECEIPT/product/validation.log"
+      - name: Remove only this exact disposable fixture
+        if: always()
+        timeout-minutes: 2
+        run: |
+          path="$RECEIPT/product/fixture.id"
+          if test -s "$path"; then
+            id=$(cat "$path")
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            if docker inspect "$id" >/dev/null 2>&1; then
+              label="$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT.selected"
+              test "$(docker inspect --format '{{.Id}} {{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "$id /bpoz-linux-fixtures $label"
+              docker rm -f "$id" >/dev/null
+            fi
+          fi
+      - name: Retain raw source overlay, statuses, logs, and exact binary even if red
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zxsh-selected-product-final-${{ github.run_id }}
+          path: ${{ env.RECEIPT }}
+          if-no-files-found: error
