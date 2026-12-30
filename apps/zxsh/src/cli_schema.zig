@@ -240,7 +240,7 @@ pub const Reader = struct {
 
     fn reject(self: *Reader, kind: Kind, comptime format: []const u8, args: anytype) Error {
         self.problem.kind = kind;
-        self.problem.message = try std.fmt.allocPrint(self.arena, format, args);
+        self.problem.message = try self.arena.print(format, args);
         return error.Rejected;
     }
 
@@ -330,11 +330,11 @@ pub const Reader = struct {
             if (std.mem.startsWith(u8, token, "--")) {
                 var long = token[2..];
                 var optional_value = false;
-                if (std.mem.endsWith(u8, long, "]")) if (std.mem.indexOf(u8, long, "[=")) |at| {
+                if (std.mem.endsWith(u8, long, "]")) if (std.mem.find(u8, long, "[=")) |at| {
                     long = long[0..at];
                     optional_value = true;
                 };
-                if (!optional_value) if (std.mem.indexOfScalar(u8, long, '=')) |at| {
+                if (!optional_value) if (std.mem.findScalar(u8, long, '=')) |at| {
                     long = long[0..at];
                 };
                 if (long.len == 0) return self.reject(.parse, "empty long option in cli form", .{});
@@ -467,7 +467,7 @@ pub const Reader = struct {
     }
 
     fn pathValue(self: *Reader, text: []const u8) Error!Datum {
-        if (std.mem.indexOfScalar(u8, text, 0) != null) return self.reject(.path, "paths cannot contain NUL bytes", .{});
+        if (std.mem.findScalar(u8, text, 0) != null) return self.reject(.path, "paths cannot contain NUL bytes", .{});
         return .{ .path = text };
     }
 
@@ -484,7 +484,7 @@ pub const Reader = struct {
         const default = try self.defaultValue(name, written, declared.scalar, repeated);
         const required = if (Pair.find(fields, "required") != null) try self.flagField(name, fields, "required", false) else positional and !repeated and default == null;
         const deprecated: ?[]const u8 = if (Pair.find(fields, "deprecated")) |value| switch (value) {
-            .boolean => |enabled| if (enabled) try std.fmt.allocPrint(self.arena, "option `{s}` is deprecated", .{name}) else null,
+            .boolean => |enabled| if (enabled) try self.arena.print("option `{s}` is deprecated", .{name}) else null,
             .str => |text| text,
             else => return self.reject(.parse, "option `{s}` descriptor field `deprecated` must be Bool or Str, found {s}", .{ name, value.typeName() }),
         } else null;
@@ -650,7 +650,7 @@ pub const Reader = struct {
         }
         return self.values(argv, specs, env, policy, null) catch |err| {
             if (err == error.Rejected and self.problem.kind == .parse) {
-                self.problem.message = try std.fmt.allocPrint(self.arena, "{s}\n\n{s}", .{ self.problem.message, try usage(self.arena, specs, name, policy) });
+                self.problem.message = try self.arena.print("{s}\n\n{s}", .{ self.problem.message, try usage(self.arena, specs, name, policy) });
                 self.problem.usage_status = 2;
             }
             return err;
@@ -758,7 +758,7 @@ pub const Reader = struct {
             }
             if (std.mem.startsWith(u8, token, "--")) {
                 const text = token[2..];
-                const eq = std.mem.indexOfScalar(u8, text, '=');
+                const eq = std.mem.findScalar(u8, text, '=');
                 const raw_name = if (eq) |at| text[0..at] else text;
                 const key = try self.argName(raw_name);
                 const at = byLong(specs, key) orelse byName(specs, key) orelse return self.reject(.parse, "unknown argument at argv[{d}]: --{s}", .{ index, raw_name });
@@ -842,9 +842,9 @@ pub const Reader = struct {
     fn envText(self: *Reader, name: []const u8, value: Datum) Error![]const u8 {
         return switch (value) {
             .str, .path => |text| text,
-            .int => |number| std.fmt.allocPrint(self.arena, "{d}", .{number}),
+            .int => |number| self.arena.print("{d}", .{number}),
             .boolean => |enabled| if (enabled) "true" else "false",
-            .duration => |millis| std.fmt.allocPrint(self.arena, "{d}ms", .{millis}),
+            .duration => |millis| self.arena.print("{d}ms", .{millis}),
             else => self.reject(.parse, "env fallback for option `{s}` must be scalar, found {s}", .{ name, value.typeName() }),
         };
     }
@@ -861,7 +861,7 @@ pub const Reader = struct {
             .str => return .{ .str = raw },
             .path => return try self.pathValue(raw),
             .int, .uint => {
-                if (std.mem.indexOfScalar(u8, raw, '_') != null) return null;
+                if (std.mem.findScalar(u8, raw, '_') != null) return null;
                 const number = std.fmt.parseInt(i64, raw, 10) catch return null;
                 return if (scalar == .uint and number < 0) null else .{ .int = number };
             },
@@ -880,9 +880,9 @@ pub const Reader = struct {
 
     fn optionLabel(self: *Reader, spec: Spec) Error![]const u8 {
         if (spec.positional) return if (spec.form) |text| std.mem.trimStart(u8, text, ".") else spec.name;
-        if (spec.long.len != 0) return std.fmt.allocPrint(self.arena, "--{s}", .{try replaced(self.arena, spec.long[0], '_', '-')});
-        if (spec.short.len != 0) return std.fmt.allocPrint(self.arena, "-{s}", .{spec.short[0]});
-        return std.fmt.allocPrint(self.arena, "--{s}", .{try replaced(self.arena, spec.name, '_', '-')});
+        if (spec.long.len != 0) return self.arena.print("--{s}", .{try replaced(self.arena, spec.long[0], '_', '-')});
+        if (spec.short.len != 0) return self.arena.print("-{s}", .{spec.short[0]});
+        return self.arena.print("--{s}", .{try replaced(self.arena, spec.name, '_', '-')});
     }
 
     fn validate(self: *Reader, spec: Spec, value: Datum, index: usize) Error!void {
@@ -906,7 +906,7 @@ pub const Reader = struct {
         if (value == .path and (spec.exists or spec.file or spec.dir)) {
             const path = value.path;
             const mode: ?u32 = if (path.len == 0) null else blk: {
-                const absolute = if (std.fs.path.isAbsolute(path))
+                const absolute = if (std.Io.Dir.path.isAbsolute(path))
                     try self.arena.dupeSentinel(u8, path, 0)
                 else
                     try std.mem.concatWithSentinel(self.arena, u8, &.{ self.cwd.?, "/", path }, 0);
@@ -1031,7 +1031,7 @@ pub const Reader = struct {
             if (std.mem.eql(u8, token, "--")) return operands.appendSlice(self.arena, argv[index + 1 ..]);
             if (std.mem.startsWith(u8, token, "--")) {
                 const text = token[2..];
-                const eq = std.mem.indexOfScalar(u8, text, '=');
+                const eq = std.mem.findScalar(u8, text, '=');
                 const key = try self.argName(if (eq) |at| text[0..at] else text);
                 if (byLong(specs, key) orelse byName(specs, key)) |at| {
                     try options.append(self.arena, token);
@@ -1100,7 +1100,7 @@ fn isShortCluster(token: []const u8) bool {
 }
 
 fn looksLikeCommand(word: []const u8) bool {
-    return !std.mem.startsWith(u8, word, ".") and std.mem.indexOfScalar(u8, word, '/') == null;
+    return !std.mem.startsWith(u8, word, ".") and std.mem.findScalar(u8, word, '/') == null;
 }
 
 fn requestsHelp(argv: []const []const u8, specs: []const Spec, policy: Policy) bool {
@@ -1128,8 +1128,8 @@ fn metavar(arena: std.mem.Allocator, spec: Spec) error{OutOfMemory}![]const u8 {
         while (words.next()) |token| {
             if (token.len == 0) continue;
             if (token[0] != '-') return std.mem.trimStart(u8, token, ".");
-            if (std.mem.indexOf(u8, token, "[=")) |at| return std.mem.trimEnd(u8, token[at + 2 ..], "]");
-            if (std.mem.indexOfScalar(u8, token, '=')) |at| return token[at + 1 ..];
+            if (std.mem.find(u8, token, "[=")) |at| return std.mem.trimEnd(u8, token[at + 2 ..], "]");
+            if (std.mem.findScalar(u8, token, '=')) |at| return token[at + 1 ..];
         }
     }
     return std.ascii.allocUpperString(arena, spec.name);
@@ -1178,7 +1178,7 @@ fn writeUsage(arena: std.mem.Allocator, w: *std.Io.Writer, specs: []const Spec, 
         if (spec.help) |help| try w.print("  {s}", .{help});
         if (spec.deprecated) |message| {
             try w.writeAll("  deprecated");
-            const generic = try std.fmt.allocPrint(arena, "option `{s}` is deprecated", .{spec.name});
+            const generic = try arena.print("option `{s}` is deprecated", .{spec.name});
             if (!std.mem.eql(u8, message, generic)) try w.print(": {s}", .{message});
         }
     }
@@ -1263,7 +1263,7 @@ const GnuScan = struct {
             if (std.mem.startsWith(u8, entry.name, "--")) try longs.append(reader.arena, .{ .name = entry.name[2..], .target = .{ .unsupported = entry.value.str } });
         }
         std.mem.sort(Long, longs.items, {}, Long.less);
-        var components = std.fs.path.componentIterator(command);
+        var components = std.Io.Dir.path.componentIterator(command);
         var last = components.last();
         while (last) |component| {
             if (!std.mem.eql(u8, component.name, ".")) break;
@@ -1333,7 +1333,7 @@ const GnuScan = struct {
 
     fn long(scan: GnuScan, matches: *Reader.Matches, argv: []const []const u8, index: *usize, body: []const u8) Error!bool {
         const at = index.*;
-        const eq = std.mem.indexOfScalar(u8, body, '=') orelse body.len;
+        const eq = std.mem.findScalar(u8, body, '=') orelse body.len;
         const entry = try scan.resolve(body[0..eq], body);
         const owner = switch (entry.target) {
             .option => |owner| owner,
@@ -1437,8 +1437,8 @@ const raw_prefix = "\x00gnu-raw-argument-";
 fn rawArgument(marker: []const u8) ?struct { index: []const u8, hex: []const u8 } {
     if (!std.mem.startsWith(u8, marker, raw_prefix)) return null;
     const rest = marker[raw_prefix.len..];
-    const end = std.mem.indexOfScalar(u8, rest, 0) orelse return null;
-    const split = std.mem.indexOfScalar(u8, rest[0..end], '-') orelse return null;
+    const end = std.mem.findScalar(u8, rest, 0) orelse return null;
+    const split = std.mem.findScalar(u8, rest[0..end], '-') orelse return null;
     if (split == 0) return null;
     for (rest[0..split]) |byte| if (!std.ascii.isDigit(byte)) return null;
     return .{ .index = rest[0..split], .hex = rest[split + 1 .. end] };
@@ -1451,10 +1451,10 @@ fn allHex(text: []const u8) bool {
 
 pub fn writeUsageDiagnostic(writer: *std.Io.Writer, message: []const u8) std.Io.Writer.Error!void {
     var rest = message;
-    while (std.mem.indexOf(u8, rest, raw_prefix)) |start| {
+    while (std.mem.find(u8, rest, raw_prefix)) |start| {
         try writer.writeAll(rest[0..start]);
         rest = rest[start..];
-        const end = std.mem.indexOfScalarPos(u8, rest, raw_prefix.len, 0) orelse break;
+        const end = std.mem.findScalarPos(u8, rest, raw_prefix.len, 0) orelse break;
         const marker = rest[0 .. end + 1];
         if (rawArgument(marker)) |arg| {
             if (arg.hex.len > 0 and arg.hex.len % 2 == 0 and allHex(arg.hex)) {

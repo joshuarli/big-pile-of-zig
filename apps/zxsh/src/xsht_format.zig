@@ -23,7 +23,7 @@ fn freshHiddenName(arena: std.mem.Allocator, hidden: []const u8, taken: *std.Str
     const base = if (start < stem.items.len) stem.items[start..] else "local";
     var suffix: usize = 1;
     while (true) : (suffix += 1) {
-        const candidate = try std.fmt.allocPrint(arena, "{s}_{d}", .{ base, suffix });
+        const candidate = try arena.print("{s}_{d}", .{ base, suffix });
         const entry = try taken.getOrPut(arena, candidate);
         if (!entry.found_existing) return candidate;
     }
@@ -138,7 +138,7 @@ fn essentials(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!Ess
         }
         const last = if (kept.items.len == 0) '\n' else kept.items[kept.items.len - 1];
         if (c == '#' and (parted or last == '[')) {
-            const end = std.mem.indexOfScalarPos(u8, text, at, '\n') orelse text.len;
+            const end = std.mem.findScalarPos(u8, text, at, '\n') orelse text.len;
             try comments.appendSlice(arena, std.mem.trimEnd(u8, text[at..end], " \t\r"));
             try comments.append(arena, '\n');
             at = end;
@@ -151,7 +151,7 @@ fn essentials(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!Ess
             at += len + 1;
             continue;
         };
-        if (std.mem.indexOfScalar(u8, ",;(){}", c) != null) {
+        if (std.mem.findScalar(u8, ",;(){}", c) != null) {
             spaced = false;
             parted = true;
             at += 1;
@@ -263,7 +263,7 @@ fn isModuleCall(text: []const u8) bool {
 fn startsKey(text: []const u8, at: usize) bool {
     const entry = std.mem.trimEnd(u8, text[0..at], " \t\r\n");
     if (entry.len == 0 or (entry[entry.len - 1] != '{' and entry[entry.len - 1] != ',')) return false;
-    const close = std.mem.indexOfScalarPos(u8, text, at, ']') orelse return false;
+    const close = std.mem.findScalarPos(u8, text, at, ']') orelse return false;
     const name = std.mem.trim(u8, text[at + 1 .. close], " \t\r\n");
     for (name) |c| if (!isWord(c) and c != '.') return false;
     const after = std.mem.trimStart(u8, text[close + 1 ..], " \t");
@@ -271,8 +271,8 @@ fn startsKey(text: []const u8, at: usize) bool {
 }
 
 fn endsKey(text: []const u8, at: usize) bool {
-    const open = std.mem.lastIndexOfScalar(u8, text[0..at], '[') orelse return false;
-    return startsKey(text, open) and std.mem.indexOfScalarPos(u8, text, open, ']').? == at;
+    const open = std.mem.findScalarLast(u8, text[0..at], '[') orelse return false;
+    return startsKey(text, open) and std.mem.findScalarPos(u8, text, open, ']').? == at;
 }
 
 /// Whether a `.` after `before` belongs to the operand there, also on a line
@@ -284,7 +284,7 @@ fn ofOperand(before: []const u8) bool {
     if (word[word.len - 1] == ')') {
         if (std.mem.endsWith(u8, std.mem.trimEnd(u8, word[0 .. word.len - 1], " \t\r\n"), "(")) return false;
     } else if (!isWord(word[word.len - 1])) return false;
-    return gap.len == 0 or std.mem.indexOfScalar(u8, gap, '\n') != null;
+    return gap.len == 0 or std.mem.findScalar(u8, gap, '\n') != null;
 }
 
 /// The end of the second `a` where `text` has `a: a` and its colon at `at`.
@@ -292,18 +292,18 @@ fn repeatedName(text: []const u8, at: usize) ?usize {
     var start = at;
     while (start > 0 and isWord(text[start - 1])) start -= 1;
     const name = text[start..at];
-    if (name.len == 0 or (start > 0 and std.mem.indexOfScalar(u8, "\".$", text[start - 1]) != null)) return null;
+    if (name.len == 0 or (start > 0 and std.mem.findScalar(u8, "\".$", text[start - 1]) != null)) return null;
     var next = at + 1;
     while (next < text.len and std.ascii.isWhitespace(text[next])) next += 1;
     if (!std.mem.startsWith(u8, text[next..], name)) return null;
     const end = next + name.len;
     const rest = std.mem.trimStart(u8, text[end..], " \t\r\n");
-    return if (rest.len != 0 and std.mem.indexOfScalar(u8, ",})?", rest[0]) != null) end else null;
+    return if (rest.len != 0 and std.mem.findScalar(u8, ",})?", rest[0]) != null) end else null;
 }
 
 /// The effects that `text` names before its first `]`, when it names nothing else.
 fn effectList(text: []const u8) ?struct { named: std.EnumSet(ast.Effect), len: usize } {
-    const len = std.mem.indexOfScalar(u8, text, ']') orelse return null;
+    const len = std.mem.findScalar(u8, text, ']') orelse return null;
     var named: std.EnumSet(ast.Effect) = .empty;
     var words = std.mem.tokenizeAny(u8, text[0..len], ", \t\r\n");
     while (words.next()) |word| named.insert(std.meta.stringToEnum(ast.Effect, word) orelse return null);
@@ -313,7 +313,7 @@ fn effectList(text: []const u8) ?struct { named: std.EnumSet(ast.Effect), len: u
 /// Whether nothing on the line continues the operand that ends before `rest`.
 fn endsOperand(rest: []const u8) bool {
     const next = std.mem.trimStart(u8, rest, " \t\r");
-    return next.len == 0 or std.mem.indexOfScalar(u8, "\n#,;)]}?", next[0]) != null;
+    return next.len == 0 or std.mem.findScalar(u8, "\n#,;)]}?", next[0]) != null;
 }
 
 /// The end of the literal whose first quote is at `quote`.
@@ -674,7 +674,7 @@ pub fn containsComment(text: []const u8) bool {
     while (true) {
         const start = lex.pos;
         const token = lex.next();
-        if (std.mem.indexOfScalar(u8, text[start..token.span.start], '#') != null) return true;
+        if (std.mem.findScalar(u8, text[start..token.span.start], '#') != null) return true;
         if (token.tag == .eof) return false;
     }
 }
