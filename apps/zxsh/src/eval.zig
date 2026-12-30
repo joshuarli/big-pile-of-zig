@@ -2504,7 +2504,7 @@ test "nested empty scope source programs match canonical evaluator" {
         "let data = b\"abc\"\nvar total = 0\nfor byte in data { total += byte }\nassert total == 294\n",
         "let data = b\"abc\"\nvar at = 0\nvar total = 0\nwhile at < data.len() {\n total += data.byte_at(at) ?? 0\n at += 1\n}\nassert total == 294\n",
     };
-    for (cases) |text| {
+    for (cases, 0..) |text, case_index| {
         const prepared = try @import("zxsh.zig").prepare(memory, "scope-source.xsh", text, .run);
         try testing.expect(prepared == .program);
         var reference_reports: usize = 0;
@@ -2524,6 +2524,8 @@ test "nested empty scope source programs match canonical evaluator" {
             } else {
                 try testing.expect(probe.specialized > 0);
                 try testing.expectEqual(reference_reports, probe.reports);
+                try testing.expect(probe.specialized <= probe.reports);
+                std.debug.print("D1_SCOPE_COUNTS case={d} reference_reports={d} candidate_reports={d} specialized={d}\\n", .{ case_index, reference_reports, probe.reports, probe.specialized });
             }
         }
     }
