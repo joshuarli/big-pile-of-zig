@@ -1,0 +1,508 @@
+{
+  "schema_version": 1,
+  "disposition": "SOURCE_ONLY_NATIVE_ALIAS_CONTROLS_PASS_LINT_NOT_RUN",
+  "scope_sha256": "4cb71edf28d97e3748012cb1d19624aa0b605990098fd3d2ab51e97864c7eb2c",
+  "base": "d604cadedc264ffa5d84ba54965785477071b9a3",
+  "base_tree": "7bda89a07ac67d7bd5247b16ff1cd96a32af43da",
+  "candidate": "227d619e3ac7f46242598305410f1ef5bd6393bd",
+  "candidate_tree": "9abf461c05be746ebee3fbe084599021cdaa2a4a",
+  "baseline_actual_lint_findings": 2121,
+  "baseline_actual_lint_raw_sha256": "1eeaec3194f01468f9141727ffe39ea04fa5b56fa0c40d910bbd01e2b0ca52ad",
+  "expected_exact_Z011_removals": 47,
+  "actual_full_lint_run": false,
+  "actual_native_app_run": false,
+  "source_rows": [
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "original_blob": "ae5abe1c28308341343fcec566f90b74359ee495",
+      "original_sha256": "5e9417495dbfc8b5bfc47ae52821d09051e8b158eb1dc443d5a5c5b7f4d152ed",
+      "postimage_blob": "7323332f71e7a17a5853bfea0ca5edf0225d1cc2",
+      "exact_line_replacements": 17
+    },
+    {
+      "path": "apps/zxsh/src/host_tree.zig",
+      "original_blob": "34fd8ba5dd7dc9c6c87770f7f1153cfb75103906",
+      "original_sha256": "debee0434781dee0ecbcbfb366357c3d726ae4533fd1cbfa42ca64e31b699b31",
+      "postimage_blob": "0c5f9ccad4a87d971e097a56f576d233fa0050d7",
+      "exact_line_replacements": 5
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "original_blob": "14c415c34a19b591c291d953b23a5e6d2f3906cf",
+      "original_sha256": "b0c0de82fbc4599953b91907272a8e73be5ffa9d4d9bc38c654926dba1969ea3",
+      "postimage_blob": "5fedfe8e997617ba2ab5ca9d874a39090d33cc36",
+      "exact_line_replacements": 6
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "original_blob": "0afa3a4671f52025006b6f1f7cb2e08fa60dc562",
+      "original_sha256": "2189845c9e2ab01de3ec8e8234a771d9c23c61bcb49423183d9afe47187f0724",
+      "postimage_blob": "c704b2431df15d3562f2a411d533d49d29ff4f0f",
+      "exact_line_replacements": 10
+    },
+    {
+      "path": "apps/zxsh/src/ssh_client.zig",
+      "original_blob": "c2c57f24ed9b2f06c41c6b3227dbf93404e92490",
+      "original_sha256": "0cd5a61cbd6ab662a380807a47b55514d88bb592fbe879bd9ccb695377ca56f8",
+      "postimage_blob": "00ae7bd28371bdbc0f10b1d1aec4a6cd8a70af0a",
+      "exact_line_replacements": 5
+    },
+    {
+      "path": "apps/zxsh/src/host_ssh.zig",
+      "original_blob": "7558801ae7828715b29321510cc427a443d597a4",
+      "original_sha256": "eccdd2ac94efb4f0b3502a8da1b8807e211fe167884ddaeb717fd6c1142850b6",
+      "postimage_blob": "1a3510feedb9959c9f4ba26e283ed1c23391e621",
+      "exact_line_replacements": 4
+    }
+  ],
+  "exact_replacements": [
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 90,
+      "old": "        .mount_proc => return std.fmt.allocPrint(allocator, \"mount {s} failed: {s}\", .{ mount_proc orelse \"/proc\", strerrorSlice(errno_val) }),",
+      "new": "        .mount_proc => return allocator.print(\"mount {s} failed: {s}\", .{ mount_proc orelse \"/proc\", strerrorSlice(errno_val) }),",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 99,
+      "old": "    return std.fmt.allocPrint(allocator, \"{s}: {s}\", .{ what, strerrorSlice(errno_val) });",
+      "new": "    return allocator.print(\"{s}: {s}\", .{ what, strerrorSlice(errno_val) });",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 103,
+      "old": "    return std.fmt.allocPrint(allocator, \"cannot open {s}: {s}\", .{ path, strerrorSlice(errno_val) });",
+      "new": "    return allocator.print(\"cannot open {s}: {s}\", .{ path, strerrorSlice(errno_val) });",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 160,
+      "old": "        if (std.mem.indexOfScalar(u8, path, 0) != null) return .{ .nul_in_path = path };",
+      "new": "        if (std.mem.findScalar(u8, path, 0) != null) return .{ .nul_in_path = path };",
+      "class": "std.mem.findScalar"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 165,
+      "old": "        if (std.mem.indexOfScalar(u8, path, 0) != null) return .{ .nul_in_path = path };",
+      "new": "        if (std.mem.findScalar(u8, path, 0) != null) return .{ .nul_in_path = path };",
+      "class": "std.mem.findScalar"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 179,
+      "old": "        const line = try std.fmt.allocPrintSentinel(scratch, \"{s}={s}\", .{ entry.key_ptr.*, entry.value_ptr.* }, 0);",
+      "new": "        const line = try scratch.printSentinel(\"{s}={s}\", .{ entry.key_ptr.*, entry.value_ptr.* }, 0);",
+      "class": "allocator.printSentinel (same receiver and remaining arguments, preserve sentinel type)"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 187,
+      "old": "        std.fmt.bufPrint(&uid_map_buf, \"0 {d} 1\\n\", .{std.c.geteuid()}) catch unreachable",
+      "new": "        std.mem.print(&uid_map_buf, \"0 {d} 1\\n\", .{std.c.geteuid()}) catch unreachable",
+      "class": "std.mem.print"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 191,
+      "old": "        std.fmt.bufPrint(&gid_map_buf, \"0 {d} 1\\n\", .{std.c.getegid()}) catch unreachable",
+      "new": "        std.mem.print(&gid_map_buf, \"0 {d} 1\\n\", .{std.c.getegid()}) catch unreachable",
+      "class": "std.mem.print"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 281,
+      "old": "    if (std.mem.indexOfScalar(u8, path, 0) != null) return .nul;",
+      "new": "    if (std.mem.findScalar(u8, path, 0) != null) return .nul;",
+      "class": "std.mem.findScalar"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 522,
+      "old": "                .path = try std.fmt.allocPrintSentinel(arena, \"/proc/{d}/ns/{s}\", .{ pid, link.kind }, 0),",
+      "new": "                .path = try arena.printSentinel(\"/proc/{d}/ns/{s}\", .{ pid, link.kind }, 0),",
+      "class": "allocator.printSentinel (same receiver and remaining arguments, preserve sentinel type)"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 560,
+      "old": "        const path = std.fmt.bufPrintSentinel(&path_buffer, \"/proc/{d}/ns/{s}\", .{ pid, kind }, 0) catch unreachable;",
+      "new": "        const path = std.mem.printSentinel(&path_buffer, \"/proc/{d}/ns/{s}\", .{ pid, kind }, 0) catch unreachable;",
+      "class": "std.mem.printSentinel"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 572,
+      "old": "    const open = std.mem.indexOf(u8, text, \":[\") orelse return null;",
+      "new": "    const open = std.mem.find(u8, text, \":[\") orelse return null;",
+      "class": "std.mem.find"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 585,
+      "old": "        const name_end = std.mem.lastIndexOfScalar(u8, stat, ')') orelse return null;",
+      "new": "        const name_end = std.mem.findScalarLast(u8, stat, ')') orelse return null;",
+      "class": "std.mem.findScalarLast"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 590,
+      "old": "        const path = std.fmt.bufPrintSentinel(&path_buffer, \"/proc/{d}\", .{pid}, 0) catch unreachable;",
+      "new": "        const path = std.mem.printSentinel(&path_buffer, \"/proc/{d}\", .{pid}, 0) catch unreachable;",
+      "class": "std.mem.printSentinel"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 598,
+      "old": "            break :name try std.fmt.allocPrint(arena, \"[{s}]\", .{std.mem.trimEnd(u8, comm, \" \\t\\r\\n\")});",
+      "new": "            break :name try arena.print(\"[{s}]\", .{std.mem.trimEnd(u8, comm, \" \\t\\r\\n\")});",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 605,
+      "old": "    return readFile(arena, std.fmt.bufPrintSentinel(&path_buffer, \"/proc/{d}/{s}\", .{ pid, name }, 0) catch unreachable);",
+      "new": "    return readFile(arena, std.mem.printSentinel(&path_buffer, \"/proc/{d}/{s}\", .{ pid, name }, 0) catch unreachable);",
+      "class": "std.mem.printSentinel"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "line": 679,
+      "old": "        const separator = std.mem.indexOf(u8, line, \" - \") orelse continue;",
+      "new": "        const separator = std.mem.find(u8, line, \" - \") orelse continue;",
+      "class": "std.mem.find"
+    },
+    {
+      "path": "apps/zxsh/src/host_tree.zig",
+      "line": 185,
+      "old": "            std.mem.copyForwards(@TypeOf(self.kept[0]), self.kept[0 .. most - 1], self.kept[1..most]);",
+      "new": "            @memmove(self.kept[0 .. most - 1], self.kept[1..most]);",
+      "class": "@memmove(self.kept[0 .. most - 1], self.kept[1..most])"
+    },
+    {
+      "path": "apps/zxsh/src/host_tree.zig",
+      "line": 390,
+      "old": "    children: std.StringArrayHashMapUnmanaged(*Exclusions) = .empty,",
+      "new": "    children: std.array_hash_map.String(*Exclusions) = .empty,",
+      "class": "std.array_hash_map.String"
+    },
+    {
+      "path": "apps/zxsh/src/host_tree.zig",
+      "line": 442,
+      "old": "    return std.fmt.allocPrint(arena, \"{s} (os error {d})\", .{ strerror(@intCast(number)), number });",
+      "new": "    return arena.print(\"{s} (os error {d})\", .{ strerror(@intCast(number)), number });",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_tree.zig",
+      "line": 981,
+      "old": "        if (self.failure == null) self.failure = try std.fmt.allocPrint(self.arena, \"{s}: {s}\", .{ try self.tree.path(self.arena, id), message });",
+      "new": "        if (self.failure == null) self.failure = try self.arena.print(\"{s}: {s}\", .{ try self.tree.path(self.arena, id), message });",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_tree.zig",
+      "line": 1045,
+      "old": "        const path = try std.fmt.bufPrint(&name, \"wide/{d}/x\", .{index});",
+      "new": "        const path = try std.mem.print(&name, \"wide/{d}/x\", .{index});",
+      "class": "std.mem.print"
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "line": 122,
+      "old": "                .message = try std.fmt.allocPrint(arena, \"{s} (os error {d})\", .{ std.mem.span(strerror(@backingInt(code))), @backingInt(code) }),",
+      "new": "                .message = try arena.print(\"{s} (os error {d})\", .{ std.mem.span(strerror(@backingInt(code))), @backingInt(code) }),",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "line": 180,
+      "old": "    return std.mem.indexOfNone(u8, bytes, \"\\x00\") == null;",
+      "new": "    return std.mem.findNone(u8, bytes, \"\\x00\") == null;",
+      "class": "std.mem.findNone"
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "line": 318,
+      "old": "            const v4 = try std.fmt.allocPrint(self.arena, \"{d}.{d}.{d}.{d}\", .{ data[0], data[1], data[2], data[3] });",
+      "new": "            const v4 = try self.arena.print(\"{d}.{d}.{d}.{d}\", .{ data[0], data[1], data[2], data[3] });",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "line": 322,
+      "old": "            const v6 = try std.fmt.allocPrint(self.arena, \"{f}\", .{std.Io.net.Ip6Address.Unresolved{ .bytes = data[0..16].*, .interface_name = null }});",
+      "new": "            const v6 = try self.arena.print(\"{f}\", .{std.Io.net.Ip6Address.Unresolved{ .bytes = data[0..16].*, .interface_name = null }});",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "line": 336,
+      "old": "        return std.fmt.allocPrint(self.arena, \"af_{d}\", .{family});",
+      "new": "        return self.arena.print(\"af_{d}\", .{family});",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "line": 527,
+      "old": "                        .object = try std.fmt.allocPrint(self.arena, \"links.{d}.{s}\", .{ link.ifindex, field }),",
+      "new": "                        .object = try self.arena.print(\"links.{d}.{s}\", .{ link.ifindex, field }),",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 68,
+      "old": "        self.failure = .{ .variant = variant, .message = try std.fmt.allocPrint(self.arena, format, args) };",
+      "new": "        self.failure = .{ .variant = variant, .message = try self.arena.print(format, args) };",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 116,
+      "old": "    const view = std.unicode.Utf8View.init(text) catch return std.fmt.allocPrint(arena, \"\\\"{s}\\\"\", .{text});",
+      "new": "    const view = std.unicode.Utf8View.init(text) catch return arena.print(\"\\\"{s}\\\"\", .{text});",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 146,
+      "old": "        const message = try std.fmt.allocPrint(arena, \"invalid environment: more than {d} variables\", .{ssh.exec.max_environment});",
+      "new": "        const message = try arena.print(\"invalid environment: more than {d} variables\", .{ssh.exec.max_environment});",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 151,
+      "old": "            const message = try std.fmt.allocPrint(arena, \"invalid environment: {s} is not a portable variable name\", .{try debugQuoted(arena, entry.name)});",
+      "new": "            const message = try arena.print(\"invalid environment: {s} is not a portable variable name\", .{try debugQuoted(arena, entry.name)});",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 155,
+      "old": "        if (std.mem.indexOfScalar(u8, value, 0) != null or value.len > ssh.exec.max_environment_value) {",
+      "new": "        if (std.mem.findScalar(u8, value, 0) != null or value.len > ssh.exec.max_environment_value) {",
+      "class": "std.mem.findScalar"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 156,
+      "old": "            const message = try std.fmt.allocPrint(arena, \"invalid environment: the value of {s} has a NUL byte or exceeds {d} bytes\", .{ entry.name, ssh.exec.max_environment_value });",
+      "new": "            const message = try arena.print(\"invalid environment: the value of {s} has a NUL byte or exceeds {d} bytes\", .{ entry.name, ssh.exec.max_environment_value });",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 246,
+      "old": "    return .{ .failure = .{ .variant = .Local, .message = try std.fmt.allocPrint(arena, format, .{ path, try host_ssh.osError(arena, code) }) } };",
+      "new": "    return .{ .failure = .{ .variant = .Local, .message = try arena.print(format, .{ path, try host_ssh.osError(arena, code) }) } };",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 310,
+      "old": "        self.failure = .{ .variant = variant, .certainty = certainty_, .message = try std.fmt.allocPrint(self.arena, format, args) };",
+      "new": "        self.failure = .{ .variant = variant, .certainty = certainty_, .message = try self.arena.print(format, args) };",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 422,
+      "old": "                .ServerDisconnect => |disconnect| self.transport(try std.fmt.allocPrint(self.arena, \"server disconnected (reason {d}): {s}\", .{ disconnect.code, disconnect.description })),",
+      "new": "                .ServerDisconnect => |disconnect| self.transport(try self.arena.print(\"server disconnected (reason {d}): {s}\", .{ disconnect.code, disconnect.description })),",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "line": 547,
+      "old": "            if (code != .SUCCESS) return self.transport(try std.fmt.allocPrint(self.arena, \"stdin read failed: {s}\", .{try host_ssh.osError(self.arena, code)}));",
+      "new": "            if (code != .SUCCESS) return self.transport(try self.arena.print(\"stdin read failed: {s}\", .{try host_ssh.osError(self.arena, code)}));",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_client.zig",
+      "line": 89,
+      "old": "        self.failure = .{ .variant = variant, .message = try std.fmt.allocPrint(self.arena, format, args) };",
+      "new": "        self.failure = .{ .variant = variant, .message = try self.arena.print(format, args) };",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_client.zig",
+      "line": 199,
+      "old": "                    .ServerDisconnect => |disconnect| driver.transport(try std.fmt.allocPrint(driver.arena, \"server disconnected (reason {d}): {s}\", .{ disconnect.code, disconnect.description })),",
+      "new": "                    .ServerDisconnect => |disconnect| driver.transport(try driver.arena.print(\"server disconnected (reason {d}): {s}\", .{ disconnect.code, disconnect.description })),",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_client.zig",
+      "line": 337,
+      "old": "    const service = try std.fmt.allocPrintSentinel(driver.arena, \"{d}\", .{driver.config.port}, 0);",
+      "new": "    const service = try driver.arena.printSentinel(\"{d}\", .{driver.config.port}, 0);",
+      "class": "allocator.printSentinel (same receiver and remaining arguments, preserve sentinel type)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_client.zig",
+      "line": 350,
+      "old": "    if (@intFromEnum(resolved) != 0) return driver.transport(try std.fmt.allocPrint(driver.arena, \"failed to lookup address information: {s}\", .{std.mem.span(gai_strerror(@intFromEnum(resolved)))}));",
+      "new": "    if (@intFromEnum(resolved) != 0) return driver.transport(try driver.arena.print(\"failed to lookup address information: {s}\", .{std.mem.span(gai_strerror(@intFromEnum(resolved)))}));",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_client.zig",
+      "line": 368,
+      "old": "    return driver.transport(try std.fmt.allocPrint(driver.arena, \"no address resolved for {s}:{d}\", .{ driver.config.host, driver.config.port }));",
+      "new": "    return driver.transport(try driver.arena.print(\"no address resolved for {s}:{d}\", .{ driver.config.host, driver.config.port }));",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_ssh.zig",
+      "line": 130,
+      "old": "        self.failure = .{ .variant = variant, .message = try std.fmt.allocPrint(self.arena, format, args) };",
+      "new": "        self.failure = .{ .variant = variant, .message = try self.arena.print(format, args) };",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_ssh.zig",
+      "line": 222,
+      "old": "    return .{ .canonical = try std.fmt.allocPrint(arena, \"{s}{s}\", .{ prefix, encoded }) };",
+      "new": "    return .{ .canonical = try arena.print(\"{s}{s}\", .{ prefix, encoded }) };",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_ssh.zig",
+      "line": 230,
+      "old": "    return std.fmt.allocPrint(arena, \"SHA256:{s}\", .{std.base64.standard_no_pad.Encoder.encode(&encoded, &digest)});",
+      "new": "    return arena.print(\"SHA256:{s}\", .{std.base64.standard_no_pad.Encoder.encode(&encoded, &digest)});",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    },
+    {
+      "path": "apps/zxsh/src/host_ssh.zig",
+      "line": 238,
+      "old": "    return std.fmt.allocPrint(arena, \"{s} (os error {d})\", .{ std.mem.span(strerror(@intCast(number))), number });",
+      "new": "    return arena.print(\"{s} (os error {d})\", .{ std.mem.span(strerror(@intCast(number))), number });",
+      "class": "allocator.print (same receiver and remaining arguments)"
+    }
+  ],
+  "compiler_elf_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "format": [
+    {
+      "path": "apps/zxsh/src/host_linux_dump.zig",
+      "old_exact": true,
+      "new_exact": true,
+      "format_hunks_old": 0,
+      "format_hunks_new": 0,
+      "inherited_only": true,
+      "old_sha256": "b0c0de82fbc4599953b91907272a8e73be5ffa9d4d9bc38c654926dba1969ea3",
+      "new_sha256": "d666da08e269ad1c421afa6deacb38fb616bbe51f7c9a83ac62b417889f777ab",
+      "old_formatted_sha256": "b0c0de82fbc4599953b91907272a8e73be5ffa9d4d9bc38c654926dba1969ea3",
+      "new_formatted_sha256": "d666da08e269ad1c421afa6deacb38fb616bbe51f7c9a83ac62b417889f777ab"
+    },
+    {
+      "path": "apps/zxsh/src/host_namespace.zig",
+      "old_exact": false,
+      "new_exact": false,
+      "format_hunks_old": 24,
+      "format_hunks_new": 24,
+      "inherited_only": true,
+      "old_sha256": "5e9417495dbfc8b5bfc47ae52821d09051e8b158eb1dc443d5a5c5b7f4d152ed",
+      "new_sha256": "a8c4bf5afe616da2d5f73835424987112b5b1518052190bb0171cdc79b86e807",
+      "old_formatted_sha256": "6061e87a3dc91de0fe04e64b3d8b97825dc64b1ac40a10dd8a286b59abf32f6b",
+      "new_formatted_sha256": "771ed9343837f03578de9d0bdb9bdc7913b816b00771f631671b331d16098eb4"
+    },
+    {
+      "path": "apps/zxsh/src/host_ssh.zig",
+      "old_exact": false,
+      "new_exact": false,
+      "format_hunks_old": 1,
+      "format_hunks_new": 1,
+      "inherited_only": true,
+      "old_sha256": "eccdd2ac94efb4f0b3502a8da1b8807e211fe167884ddaeb717fd6c1142850b6",
+      "new_sha256": "eaaf45df5d5662a06634e87c23db4dc0419fd9a43a9a28837d9c9019ebeebb9d",
+      "old_formatted_sha256": "d443534b3fdba676a3101c5861af8d7e6748af636a6886e55880b846b622f1d2",
+      "new_formatted_sha256": "ea5b35e1cafea3af063ab6274cc3e6ead3aa2bf1a5c0fa3e14787e5bbc2f0971"
+    },
+    {
+      "path": "apps/zxsh/src/host_tree.zig",
+      "old_exact": false,
+      "new_exact": false,
+      "format_hunks_old": 5,
+      "format_hunks_new": 5,
+      "inherited_only": true,
+      "old_sha256": "debee0434781dee0ecbcbfb366357c3d726ae4533fd1cbfa42ca64e31b699b31",
+      "new_sha256": "7b3497a28fbbb5286d2bd5a878f7eaadbffa481203f4e39e1f6930882f8f2386",
+      "old_formatted_sha256": "51f605203cde42621e4e671e900c333478b6f0ad42451c25678c04a222751ab3",
+      "new_formatted_sha256": "9cb37a4e0ed23da07afe0156641a44483b30cdae8002cddc044f7261904d8170"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_client.zig",
+      "old_exact": false,
+      "new_exact": false,
+      "format_hunks_old": 2,
+      "format_hunks_new": 2,
+      "inherited_only": true,
+      "old_sha256": "0cd5a61cbd6ab662a380807a47b55514d88bb592fbe879bd9ccb695377ca56f8",
+      "new_sha256": "031f4eba5c24d5b8a1ff1ad7baec99abeabce9cf86aa52d28c56ca43cffb8aec",
+      "old_formatted_sha256": "374e91fc7be9c8d485037f4577e5d6a9310962dd9eab1d4204f3e5ac7af6d89b",
+      "new_formatted_sha256": "733576277b2bb4633396d307e3aaeb51491695c6f3f11596872298ab19f2a8ae"
+    },
+    {
+      "path": "apps/zxsh/src/ssh_exec.zig",
+      "old_exact": true,
+      "new_exact": true,
+      "format_hunks_old": 0,
+      "format_hunks_new": 0,
+      "inherited_only": true,
+      "old_sha256": "2189845c9e2ab01de3ec8e8234a771d9c23c61bcb49423183d9afe47187f0724",
+      "new_sha256": "e59c00483ca6a2655d5b3404e911fd6d009a3b6c8e76868564019470c8e6bb2f",
+      "old_formatted_sha256": "2189845c9e2ab01de3ec8e8234a771d9c23c61bcb49423183d9afe47187f0724",
+      "new_formatted_sha256": "e59c00483ca6a2655d5b3404e911fd6d009a3b6c8e76868564019470c8e6bb2f"
+    }
+  ],
+  "independent_pure_native_leaf": {
+    "tests": 3,
+    "passed": 3,
+    "exit": 0,
+    "raw": [
+      {
+        "path": "alias-control.zig",
+        "bytes": 2915,
+        "sha256": "5fe056664eb398716a99fb728c856ee7ee505995cc31be11891718d21df25730",
+        "text": "const std = @import(\"std\");\nconst t = std.testing;\ntest \"allocator and buffer formatting preserve values, sentinel, and failure\" {\n    const a = t.allocator;\n    const old = try std.fmt.allocPrint(a, \"{s} {d}\", .{ \"fixture\", 17 });\n    defer a.free(old);\n    const new = try a.print(\"{s} {d}\", .{ \"fixture\", 17 });\n    defer a.free(new);\n    try t.expectEqualStrings(old, new);\n    const os = try std.fmt.allocPrintSentinel(a, \"{s}={s}\", .{ \"name\", \"value\" }, 0);\n    defer a.free(os);\n    const ns = try a.printSentinel(\"{s}={s}\", .{ \"name\", \"value\" }, 0);\n    defer a.free(ns);\n    try t.expect(@TypeOf(os) == @TypeOf(ns));\n    try t.expectEqualStrings(os, ns);\n    try t.expectEqual(@as(u8, 0), ns[ns.len]);\n    var ob: [32]u8 = undefined;\n    var nb: [32]u8 = undefined;\n    const ov = try std.fmt.bufPrint(&ob, \"{s}/{d}\", .{ \"fixture\", 42 });\n    const nv = try std.mem.print(&nb, \"{s}/{d}\", .{ \"fixture\", 42 });\n    try t.expectEqualStrings(ov, nv);\n    const ovs = try std.fmt.bufPrintSentinel(&ob, \"{s}/{d}\", .{ \"fixture\", 42 }, 0);\n    const nvs = try std.mem.printSentinel(&nb, \"{s}/{d}\", .{ \"fixture\", 42 }, 0);\n    try t.expect(@TypeOf(ovs) == @TypeOf(nvs));\n    try t.expectEqualStrings(ovs, nvs);\n    try t.expectEqual(@as(u8, 0), nvs[nvs.len]);\n    var short: [1]u8 = undefined;\n    try t.expectError(error.NoSpaceLeft, std.fmt.bufPrint(&short, \"{s}\", .{\"fixture\"}));\n    try t.expectError(error.NoSpaceLeft, std.mem.print(&short, \"{s}\", .{\"fixture\"}));\n}\ntest \"memory find aliases and hash-map type identity\" {\n    const inputs = [_][]const u8{ \"\", \"abc\", \"\\x00abc\", \"abc\\x00\", \"a\\x00b\\x00\", \":[x] - y\", \")\" };\n    for (inputs) |x| {\n        for ([_]u8{ 0, 'a', ')', 255 }) |n| {\n            try t.expectEqual(std.mem.indexOfScalar(u8, x, n), std.mem.findScalar(u8, x, n));\n            try t.expectEqual(std.mem.lastIndexOfScalar(u8, x, n), std.mem.findScalarLast(u8, x, n));\n        }\n        for ([_][]const u8{ \"\", \"a\", \" - \", \":[\", \"\\x00\", \"zzz\" }) |n| {\n            try t.expectEqual(std.mem.indexOf(u8, x, n), std.mem.find(u8, x, n));\n            try t.expectEqual(std.mem.indexOfNone(u8, x, n), std.mem.findNone(u8, x, n));\n        }\n    }\n    try t.expect(std.StringArrayHashMapUnmanaged(*const u32) == std.array_hash_map.String(*const u32));\n}\ntest \"equal overlapping lower slice move preserves directory/fd-shaped entries\" {\n    const Entry = struct { directory: *const u32, fd: c_int };\n    var dirs: [8]u32 = .{ 0, 1, 2, 3, 4, 5, 6, 7 };\n    var old: [8]Entry = undefined;\n    for (&old, &dirs, 0..) |*entry, *directory, i| entry.* = .{ .directory = directory, .fd = @intCast(i + 40) };\n    var new = old;\n    std.mem.copyForwards(Entry, old[0..7], old[1..8]);\n    @memmove(new[0..7], new[1..8]);\n    try t.expectEqualDeep(old, new);\n    for (0..7) |i| {\n        try t.expect(new[i].directory == &dirs[i + 1]);\n        try t.expectEqual(@as(c_int, @intCast(i + 41)), new[i].fd);\n    }\n}\n"
+      },
+      {
+        "path": "test.out",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "text": ""
+      },
+      {
+        "path": "test.err",
+        "bytes": 295,
+        "sha256": "31e626c2210f6683e9d845ded1f701da92b4f6078e28e22c008125ecbf6f7308",
+        "text": "1/3 alias-control.test.allocator and buffer formatting preserve values, sentinel, and failure...OK\n2/3 alias-control.test.memory find aliases and hash-map type identity...OK\n3/3 alias-control.test.equal overlapping lower slice move preserves directory/fd-shaped entries...OK\nAll 3 tests passed.\n"
+      },
+      {
+        "path": "test.exit",
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "text": "0\n"
+      }
+    ],
+    "actual_host_or_network_calls": false
+  },
+  "holds": {
+    "host_linux_net": "next22 source changed",
+    "host_partitions": "shared current source changed",
+    "host_http": "shared current source changed",
+    "host_scalar": "shared current source changed",
+    "host_net": "hold beside active netfake despite exact unchanged blob",
+    "host_process_control": "hold active signal/deadline lane",
+    "ssh_client.Z037": "out of scope; no arbitrary unused declaration removal",
+    "host.fieldNames": "reflection rewrite not direct alias",
+    "test_or_compiler/tooling": "excluded by assignment"
+  },
+  "qualification": "No lint score or application behavior claim. Root review required before actual full-rule 144-source lint, exact 47 removals and zero added at integrated source; combine with next eligible source modernization instead of standalone native matrix."
+}
