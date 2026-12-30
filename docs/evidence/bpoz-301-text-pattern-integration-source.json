@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-301",
+  "status": "inert source implementation, NOT native integrated qualification",
+  "base": "028973d763c05b53a3cc087e5b1e359cf1b1b10e",
+  "base_tree": "20b860df026f3907673b67a2e23818ccd62c472f",
+  "source": "b7b410a6fcec03289c15ab34377e60dcdd6582f9",
+  "tree": "e84c92babbdcbe724233f6bac996ae21d645843d",
+  "branch": "dot/zxsh-bpoz301-text-pattern-integration-source",
+  "delta": {
+    "modified": 12,
+    "added": 3,
+    "additions": 1340,
+    "deletions": 119
+  },
+  "prior_leaf": {
+    "source": "7a24403a5c411bfb0c0d672af76345f3277960ce",
+    "receipt": "39c3fd830ae127fdaeb8301a4165f2726c85cbe3",
+    "map": "b9fac75f599447f89c8392d7ba6792fca0e22629",
+    "corrections": [
+      "reference alias preserves actual subject static type rather than narrowing to Str",
+      "reference guard let text pattern is rejected at parse.expected-ident, while-let and optional if-let continue supported design",
+      "spec whitespace both sides is accepted; exact spec/adjacent-hole diagnostics retain messages/labels/notes"
+    ]
+  },
+  "local_syntax": {
+    "zig_version": "0.17.1",
+    "payload_sha256": "aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051",
+    "binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "method": "read-only authenticated GitHub blob acquisition with exact git hash verification, isolated workspace copies, zig ast-check each final file, no complete app graph/type checking",
+    "files": [
+      {
+        "path": "apps/zxsh/src/ast.zig",
+        "git_blob": "000863abc583727b871b3657d417b9bf51f96432",
+        "sha256": "483e25bee9a7e772e503a1ba2ca825d46e3231ef62f38923d143c5977db04ee5",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/check.zig",
+        "git_blob": "dfa787b5aada0bc060e332fc57e338a87122681f",
+        "sha256": "3b3600507cc28ab77e7cd919c04efaeef558cc79bd542e3f35ce0cb84c7aa780",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/eval.zig",
+        "git_blob": "8bd14c53833eab812467bdc31ba8910b6434bbd6",
+        "sha256": "c5c105350b1694a500c2379556ee11af582a340ddd497cd1b254be2212063fb7",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/ir.zig",
+        "git_blob": "c061c60edb077faf45e020606529cc0bc44d24da",
+        "sha256": "701b0849737101308123dc53d1d2160e02788644389670f280dd793c6dbe03d6",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/lower.zig",
+        "git_blob": "fc51530730f3212d52d7801aca779b9dc65744be",
+        "sha256": "d21dfb71ec8e4ca20c5604bb52446aa87517d8d9439773135aea824c2067cd7d",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/parser.zig",
+        "git_blob": "a85b937f79866300fa93c0ea7c66af7f7c433f67",
+        "sha256": "3382ac11ba3d02d1a007cf04cebb61c97ac8d2ed727ff5b8c1ebbe431b975407",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/prepared_cache.zig",
+        "git_blob": "d6d9c34b8dda9121af36eb970c594fb44311668a",
+        "sha256": "e1c038ec5ee67d359bd01ce64e404387799255c3b07f1a481cc39c3af21f4db5",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/tests.zig",
+        "git_blob": "d6cfc48df667a62aceeaf0df836537820040e25a",
+        "sha256": "572ed7dcff440e75436a2d739a0433288bae9853d34ba56ff62171ed9edcd629",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/text_pattern.zig",
+        "git_blob": "675b567ec524d34f0e4eef8a70f317587a11e623",
+        "sha256": "5c735098c430a9d6e7d458b58fe9ef9e8015b5e163cfe25c98cf4bf208adb29f",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/text_pattern_oracle.zig",
+        "git_blob": "a3b6cb396f207545d40a5e3981b0e3b247547b72",
+        "sha256": "cd1072f3f1cc9469ae1ec3b3e7d191d7983542fbd92a6fcd363a55494f6692c1",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/text_pattern_plan.zig",
+        "git_blob": "f1b50462958aafc3d7d9128b6f10d93ca063eae9",
+        "sha256": "b707c81347835ec666cff8307d57f164d33bd41156cec95c138f2db18486fdf3",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/verify.zig",
+        "git_blob": "028cfcd57928a056386b476abbe345f59e846955",
+        "sha256": "c25650125b915287fb7023c5debd6b72f10c062e2d2ed865b4b860ede99780ef",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/xsht_format.zig",
+        "git_blob": "db2ee381a6f5ade4a162d13814f3d6b22f88abc2",
+        "sha256": "96786103558bdf9cf8528d3799db6700a482615ea51ddca8e69ed43ff9832193",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/xsht_lint.zig",
+        "git_blob": "d3d74b73b957e4f087bba2d5769f36b026684bd6",
+        "sha256": "4dac97b56d65ca6add1785f5983504c2c55596b05489bd6be3ab10c06c2483db",
+        "zig_ast_check_status": 0
+      },
+      {
+        "path": "apps/zxsh/src/xsht_scopes.zig",
+        "git_blob": "81d78e84c77e4d97cc24bbe5507963af8631c2aa",
+        "sha256": "76e374a8c6d9d58c5a34d2407354a67e83250f8cc4e20af9cec65f9acafebd5e",
+        "zig_ast_check_status": 0
+      }
+    ],
+    "formatting": "Only two authored formatting hunks were selected from pinned zig fmt; preexisting unrelated formatter rewrites (including alias migrations) excluded, no claim whole source fmt --check green."
+  },
+  "leaf_wire_native": {
+    "target": "x86_64-linux-musl",
+    "optimization": "ReleaseSafe",
+    "command": "./zig test -OReleaseSafe -target x86_64-linux-musl --cache-dir PRIVATE -femit-bin=PRIVATE/text-pattern-wire-test text_pattern_plan.zig",
+    "status": 0,
+    "direct_replay_status": 0,
+    "all_141_pinned_leaf_cases_retained": true,
+    "leaf_change": "HoleKind explicit enum(u8) only; immutable verified segment and kind strings yield zero-allocation plan decode and Bool predicate",
+    "passed": 6,
+    "elf_size": 4250616,
+    "elf_sha256": "d717bdca3069e507580c0e7ebc3c4ecc638bcc4873da9dd79f8f9a6a770bc7d6",
+    "static": "ELF64 static, no INTERP/DYNAMIC",
+    "raw_both_sha256": "c9fee45f2a3883586cac453ed713a606e1713c0336d60e8bda30ba62cbf8f1dc",
+    "raw_both": "1/6 text_pattern_plan.test.encoded text plan admits only complete verified shapes...OK\n2/6 text_pattern.test.only matching spec letters are admitted...OK\n3/6 text_pattern.test.malformed pattern or subject and wrong output shape leave slots unchanged...OK\n4/6 text_pattern.test.captures borrow the subject and do not need an allocator...OK\n5/6 text_pattern.test.every pinned numeric text-hole oracle matches or refuses atomically...OK\n6/6 text_pattern.test.every pinned structural text-pattern oracle matches or refuses atomically...OK\nAll 6 tests passed.\n"
+  },
+  "frozen_reference": {
+    "revision": "b2930301",
+    "binary_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "additional_direct_probes": [
+      {
+        "cases": [
+          "let line = \"x\"\nif let f\"{n:}\" = line { print $n }\n",
+          "let line = \"x\"\nif let f\"{n: d}\" = line { print $n }\n",
+          "let line = \"$foo\"\nif let f\"$foo\" = line { print \"yes\" } else { print \"no\" }\n",
+          "let line = \"x\"\nassert line is f\"{_}\" as value\n",
+          "let line: Str|Int = \"x\"\nif let f\"{n}\" = line { print $n }\n",
+          "let line: Any? = \"x\"\nif let f\"{n}\" = line { print $n }\n",
+          "let line: Str? = null\nif let f\"{n}\" = line { print $n } else { print \"no\" }\n",
+          "let line = \"b=a\"\nlet result = match line { (f\"{a}: {b}\" | f\"{b}={a}\") as whole => f\"{a}/{b}/{whole}\", else => \"no\" }\nprint $result\n",
+          "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{a:d}\" => \"yes\", else => \"no\" }\nprint $result\n",
+          "let line = \"x\"\nlet result = match line { f\"{a}\" | f\"{b}\" => \"yes\", else => \"no\" }\nprint $result\n",
+          "let line: Str? = \"x\"\nlet result = match line { f\"{a}\" as all => all + a, else => \"no\" }\nprint $result\n",
+          "let line = \"a=b\"\nlet result = match line { f\"{a}={b}\" as a => a, else => \"no\" }\nprint $result\n"
+        ],
+        "output": "{\"n\": 0, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[parse.text-pattern-hole]: a text pattern hole is a name, optionally with a spec\\n  /proc/self/fd/3:2:11\\n  if let f\\\"{n:}\\\" = line { print $n }\\n            ^^ write `{name}`, `{_}`, or `{name:SPEC}`\\nnote: a hole binds the text it matches; it does not evaluate an expression\\n\"}\n{\"n\": 1, \"rc\": 0, \"stdout\": \"\", \"stderr\": \"\"}\n{\"n\": 2, \"rc\": 0, \"stdout\": \"yes\\n\", \"stderr\": \"\"}\n{\"n\": 3, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-test-binding]: pattern tests cannot contain aliases\\n  /proc/self/fd/3:2:16\\n  assert line is f\\\"{_}\\\" as value\\n                 ^^^^^^^^^^^^^^^ pattern tests cannot contain aliases\\n\"}\n{\"n\": 4, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[parse.expected-token]: expected `=` in binding\\n  /proc/self/fd/3:1:14\\n  let line: Str|Int = \\\"x\\\"\\n               ^ expected `=` in binding\\n\\nerr[parse.expected-expression]: expected expression\\n  /proc/self/fd/3:1:14\\n  let line: Str|Int = \\\"x\\\"\\n               ^ expected expression\\n\"}\n{\"n\": 5, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.text-pattern]: a text pattern matches a Str, but the value is Any?\\n  /proc/self/fd/3:2:8\\n  if let f\\\"{n}\\\" = line { print $n }\\n         ^^^^^^ this pattern matches text\\n\"}\n{\"n\": 6, \"rc\": 0, \"stdout\": \"no\\n\", \"stderr\": \"\"}\n{\"n\": 7, \"rc\": 0, \"stdout\": \"a/b/b=a\\n\", \"stderr\": \"\"}\n{\"n\": 8, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-alternative-binding]: pattern alternatives must bind the same names with identical resolved types\\n  /proc/self/fd/3:2:36\\n  let result = match line { f\\\"{a}\\\" | f\\\"{a:d}\\\" => \\\"yes\\\", else => \\\"no\\\" }\\n                                     ^^^^^^^^ pattern alternatives must bind the same names with identical resolved types\\n\"}\n{\"n\": 9, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-alternative-binding]: pattern alternatives must bind the same names with identical resolved types\\n  /proc/self/fd/3:2:36\\n  let result = match line { f\\\"{a}\\\" | f\\\"{b}\\\" => \\\"yes\\\", else => \\\"no\\\" }\\n                                     ^^^^^^ pattern alternatives must bind the same names with identical resolved types\\n\"}\n{\"n\": 10, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.operator-type]: `+` is not defined for Str?\\n  /proc/self/fd/3:2:44\\n  let result = match line { f\\\"{a}\\\" as all => all + a, else => \\\"no\\\" }\\n                                             ^^^ this operand is Str?\\nnote: handle `null` with `??` or a null test before using the value\\n\"}\n{\"n\": 11, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.pattern-binding]: duplicate name in pattern\\n  /proc/self/fd/3:2:41\\n  let result = match line { f\\\"{a}={b}\\\" as a => a, else => \\\"no\\\" }\\n                                          ^ duplicate name in pattern\\n\"}\n"
+      },
+      {
+        "cases": [
+          "let line: Str? = \"x\"\nif let f\"{a}\" as all = line { print ${all + a} }\n",
+          "let line: Any = \"x\"\nif let f\"{a}\" as all = line { print ${all + a} }\n",
+          "let line: Any = \"x\"\nlet result = match line { f\"{a}\" as all => all + a, else => \"no\" }\nprint $result\n",
+          "let line = \"12\"\nif let f\"{n: d}\" = line { print $n }\n",
+          "let line = \"12\"\nif let f\"{n: d  }\" = line { print $n }\n",
+          "let line = \"xyz\"\nif let f\"{a}{b}\" = line { print $a $b }\n",
+          "let line = \"abc\"\nassert line is (f\"{_}\" | f\"x{_}\")\n",
+          "let line = \"a\"\nlet v = match line { (f\"a\" | \"b\") => 1, else => 0 }\nprint $v\n"
+        ],
+        "output": "{\"n\": 0, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.operator-type]: `+` is not defined for Str?\\n  /proc/self/fd/3:2:39\\n  if let f\\\"{a}\\\" as all = line { print ${all + a} }\\n                                        ^^^ this operand is Str?\\nnote: handle `null` with `??` or a null test before using the value\\n\"}\n{\"n\": 1, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.dynamic-boundary]: unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\\n  /proc/self/fd/3:2:39\\n  if let f\\\"{a}\\\" as all = line { print ${all + a} }\\n                                        ^^^ unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\\nhelp: validate the dynamic value as Str -> .require(Str)?\\n\"}\n{\"n\": 2, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.dynamic-boundary]: unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\\n  /proc/self/fd/3:2:44\\n  let result = match line { f\\\"{a}\\\" as all => all + a, else => \\\"no\\\" }\\n                                             ^^^ unchecked Any used as an arithmetic operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern\\nhelp: validate the dynamic value as Str -> .require(Str)?\\n\"}\n{\"n\": 3, \"rc\": 0, \"stdout\": \"12\\n\", \"stderr\": \"\"}\n{\"n\": 4, \"rc\": 0, \"stdout\": \"12\\n\", \"stderr\": \"\"}\n{\"n\": 5, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[check.text-pattern]: two holes of a text pattern have no text between them\\n  /proc/self/fd/3:2:14\\n  if let f\\\"{a}{b}\\\" = line { print $a $b }\\n               ^ where the hole before this one ends is ambiguous\\nnote: write the text that separates them, or match one hole and split it afterwards\\n\"}\n{\"n\": 6, \"rc\": 0, \"stdout\": \"\", \"stderr\": \"\"}\n{\"n\": 7, \"rc\": 0, \"stdout\": \"1\\n\", \"stderr\": \"\"}\n"
+      },
+      {
+        "cases": [
+          {
+            "name": "text patterns keep dynamic and optional subjects, aliases and failed captures distinct",
+            "src": "let absent: Str? = null\nassert ! (absent is f\"{_}\")\nlet scalar: Any = 42\nassert ! (scalar is f\"{_}\")\nlet valid: Any = \"12\"\nassert valid is f\"{_:d}\"\nassert ! (\"12x\" is f\"{_:d}\")\nassert \"literal\" is f\"literal\"\nlet selected = match \"b=a\" { (f\"{a}: {b}\" | f\"{b}={a}\") as whole => f\"{a}/{b}/{whole}\", else => \"no\" }\nassert selected == \"a/b/b=a\"\nproc subject() [io] -> Str { print \"read\"; return \"x=7\" }\nlet key = \"outside\"\nif let f\"{key}={number:d}\" = subject() { assert key == \"x\"; assert number == 7 }\nassert key == \"outside\"\nif let f\"{key}={number:d}\" = \"wrong=oh\" { assert false }\nassert key == \"outside\"\nprint \"ok\"\n\n"
+          },
+          {
+            "name": "text pattern capture releases every partial allocation",
+            "src": "let source = \"first=second:42\"\nlet result = if let f\"{a}={b}:{n:d}\" = source { f\"{a}/{b}/{n}\" } else { \"bad\" }\nassert result == \"first/second/42\"\nassert ! (\"bad=partial:no\" is f\"{_}={_}:{_:d}\")\n\n"
+          }
+        ],
+        "result": "{\"name\": \"text patterns keep dynamic and optional subjects, aliases and failed captures distinct\", \"rc\": 0, \"stdout\": \"read\\nok\\n\", \"stderr\": \"\"}\n{\"name\": \"text pattern capture releases every partial allocation\", \"rc\": 0, \"stdout\": \"\", \"stderr\": \"\"}\n"
+      },
+      {
+        "cases": [
+          "pure f(line: Str) -> Int {\n  guard let f\"x={n:d}\" = line else { return 0 }\n  n\n}\nassert f(\"x=7\")==7\nassert f(\"x=bad\")==0\nprint \"ok\"\n",
+          "let line: Any = \"7\"\nif let f\"{n:d}\" as alias = line { assert alias is Str; assert n==7 }\nprint \"ok\"\n",
+          "let line = \"foo\"\nassert line is (f\"f{_}\" | f\"bar\")\nprint \"ok\"\n"
+        ],
+        "result": "{\"n\": 0, \"rc\": 2, \"stdout\": \"\", \"stderr\": \"err[parse.expected-ident]: expected binding name\\n  /proc/self/fd/3:2:13\\n    guard let f\\\"x={n:d}\\\" = line else { return 0 }\\n              ^^^^^^^^^^ expected binding name\\n\"}\n{\"n\": 1, \"rc\": 0, \"stdout\": \"ok\\n\", \"stderr\": \"\"}\n{\"n\": 2, \"rc\": 0, \"stdout\": \"ok\\n\", \"stderr\": \"\"}\n"
+      }
+    ]
+  },
+  "staged_controls": [
+    "11 exact frozen direct witnesses including six positive original assertion subsets, four negative nested programs, and four literal statement assertions",
+    "typed wildcard, no-hole literals, null, Any, alternative reordering, first success, source once, failed-capture no publication, static optional alias, guard-let refusal",
+    "malformed plans and typed result/subject checks, duplicate and unknown field IDs, cache roundtrip with stale version and valid-checksum corrupt plan refusal",
+    "allocation failure traversal, native formatter raw token spelling and re-execution, opt-in lint notes including shadow and field controls"
+  ],
+  "holds": [
+    "No complete native app compilation/type check, no integrated executable test running; all 13 original reference zxsht native outcomes remain unqualified. Full original 13 exact IDs, existing paired text-pattern IDs, negatives, alloc/cache and lint/format gates are mandatory; source tests are staged not claimed passing.",
+    "Mixed text/literal structural alternatives are a reference-supported case demonstrated by additional probe (f\"a\" | \"b\"), outside original 13 and not implemented in the source-only tranche. No mixed/general scalar fallback or blanket Any widening.",
+    "Lint note generation is bounded at 4096 pieces; ordinary corpus cases use <=2; upstream does not expose that cap. Treat this as explicit safety/design choice needing review if exact giant-index diagnostic parity is required.",
+    "Only native leaf and codec tests passed. Full verifier/evaluator/cache dataflow and exact lint diagnostics remain unqualified, as do unresolved open/inferred types and nested mixed alternatives.",
+    "No workflow activation, no PR, no main/canonical/reference/ratchet edits; no protected outcomes added."
+  ]
+}
