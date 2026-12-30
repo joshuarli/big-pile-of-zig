@@ -140,4 +140,37 @@ pub fn build(b: *std.Build) void {
         const selected = b.addTest(.{ .root_module = tests.root_module, .filters = &.{filter} });
         focused.dependOn(&b.addRunArtifact(selected).step);
     }
+
+    // Isolated proof root deliberately excludes generated test_paths and
+    // shipping interpreter, test CLI, and helper prerequisites.
+    const default_units = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        }),
+        .filters = &.{
+            "runtime call defaults preserve omitted failure identity and supplied arguments",
+            "runtime call defaults reject forged omissions and prologue edges",
+            "runtime call defaults unwind with allocation failures",
+            "runtime call defaults preflight lexical captures across call routes",
+            "fused Result body list get mode is explicitly verified",
+            "omitted arguments read the globals of their defaults from any caller",
+            "a call that takes no default does not wait for the globals the default reads",
+            "the verifier checks omitted stream arguments and default initialization",
+            "the verifier checks a prepared Pure default's diagnostic span mode",
+            "Pure handle entry points retain their checked signatures",
+            "closed callable target is read before its argument effects",
+            "the verifier refuses a function that accesses a global it does not capture",
+            "recursive default graphs refuse instead of endlessly creating frames",
+            "allocation failures release suspended stream frames",
+            "allocation failure releases observed typed failures and live inputs",
+            "prepared_cache wire format keeps every value and repeats no string",
+            "prepared_cache rejects malformed varints, lengths, references and instructions",
+            "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency",
+            "the verifier checks deep default frame captures",
+        },
+    });
+    b.step("test-callee-default-unit", "Run the in-process callee default cohort").dependOn(&b.addRunArtifact(default_units).step);
 }
