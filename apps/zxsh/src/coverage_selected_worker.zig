@@ -154,7 +154,8 @@ pub fn prepare(arena: Allocator, io: std.Io, env: *const std.process.Environ.Map
     const paths = try discovery.coverageScripts(null);
     const exclusions = try discovery.coverageExcludes();
     if (exclusions.len != 0 or paths.len == 0 or paths.len > max_files) return error.UnsupportedCoverage;
-    for (discovery.configs.values()) |doc| if (doc != null) return error.UnsupportedCoverage;
+    var configs = discovery.configs.valueIterator();
+    while (configs.next()) |doc| if (doc.* != null) return error.UnsupportedCoverage;
     var sources: std.ArrayList(Source) = .empty;
     var remaining: usize = zxsh.max_source_bytes;
     var remaining_sites: usize = zxsh.coverage_sites.max_sites;
