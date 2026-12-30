@@ -1,0 +1,648 @@
+{
+  "schema": "bpoz-289-private-proc-returns-audit-v1",
+  "disposition": "design only; no checker, native or production candidate qualification",
+  "source": {
+    "candidate": "c71a4bf5ea37fc099a85fd4ec51b70603d2ee112",
+    "tree": "b0d10ca6e384bb7b41ceb46caac81d64eb5a4b43",
+    "checker_blob": "b77bb2001d592e6d84f0667e9be4f603691d35d0",
+    "fixture": "tests/xsh/private-proc-returns.xsh",
+    "fixture_blob": "39b7d3ce264b2ce5f5bdbb6156912ee4e2561035",
+    "canonical_reference": "b2930301",
+    "reference_product_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "candidate_product_source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+    "candidate_product_tree": "9407ff3a9ba23264cbc8702cc48478790bf074f7",
+    "candidate_product_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+    "candidate_product_zip_sha256": "519d770536056e527efaac031487ee079364a729adfecd989cb56cbda4a0f2ac",
+    "reference_report_source": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "independent_reports": [
+      18160933269,
+      18162302390
+    ]
+  },
+  "baseline": {
+    "original_native_ids": [
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_value_tails_infer_result_success_types",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_inference_follows_declarations_not_source_order",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_statement_completions_keep_result_unit",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_failure_only_completion_joins_value_tails",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_disagreeing_completions_are_type_mismatches",
+      "tests/xsh/private-proc-returns.xsh::test_exported_proc_inference_preserves_success_contract",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_inference_rejects_boundaries",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_recursive_statement_bodies_remain_unannotated",
+      "tests/xsh/private-proc-returns.xsh::test_redundant_result_unit_lint_keeps_branching_tails",
+      "tests/xsh/private-proc-returns.xsh::test_private_proc_early_err_returns_join_propagated_errors",
+      "tests/xsh/private-proc-returns.xsh::test_inferred_proc_returns_preserve_explicit_opaque_record_contracts"
+    ],
+    "both_native_reports": "11/11 unsupported; no original native executions claimed",
+    "reduced_checker": "11 checker-only test-derived scripts, reference 8 accept/3 reject; candidate 5 accept/6 reject. Five checker-only matches are not native acceptance; retained exact three negative diagnostic differences. The exported generic fixture without docs is standalone refusal; documented positive control is separate.",
+    "method": "exact authenticated static Linux x86-64/musl xsht check, ordinary local sources only. No candidate runtime/CI, host operations, or fallback."
+  },
+  "design": [
+    {
+      "hunks": "checkModule 2901 + hasInferredProcCompletion 8293-8478; existing endsInValue 35835, containsStatement/armsContain 36007/36030",
+      "intent": "Negative statement-only proof: ordinary unannotated proc with potential tail completion (endsInValue, actual value alternatives), explicitly returned value within own lexical callable, or existing propagating run/divergent control, goes through pending type inference. Remove positive syntactic method/literal whitelist and dead helpers. Preserve public loaded-module contracts; statement-only recursion fixed Unit."
+    },
+    {
+      "hunks": "checkFunc 7012, 7239-7322; checkMain 4420; generalize 7587/7683",
+      "intent": "Preserve explicit and cli routes. Entry main non-Unit inference refused even if explicitly called. Existing validated anchored generic scheme for documented entry-export only; unchanged loaded modules and SCC capabilities. Any/underdetermined return shapes rejected with reference check.infer-return; preserve explicit opaque Record. No new generic-result-only instantiation."
+    },
+    {
+      "hunks": "expectReturnCollection 25985; checkBody 8611; explicit return at 9660",
+      "intent": "Use existing fresh empty item inference for proc as well as pure; underdetermined item remains refused at declaration, not converted to Any. Preserve context-typed collection paths."
+    },
+    {
+      "hunks": "joinReturnTypes 7987; rejectProcCompletion 8113; joinReturn 8174; joinIfValues 27093",
+      "intent": "Record proc return provenance; branch disagreement points to exact alternative block, cross-return disagreement to body span; normalize Unit/non-Unit for reference diagnostic. Preserve pure/explicit paths and all reachable lexical returns, including literal false control."
+    },
+    {
+      "hunks": "noteInferredFailure 4213; checkPropagationType 25355/25406; joinCompletions 8480; callType 29715 callback Err",
+      "intent": "Nominal-specific failure retained for same family, broad Error for distinct nominal/broad Error, exact supported Str only. Use prior solver and existing verifier-checked representation; preserve process/guarded callback behavior. Never silently map other typed error payloads to ordinary Error."
+    }
+  ],
+  "holds": [
+    "authored arbitrary typed Int/Bool/enum result failure needs verifier/representation extension; variant-specific nominal failure reveal not represented by error_family type",
+    "mixed Str with nominal/Error produces compact.indexed-build in reference; not broad Error acceptance",
+    "result-only unanchored recursive declaration accepted in reference but invocation rejected; no new SCC/generic fallback",
+    "exact all 11 original native cases and entire protected current product pending qualification",
+    "No policy, reference, expected inventory, ratchet, workflow, or existing protected source changes"
+  ],
+  "raw_sha256": {
+    "checker-replay.json": "61dad496a31dce8872efa38a5f753158e3f53b8a99402e48a6d34fc007105f65",
+    "reference-adversarial.json": "541d3315852f72ab6afccbf6f64cc8bda20a42c8331823b98073a04ade2a77be",
+    "reference-adversarial-more.json": "e57b44b19e281aca7222e9060ef5c8a73dfd8eb18ce006b49d6984d37e8136e5",
+    "reference-adversarial-failure.json": "acbfe0bc3411a9b0372cc318e2b04ea92db1ebfe532cb6b7ca3ebc248b427b4c",
+    "reference-adversarial-join.json": "4453d6822d1248bac64a9f833a86db4ee7924505c15d21a189fd8db66008ae63"
+  },
+  "raw": {
+    "checker-replay.json": [
+      {
+        "id": "test_private_proc_value_tails_infer_result_success_types",
+        "source": "proc inferred_count(items: List[Str]) [io] {\n  print items.len()\n  items.len()\n}\n\nproc inferred_label(name: Str) {\n  name.trim().lower()\n}\n\nproc inferred_items() {\n  [\"a\", \"b\"]\n}\n\nproc inferred_record(value: Int) {\n  {value, label: \"ready\"}\n}\n\nproc inferred_optional(flag: Bool) {\n  if flag {\n    7\n  } else {\n    null\n  }\n}\n\nproc inferred_flag(value: Int) {\n  value > 0\n}\n\nproc inferred_early(value: Int) {\n  guard value >= 0 else {\n    return \"negative\"\n  }\n  \"positive\"\n}\n\nproc inferred_parsed(text: Str) {\n  text as Int + 1\n}\n\nproc inferred_match(text: Str) {\n  match text {\n    \"one\" => 1\n    else => 0\n  }\n}\n\nproc inferred_forward(text: Str) {\n  inferred_parsed(text)? * 2\n}\nprint ${inferred_count([\"x\",\"y\"])?}\nprint ${inferred_label(\" Label \")?}\nassert inferred_items()? == [\"a\", \"b\"]\nprint ${inferred_record(4)?.value}\nassert inferred_optional(false)? == null\nassert inferred_optional(true)? == 7\nassert inferred_flag(-1)? == false\nprint ${inferred_early(-1)?}\nprint ${inferred_match(\"one\")?}\nprint ${inferred_forward(\"4\")?}\nlet failed = inferred_forward(\"bad\")\nassert failed is Err(_)\nprint ok\n",
+        "scope": "Original declarations retained; ordinary direct value calls.",
+        "sha256": "ed51f64cde581a00a5071debb34dcda193d5bf96539c55b91cf524426b62d92e",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:3:3\n    items.len()\n    ^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:7:3\n    name.trim().lower()\n    ^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:11:3\n    [\"a\", \"b\"]\n    ^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:34:3\n    \"positive\"\n    ^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:32:5\n      return \"negative\"\n      ^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred non-Unit Result return type is not supported by zxsh yet\n  <script>:38:3\n    text as Int + 1\n    ^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:42:3\n    match text {\n    ^^^^^^^^^^^^ unsupported\n\nerr[check.type-mismatch]: type mismatch\n  <script>:49:3\n    inferred_parsed(text)? * 2\n    ^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Unit\n\nerr[zxsh.unsupported]: an inferred non-Unit Result return type is not supported by zxsh yet\n  <script>:49:3\n    inferred_parsed(text)? * 2\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.display-conversion]: value of type `Unit` cannot be displayed by print\n  <script>:51:7\n  print ${inferred_count([\"x\",\"y\"])?}\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `Unit`\nnote: this expression produces no value; run it as its own statement\n\nerr[check.display-conversion]: value of type `Unit` cannot be displayed by print\n  <script>:52:7\n  print ${inferred_label(\" Label \")?}\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `Unit`\nnote: this expression produces no value; run it as its own statement\n\nerr[check.type-mismatch]: type mismatch\n  <script>:53:29\n  assert inferred_items()? == [\"a\", \"b\"]\n                              ^^^^^^^^^^ expected Unit, found List[Str]\n\nerr[check.display-conversion]: value of type `Unit` cannot be displayed by print\n  <script>:58:7\n  print ${inferred_early(-1)?}\n        ^^^^^^^^^^^^^^^^^^^^^^ this value is `Unit`\nnote: this expression produces no value; run it as its own statement\n\nerr[check.display-conversion]: value of type `Unit` cannot be displayed by print\n  <script>:59:7\n  print ${inferred_match(\"one\")?}\n        ^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `Unit`\nnote: this expression produces no value; run it as its own statement\n\nerr[check.display-conversion]: value of type `Unit` cannot be displayed by print\n  <script>:60:7\n  print ${inferred_forward(\"4\")?}\n        ^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `Unit`\nnote: this expression produces no value; run it as its own statement\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_private_proc_inference_follows_declarations_not_source_order",
+        "source": "proc first(value: Int) { second(value)? + 1 }\nproc second(value: Int) { value * 2 }\nlet checked: Result[Int] = first(3)\nprint ${checked?}\n",
+        "scope": "Original exact nested script.",
+        "sha256": "2149b7d55231c8cb4ba5b6f55d45680f0c802b86636a0df5b91cda98fa17b000",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:1:26\n  proc first(value: Int) { second(value)? + 1 }\n                           ^^^^^^^^^^^^^^ expected Int, found Unit\n\nerr[zxsh.unsupported]: an inferred non-Unit Result return type is not supported by zxsh yet\n  <script>:1:26\n  proc first(value: Int) { second(value)? + 1 }\n                           ^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:2:27\n  proc second(value: Int) { value * 2 }\n                            ^^^^^^^^^ unsupported\n\nerr[check.type-mismatch]: type mismatch\n  <script>:3:28\n  let checked: Result[Int] = first(3)\n                             ^^^^^^^^ expected Result[Int, Error], found Result[Unit, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_private_proc_statement_completions_keep_result_unit",
+        "source": "error LocalError = Bad(message: Str)\nproc printed() [io] { print printed }\nproc branching(flag: Bool) [io, error] { if flag { printed() } else { print branching } }\nproc early(flag: Bool) [io] {\n  if flag { return }\n  if flag { print never }\n}\nproc failing() [error] { Err(LocalError.Bad(\"failed\")) }\nlet a: Result[Unit] = printed()\nlet b: Result[Unit] = branching(false)\nlet c: Result[Unit] = early(false)\nlet d: Result[Unit] = failing()\nbranching(true)\nearly(true)\nprint ${a is Ok(_)} ${b is Ok(_)} ${c is Ok(_)} ${d is Err(LocalError.Bad)}\n",
+        "scope": "Original exact nested script; only ordinary IO print.",
+        "sha256": "e7717b8f3c2accb5132b7ce39a8287fd46e3af41f390dc1e8e292d9f5b722448",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_private_proc_failure_only_completion_joins_value_tails",
+        "source": "error LocalError = Bad(message: Str)\nproc checked(value: Int) [error] {\n  if value < 0 { Err(LocalError.Bad(\"negative\")) } else { value * 2 }\n}\nlet doubled: Result[Int] = checked(4)\nprint ${doubled?} ${checked(-1) is Err(LocalError.Bad)}\n",
+        "scope": "Original exact nested script.",
+        "sha256": "0076ddd0613b4f67e6a5d7cb60435bdec4c2a4c869eca4dd5a31ca351f6d7dc1",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_private_proc_disagreeing_completions_are_type_mismatches",
+        "source": "proc pick(flag: Bool) { if flag { 1 } else { \"one\" } }\nlet v = pick(true)?\nprint \"got ${v}\"\n",
+        "scope": "First of four original negative controls (Int/Str).",
+        "sha256": "41bda33e3f646ce48ca7e45f3e039701e449bc640c5907515e5cde5b9845ed0d",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: completions of proc `pick` produce `Int` and `Str`\n  <script>:1:44\n  proc pick(flag: Bool) { if flag { 1 } else { \"one\" } }\n                                             ^^^^^^^^^ completions of proc `pick` produce `Int` and `Str`\nnote: make every completion produce one type, or declare the return explicitly, for example `-> Result[Int]`\nxsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.type-mismatch]: completions of proc `pick` produce `Int` and `Str`\n  <script>:1:23\n  proc pick(flag: Bool) { if flag { 1 } else { \"one\" } }\n                        ^ completions of proc `pick` produce `Int` and `Str`\nnote: make every completion produce one type, or declare the return explicitly, for example `-> Result[Int]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_exported_proc_inference_preserves_success_contract",
+        "source": "export proc public_value() { 1 }\nexport proc wrap(value) { value }\nlet number: Int = public_value()?\nlet text: Str = wrap(\"demo\")?\nlet nested: Result[Int] = wrap(Ok(7))?\nassert number == 1\nassert text == \"demo\"\nassert nested == Ok(7)\n",
+        "scope": "Original exact nested script; exported generic boundary.",
+        "sha256": "3288a4e94fc150132afcd09f78de3dd7d6a418060e5a486620418c6afdf52035",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.missing-module-doc]: exported modules require a preceding ##! module doc comment\n  <script>:1:1\n  export proc public_value() { 1 }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exported modules require a preceding ##! module doc comment\n\nerr[check.missing-public-doc]: exported declarations require preceding ## doc comments\n  <script>:1:1\n  export proc public_value() { 1 }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exported declarations require preceding ## doc comments\n\nerr[check.missing-public-doc]: exported declarations require preceding ## doc comments\n  <script>:2:1\n  export proc wrap(value) { value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exported declarations require preceding ## doc comments\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.missing-module-doc]: exported modules require a preceding ##! module doc comment\n  <script>:1:1\n  export proc public_value() { 1 }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exported modules require a preceding ##! module doc comment\n\nerr[check.missing-public-doc]: exported declarations require preceding ## doc comments\n  <script>:1:1\n  export proc public_value() { 1 }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exported declarations require preceding ## doc comments\n\nerr[check.missing-public-doc]: exported declarations require preceding ## doc comments\n  <script>:2:1\n  export proc wrap(value) { value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exported declarations require preceding ## doc comments\n\nerr[zxsh.unsupported]: an exported inferred proc parameter is not supported by zxsh yet\n  <script>:2:18\n  export proc wrap(value) { value }\n                   ^^^^^ unsupported\n\nerr[zxsh.unsupported]: a call before an inferred signature declaration is not supported by zxsh yet\n  <script>:4:17\n  let text: Str = wrap(\"demo\")?\n                  ^^^^^^^^^^^^ unsupported\n\nerr[zxsh.unsupported]: a call before an inferred signature declaration is not supported by zxsh yet\n  <script>:5:27\n  let nested: Result[Int] = wrap(Ok(7))?\n                            ^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_private_proc_inference_rejects_boundaries",
+        "source": "proc empty() { [] }\n",
+        "scope": "Second of two original negative controls; unanchored collection result.",
+        "sha256": "85fcc4cc77597e14abd24ab53370583fb1d5a9ed3ad87f6be1d519777389dc3c",
+        "reference": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.infer-return]: proc `empty` needs a return annotation: its return shape is underdetermined\n  <script>:1:1\n  proc empty() { [] }\n  ^^^^^^^^^^^^^^^^^^^ proc `empty` needs a return annotation: its return shape is underdetermined\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: an inferred return type is not supported by zxsh yet\n  <script>:1:16\n  proc empty() { [] }\n                 ^^ unsupported\n\nerr[check.local-inference]: local type needs an annotation\n  <script>:1:16\n  proc empty() { [] }\n                 ^^ no unique concrete type or input relationship is established for this initializer\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_private_proc_recursive_statement_bodies_remain_unannotated",
+        "source": "proc walk(depth: Int) [io, error] {\n  if depth > 0 { print $depth; walk(depth - 1) }\n}\nwalk(2)\n",
+        "scope": "Original exact nested script; bounded ordinary recursion, no process.",
+        "sha256": "a057c0d0489985d83431021cb4a06fcd492bf4af313f669d03d6a21774f96743",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_redundant_result_unit_lint_keeps_branching_tails",
+        "source": "proc noop() [] -> Result[Unit] {}\nproc pick(flag: Bool) [process] -> Result[Unit] { if flag { run.status true } else { run.status false } }\nprint \"defined\"\n",
+        "scope": "Declaration-only check; no process execution; not a lint outcome.",
+        "sha256": "e1642bb3105f62c0d692b39dcc509894962c64198c982d146a8e25335bce631c",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_private_proc_early_err_returns_join_propagated_errors",
+        "source": "error PortError = Missing(file: Path) | Invalid(text: Str)\nproc read_port(file: Path) [fs, error] {\n  guard file.exists()? else {\n    return Err(PortError.Missing(file:))\n  }\n  let text = file.read_text()?.trim()\n  text.parse_int() ?? { |_| Err(PortError.Invalid(text:))? }\n}\nproc classify(text: Str) [error] {\n  if text == \"\" { return Err(PortError.Missing(file: p\"\")) }\n  if text == \"x\" { return Err(PortError.Invalid(text:)) }\n  text\n}\nlet family: Result[Str, PortError] = classify(\"ok\")\nprint ${family?} ${classify(\"x\") is Err(PortError.Invalid)}\n",
+        "scope": "Original declarations retained; only pure classify call; read_port never invoked.",
+        "sha256": "8cf313232695348cad185b3ca9168ad5474dde2c995a40890b9be69837571d3d",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: an inferred non-Unit Result return type is not supported by zxsh yet\n  <script>:7:3\n    text.parse_int() ?? { |_| Err(PortError.Invalid(text:))? }\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported\n\nerr[check.type-mismatch]: type mismatch\n  <script>:14:38\n  let family: Result[Str, PortError] = classify(\"ok\")\n                                       ^^^^^^^^^^^^^^ expected Result[Str, PortError], found Result[Str, Error]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+        }
+      },
+      {
+        "id": "test_inferred_proc_returns_preserve_explicit_opaque_record_contracts",
+        "source": "type Item = {name: Str}\ntype Payload = {items: List[Record]}\nproc make() {\n  let items: List[Record] = [{name: \"one\"}]\n  {items}\n}\nproc keep(value: Record) { value }\nlet payload: Payload = make()?\nlet row = keep(payload.items[0])?\nassert row.require(Item)?.name == \"one\"\n",
+        "scope": "Exact original positive nested script; two negative Any controls not replayed.",
+        "sha256": "27f63a5cb15f723f0707f663ec6833ec813392281ede3671eded628c31ac3b38",
+        "reference": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        },
+        "candidate781": {
+          "status": 0,
+          "stdout": "",
+          "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.01s, load 0.00s, check 0.00s, lower 0.00s)\n"
+        }
+      }
+    ],
+    "reference-adversarial.json": [
+      {
+        "name": "statement-empty-value",
+        "source": "proc noop() {}\nlet result: Result[Unit] = noop()\nassert result is Ok(_)\n",
+        "sha256": "761565719f92e5ec0e1cc9047b734b281c05a0b20f746412f17a4c00e4af2856",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s, lower 0.00s)\n"
+      },
+      {
+        "name": "statement-tail-call",
+        "source": "proc printed() [io] { print \"printed\" }\nproc relay() [io] { printed() }\nlet result: Result[Unit] = relay()\nassert result is Ok(_)\n",
+        "sha256": "ca6f322f2821afe541c3081134b575d6cabb59de55c3288927176ad6de684699",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "explicit-value",
+        "source": "proc value() -> Int { 1 }\nlet number: Int = value()\nassert number == 1\n",
+        "sha256": "6485c502aca0b53897764c33d183f8a493314f705f967166f85d6663dda14d48",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "explicit-unit-conflict",
+        "source": "proc value() -> Unit { 1 }\n",
+        "sha256": "0db2559b9a1e31ee9db0da3ebfc6c62d27b937d26b06c9876b4cbf6d81e6fd95",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:1:24\n  proc value() -> Unit { 1 }\n                         ^ expected Unit, found Int\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+      },
+      {
+        "name": "implicit-main-value",
+        "source": "proc main() { 1 }\n",
+        "sha256": "7a95b4d411f9429d577f80976f8317a8b827c5e15a706daa0ab682ac456c3614",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.required-return]: entry proc `main` returns a value and requires an explicit return annotation\n  <script>:1:1\n  proc main() { 1 }\n  ^^^^^^^^^^^^^^^^^ entry proc `main` returns a value and requires an explicit return annotation\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "implicit-main-unit",
+        "source": "proc main() [io] { print ok }\n",
+        "sha256": "99e0d980dd713740085bcfd5793d49505d5f967377bcc71a4f44f1ef3b2d219d",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+      },
+      {
+        "name": "explicit-main-call-value",
+        "source": "proc main() { 1 }\nassert main()? == 1\n",
+        "sha256": "5046bddc3af857980e12de7431b6986678138cd285af8d7f209b3a565ff6c6e0",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.required-return]: entry proc `main` returns a value and requires an explicit return annotation\n  <script>:1:1\n  proc main() { 1 }\n  ^^^^^^^^^^^^^^^^^ entry proc `main` returns a value and requires an explicit return annotation\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      {
+        "name": "any-return",
+        "source": "proc unchecked(value: Any) { value }\n",
+        "sha256": "8b4b36f35193932bff95103a3264b1c06614bf6c26bbf2350a7083f87a683289",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.infer-return]: proc `unchecked` needs a return annotation: its return shape is underdetermined\n  <script>:1:1\n  proc unchecked(value: Any) { value }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proc `unchecked` needs a return annotation: its return shape is underdetermined\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      {
+        "name": "nested-any-return",
+        "source": "proc unchecked() { let values: List[Any] = [1]; {values} }\n",
+        "sha256": "1a7ebc171b030d0bcfa4685fc8490c16a1a797a00a3aaf5f6b003f06facd3b39",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.infer-return]: proc `unchecked` needs a return annotation: its return shape is underdetermined\n  <script>:1:1\n  proc unchecked() { let values: List[Any] = [1]; {values} }\n  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ proc `unchecked` needs a return annotation: its return shape is underdetermined\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "empty-list-return",
+        "source": "proc empty() { [] }\n",
+        "sha256": "85fcc4cc77597e14abd24ab53370583fb1d5a9ed3ad87f6be1d519777389dc3c",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.infer-return]: proc `empty` needs a return annotation: its return shape is underdetermined\n  <script>:1:1\n  proc empty() { [] }\n  ^^^^^^^^^^^^^^^^^^^ proc `empty` needs a return annotation: its return shape is underdetermined\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "recursive-value",
+        "source": "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth-1)? + 1 } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 3\n",
+        "sha256": "ffd59373410302358c585e17be509b2d0fe30add8ee404bd507d2ced6ddae36c",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-expression]: expected expression\n  <script>:1:57\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth-1)? + 1 } }\n                                                          ^^^^^^^ expected expression\n\nerr[parse.expected-token]: expected `)` after call arguments\n  <script>:1:57\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth-1)? + 1 } }\n                                                          ^^^^^^^ expected `)` after call arguments\n\nerr[parse.expected-terminator]: expected statement terminator\n  <script>:1:57\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth-1)? + 1 } }\n                                                          ^^^^^^^ expected statement terminator\n\nerr[parse.expected-terminator]: expected statement terminator\n  <script>:1:67\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth-1)? + 1 } }\n                                                                    ^ expected statement terminator\n\nerr[parse.expected-expression]: expected expression\n  <script>:1:67\n  proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth-1)? + 1 } }\n                                                                    ^ expected expression\n\nerr[parse.expected-token]: expected `}` to close block\n  <script>:4:1\n  \n  ^ expected `}` to close block\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+      },
+      {
+        "name": "mutual-recursive-value",
+        "source": "proc even(depth: Int) { if depth == 0 { true } else { odd(depth-1)? } }\nproc odd(depth: Int) { if depth == 0 { false } else { even(depth-1)? } }\nlet answer: Result[Bool] = even(3)\nassert !answer?\n",
+        "sha256": "8c6bd8f238cf66694e97909fbc9920c150d29534b039dea6629571152e61bedf",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[parse.expected-expression]: expected expression\n  <script>:1:59\n  proc even(depth: Int) { if depth == 0 { true } else { odd(depth-1)? } }\n                                                            ^^^^^^^ expected expression\n\nerr[parse.expected-token]: expected `)` after call arguments\n  <script>:1:59\n  proc even(depth: Int) { if depth == 0 { true } else { odd(depth-1)? } }\n                                                            ^^^^^^^ expected `)` after call arguments\n\nerr[parse.expected-terminator]: expected statement terminator\n  <script>:1:59\n  proc even(depth: Int) { if depth == 0 { true } else { odd(depth-1)? } }\n                                                            ^^^^^^^ expected statement terminator\n\nerr[parse.expected-expression]: expected expression\n  <script>:2:60\n  proc odd(depth: Int) { if depth == 0 { false } else { even(depth-1)? } }\n                                                             ^^^^^^^ expected expression\n\nerr[parse.expected-token]: expected `)` after call arguments\n  <script>:2:60\n  proc odd(depth: Int) { if depth == 0 { false } else { even(depth-1)? } }\n                                                             ^^^^^^^ expected `)` after call arguments\n\nerr[parse.expected-terminator]: expected statement terminator\n  <script>:2:60\n  proc odd(depth: Int) { if depth == 0 { false } else { even(depth-1)? } }\n                                                             ^^^^^^^ expected statement terminator\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n"
+      },
+      {
+        "name": "recursive-unanchored",
+        "source": "proc f() { f()? }\n",
+        "sha256": "63f42dcad38ce1d8c80a276a8c0ea02a88f47090791ad620a0f1a011570b8ea9",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "same-error-family",
+        "source": "error E = A(message: Str) | B(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(E.B(message:\"b\")) }; i }\nlet answer: Result[Int,E] = value(1)\nassert answer? == 1\n",
+        "sha256": "cf8955da1d2f4c5c9a27c8401324bf7a4284defa1c31886ce0afc0f2701f92e3",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "distinct-error-families",
+        "source": "error E = A(message: Str)\nerror F = B(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(F.B(message:\"b\")) }; i }\nlet answer: Result[Int] = value(1)\nassert answer? == 1\n",
+        "sha256": "003d23532c7357478c22764b38185d9002d6b9184124a8523fcc62b2c12cb221",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "mixed-ordinary-error",
+        "source": "error E = A(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(error.failure(\"plain\")) }; i }\nlet answer: Result[Int] = value(1)\nassert answer? == 1\n",
+        "sha256": "5de91692c0ba82a54edbc24ab02b0305eacc63bc561fbbdf7719fa6bfa30dec8",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "authored-string-error",
+        "source": "proc value(i: Int) [error] { if i < 0 { return Err(\"bad\") }; i }\nlet answer: Result[Int] = value(1)\nassert answer? == 1\n",
+        "sha256": "7e115a2355599d9fddbd403836146f24280e1f0b26a8a81446ecd943a1ac2a35",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:2:27\n  let answer: Result[Int] = value(1)\n                            ^^^^^^^^ expected Result[Int, Error], found Result[Int, Str]\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "nested-result-generic",
+        "source": "proc wrap(value) { value }\nlet nested: Result[Int] = wrap(Ok(7))?\nassert nested == Ok(7)\n",
+        "sha256": "f95925502064be7bad539a72bc276e76d0276ecbe85a2903ad60bc21122e6cf8",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "explicit-result-tail",
+        "source": "proc wrap() { Ok(7) }\nlet result: Result[Int] = wrap()\nassert result? == 7\n",
+        "sha256": "ab5c5baa3e4256cf5dfd44bd7a730986c061dba68e4007131d2202c93161557e",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.01s)\n"
+      },
+      {
+        "name": "unit-then-value-conflict",
+        "source": "proc value(flag: Bool) { if flag { return }\n  7 }\n",
+        "sha256": "653f2df7eacafca3d7d7be5720ffa4a0cc435832327e9120bf486e4cbfc13d0d",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.type-mismatch]: completions of proc `value` produce `Int` and `Unit`\n  <script>:1:24\n  proc value(flag: Bool) { if flag { return }\n                         ^^^^^^^^^^^^^^^^^^^^ completions of proc `value` produce `Int` and `Unit`\nnote: make every completion produce one type, or declare the return explicitly, for example `-> Result[Int]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "unreachable-return-literal",
+        "source": "proc value() { if false { return \"bad\" }; 7 }\n",
+        "sha256": "75961184715c3839317af44411a3eb88dbc2ec32b84bc7376acb3bce1d0a068a",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.type-mismatch]: completions of proc `value` produce `Str` and `Int`\n  <script>:1:14\n  proc value() { if false { return \"bad\" }; 7 }\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ completions of proc `value` produce `Str` and `Int`\nnote: make every completion produce one type, or declare the return explicitly, for example `-> Result[Str]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "public-documented-generic",
+        "source": "##! Return inference fixture.\n## Returns its argument.\nexport proc wrap(value) { value }\nlet nested: Result[Int] = wrap(Ok(7))?\nassert nested == Ok(7)\n",
+        "sha256": "8cd439ca999c63562594f22a5bba6bba5134a701afd88c4aa3f5fbe46c2b0882",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "typed-nominal-propagation",
+        "source": "error E = Bad(message: Str)\nproc g() [error] -> Result[Int,E] { Ok(3) }\nproc f() [error] { g()? + 1 }\nlet result: Result[Int,E] = f()\nassert result? == 4\n",
+        "sha256": "80d6a361804049ac16ce69c4ff6558338c89dc19dd5d1efa4ecf43df85f519a1",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      }
+    ],
+    "reference-adversarial-more.json": [
+      {
+        "name": "recursive-value-spaced",
+        "source": "proc walk(depth: Int) { if depth == 0 { 0 } else { walk(depth - 1)? + 1 } }\nlet answer: Result[Int] = walk(3)\nassert answer? == 3\n",
+        "sha256": "31ae428d2c1359acb0d8d63f224c4d661fa3982c48a490d2feb2f19157f29e01",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.local-inference]: generic call instantiation failed: type argument remains unresolved\n  <script>:2:27\n  let answer: Result[Int] = walk(3)\n                            ^^^^^^^ generic call instantiation failed: type argument remains unresolved\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "mutual-recursive-spaced",
+        "source": "proc even(depth: Int) { if depth == 0 { true } else { odd(depth - 1)? } }\nproc odd(depth: Int) { if depth == 0 { false } else { even(depth - 1)? } }\nlet answer: Result[Bool] = even(3)\nassert ! (answer?)\n",
+        "sha256": "2542f0c59e234b490bfb01618fbf3941f2faeeaa11837cfbc0e7b8c84e8a2a61",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.local-inference]: generic call instantiation failed: type argument remains unresolved\n  <script>:3:28\n  let answer: Result[Bool] = even(3)\n                             ^^^^^^^ generic call instantiation failed: type argument remains unresolved\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s)\n"
+      },
+      {
+        "name": "recursive-unanchored-reveal",
+        "source": "proc f() { f()? }\nreveal_type(f())\n",
+        "sha256": "4f4363ee00b488450638b7d09f594a735765f75e4af17125a40803303fa361b1",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.local-inference]: generic call instantiation failed: type argument remains unresolved\n  <script>:2:13\n  reveal_type(f())\n              ^^^ generic call instantiation failed: type argument remains unresolved\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      {
+        "name": "authored-string-type",
+        "source": "proc value(i: Int) [error] { if i < 0 { return Err(\"bad\") }; i }\nlet answer: Result[Int, Str] = value(1)\nassert answer? == 1\n",
+        "sha256": "2a232bfbd12ddbc9c9a6c9bba373cba6426021f7ab036149e56c7444e199e076",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "family-same-reveal",
+        "source": "error E = A(message: Str) | B(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(E.B(message:\"b\")) }; i }\nreveal_type(value(1))\n",
+        "sha256": "3d801b7f830338f50f554a266550b3c6dd13a081faec7c3b0ac7c361b5bc2eed",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, E]\n  <script>:3:13\n  reveal_type(value(1))\n              ^^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "family-distinct-reveal",
+        "source": "error E = A(message: Str)\nerror F = B(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(F.B(message:\"b\")) }; i }\nreveal_type(value(1))\n",
+        "sha256": "01e4b4f68d0c0671cd31f3180ed5381897d8537aa9727489cadf4ee9b93885cc",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, Error]\n  <script>:4:13\n  reveal_type(value(1))\n              ^^^^^^^^ expression has this type\nxsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "generic-result-reveal",
+        "source": "proc wrap(value) { value }\nreveal_type(wrap(Ok(7)))\n",
+        "sha256": "f93330defc9c0c22fc6f49a49ae403b7cbd50e8ecb2d95afe9a88284e0ac38d0",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[<type needs an annotation>, Error]\n  <script>:2:13\n  reveal_type(wrap(Ok(7)))\n              ^^^^^^^^^^^ expression has this type\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "empty-statement-reveal",
+        "source": "proc noop() {}\nreveal_type(noop())\n",
+        "sha256": "5ac097f7471739e4c2b43dad03d8c240f336b37963585f7891f4ad2c4be5015c",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Unit, Error]\n  <script>:2:13\n  reveal_type(noop())\n              ^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      }
+    ],
+    "reference-adversarial-failure.json": [
+      {
+        "name": "mixed-string-nominal",
+        "source": "error E = A(message: Str)\nproc value(i: Int) [error] { if i < 0 { return Err(E.A(message:\"a\")) }; if i == 0 { return Err(\"bad\") }; i }\n",
+        "sha256": "b12465f10e039ebd0368d8d6b615d33661ad644bab98731e5808e3196721536f",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: ground producer value disagrees with its checked contract\n  <script>:1:1\n  error E = A(message: Str)\n  ^ indexed IR could not encode `full_ir_verification`: ground producer value disagrees with its checked contract\nxsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "mixed-string-ordinary",
+        "source": "proc value(i: Int) [error] { if i < 0 { return Err(error.failure(\"plain\")) }; if i == 0 { return Err(\"bad\") }; i }\n",
+        "sha256": "e182884fb9a9beebe3ee0322f37d96a9d59704dd9bff01e5612ca49566c73c2e",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: ground producer value disagrees with its checked contract\n  <script>:1:1\n  proc value(i: Int) [error] { if i < 0 { return Err(error.failure(\"plain\")) }; if i == 0 { return Err(\"bad\") }; i }\n  ^ indexed IR could not encode `full_ir_verification`: ground producer value disagrees with its checked contract\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "authored-int-error",
+        "source": "proc value(i: Int) [error] { if i < 0 { return Err(7) }; i }\nreveal_type(value(1))\n",
+        "sha256": "24fd2c6ecdbfb7ed2e80ba6d8a5159a2d31ee3f9ee9949ec68e58e45bc0bb8a9",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, Int]\n  <script>:2:13\n  reveal_type(value(1))\n              ^^^^^^^^ expression has this type\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "authored-bool-error",
+        "source": "proc value(i: Int) [error] { if i < 0 { return Err(true) }; i }\nreveal_type(value(1))\n",
+        "sha256": "ff518358e6b4286beaf8fbcb24f6ee7bff9f968b337c61d5f740cec5d2349d69",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, Bool]\n  <script>:2:13\n  reveal_type(value(1))\n              ^^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "authored-enum-error",
+        "source": "enum E { A, B }\nproc value(i: Int) [error] { if i < 0 { return Err(E.A) }; i }\nreveal_type(value(1))\n",
+        "sha256": "89691d1fe061b28a3172f043d38a2e1a6e9a2be3e0f9f4ee7ab0141d93f5da74",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.unresolved-name]: write the variant `A` without its enum `E`\n  <script>:2:52\n  proc value(i: Int) [error] { if i < 0 { return Err(E.A) }; i }\n                                                     ^ an enum is a type, not a value\nnote: the rule: an enum's variants are in scope by their own names\nhelp: write `A`\nhelp: the line becomes: `proc value(i: Int) [error] { if i < 0 { return Err(A) }; i }`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "authored-any-error",
+        "source": "proc value(x: Any) [error] { return Err(x) }\n",
+        "sha256": "b5d4eef889b5c48f595ae03155380047808cde53f17914bb045517b43429622f",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.dynamic-boundary]: unchecked Any cannot establish Error; validate with `.require(Type)` or use a checked type pattern\n  <script>:1:30\n  proc value(x: Any) [error] { return Err(x) }\n                               ^^^^^^^^^^^^^ unchecked Any cannot establish Error; validate with `.require(Type)` or use a checked type pattern\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "only-nominal-error",
+        "source": "error E = Missing(message: Str)\nproc value() [error] { Err(E.Missing(message:\"bad\")) }\nreveal_type(value())\n",
+        "sha256": "7bd48601937186dea64e9ea808c7df681ebd03c7d146595aa62513c494af9bee",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Unit, E.Missing]\n  <script>:3:13\n  reveal_type(value())\n              ^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "only-string-error",
+        "source": "proc value() [error] { Err(\"bad\") }\nreveal_type(value())\n",
+        "sha256": "0f58294b42c193b481d76b8c49e2f257ba5068ed933ec8c4cc3dccc6b88093ba",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.type-mismatch]: inferred types disagree\n  <script>:1:22\n  proc value() [error] { Err(\"bad\") }\n                       ^^^^^^^^^^^^^^ expected Error, found Str\n  proc value() [error] { Err(\"bad\") }\n                         ---------- type inference started here\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "typed-string-propagation",
+        "source": "proc g() [error] -> Result[Int,Str] { Ok(3) }\nproc f() [error] { g()? + 1 }\nlet result: Result[Int,Str] = f()\nassert result? == 4\n",
+        "sha256": "73c64c9dceda5f739d291a6617e59614f1e76b5d8d20dfacc62ee2f9a7be180d",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "same-family-err-and-try",
+        "source": "error E = A(message: Str)\nproc g() [error] -> Result[Int,E] { Ok(3) }\nproc f(flag: Bool) [error] { if flag { return Err(E.A(message:\"bad\")) }; g()? + 1 }\nlet result: Result[Int,E] = f(false)\nassert result? == 4\n",
+        "sha256": "b59f29c7d8b7e273a6dcc77908c6045a86d15de87d743d734086fdead78daca7",
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      }
+    ],
+    "reference-adversarial-join.json": [
+      {
+        "name": "typed-result-param-tail",
+        "source": "proc wrap(value: Result[Int]) { value }\nreveal_type(wrap(Ok(7)))\n",
+        "sha256": "8e72904bcb71b3950f45c160b60d68131b05296ff7282ace35edc66c15c2df00",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, Error]\n  <script>:2:13\n  reveal_type(wrap(Ok(7)))\n              ^^^^^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "typed-result-param-early",
+        "source": "proc wrap(value: Result[Int]) { return value }\nreveal_type(wrap(Ok(7)))\n",
+        "sha256": "f8b2981a48d0be941b93febd1e24e2ff07c69628b8a4ec6eb574918fd6530121",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, Error]\n  <script>:2:13\n  reveal_type(wrap(Ok(7)))\n              ^^^^^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "ordinary-call-result-tail",
+        "source": "proc make() { 7 }\nproc wrap() { make() }\nreveal_type(wrap())\n",
+        "sha256": "3b9911894b9bdfeb2f99a865a88b65b8c50bfbe07b70f5ac1742fd979e720ff9",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, Error]\n  <script>:3:13\n  reveal_type(wrap())\n              ^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "plain-annotated-proc-tail",
+        "source": "proc make() -> Int { 7 }\nproc wrap() { make() }\nreveal_type(wrap())\n",
+        "sha256": "31f48f9e44a0676dd9d54af66b33d507efede5fd0bbdc8782d9e5b11a4a15a6a",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, Error]\n  <script>:3:13\n  reveal_type(wrap())\n              ^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "enum-error-corrected",
+        "source": "enum E { A, B }\nproc value(i: Int) [error] { if i < 0 { return Err(A) }; i }\nreveal_type(value(1))\n",
+        "sha256": "01210de6af3d61e41c294901f69a930a816fa9b140953cade670cb0f4d1eb5b9",
+        "status": 0,
+        "stdout": "",
+        "stderr": "note[check.reveal-type]: revealed type: Result[Int, E]\n  <script>:3:13\n  reveal_type(value(1))\n              ^^^^^^^^ expression has this type\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      {
+        "name": "tail-branch-mixed-value-explicit-return",
+        "source": "proc pick(flag: Bool) { if flag { return 1 }\n  \"one\" }\n",
+        "sha256": "9422b3702b0f8157057636e70d585964cabf000b62dde68d57798118673d6346",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.type-mismatch]: completions of proc `pick` produce `Int` and `Str`\n  <script>:1:23\n  proc pick(flag: Bool) { if flag { return 1 }\n                        ^^^^^^^^^^^^^^^^^^^^^^ completions of proc `pick` produce `Int` and `Str`\nnote: make every completion produce one type, or declare the return explicitly, for example `-> Result[Int]`\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      {
+        "name": "tail-branch-mixed-value-unit",
+        "source": "proc count() [io] -> Int { print counted; 3 }\nproc pick(flag: Bool) [io] { if flag { count() } else { print none } }\n",
+        "sha256": "045adc6214f4cc37ac1c9a5367ef61f7446ca2327b1a7ca3092b7a8af99d8ae5",
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[check.type-mismatch]: completions of proc `pick` produce `Int` and `Unit`\n  <script>:2:55\n  proc pick(flag: Bool) [io] { if flag { count() } else { print none } }\n                                                        ^^^^^^^^^^^^^^ completions of proc `pick` produce `Int` and `Unit`\nnote: make every completion produce one type, or declare the return explicitly, for example `-> Result[Int]`\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      }
+    ]
+  }
+}
