@@ -1820,19 +1820,89 @@ def primary_diagnostics(stderr: bytes, root: Path) -> set[tuple[str, str, int, i
     return found
 
 
+PRIVATE_CAPTURE_SCOPE = re.compile(r'xsh-run-[0-9a-f]{32}')
+
+
+def require_private_capture_scope(path: Path) -> None:
+    # Same post-run ownership/mode contract as the production private scope;
+    # no symlink or arbitrary directory is admitted by its name alone.
+    meta = path.lstat()
+    if (not stat.S_ISDIR(meta.st_mode) or stat.S_IMODE(meta.st_mode) != 0o700
+            or meta.st_uid != os.geteuid()):
+        raise ValueError(f'cannot map unowned captured run scope {path}')
+
+
+def capture_temp_base(root: Path) -> Path:
+    parent = root.parent
+    if PRIVATE_CAPTURE_SCOPE.fullmatch(parent.name):
+        require_private_capture_scope(parent)
+        return parent.parent
+    return parent
+
+
 def completed_captures(roots: Path, finished: list[dict], runner_pid: int) -> list[tuple[Path, dict]] | None:
     captures = []
-    for root in sorted(roots.iterdir()):
-        match = re.fullmatch(r'xsh-test-(\d+)-\d+-(\d+)-(.+)', root.name)
+    private_captures = []
+    private_indices: set[int] = set()
+    matched_scope: Path | None = None
+    saw_scope = False
+    leaf_name = re.compile(r'xsh-test-(\d+)-(\d+)-(\d+)-(.+)')
+
+    def leaf(root: Path) -> re.Match[str]:
+        match = leaf_name.fullmatch(root.name)
         if not match:
             raise ValueError(f'cannot map captured test root {root}')
-        if int(match.group(1)) != runner_pid:
+        return match
+
+    for root in sorted(roots.iterdir()):
+        if not PRIVATE_CAPTURE_SCOPE.fullmatch(root.name):
+            # Preserve historical flat capture layout and nested PID handling.
+            match = leaf(root)
+            if int(match.group(1)) != runner_pid:
+                continue
+            index = int(match.group(3))
+            if index >= len(finished):
+                return None
+            if finished[index]['outcome'] != 'timed_out':
+                captures.append((root, finished[index]))
             continue
-        index = int(match.group(2))
-        if index >= len(finished):
+
+        saw_scope = True
+        require_private_capture_scope(root)
+        for child in sorted(root.iterdir()):
+            if PRIVATE_CAPTURE_SCOPE.fullmatch(child.name):
+                require_private_capture_scope(child)
+                continue  # another runner's scope, never search its contents
+            match = leaf(child)
+            if int(match.group(1)) != runner_pid:
+                continue
+            index = int(match.group(3))
+            if index >= len(finished):
+                return None
+            event = finished[index]
+            meta = child.lstat()
+            if (not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.geteuid()
+                    or event.get('run_id') != f'{runner_pid}-{match.group(2)}'
+                    or event['case_id'].partition('::')[2] != match.group(4)
+                    or event['outcome'] == 'not_executed'
+                    or index in private_indices
+                    or (matched_scope is not None and matched_scope != root)):
+                raise ValueError(f'cannot bind captured test root to runner event {child}')
+            matched_scope = root
+            private_indices.add(index)
+            if event['outcome'] != 'timed_out':
+                private_captures.append((child, event))
+
+    if matched_scope is not None:
+        if captures:
+            raise ValueError('ambiguous flat and private captures for one runner')
+        required = {index for index, event in enumerate(finished)
+                    if event['outcome'] not in ('timed_out', 'not_executed')}
+        if not required <= private_indices:
             return None
-        if finished[index]['outcome'] != 'timed_out':
-            captures.append((root, finished[index]))
+        return private_captures
+    if saw_scope and not captures and any(event['outcome'] not in ('timed_out', 'not_executed') for event in finished):
+        return None
     return captures
 
 
@@ -1868,7 +1938,7 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
     for root, case in captures:
         if case['outcome'] != 'passed':
             continue
-        roots = root.parent
+        roots = capture_temp_base(root)
         workdir = roots.parent
         env = {'PATH': f'{workdir.parent / (workdir.name + "-path")}:{SYSTEM_PATH}', 'HOME': str(workdir),
                'TMPDIR': str(roots), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
@@ -1919,16 +1989,17 @@ def same_nested_diagnostics(before: Path, after: Path) -> bool:
     """Compare entire invocation sequences under fresh per-test roots."""
     def sequence(root: Path) -> list[tuple]:
         records = json.loads((root / 'zxsh-invocations.json').read_text(encoding='utf-8'))
+        workdir = capture_temp_base(root).parent
         rows = []
         for record in records:
             source = Path(record['source'])
             if not source.is_absolute() or source.is_symlink() or not source.is_file() or record.get('preparation_refused'):
                 return []
             relative = source.resolve(strict=True).relative_to(root.resolve(strict=True))
-            script = source.read_bytes().replace(os.fsencode(root), b'<test>').replace(os.fsencode(root.parent.parent), b'<cwd>')
+            script = source.read_bytes().replace(os.fsencode(root), b'<test>').replace(os.fsencode(workdir), b'<cwd>')
             inputs = json.dumps([record['argv'], record['environment'], record['expected_status'],
                                  record['expected_stderr'], record['inherited_environment_changed']],
-                                sort_keys=True).replace(str(root), '<test>').replace(str(root.parent.parent), '<cwd>')
+                                sort_keys=True).replace(str(root), '<test>').replace(str(workdir), '<cwd>')
             diagnostics = primary_diagnostics(bytes.fromhex(record['stderr_hex']), root)
             if any(not path.startswith('<test>/') or path == f'<test>/{relative}'
                    for _, path, _, _ in diagnostics):
@@ -3588,19 +3659,45 @@ def nested_replay_controls(directory: Path) -> tuple[int, int]:
         ok = same_nested_diagnostics(original, replay) == (change == 'matching')
         print(f'{"ok  " if ok else "FAIL"} control nested-replay-{change}')
         failures += not ok
-    return len(changes), failures
+    # Preserve the actual staged cwd identity when the replay uses the
+    # private layout, without adding a new diagnostic normalization rule.
+    before = directory / 'flat-context' / 'tmp' / 'test'
+    private_base = directory / 'private-context' / 'tmp'
+    private_scope = private_base / ('xsh-run-' + 'c' * 32)
+    private_scope.mkdir(mode=0o700, parents=True)
+    private_scope.chmod(0o700)
+    after = private_scope / 'xsh-test-123-456-0-test'
+    for root, workdir in ((before, directory / 'flat-context'), (after, directory / 'private-context')):
+        write(root, 'matching')
+        script = root / 'script.xsh'
+        script.write_text(f'print "{root}" "{workdir}"', encoding='utf-8')
+        path = root / 'zxsh-invocations.json'
+        rows = json.loads(path.read_text(encoding='utf-8'))
+        for row in rows:
+            row['environment'].append({'name': 'ROOT', 'value': str(workdir)})
+        path.write_text(json.dumps(rows), encoding='utf-8')
+    ok = same_nested_diagnostics(before, after)
+    print(f'{"ok  " if ok else "FAIL"} control nested-replay-private-context')
+    failures += not ok
+    return len(changes) + 1, failures
 
 
 def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
-    cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
+    cases = [('matching', 6, False, True, 2), ('private-matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
              ('unobserved-code', 12, False, False, 2), ('runtime-wrong-line', 12, True, True, 1),
              ('message-only', 12, True, True, 2), ('module-env', 6, False, True, 2),
              ('missing-module-env', 12, True, True, 2)]
     failures = 0
     for name, line, expected, checks_code, status in cases:
         base = directory / name
-        root = base / 'work' / 'tmp' / 'xsh-test-123-456-0-test'
+        temp_base = base / 'work' / 'tmp'
+        parent = temp_base
+        if name == 'private-matching':
+            parent = temp_base / ('xsh-run-' + 'd' * 32)
+            parent.mkdir(mode=0o700, parents=True)
+            parent.chmod(0o700)
+        root = parent / 'xsh-test-123-456-0-test'
         root.mkdir(parents=True)
         source = root / 'script.xsh-1'
         source.write_text('invalid\n')
@@ -3616,6 +3713,8 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         (root / 'zxsh-invocations.json').write_text(json.dumps([record]), encoding='utf-8')
         (base / 'work' / 'fixture.txt').write_text('relative fixture\n')
         module_check = '[ -f "$XSH_MODULE_PATH/kinds.xsh" ] || { printf "err[check.type-mismatch]: missing module\\n  %s:30:3\\n" "$1" >&2; exit 2; }\n' if name in ('module-env', 'missing-module-env') else ''
+        if name == 'private-matching':
+            module_check += f'[ "$TMPDIR" = "{temp_base}" ] || exit 98\n'
         reference = fake(base, 'xsh', module_check + f'[ -f fixture.txt ] && [ "$2" = "required argument" ] || exit 99\nprintf "err[check.type-mismatch]: mismatch\n  %s:6:3\nerr[check.type-mismatch]: mismatch\n  %s:9:3\n" "$1" "$1" >&2\nexit {status}\n')
         differences, _ = captured_differences(reference, [(root, {'case_id': 'control::test', 'outcome': 'passed'})])
         detected = bool(differences)
@@ -3722,7 +3821,70 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = captures == [(roots / 'xsh-test-123-456-0-test', finished[0])]
     print(f'{"ok  " if ok else "FAIL"} control native-nested-runner: {captures}')
     failures += not ok
-    return len(cases) + len(signal_cases) + len(malformed) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
+    # The runner now retains an owned xsh-run scope when --keep-temp is set.
+    # This is fixture identity mapping, not relaxed diagnostic comparison.
+    layout_cases = (
+        ('owned', 'match'), ('foreign-nested', 'match'), ('bad-scope-mode', 'reject'),
+        ('scope-symlink', 'reject'), ('leaf-symlink', 'reject'), ('wrong-nonce', 'reject'),
+        ('wrong-case', 'reject'), ('wrong-index', 'incomplete'), ('missing-root', 'incomplete'),
+        ('duplicate-root', 'reject'), ('mixed-layout', 'reject'), ('not-executed', 'reject'),
+        ('foreign-pid', 'incomplete'), ('invalid-scope-name', 'reject'), ('unknown-direct-child', 'reject'),
+    )
+    for label, want in layout_cases:
+        private = directory / f'private-{label}'
+        private.mkdir()
+        scope = private / ('xsh-run-' + 'a' * 32)
+        scope.mkdir(mode=0o700)
+        scope.chmod(0o700)
+        bound = scope / 'xsh-test-123-456-0-test'
+        event = {'case_id': 'control::test', 'outcome': 'passed', 'run_id': '123-456'}
+        if label == 'wrong-nonce':
+            bound = scope / 'xsh-test-123-789-0-test'
+        elif label == 'wrong-case':
+            bound = scope / 'xsh-test-123-456-0-other'
+        elif label == 'wrong-index':
+            bound = scope / 'xsh-test-123-456-1-test'
+        elif label == 'foreign-pid':
+            bound = scope / 'xsh-test-124-456-0-test'
+        elif label == 'not-executed':
+            event['outcome'] = 'not_executed'
+        if label != 'missing-root':
+            bound.mkdir()
+        if label == 'bad-scope-mode':
+            scope.chmod(0o755)
+        elif label == 'scope-symlink':
+            moved = directory / f'{label}-target'
+            scope.rename(moved)
+            scope.symlink_to(moved, target_is_directory=True)
+        elif label == 'leaf-symlink':
+            moved = directory / f'{label}-target'
+            bound.rename(moved)
+            bound.symlink_to(moved, target_is_directory=True)
+        elif label == 'duplicate-root':
+            other = private / ('xsh-run-' + 'b' * 32)
+            other.mkdir(mode=0o700)
+            other.chmod(0o700)
+            (other / bound.name).mkdir()
+        elif label == 'mixed-layout':
+            (private / bound.name).mkdir()
+        elif label == 'foreign-nested':
+            nested = scope / ('xsh-run-' + 'b' * 32)
+            nested.mkdir(mode=0o700)
+            nested.chmod(0o700)
+            (nested / 'xsh-test-124-789-0-nested').mkdir()
+        elif label == 'invalid-scope-name':
+            scope.rename(private / ('xsh-run-' + 'A' * 32))
+        elif label == 'unknown-direct-child':
+            (scope / 'unowned').mkdir()
+        try:
+            observed = completed_captures(private, [event], 123)
+            got = 'match' if observed == [(bound, event)] else 'incomplete' if observed is None else 'unexpected'
+        except ValueError:
+            got = 'reject'
+        ok = got == want
+        print(f'{"ok  " if ok else "FAIL"} control native-private-capture-{label}: {got}')
+        failures += not ok
+    return len(cases) + len(signal_cases) + len(malformed) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases) + len(layout_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
