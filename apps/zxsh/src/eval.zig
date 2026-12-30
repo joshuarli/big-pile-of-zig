@@ -22585,9 +22585,61 @@ const Machine = struct {
             caller.moduleCallType(expected, .result) == .unit_result;
     }
 
+    fn comparisonOnlyModuleFailure(self: *Machine, span: u32) error{Failed} {
+        return self.fail(.{ .dynamic_unsupported = .{
+            .message = "this comparison-only module signature cannot transport its nominal error family",
+            .span = span,
+        } });
+    }
+
+    fn compareNominalModuleContract(
+        self: *Machine,
+        program: ir.Program,
+        contract: ir.ModuleContract,
+        wanted: ir.types.ErrorFamily,
+        span: u32,
+    ) (Error || error{Failed})!ResultFailure {
+        const method = contract.methods[0];
+        const found = for (program.exports) |exported| {
+            if (std.mem.eql(u8, exported.name, method.name)) break exported;
+        } else return self.comparisonOnlyModuleFailure(span);
+        const got = program.comparisonExport(found) orelse return self.comparisonOnlyModuleFailure(span);
+        // Only the calibrated same-family-name/different-origin comparison.
+        // Equal or unknown origins do not prove transport and never succeed.
+        if (!std.mem.eql(u8, wanted.name, got.name)) return self.comparisonOnlyModuleFailure(span);
+        const left = wanted.module.?;
+        const right = got.module.?;
+        if (left >= self.p.module_origins.len or right >= program.module_origins.len) return self.comparisonOnlyModuleFailure(span);
+        const left_origin = self.p.module_origins[left];
+        const right_origin = program.module_origins[right];
+        const left_name = left_origin.qualifier() orelse return self.comparisonOnlyModuleFailure(span);
+        const right_name = right_origin.qualifier() orelse return self.comparisonOnlyModuleFailure(span);
+        if (std.mem.eql(u8, left_origin.path, right_origin.path)) return self.comparisonOnlyModuleFailure(span);
+
+        var scratch: std.heap.ArenaAllocator = .init(self.heap);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        // Qualifiers are diagnostics only. The identity comparison above
+        // used the distinct, independently admitted complete paths.
+        const expected = if (left == 0)
+            try std.fmt.allocPrint(arena, "Result[Int, {s}]", .{wanted.name})
+        else
+            try std.fmt.allocPrint(arena, "Result[Int, {s}.{s}]", .{ left_name, wanted.name });
+        const actual = try std.fmt.allocPrint(arena, "Result[Int, {s}.{s}]", .{ right_name, got.name });
+        const message = try std.fmt.allocPrint(self.arena,
+            "schema check failed at $: module does not satisfy its contract: mismatched export `{s}`: expected `export pure {s}() -> {s}`, found `export pure {s}() -> {s}` (the return type is {s}, the contract declares {s})",
+            .{ method.name, method.name, expected, found.name, actual, actual, expected });
+        return .{ .kind = .schema, .detail = .fromText(message), .facets = .initOne(.mismatched_export) };
+    }
+
     fn checkChildContract(self: *Machine, child: *ChildModule, index: u32, span: u32) (Error || error{Failed})!?ResultFailure {
         const contract = self.p.module_contracts[index];
         const program = child.machine.p;
+        // This is the sole dispatch for comparison-only contracts. Its
+        // nonoptional return type ensures no existing success path can
+        // construct a handle without actual typed transport.
+        if (contract.comparisonFamily(.{ .descs = self.p.types })) |family|
+            return try self.compareNominalModuleContract(program, contract, family, span);
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const arena = temporary.allocator();
@@ -22750,6 +22802,10 @@ const Machine = struct {
                 // a callable's owning program. A raw direct projection
                 // must not expose an unqualified callable via Any.
                 if (mode == .erased_direct) return self.fail(.{ .dynamic_unsupported = .{ .message = "a callable from an unchecked module is not supported by zxsh yet", .span = span } });
+                // An unrelated open contract may expose extra exports via
+                // erased get. A comparison-only export is not a callable
+                // value, even through that otherwise valid handle.
+                if (child.machine.p.comparisonExport(exported) != null) return self.comparisonOnlyModuleFailure(span);
                 return try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
             }
             const ty = exported.value_type orelse .poison;
@@ -26259,8 +26315,12 @@ const Machine = struct {
     }
 
     fn startModuleCall(self: *Machine, child: *ChildModule, index: u32, inst: ir.Inst, key: ?[]const u8, supplied: []const Slot) (Error || error{Failed})!void {
-        try self.checkModuleDepth(inst.span);
         const exported = child.machine.p.exports[index];
+        // A wider ordinary Any contract cannot authorize invocation of an
+        // export whose typed return has no transport. Refuse before creating
+        // an invocation or evaluating its body, even for a cached caller.
+        if (child.machine.p.comparisonExport(exported) != null) return self.comparisonOnlyModuleFailure(inst.span);
+        try self.checkModuleDepth(inst.span);
         const resolved = try self.heap.alloc(Slot, exported.parameter_names.len);
         const invocation = self.instantiateModule(child.image, child.machine, inst.span) catch |err| {
             self.heap.free(resolved);
@@ -29905,6 +29965,7 @@ const Machine = struct {
                     const child = s[inst.b].module_handle;
                     const export_index = child.exportIndex(name) orelse
                         return self.fail(.{ .missing_field = .{ .name = name, .span = inst.span } });
+                    if (child.machine.p.comparisonExport(child.machine.p.exports[export_index]) != null) return self.comparisonOnlyModuleFailure(inst.span);
                     self.store(&s[inst.a], share(.{ .module_callable = .{ .child = child, .ty = ty, .export_index = export_index } }));
                 },
                 .module_call => {
@@ -31204,6 +31265,11 @@ const Machine = struct {
         const slots = self.slotsOf(caller);
         const callback = slots[operands_[0]];
         const foreign = if (callback == .module_callable) callback.module_callable.child else null;
+        if (foreign) |child| {
+            const exported = child.machine.p.exports[callback.module_callable.export_index];
+            // Refuse before cache lookup as well as before dispatch.
+            if (child.machine.p.comparisonExport(exported) != null) return self.comparisonOnlyModuleFailure(inst.span);
+        }
         const target = switch (callback) {
             .function_ref => callback.function_ref,
             .pure_handle => callback.pure_handle,

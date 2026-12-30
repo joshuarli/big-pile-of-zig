@@ -9,7 +9,7 @@ const ir = @import("ir.zig");
 /// reach, or null when it has no commands. The tables that instructions index stay whole, so only
 /// function numbers, and the positions of functions' code and slots, change.
 pub fn command(arena: std.mem.Allocator, program: ir.Program, selected: u32) error{OutOfMemory}!?ir.Program {
-    if (program.cli == null or selected >= program.cli_entries.len or program.exports.len != 0) return null;
+    if (program.requiresModuleOrigins() or program.cli == null or selected >= program.cli_entries.len or program.exports.len != 0) return null;
     const entry = program.functions[0];
     const entry_code = try arena.dupe(ir.Inst, program.code[entry.code.start..entry.code.end()]);
     if (!skipOtherCommands(entry_code, selected)) return null;
@@ -80,7 +80,7 @@ pub fn runs(program: ir.Program, selected: u32) bool {
 
 /// A program that only answers which command the arguments select, and never runs one.
 pub fn interface(arena: std.mem.Allocator, program: ir.Program) error{OutOfMemory}!?ir.Program {
-    if (program.cli == null) return null;
+    if (program.requiresModuleOrigins() or program.cli == null) return null;
     const functions = try arena.dupe(ir.Function, &.{.{ .name = program.functions[0].name, .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 0 }, .code = .{ .start = 0, .len = 1 } }});
     return .{
         .cli = program.cli,

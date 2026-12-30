@@ -4,11 +4,13 @@
 
 const std = @import("std");
 const Span = @import("source.zig").Span;
+pub const ModuleOrigin = @import("module_origin.zig").Row;
 
 pub const types = struct {
     const source = @import("types.zig");
     pub const Type = source.Type;
     pub const Field = source.Field;
+    pub const ErrorFamily = source.ErrorFamily;
     pub const Desc = source.RuntimeDesc;
     pub const View = source.RuntimeView;
 };
@@ -863,6 +865,19 @@ pub const ModuleContract = struct {
     exact: bool,
     methods: []const ModuleMethod,
     values: []const ModuleValue = &.{},
+
+    /// One required, argumentless, pure signature to compare; never a
+    /// contract that can actually be satisfied in this tranche.
+    pub fn comparisonFamily(self: ModuleContract, view: types.View) ?types.ErrorFamily {
+        if (self.exact or self.values.len != 0 or self.methods.len != 1) return null;
+        const method = self.methods[0];
+        if (method.kind != .pure or method.optional or method.let_type != null or
+            method.params.len != 0 or method.parameter_names.len != 0 or
+            method.parameter_defaults.len != 0 or method.parameter_rest.len != 0 or
+            method.schemas.len != 0 or method.field_defaults.len != 0 or
+            (method.effects orelse 0) != 0) return null;
+        return view.moduleComparisonFamily(method.ret);
+    }
 };
 
 pub const ModuleValue = struct {
@@ -1015,6 +1030,9 @@ pub const Program = struct {
     trace_stages: []const TraceStage = &.{},
     exports: []const ModuleExport = &.{},
     module_contracts: []const ModuleContract = &.{},
+    /// Discovery-indexed, complete only for comparison-relevant programs.
+    /// Cache admission must authenticate these rows against a fresh graph.
+    module_origins: []const ModuleOrigin = &.{},
     cli: ?[]const CliParam = null,
     cli_entries: []const CliEntry = &.{},
     cli_description: []const u8 = "",
@@ -1034,6 +1052,27 @@ pub const Program = struct {
     captures: []const u32,
     spans: []const Span,
     assertions: []const Assertion,
+
+    pub fn comparisonExport(self: Program, exported: ModuleExport) ?types.ErrorFamily {
+        const index = exported.function orelse return null;
+        if (exported.kind != .callable or exported.value_type != null or index == 0 or index >= self.functions.len) return null;
+        const f = self.functions[index];
+        if (f.kind != .pure or f.params != 0 or f.worker_slots != null or
+            exported.parameter_names.len != 0 or exported.parameter_defaults.len != 0 or
+            exported.parameter_thunks.len != 0 or exported.parameter_rest.len != 0 or
+            exported.schemas.len != 0 or exported.field_defaults.len != 0 or
+            (exported.effects orelse 0) != 0) return null;
+        return (types.View{ .descs = self.types }).moduleComparisonFamily(f.ret);
+    }
+
+    /// Derived from the signature, never from a cached flag or the presence
+    /// of the map itself. Safe to inspect after bounded wire decoding.
+    pub fn requiresModuleOrigins(self: Program) bool {
+        const view: types.View = .{ .descs = self.types };
+        for (self.module_contracts) |contract| if (contract.comparisonFamily(view) != null) return true;
+        for (self.exports) |exported| if (self.comparisonExport(exported) != null) return true;
+        return false;
+    }
 
     /// Whether the callback a parallel stage runs reports trace events of its own.
     pub fn callbackHasEvents(self: Program, function: u32) bool {

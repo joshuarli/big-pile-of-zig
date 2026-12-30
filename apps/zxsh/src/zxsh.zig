@@ -176,7 +176,7 @@ fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.E
             if (coverage) |sites| sites.loaded = loaded;
             const result = try prepareImportingWithCoverage(arena, io, env, cwd, loaded, purpose, analysis, if (coverage) |sites| &sites.recorder else null, leaves);
             if (cache_key) |key| {
-                if (result == .program) {
+                if (result == .program and !result.program.ir.requiresModuleOrigins()) {
                     if (prepared_cache.describe(arena, key, loaded, result.program.source, result.program.ir, result.program.notes)) |entry| {
                         prepared_cache.write(arena, key, entry);
                         if (args) |words| try storeParts(arena, key, path, words, entry);
@@ -211,6 +211,7 @@ fn loadPart(arena: std.mem.Allocator, key: prepared_cache.Key, path: []const u8,
 }
 
 fn storeParts(arena: std.mem.Allocator, key: prepared_cache.Key, path: []const u8, args: []const []const u8, whole: prepared_cache.CachedEntry) error{OutOfMemory}!void {
+    if (whole.program.requiresModuleOrigins()) return;
     var part = whole;
     if (try selection(arena, whole.program, path, args)) |picked| switch (picked) {
         .command => |index| {
@@ -780,6 +781,7 @@ fn prepareLoadedWithCoverage(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         prep_profile.current.ir_extra = lowered.extra.len;
         prep_profile.current.rss_after_lower_kib = prep_profile.currentRssKib();
     }
+    if (lowered.requiresModuleOrigins() and !loaded.originsMatch(lowered.module_origins)) return error.VerificationFailed;
     const verify_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     // The arena never returns freed memory, so the verifier's scratch comes from its own pages.
     switch (try verify.verify(std.heap.page_allocator, lowered)) {

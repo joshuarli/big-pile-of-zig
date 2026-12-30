@@ -1263,6 +1263,18 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    /// The sole return shape admitted for comparison-only module contracts.
+    /// This is intentionally not a moduleCallType: no such value can cross
+    /// an evaluator boundary merely because its signature is comparable.
+    pub fn moduleComparisonFamily(self: Self, t: Type) ?ErrorFamily {
+        if (!self.valid(t)) return null;
+        const result = self.rawDesc(t);
+        if (result != .typed_result or result.typed_result.item != .int or !self.valid(result.typed_result.failure)) return null;
+        const failure = self.rawDesc(result.typed_result.failure);
+        if (failure != .error_family or failure.error_family.module == null) return null;
+        return failure.error_family;
+    }
+
     pub fn moduleCallType(self: Self, t: Type, position: enum { parameter, result }) ?ModuleCallType {
         if (!self.valid(t)) return null;
         if (t == .any) return .any;

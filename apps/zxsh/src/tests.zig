@@ -34946,3 +34946,289 @@ test "ordinary Error payload span holds still reject invalid values" {
         try testing.expectEqualStrings(case.label, finding.label);
     }
 }
+
+const nominal_comparison_parent =
+    \\error E = A
+    \\type P = module {
+    \\  export pure f() -> Result[Int, E]
+    \\}
+    \\
+;
+const nominal_comparison_load =
+    \\match module.load(Path(args[0]))?.require(P) {
+    \\  Ok(_) => print "required"
+    \\  Err(failure) => print $failure.message
+    \\}
+    \\
+;
+const nominal_comparison_child =
+    \\##! A module that exports its own error family.
+    \\
+    \\## Family.
+    \\export error E = A
+    \\
+    \\## Fails with the module's family.
+    \\export pure f() -> Result[Int, E] {
+    \\  Err(E.A("x"))
+    \\}
+    \\
+;
+
+fn prepareNominalOriginFixture(arena: std.mem.Allocator, dir: std.Io.Dir, cwd: []const u8, entry: []const u8, text: []const u8, purpose: zxsh.Purpose) !zxsh.Prepared {
+    try dir.writeFile(testing.io, .{ .sub_path = entry, .data = text });
+    const path = try std.fs.path.join(arena, &.{ cwd, entry });
+    const loaded = (try @import("loader.zig").load(arena, testing.io, cwd, path, text, null)).loaded;
+    return zxsh.prepareLoaded(arena, loaded, purpose);
+}
+
+fn runNominalOriginFixture(gpa: std.mem.Allocator, prepared_program: zxsh.Prepared, child: []const u8, expected: []const u8, status: u8) !void {
+    var state: std.heap.ArenaAllocator = .init(gpa);
+    defer state.deinit();
+    const arena = state.allocator();
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    var err: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer err.deinit();
+    const actual = try zxsh.eval.run(arena, .{
+        .gpa = gpa, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .executable = "zxsh", .args = &.{child}, .env = &env,
+        .source = prepared_program.program.source, .compile_module = zxsh.prepareModule,
+    }, prepared_program.program.ir);
+    try testing.expectEqual(status, actual);
+    try testing.expectEqualStrings(expected, out.written());
+    if (status == 0) {
+        try testing.expectEqualStrings("", err.written());
+    } else {
+        try testing.expect(std.mem.indexOf(u8, err.written(), "comparison-only module signature cannot transport its nominal error family") != null);
+    }
+}
+
+test "comparison-only nominal contract refuses a distinct origin despite same name and bytes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const child = try std.fs.path.join(arena, &.{ cwd, "fam.xsh" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "fam.xsh", .data = nominal_comparison_child });
+    const p = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader.xsh", nominal_comparison_parent ++ nominal_comparison_load, .run);
+    try testing.expect(p == .program);
+    const ir_program = p.program.ir;
+    try testing.expect(ir_program.requiresModuleOrigins());
+    try testing.expectEqual(@as(usize, 1), ir_program.module_origins.len);
+    try testing.expectEqualStrings("loader", ir_program.module_origins[0].qualifier().?);
+    const want = "schema check failed at $: module does not satisfy its contract: mismatched export `f`: expected `export pure f() -> Result[Int, E]`, found `export pure f() -> Result[Int, fam.E]` (the return type is Result[Int, fam.E], the contract declares Result[Int, E])\n";
+    try runNominalOriginFixture(testing.allocator, p, child, want, 0);
+    try testing.checkAllAllocationFailures(testing.allocator, runNominalOriginFixture, .{ p, child, want, 0 });
+
+    // The same basename, identical source contents, and printed qualified
+    // signatures still refer to different independently observed module paths.
+    try tmp.dir.createDirPath(testing.io, "left");
+    try tmp.dir.createDirPath(testing.io, "right");
+    const family = "##! A module that exports its own error family.\n\n## Family.\nexport error E = A\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "left/common.xsh", .data = family });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "right/common.xsh", .data = family });
+    const plugin =
+        \\##! Plugin.
+        \\use right.common
+        \\## Fails with the declared family.
+        \\export pure f() -> Result[Int, common.E] {
+        \\  Err(common.E.A("x"))
+        \\}
+        \\
+    ;
+    const loader = "use left.common\ntype P = module {\n  export pure f() -> Result[Int, common.E]\n}\n" ++ nominal_comparison_load;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "plugin.xsh", .data = plugin });
+    const plugin_path = try std.fs.path.join(arena, &.{ cwd, "plugin.xsh" });
+    const both = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader2.xsh", loader, .run);
+    try testing.expect(both == .program);
+    const mismatch = "schema check failed at $: module does not satisfy its contract: mismatched export `f`: expected `export pure f() -> Result[Int, common.E]`, found `export pure f() -> Result[Int, common.E]` (the return type is Result[Int, common.E], the contract declares Result[Int, common.E])\n";
+    try runNominalOriginFixture(testing.allocator, both, plugin_path, mismatch, 0);
+
+    // Pinned Rust admits these same-origin contracts. We deliberately do not
+    // yet admit any handle or pretend that equality proves value transport.
+    const shared = "use right.common\ntype P = module {\n  export pure f() -> Result[Int, common.E]\n}\n" ++ nominal_comparison_load;
+    const same = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader3.xsh", shared, .run);
+    try testing.expect(same == .program);
+    try runNominalOriginFixture(testing.allocator, same, plugin_path, "", 2);
+    try tmp.dir.symLink(testing.io, "right/common.xsh", "alias.xsh", .{});
+    const alias_plugin = "##! Plugin.\nuse alias\n## Fails with the same family.\nexport pure f() -> Result[Int, alias.E] { Err(alias.E.A(\"x\")) }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "alias-plugin.xsh", .data = alias_plugin });
+    const alias_path = try std.fs.path.join(arena, &.{ cwd, "alias-plugin.xsh" });
+    try runNominalOriginFixture(testing.allocator, same, alias_path, "", 2);
+}
+
+test "comparison-only nominal contract cannot publish calls or projections" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const prefix = nominal_comparison_parent ++ "let api = module.load(p\"fam.xsh\")?.require(P)?\n";
+    const cases = [_][]const u8{
+        prefix ++ "let _ = api.f()\n",
+        prefix ++ "let callable = api.get(\"f\")?\nlet _ = callable.call()\n",
+        prefix ++ "let callable = api.get(\"f\")?\nlet _ = callable()\n",
+        prefix ++ "let _ = api.f\n",
+        prefix ++ "let _ = utils.cache(api.f, [])\n",
+        prefix ++ "let _ = utils.cache(api.get(\"f\")?, [])\n",
+        prefix ++ "let erased = api.get(\"f\")\nprint \"done\"\n",
+        prefix ++ "let erased = api.get(\"other\")\nprint \"done\"\n",
+        nominal_comparison_parent ++ "let _ = module.load(p\"fam.xsh\")?.require(P)?.f()\n",
+    };
+    for (cases) |text| {
+        const result = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader.xsh", text, .check);
+        try testing.expect(result == .rejected);
+        var found = false;
+        for (result.rejected.diagnostics) |diagnostic| {
+            if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "comparison-only") != null) found = true;
+        }
+        try testing.expect(found);
+    }
+    // Unsupported broader contract shapes are not admitted by this slice.
+    const wider = [_][]const u8{
+        "error E = A\ntype P = exact module { export pure f() -> Result[Int, E] }\n",
+        "error E = A\ntype P = module { export optional pure f() -> Result[Int, E] }\n",
+        "error E = A\ntype P = module { export pure f(n: Int) -> Result[Int, E] }\n",
+        "error E = A\ntype P = module { export pure f() -> Result[Str, E] }\n",
+        "error E = A\ntype P = module { export pure f() -> Result[Int, E], export pure g() -> Int }\n",
+    };
+    for (wider) |declaration| {
+        const text = try std.mem.concat(arena, u8, &.{ declaration, nominal_comparison_load });
+        const rejected = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader.xsh", text, .check);
+        try testing.expect(rejected == .rejected);
+    }
+    // Synthetic source paths cannot establish this signature's provenance.
+    const synthetic = try zxsh.prepare(arena, "synthetic.xsh", nominal_comparison_parent ++ nominal_comparison_load, .check);
+    try testing.expect(synthetic == .rejected);
+}
+
+test "verified comparison-only contracts require origin shape and reject fabricated module dispatch" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const accepted = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader.xsh", nominal_comparison_parent ++ nominal_comparison_load, .run);
+    try testing.expect(accepted == .program);
+    const exact = accepted.program.ir;
+    var bad = exact;
+    bad.module_origins = &.{};
+    try expectRejected(arena, bad, "missing or oversized module origin map");
+    const origins = try arena.dupe(ir.ModuleOrigin, exact.module_origins);
+    bad.module_origins = origins;
+    origins[0].kind = .lexical_fallback;
+    try expectRejected(arena, bad, "unobserved comparison-only contract origin");
+    origins[0] = exact.module_origins[0];
+    origins[0].path = "loader.xsh";
+    try expectRejected(arena, bad, "invalid module origin row");
+    origins[0] = exact.module_origins[0];
+    const duplicates = try arena.alloc(ir.ModuleOrigin, 2);
+    @memset(duplicates, origins[0]);
+    bad.module_origins = duplicates;
+    try expectRejected(arena, bad, "duplicate module origin row");
+    bad = exact;
+    const descs = try arena.dupe(ir.types.Desc, exact.types);
+    for (descs) |*desc| {
+        if (desc.* != .error_family or desc.error_family.module == null) continue;
+        desc.error_family.module = 999_999;
+    }
+    bad.types = descs;
+    try expectRejected(arena, bad, "nominal module origin out of bounds");
+
+    const ordinary = try prepared(arena, "print 1\n");
+    bad = ordinary;
+    bad.module_origins = exact.module_origins;
+    try expectRejected(arena, bad, "unexpected module origin map");
+
+    // Start with real lowered instructions of an ordinary callable contract.
+    // Relabel only its contract return to the existing typed local Result;
+    // the comparison-only carveout must not make dispatch executable.
+    const typed =
+        \\error E = A
+        \\pure local() -> Result[Int, E] { Err(E.A("x")) }
+        \\let retained = local()
+        \\type P = module { export pure f() -> Int }
+        \\let api = module.load(p"fam.xsh")?.require(P)?
+        \\
+    ;
+    const call_cases = [_]struct { []const u8, []const u8 }{
+        .{ "print api.f()\n", "comparison-only module call" },
+        .{ "let cb = api.get(\"f\")?\nprint cb()\n", "comparison-only module callable" },
+        .{ "let missing = api.get(\"other\")\nprint \"done\"\n", "comparison-only module get" },
+    };
+    for (call_cases) |case| {
+        const original = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader.xsh", typed ++ case[0], .run);
+        try testing.expect(original == .program);
+        bad = original.program.ir;
+        const contracts = try arena.dupe(ir.ModuleContract, bad.module_contracts);
+        try testing.expectEqual(@as(usize, 1), contracts.len);
+        const methods = try arena.dupe(ir.ModuleMethod, contracts[0].methods);
+        const view: ir.types.View = .{ .descs = bad.types };
+        const typed_result = for (bad.types, 0..) |_, i| {
+            const t: ir.Type = @enumFromInt(i);
+            if (view.moduleComparisonFamily(t) != null) break t;
+        } else return error.TestUnexpectedResult;
+        methods[0].ret = typed_result;
+        contracts[0].methods = methods;
+        bad.module_contracts = contracts;
+        bad.module_origins = exact.module_origins;
+        try expectRejected(arena, bad, case[1]);
+    }
+}
+
+test "ordinary open module contracts cannot project or invoke a comparison-only extra export" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const child = try std.fs.path.join(arena, &.{ cwd, "fam.xsh" });
+    // The sentinel is a valid pure expression that fails if executed. A
+    // comparison-only dispatch must refuse before it is ever entered.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "fam.xsh", .data =
+        \\##! Plugin.
+        \\## Family.
+        \\export error E = A
+        \\## Fails.
+        \\export pure f() -> Result[Int, E] {
+        \\  let zero = 0
+        \\  let _ = 1 / zero
+        \\  Err(E.A("x"))
+        \\}
+        \\## Ordinary.
+        \\export pure ordinary() -> Int { 42 }
+        \\
+    });
+    const prefix =
+        \\type Ordinary = module { export pure ordinary() -> Int }
+        \\let api = module.load(Path(args[0]))?.require(Ordinary)?
+        \\print api.ordinary()
+        \\
+    ;
+    const positive = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader.xsh", prefix ++ "assert utils.cache(api.ordinary).require(Int)? == 42\n", .run);
+    try testing.expect(positive == .program);
+    try runNominalOriginFixture(testing.allocator, positive, child, "42\n", 0);
+    const wide =
+        \\type Wide = module { export pure f() -> Any }
+        \\let widened = api.require(Wide)?
+        \\
+    ;
+    const cases = [_][]const u8{
+        prefix ++ "let _ = api.get(\"f\")?\n",
+        prefix ++ "let _ = utils.cache(api.get(\"f\")?)\n",
+        prefix ++ wide ++ "let _ = widened.f()\n",
+        prefix ++ wide ++ "let _ = widened.get(\"f\")?\n",
+        prefix ++ wide ++ "let _ = utils.cache(widened.f)\n",
+    };
+    for (cases) |text| {
+        const p = try prepareNominalOriginFixture(arena, tmp.dir, cwd, "loader.xsh", text, .run);
+        try testing.expect(p == .program);
+        try runNominalOriginFixture(testing.allocator, p, child, "42\n", 2);
+    }
+}

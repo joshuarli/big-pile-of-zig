@@ -2012,6 +2012,7 @@ const Checker = struct {
     /// Each module's identity path, which qualifies its type names in
     /// diagnostics as Rust XSH prints them.
     module_paths: []const []const u8 = &.{},
+    modules: []const Module = &.{},
     type_decls: std.ArrayList(TypeDecl) = .empty,
     type_parameters: []const []const u8 = &.{},
     resolving_stream_signature: bool = false,
@@ -2171,6 +2172,7 @@ const Checker = struct {
     }
 
     fn run(self: *Checker, modules: []const Module, order: []const u32) error{OutOfMemory}!void {
+        self.modules = modules;
         const names = try self.arena.alloc([]const u8, modules.len);
         const paths = try self.arena.alloc([]const u8, modules.len);
         for (modules, names, paths, 0..) |module, *name, *path, index| {
@@ -3314,6 +3316,23 @@ const Checker = struct {
         };
     }
 
+    fn comparisonOnlyContract(self: *const Checker, contract: CheckedModuleContract) bool {
+        if (contract.exact or contract.values.len != 0 or contract.methods.len != 1) return false;
+        const method = contract.methods[0];
+        if (method.syntax.kind != .pure or method.syntax.optional or method.let_type != null or
+            method.syntax.ret == null or method.params.len != 0 or method.syntax.params.len != 0 or
+            method.schemas.len != 0 or method.field_defaults.len != 0) return false;
+        if (method.syntax.effects) |effects| if (effects.len != 0) return false;
+        const family = self.facts.table.view().moduleComparisonFamily(method.ret) orelse return false;
+        // ErrorFamily.module is the defining declaration's checked local index;
+        // imports and aliases retain that type rather than relabeling it.
+        const index = family.module.?;
+        if (index >= self.modules.len) return false;
+        const file = self.modules[index].file;
+        const origin: ir.ModuleOrigin = .{ .kind = file.origin, .path = file.absolute };
+        return origin.qualifier() != null;
+    }
+
     fn runtimeModuleContract(self: *Checker, decl_index: u32, span: Span) error{OutOfMemory}!?u32 {
         if (self.type_decls.items[decl_index].runtime_contract) |contract| return contract;
         _ = try self.resolveDecl(decl_index, span);
@@ -3326,8 +3345,10 @@ const Checker = struct {
                 return null;
             }
         }
+        const comparison_only = self.comparisonOnlyContract(checked);
         for (checked.methods) |entry| {
-            if ((entry.syntax.kind != .pure and entry.syntax.kind != .proc) or entry.syntax.ret == null or entry.params.len > 8 or view.moduleCallType(entry.ret, .result) == null) {
+            if ((entry.syntax.kind != .pure and entry.syntax.kind != .proc) or entry.syntax.ret == null or entry.params.len > 8 or
+                (view.moduleCallType(entry.ret, .result) == null and !comparison_only)) {
                 try self.unsupported(span, "this dynamic module signature");
                 return null;
             }
@@ -22476,6 +22497,7 @@ const Checker = struct {
     }
 
     fn dynamicValueRead(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, name: []const u8, returns_result: bool) error{OutOfMemory}!Type {
+        if (self.comparisonOnlyContract(self.facts.dynamic_contracts.items[contract])) return self.unsupportedTypeExpr(e, "a projection from a comparison-only module contract");
         for (self.facts.dynamic_contracts.items[contract].values, 0..) |field, index| {
             if (!std.mem.eql(u8, field.name, name)) continue;
             try self.capture(binding.ref);
@@ -22493,6 +22515,7 @@ const Checker = struct {
     fn dynamicModuleProjection(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, key: []const u8) error{OutOfMemory}!?Type {
         for (self.facts.dynamic_contracts.items[contract].methods, 0..) |method, i| {
             if (!std.mem.eql(u8, method.syntax.name, key)) continue;
+            if (self.facts.table.view().moduleCallType(method.ret, .result) == null) return try self.unsupportedTypeExpr(e, "a callable from a comparison-only module contract");
             if (method.syntax.optional) {
                 const refused = try self.unsupportedTypeExpr(e, "an optional module function used as a value");
                 return refused;
@@ -22522,6 +22545,7 @@ const Checker = struct {
 
     fn dynamicCall(self: *Checker, e: *const ast.Expr, binding: ?Binding, contract: u32, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const method = self.facts.dynamic_contracts.items[contract].methods[index];
+        if (self.facts.table.view().moduleCallType(method.ret, .result) == null) return self.unsupportedTypeExpr(e, "calling a comparison-only module contract");
         for (args) |argument| {
             if (argument.kind == .spread or argument.kind == .named_spread) return self.unsupportedTypeExpr(argument, "argument spreads to a dynamic module");
         }

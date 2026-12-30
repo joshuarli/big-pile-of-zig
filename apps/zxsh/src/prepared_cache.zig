@@ -30,7 +30,7 @@ const zxsh = @import("zxsh.zig");
 pub const Hash = std.crypto.hash.Blake3;
 
 pub const magic = "ZXSHPR09";
-pub const format_version: u32 = 10;
+pub const format_version: u32 = 11;
 pub const max_entry_bytes: usize = 64 * 1024 * 1024;
 pub const max_slice_len: u32 = 4 * 1024 * 1024;
 pub const max_decode_depth: u32 = 64;
@@ -1053,11 +1053,16 @@ fn spanInBounds(span: source_mod.Span, len: usize) bool {
 
 /// Decodes an entry, which borrows `raw`, and accepts it only after checking
 /// its inputs and verifying its program.
-fn decodeAndValidate(
+fn decodeAndValidate(arena: std.mem.Allocator, key: Key, raw: []const u8, validate_files: bool) DecodeError!CachedEntry {
+    return decodeAndValidateGraph(arena, key, raw, validate_files, null);
+}
+
+fn decodeAndValidateGraph(
     arena: std.mem.Allocator,
     key: Key,
     raw: []const u8,
     validate_files: bool,
+    expected_graph: ?loader.Loaded,
 ) DecodeError!CachedEntry {
     const hash_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     if (raw.len < magic.len + Hash.digest_length or raw.len > max_entry_bytes) return error.Corrupt;
@@ -1089,6 +1094,13 @@ fn decodeAndValidate(
     if (reader.pos != payload.len) return error.Corrupt;
     if (stored.manifest.len > max_manifest_files) return error.Corrupt;
     if (stored.absent_paths.len > max_absent_paths) return error.Corrupt;
+    if (stored.program.requiresModuleOrigins() or stored.program.module_origins.len != 0) {
+        // Ordinary scripts and unchecked CLI selectors have no fresh graph.
+        // Equal bytes, checksum, and manifest membership are insufficient to
+        // authenticate which independently resolved file is at a local index.
+        const graph = expected_graph orelse return error.Corrupt;
+        if (!validate_files or !graph.originsMatch(stored.program.module_origins)) return error.Corrupt;
+    }
     if (prep_profile.current.active) prep_profile.current.cache_decode_cpu_ns += prep_profile.cpuNs() -| decode_start;
 
     const val_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
@@ -1131,16 +1143,16 @@ fn decodeAndValidate(
 }
 
 pub fn load(arena: std.mem.Allocator, key: Key) ?CachedEntry {
-    return loadEntry(arena, key, true);
+    return loadEntry(arena, key, true, null);
 }
 
 /// `load` that only checks the inputs whose text the entry takes, for a verified entry that only picks
 /// which other entry to load.
 pub fn loadUnchecked(arena: std.mem.Allocator, key: Key) ?CachedEntry {
-    return loadEntry(arena, key, false);
+    return loadEntry(arena, key, false, null);
 }
 
-fn loadEntry(arena: std.mem.Allocator, key: Key, validate_files: bool) ?CachedEntry {
+fn loadEntry(arena: std.mem.Allocator, key: Key, validate_files: bool, expected_graph: ?loader.Loaded) ?CachedEntry {
     if (!verifyPrivateDir(key.dir)) return null;
     const read_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     var path_z: [4096]u8 = undefined;
@@ -1161,7 +1173,7 @@ fn loadEntry(arena: std.mem.Allocator, key: Key, validate_files: bool) ?CachedEn
         offset += @intCast(n);
     }
     if (prep_profile.current.active) prep_profile.current.cache_read_cpu_ns += prep_profile.cpuNs() -| read_start;
-    return decodeAndValidate(arena, key, buf, validate_files) catch null;
+    return decodeAndValidateGraph(arena, key, buf, validate_files, expected_graph) catch null;
 }
 
 fn writeFileAtomic(arena: std.mem.Allocator, dst_path: []const u8, bytes: []const u8) void {
@@ -1209,6 +1221,7 @@ pub fn store(
     program: ir.Program,
     notes: []const diag.Diagnostic,
 ) void {
+    if (program.requiresModuleOrigins()) return;
     write(arena, key, describe(arena, key, loaded, source, program, notes) orelse return);
 }
 
@@ -1221,6 +1234,9 @@ pub fn describe(
     program: ir.Program,
     notes: []const diag.Diagnostic,
 ) ?CachedEntry {
+    if (program.requiresModuleOrigins()) {
+        if (!loaded.originsMatch(program.module_origins)) return null;
+    } else if (program.module_origins.len != 0) return null;
     // The loader resolves `..` lexically before links, so it can identify the
     // entry as another file than the key does. No input records that file.
     if (!std.mem.eql(u8, loaded.files[0].absolute, key.entry_canonical)) return null;
@@ -1300,7 +1316,7 @@ fn moduleArgumentsMatch(program: ir.Program, arguments: ir.ScriptArguments) bool
 }
 
 fn loadModule(arena: std.mem.Allocator, key: Key, loaded: loader.Loaded, arguments: ir.ScriptArguments) ?CachedEntry {
-    const cached = load(arena, key) orelse return null;
+    const cached = loadEntry(arena, key, true, loaded) orelse return null;
     if (!sameSource(cached.source, loaded.source) or !moduleArgumentsMatch(cached.program, arguments)) return null;
     // Do not trust even a valid image for another resolution snapshot.
     // Describe the fresh loader graph and compare all resolution evidence.
@@ -2267,4 +2283,205 @@ test "prepared_cache preserves text pattern plans and rejects valid-checksum mal
     entry.program.extra = extra;
     const malformed = try encodeEntry(arena, key, entry);
     try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, malformed, false));
+}
+
+test "nominal module provenance cache only admits an exact fresh module graph" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ cwd, "plugin.xsh" });
+    const cache_dir = try std.fs.path.joinZ(arena, &.{ cwd, "cache" });
+    // Two independently resolved files with exactly the same bytes.
+    const family = "##! Family.\n## Error.\nexport error E = A\n";
+    const text = "##! Plugin.\nuse one\nuse two\n## Fails with the first family.\nexport pure f() -> Result[Int, one.E] { Err(one.E.A(\"x\")) }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "one.xsh", .data = family });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "two.xsh", .data = family });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "plugin.xsh", .data = text });
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_PREPARED_CACHE", cache_dir);
+    const saved_digest = cached_exe_digest;
+    cached_exe_digest = @splat(0x11);
+    defer cached_exe_digest = saved_digest;
+
+    const Count = struct {
+        var calls: usize = 0;
+        fn compile(memory: std.mem.Allocator, loaded: loader.Loaded, arguments: ir.ScriptArguments) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!zxsh.eval.ModulePreparation {
+            calls += 1;
+            return zxsh.prepareModule(memory, loaded, arguments);
+        }
+    };
+    Count.calls = 0;
+    const loaded = (try loader.load(arena, testing.io, cwd, path, text, null)).loaded;
+    const key = buildModuleKey(arena, testing.io, &env, cwd, null, loaded, .text, loader.fingerprint(loaded)) orelse return error.TestUnexpectedResult;
+    const cold = try prepareModuleCached(arena, testing.io, &env, cwd, null, loaded, .text, loader.fingerprint(loaded), Count.compile);
+    try testing.expect(cold == .program);
+    try testing.expectEqual(@as(usize, 1), Count.calls);
+    const fresh = (try loader.load(arena, testing.io, cwd, path, text, null)).loaded;
+    const warm = try prepareModuleCached(arena, testing.io, &env, cwd, null, fresh, .text, loader.fingerprint(fresh), Count.compile);
+    try testing.expect(warm == .program);
+    try testing.expectEqual(@as(usize, 1), Count.calls);
+    try testing.expectEqualDeep(cold.program.ir, warm.program.ir);
+    const hit = loadModule(arena, key, fresh, .text) orelse return error.TestUnexpectedResult;
+    try testing.expect(hit.program.requiresModuleOrigins());
+    try testing.expect(fresh.originsMatch(hit.program.module_origins));
+    try testing.expectEqual(@as(usize, 3), hit.program.module_origins.len);
+    const export_family = hit.program.comparisonExport(hit.program.exports[0]) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(?u32, 1), export_family.module);
+    try testing.expect(std.mem.endsWith(u8, hit.program.module_origins[1].path, "/one.xsh"));
+    try testing.expect(std.mem.endsWith(u8, hit.program.module_origins[2].path, "/two.xsh"));
+    try testing.expectEqualStrings(fresh.files[1].text, fresh.files[2].text);
+
+    // Even a valid private, checksum-correct encoded image cannot be
+    // admitted by the ordinary or unchecked CLI-selector routes.
+    const raw = try encodeEntry(arena, key, hit);
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw, true));
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw, false));
+    try testing.expect(load(arena, key) == null);
+    try testing.expect(loadUnchecked(arena, key) == null);
+    try testing.expectError(error.Corrupt, decodeAndValidateGraph(arena, key, raw, false, fresh));
+    var kind_reader: Reader = .{ .bytes = "\x05" };
+    try testing.expectError(error.Corrupt, kind_reader.readAny(arena, loader.OriginKind, 0));
+    const stale = try arena.dupe(u8, raw);
+    stale[magic.len] = format_version - 1;
+    Hash.hash(stale[0 .. stale.len - Hash.digest_length], stale[stale.len - Hash.digest_length ..][0..Hash.digest_length], .{});
+    try testing.expectError(error.Corrupt, decodeAndValidateGraph(arena, key, stale, true, fresh));
+
+    for (0..9) |which| {
+        var bad = hit;
+        const origins = try arena.dupe(ir.ModuleOrigin, hit.program.module_origins);
+        bad.program.module_origins = switch (which) {
+            0 => &.{},
+            1 => origins[0..2],
+            2 => extra: {
+                const more = try arena.alloc(ir.ModuleOrigin, origins.len + 1);
+                @memcpy(more[0..origins.len], origins);
+                more[origins.len] = .{ .kind = .realpath_observed, .path = "/unrelated.xsh" };
+                break :extra more;
+            },
+            3 => swap: {
+                std.mem.swap(ir.ModuleOrigin, &origins[1], &origins[2]);
+                // Coherent path set and identical bytes are insufficient.
+                var swapped = hit.program;
+                swapped.module_origins = origins;
+                try testing.expectEqual(verify.Result.ok, try verify.verify(arena, swapped));
+                break :swap origins;
+            },
+            4 => duplicate: {
+                origins[2] = origins[1];
+                break :duplicate origins;
+            },
+            5 => wrong_kind: {
+                origins[1].kind = .lexical_fallback;
+                break :wrong_kind origins;
+            },
+            6 => wrong_path: {
+                origins[1].path = "/unrelated.xsh";
+                break :wrong_path origins;
+            },
+            7 => relative: {
+                origins[1].path = "one.xsh";
+                break :relative origins;
+            },
+            else => nul: {
+                origins[1].path = "/one\x00.xsh";
+                break :nul origins;
+            },
+        };
+        // Encoding recomputes the payload checksum; these are well-checksummed
+        // but unauthenticated/invalid provenance, not random corruption.
+        const encoded = try encodeEntry(arena, key, bad);
+        try testing.expectError(error.Corrupt, decodeAndValidateGraph(arena, key, encoded, true, fresh));
+        writeFileAtomic(arena, key.file_path, encoded);
+        try testing.expect(loadModule(arena, key, fresh, .text) == null);
+    }
+    const repaired = try prepareModuleCached(arena, testing.io, &env, cwd, null, fresh, .text, loader.fingerprint(fresh), Count.compile);
+    try testing.expect(repaired == .program);
+    try testing.expectEqual(@as(usize, 2), Count.calls);
+    try testing.expect(loadModule(arena, key, fresh, .text) != null);
+}
+
+test "comparison-only ordinary preparation remains cold and cannot create CLI cache parts" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const cwd = try std.process.currentPathAlloc(testing.io, arena);
+    const path = try std.fs.path.join(arena, &.{ root, "loader.xsh" });
+    const cache_dir = try std.fs.path.joinZ(arena, &.{ root, "cache" });
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_PREPARED_CACHE", cache_dir);
+    const saved_digest = cached_exe_digest;
+    cached_exe_digest = @splat(0x11);
+    defer cached_exe_digest = saved_digest;
+    const saved_profile = prep_profile.current;
+    defer prep_profile.current = saved_profile;
+    const text =
+        \\error E = A
+        \\type P = module { export pure f() -> Result[Int, E] }
+        \\cli main one(path: Path) [fs, io, error] {
+        \\  match module.load(path)?.require(P) {
+        \\    Ok(_) => print "required"
+        \\    Err(failure) => print $failure.message
+        \\  }
+        \\}
+        \\cli main two() { print 2 }
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "loader.xsh", .data = text });
+    const key = buildKey(arena, testing.io, &env, path, text) orelse return error.TestUnexpectedResult;
+    for (0..2) |attempt| {
+        const before_stat = if (attempt == 0) null else try std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{});
+        prep_profile.current = .{ .active = true };
+        const prepared = try zxsh.prepareScript(arena, testing.io, &env, path, text, .run);
+        try testing.expect(prepared == .prepared and prepared.prepared == .program);
+        const program = prepared.prepared.program.ir;
+        try testing.expect(program.cli != null and program.requiresModuleOrigins());
+        try testing.expectEqualStrings("miss", prep_profile.current.cache_status);
+        try testing.expect((try @import("command_program.zig").command(arena, program, 0)) == null);
+        try testing.expect((try @import("command_program.zig").interface(arena, program)) == null);
+        // No ordinary image was written on first cold preparation, and
+        // an existing refused image is not replaced on the second.
+        if (before_stat) |stat| {
+            const after = try std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{});
+            try testing.expectEqual(stat.inode, after.inode);
+            try testing.expectEqual(stat.mtime, after.mtime);
+        } else try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(testing.io, key.file_path, .{}));
+        // Simulate a real independently generated map with correct checksum,
+        // but no independent graph on ordinary/selector read.
+        try testing.expect(load(arena, key) == null);
+        const loaded = (try loader.load(arena, testing.io, cwd, path, text, null)).loaded;
+        const entry = describe(arena, key, loaded, prepared.prepared.program.source, program, prepared.prepared.program.notes) orelse return error.TestUnexpectedResult;
+        write(arena, key, entry);
+        const interface_key = try key.part(arena, "interface");
+        const command_key = try key.part(arena, "command-0");
+        write(arena, interface_key, entry);
+        write(arena, command_key, entry);
+        try testing.expect(load(arena, key) == null);
+        try testing.expect(loadUnchecked(arena, interface_key) == null);
+        try testing.expect(load(arena, command_key) == null);
+    }
+
+    // Unrelated CLI or ordinary data programs still take the actual warm
+    // cache route, not a generic cold-preparation workaround.
+    const ordinary = "cli main one() { print 1 }\ncli main two() { print 2 }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "loader.xsh", .data = ordinary });
+    for (0..2) |i| {
+        prep_profile.current = .{ .active = true };
+        const prepared = try zxsh.prepareScript(arena, testing.io, &env, path, ordinary, .run);
+        try testing.expect(prepared == .prepared and prepared.prepared == .program);
+        const program = prepared.prepared.program.ir;
+        try testing.expect(!program.requiresModuleOrigins() and program.module_origins.len == 0);
+        try testing.expectEqualStrings(if (i == 0) "miss" else "hit", prep_profile.current.cache_status);
+        try testing.expect((try @import("command_program.zig").command(arena, program, 0)) != null);
+        try testing.expect((try @import("command_program.zig").interface(arena, program)) != null);
+    }
 }

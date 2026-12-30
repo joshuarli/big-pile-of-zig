@@ -27,13 +27,8 @@ pub const Target = union(enum) {
 /// Evidence for the spelling in `File.absolute`, not a filesystem authority.
 /// Ordinary path observation is distinct from a root-confined file descriptor;
 /// synthetic and builtin sources do not establish a filesystem origin.
-pub const OriginKind = enum(u8) {
-    synthetic = 0,
-    realpath_observed = 1,
-    lexical_fallback = 2,
-    descriptor = 3,
-    builtin = 4,
-};
+const module_origin = @import("module_origin.zig");
+pub const OriginKind = module_origin.Kind;
 
 pub const File = struct {
     /// As diagnostics print it.
@@ -89,6 +84,17 @@ pub const Loaded = struct {
     /// Probed candidate paths (`xsht-config.ini` or `.xsh`) that were absent
     /// during module resolution; creating any of them invalidates resolution.
     absent_paths: []const []const u8 = &.{},
+
+    /// Exact file-index association; the sequence is discovery order, not
+    /// initialization order. No additional path lookup is done here.
+    pub fn originsMatch(self: Loaded, origins: []const module_origin.Row) bool {
+        if (origins.len != self.files.len or self.source.files.len != self.files.len) return false;
+        for (self.files, self.source.files, origins) |file, range, origin| {
+            if (!std.mem.eql(u8, range.path, file.display) or
+                !origin.eql(.{ .kind = file.origin, .path = file.absolute })) return false;
+        }
+        return true;
+    }
 
     /// Which files the script `index` consists of: itself and what it imports,
     /// directly or not.

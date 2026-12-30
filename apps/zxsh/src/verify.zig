@@ -41,7 +41,7 @@ pub const Result = union(enum) {
 
 /// `gpa` holds only scratch, all of it freed before returning.
 pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
-    if (try structure(p)) |failure| return .{ .failed = failure };
+    if (try structure(gpa, p)) |failure| return .{ .failed = failure };
     var patterns: Patterns = .init(gpa);
     defer patterns.deinit();
     var flow: Flow = .{ .gpa = gpa };
@@ -615,11 +615,40 @@ fn fits(r: ir.Range, len: usize) bool {
     return r.start <= len and r.len <= len - r.start;
 }
 
+/// Shape only: actual index-to-file evidence is independently checked at
+/// fresh graph and cached module admission, not inferred from these rows.
+fn invalidModuleOrigins(gpa: std.mem.Allocator, p: ir.Program, table: ir.types.View) error{OutOfMemory}!?[]const u8 {
+    if (!p.requiresModuleOrigins()) return if (p.module_origins.len == 0) null else "unexpected module origin map";
+    // Fresh graphs use u32 file indices. Persistent decoding already has
+    // its own tighter manifest, slice and byte budgets.
+    if (p.module_origins.len == 0 or p.module_origins.len > std.math.maxInt(u32)) return "missing or oversized module origin map";
+    var names: std.StringHashMapUnmanaged(void) = .empty;
+    defer names.deinit(gpa);
+    for (p.module_origins) |origin| {
+        if (!origin.valid()) return "invalid module origin row";
+        if ((try names.getOrPut(gpa, origin.path)).found_existing) return "duplicate module origin row";
+    }
+    for (p.types) |desc| {
+        const defining: ?u32 = switch (desc) {
+            .error_family => |family| family.module,
+            .nominal_record => |record| record.module,
+            .enumeration => |enumeration| if (enumeration.module == ir.none) null else enumeration.module,
+            else => null,
+        };
+        if (defining) |index| if (index >= p.module_origins.len) return "nominal module origin out of bounds";
+    }
+    for (p.module_contracts) |contract| if (contract.comparisonFamily(table)) |family| {
+        if (p.module_origins[family.module.?].qualifier() == null) return "unobserved comparison-only contract origin";
+    };
+    return null;
+}
+
 /// Every table, range and function header, checked before any instruction
 /// is inspected: instruction checks read other functions' metadata.
-fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
+fn structure(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!?Failure {
     const table: ir.types.View = .{ .descs = p.types };
     if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
+    if (try invalidModuleOrigins(gpa, p, table)) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
     for (p.code) |inst| {
         if (inst.op != .host_call) continue;
         const call = std.enums.fromInt(host.Call, inst.c) orelse continue;
@@ -764,6 +793,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         },
         .module_callable => |method| {
             if (method.contract >= p.module_contracts.len or method.index >= p.module_contracts[method.contract].methods.len) return at("module callable out of bounds");
+            if (table.moduleCallType(p.module_contracts[method.contract].methods[method.index].ret, .result) == null) return at("comparison-only module callable");
         },
         else => {},
     };
@@ -776,7 +806,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         for (contract.methods, 0..) |method, i| {
             if (method.kind != .pure and method.kind != .proc) return at("module contract method is not supported");
             if (method.kind == .pure and (method.effects orelse 0) != 0) return at("pure module method has effects");
-            if (table.moduleCallType(method.ret, .result) == null) return at("module contract return type is invalid");
+            if (table.moduleCallType(method.ret, .result) == null and contract.comparisonFamily(table) == null) return at("module contract return type is invalid");
             if (!ir.ModuleFieldDefault.valid(method.field_defaults, table, method.params, method.ret)) return at("invalid module contract field default");
             if (!ir.ModuleSchema.valid(method.schemas, method.params.len)) return at("invalid module contract schema");
             if (method.params.len != method.parameter_names.len or method.params.len != method.parameter_defaults.len or method.params.len != method.parameter_rest.len) return at("module contract parameter count mismatch");
@@ -1912,12 +1942,15 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const dest = s.table().desc(s.typeOf(inst.a) orelse return "bad module get destination");
             const raw = receiver == .loaded_module and s.is(inst.a, .any);
             const checked = receiver == .module_handle and dest == .result and dest.result == .any;
+            if (checked and p.module_contracts[receiver.module_handle].comparisonFamily(s.table()) != null) return "comparison-only module get";
             if ((!raw and !checked) or inst.c >= p.strings.len or inst.span >= p.spans.len) return "bad module get";
         },
         .module_callable => {
             const receiver = s.table().desc(s.typeOf(inst.b) orelse return "bad module projection receiver");
             const dest = s.table().desc(s.typeOf(inst.a) orelse return "bad module projection destination");
             if (receiver != .module_handle or dest != .module_callable or dest.module_callable.contract != receiver.module_handle) return "bad module projection target";
+            const method = p.module_contracts[dest.module_callable.contract].methods[dest.module_callable.index];
+            if (s.table().moduleCallType(method.ret, .result) == null) return "comparison-only module projection";
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad module projection span";
         },
         .module_call => {
@@ -1934,6 +1967,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const contract = p.module_contracts[args[0]];
             if (args[1] >= contract.methods.len) return "bad module call method";
             const method = contract.methods[args[1]];
+            if (s.table().moduleCallType(method.ret, .result) == null) return "comparison-only module call";
             if (method.optional and desc == .module_handle) return "a call reads an optional module export directly";
             if (pure and method.kind == .proc) return "a pure function calls a module proc";
             if (method.kind == .proc and f.worker_slots != null) return "worker calls a module proc";

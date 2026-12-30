@@ -180,7 +180,7 @@ pub fn lowerWithCoverage(arena: std.mem.Allocator, source: Source, modules: []co
             handle += 1;
         } else break;
     }
-    const program: ir.Program = .{
+    var program: ir.Program = .{
         .exports = exports.items,
         .module_contracts = contracts,
         .types = runtime_types,
@@ -202,6 +202,11 @@ pub fn lowerWithCoverage(arena: std.mem.Allocator, source: Source, modules: []co
         .cli_name = facts.cli_name,
         .cli_help = facts.cli_help,
     };
+    if (program.requiresModuleOrigins()) {
+        const origins = try arena.alloc(ir.ModuleOrigin, modules.len);
+        for (modules, origins) |module, *origin| origin.* = .{ .kind = module.file.origin, .path = module.file.absolute };
+        program.module_origins = origins;
+    }
     for (l.parallel_callbacks.items) |callback| {
         const parent = program.functions[callback.parent];
         const instruction = program.code[parent.code.start + callback.instruction];
