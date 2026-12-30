@@ -1,0 +1,17 @@
+# BPOZ-301 recorded netlink module recovery (not qualified)
+
+The unchanged frozen native frontier at BPOZ `6004364f498fcf6badcc3744778751944e47bbf5` (tree `bcc5016a0c6bcd3673d0d98bfb4f53ae90160354`) and Rust XSH `b29303014216eda9e3ec3625f37d1b89d9003c34` has 32 exact unsupported tests in these three files. The two raw report archives were independently decoded; every reported tar member size and SHA-256 matched (4,090 and 3,871), ZIP CRCs passed, and both complete native inventories and the individual frontier receipts agree on all 32 unsupported IDs. See the companion receipt for exact hashes and IDs.
+
+The historical source was recovered from the incomplete helper run byte-for-byte, apart from correcting the single stale `parsed(allocator, text)` name to the existing `parseFixtureForTest(allocator, text)`. The existing strict route ACK parser receives one seven-line pure wrapper; production requests, limits, parsing and all other files are unchanged. The fixture module uses no I/O, no descriptor creation, no actual network, route or device operations. It takes a caller-owned JSONL snapshot and descriptor identity. It doesn't log, wire eval, or decide whether the real path is permitted.
+
+The reference implementation is `src/modules/linux/net_prims/fake.rs` (blob `93ebefd53c6392a14351e1da554d48fc000ef165`), with the exact fixture sources:
+
+- `core/tests/test-iw.xsh` blob `2e7d2cabe16bb73ce94ef16492908758204e1eb0` (19 unsupported).
+- `tests/xsh/stdlib/linux_netlink_fake.xsh` blob `4bfd6a5586e5e92b3ec2c68f6b0681c120ac2b2e` (5 unsupported).
+- `tests/xsh/stdlib/linux_netlink_route_request.xsh` blob `74869bcdf90253656bfc9c09bfb14b6fd11afdee` (8 unsupported).
+
+The four local test groups preserve recorded request matching, errno, first-match and duplicate field behavior, malformed/unknown/later-line validation, per-identity multicast ordering, truncation, membership and exhaustion, plus exact strict ACK sequence, port, multipart, malformed, bounded-size and transport error controls. The previous compile log was red (`test_netlink_fake.zig:545:12: error: use of undeclared identifier 'parsed'`); the output was not an ELF executable. The recovered source has **not** been compiled or executed: local workspace/cache permissions are read-only and the former disposable workspace has insufficient capacity. No hosted job has been activated. No tests or real fixture outcomes have been claimed gained.
+
+The inert standalone driver `.github/proof/bpoz301-netfake-module.sh` is a proposed next module-only proof using pinned Zig 0.17.1 and a fresh ordinary writable native AMD64 workspace. Execute only after independent review, under the existing authorized isolated fixture; retain its exact logs and binary. It excludes the full app, and requires all four named tests on the same static musl binary with no skipped or extra tests. Any compile or proof refusal remains evidence, not a waived gate.
+
+Further work before integration: exact native module proof (including real source-bound allocation-failure testing, which is still missing), format/lint, scoped host adapter review with authenticated descriptor identity, fresh fixture reload/call logs and serialization, and independent native qualification using unchanged fixture tests. The two original real-path tests explicitly use real sockets or live family lookup; they remain held outside this module-only no-live proof. Ordered network replay/network dump execution is not implemented here. No ratchet, canonical pin, main, ticket closure, or production claims change.

@@ -1,0 +1,86 @@
+{
+  "status": "recovered_source_unqualified",
+  "source": {
+    "bpoz": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+    "rust": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "case_set": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"
+  },
+  "raw_reports": [
+    {
+      "name": "first",
+      "zip_sha256": "bf166652a36d429f3e2e9ab61cb279541f7e9983fa01f40139c342a4f1925e7c",
+      "tar_sha256": "04784a8cf61e12f50199ada1e94c7055c5a59fac2c89df8bf401429b92421eb5",
+      "manifest_members": 4090,
+      "manifest_exact": true
+    },
+    {
+      "name": "second",
+      "zip_sha256": "68aaacd8333ab7024928b084ec30f19357a9562b4136bb913ce5f0923e8948f9",
+      "tar_sha256": "ae398b7a4da82d1971bb697a72db7777e88c0efb9808f5e51b7f61cd2bd6f7b0",
+      "manifest_members": 3871,
+      "manifest_exact": true
+    }
+  ],
+  "observed_unsupported_ids": [
+    "core/tests/test-iw.xsh::test_dev_info_resolves_the_name_and_unknown_names_fail_like_iw",
+    "core/tests/test-iw.xsh::test_dev_lists_interfaces_under_their_phy",
+    "core/tests/test-iw.xsh::test_event_prints_subscribed_events_until_the_stream_ends",
+    "core/tests/test-iw.xsh::test_link_reports_connection_and_not_connected",
+    "core/tests/test-iw.xsh::test_list_and_phy_info_merge_a_split_wiphy_dump",
+    "core/tests/test-iw.xsh::test_missing_nl80211_family_and_unrecorded_requests_fail_loudly",
+    "core/tests/test-iw.xsh::test_phy_selectors_by_index_by_name_and_implicit_form",
+    "core/tests/test-iw.xsh::test_reg_get_for_a_wiphy_names_it_and_a_self_managed_domain",
+    "core/tests/test-iw.xsh::test_reg_get_prints_the_recorded_kernel_domain",
+    "core/tests/test-iw.xsh::test_reg_reload_sends_one_request",
+    "core/tests/test-iw.xsh::test_reg_set_sends_the_alpha2_and_reports_a_kernel_refusal",
+    "core/tests/test-iw.xsh::test_scan_abort_event_and_abort_command",
+    "core/tests/test-iw.xsh::test_scan_dump_prints_bss_blocks_in_iw_layout",
+    "core/tests/test-iw.xsh::test_scan_dump_reports_both_element_sets_and_status",
+    "core/tests/test-iw.xsh::test_scan_trigger_builds_the_request_from_every_option",
+    "core/tests/test-iw.xsh::test_scan_triggers_subscribes_waits_and_dumps",
+    "core/tests/test-iw.xsh::test_scan_u_flag_reaches_the_results_of_a_waited_scan",
+    "core/tests/test-iw.xsh::test_set_commands_send_one_request_each",
+    "core/tests/test-iw.xsh::test_station_dump_and_get_print_every_decoded_field",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_descriptors_the_fake_did_not_open_take_the_real_path",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_events_reach_only_sockets_that_joined_their_group",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_fixture_answers_family_lookups_and_requests",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_unrecorded_requests_and_bad_fixture_lines_fail_loudly",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh::test_without_a_netlink_fixture_the_fake_leaves_netlink_real",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_acknowledgement_carries_the_numbers_the_call_assigned",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_kernel_refusal_is_data_not_a_failure",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_missing_reply_expires_the_deadline_and_transport_failures_keep_their_errno",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_multipart_replies_are_rejected",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_for_another_sequence_or_port_is_rejected",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_larger_than_an_acknowledgement_can_be_is_rejected",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_truncated_and_inconsistent_replies_are_malformed",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_unrecorded_requests_and_bad_lines_fail_loudly"
+  ],
+  "pinned_oracles": {
+    "src/modules/linux/net_prims/fake.rs": "93ebefd53c6392a14351e1da554d48fc000ef165",
+    "core/tests/test-iw.xsh": "2e7d2cabe16bb73ce94ef16492908758204e1eb0",
+    "tests/xsh/stdlib/linux_netlink_fake.xsh": "4bfd6a5586e5e92b3ec2c68f6b0681c120ac2b2e",
+    "tests/xsh/stdlib/linux_netlink_route_request.xsh": "74869bcdf90253656bfc9c09bfb14b6fd11afdee"
+  },
+  "previous_refusal": {
+    "compile": "test_netlink_fake.zig:545:12: error: use of undeclared identifier 'parsed'",
+    "source_sha256": "84bc6d06acdfd34de4ff5f5d7aee37e9358e40cce2b5775cadf49cb89ec7553e",
+    "incomplete_output_sha256": "60ede2bfee015d730a1f65defee15890c9dea98d44090dd2a55c326c43df0df1",
+    "size": 9587373,
+    "format": "data, not ELF; refused"
+  },
+  "recovered": {
+    "source_sha256": "6027ad88650a108660272f875ad9c29d7af5bcdc4359d35442bde68fe88ec96a",
+    "host_linux_net_sha256": "e171023deeafd1923c000ea97aa5a44081f1cd0056690a778abe300972876d78",
+    "host_linux_net_preimage": "44b7e34c35e2233e128b919803d5b7c2ef7737fc",
+    "only_fix": "routeFixture calls parseFixtureForTest",
+    "native_executed": false,
+    "local_blocker": "read-only workspace/cache; prior tmp volume full",
+    "named_tests": [
+      "recorded generic requests match exact protocol flags command payload order and errno",
+      "recorded parser rejects malformed unknown binary replies and later malformed lines",
+      "recorded multicast delivery consumes per socket including errno and never reaches live transport",
+      "recorded route acknowledgement uses strict production decoder for pinned malformed and size controls"
+    ]
+  }
+}

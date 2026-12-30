@@ -187,6 +187,13 @@ pub const RouteRequest = struct {
         }
     }
 
+    /// Decode one recorded fake-kernel reply through the same bounded strict
+    /// acknowledgement parser as the real route request. Never opens a socket.
+    pub fn recordedAcknowledgement(self: RouteRequest, datagram: []const u8, sequence: u32, port: u32) Outcome {
+        if (datagram.len > max_reply) return .oversized;
+        return self.acknowledgement(datagram, sequence, port);
+    }
+
     fn acknowledgement(self: RouteRequest, datagram: []const u8, sequence: u32, port: u32) Outcome {
         if (datagram.len < header_len) return .malformed("netlink reply header is truncated");
         const length = word(datagram, 0);
