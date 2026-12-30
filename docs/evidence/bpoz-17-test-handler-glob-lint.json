@@ -1,0 +1,841 @@
+{
+  "actual": {
+    "added_count": 0,
+    "added_exact_raw_multiset": {},
+    "baseline": {
+      "count": 2074,
+      "raw_log": {
+        "bytes": 202423,
+        "sha256": "aa784eedfdf821f22ac7f5a7945bc0d24d5584ab926e5f992e830d6d0135962e"
+      },
+      "raw_multiset_sha256": "b0df20dbdd6080301d430f0892d723d190ef11bf979f45b174b3f1820146411e",
+      "rule_counts": {
+        "Z009": 1,
+        "Z011": 1934,
+        "Z012": 8,
+        "Z013": 4,
+        "Z016": 2,
+        "Z026": 3,
+        "Z030": 1,
+        "Z036": 60,
+        "Z037": 9,
+        "Z039": 52
+      },
+      "status": 1
+    },
+    "candidate": {
+      "count": 2031,
+      "raw_log": {
+        "bytes": 198030,
+        "sha256": "644f07b15ef191502f5b102aae6f28056c7f18f46f8c49f9c7a1052144e99f46"
+      },
+      "raw_multiset_sha256": "df0b788417ad0429e2807326ba1ce077d315faf18269478738f431384259bb6e",
+      "rule_counts": {
+        "Z009": 1,
+        "Z011": 1891,
+        "Z012": 8,
+        "Z013": 4,
+        "Z016": 2,
+        "Z026": 3,
+        "Z030": 1,
+        "Z036": 60,
+        "Z037": 9,
+        "Z039": 52
+      },
+      "status": 1
+    },
+    "per_file_note": "All other source paths had zero findings. Raw multiset digest = SHA256 of UTF-8 exact diagnostic lines sorted lexicographically, retaining every duplicate, with a newline after each line; empty multiset = SHA256 of zero bytes.",
+    "per_file_with_findings": {
+      "src/Coverage.zig": {
+        "after": {
+          "count": 8,
+          "raw_multiset_sha256": "c84853a4c197544ceb42b7ab7bd4462435665368b1c2abedbf775f51b6885d3e"
+        },
+        "before": {
+          "count": 8,
+          "raw_multiset_sha256": "c84853a4c197544ceb42b7ab7bd4462435665368b1c2abedbf775f51b6885d3e"
+        }
+      },
+      "src/Tcp.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "7120705a32ae52e97d3d00cfe184ad8f0d4f1facf6df309dcbb86c280dbf334a"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "7120705a32ae52e97d3d00cfe184ad8f0d4f1facf6df309dcbb86c280dbf334a"
+        }
+      },
+      "src/archive_codec.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "42b2963cb860b0d26e207e8bfa29840db14cdad16f7ecde2957a0afbed3104fe"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "42b2963cb860b0d26e207e8bfa29840db14cdad16f7ecde2957a0afbed3104fe"
+        }
+      },
+      "src/archive_extract.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "f372ac7548f838b71da0a464412a0278102a0c491394072232d3a0701fa7341f"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "f372ac7548f838b71da0a464412a0278102a0c491394072232d3a0701fa7341f"
+        }
+      },
+      "src/archive_list.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "5fb15988b99946ac30f15f8ff5d2a6fcf513046e391cdcb392e3a78f52fc2acd"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "5fb15988b99946ac30f15f8ff5d2a6fcf513046e391cdcb392e3a78f52fc2acd"
+        }
+      },
+      "src/base_encoding.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "01b5c423d6d5803c0facf131e373b63e31b5c47bcefd1ebf92e8a662aa0bdf4b"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "01b5c423d6d5803c0facf131e373b63e31b5c47bcefd1ebf92e8a662aa0bdf4b"
+        }
+      },
+      "src/check.zig": {
+        "after": {
+          "count": 96,
+          "raw_multiset_sha256": "4e8992c735931376a2e44d22154cd25b2f5e67b1e3cf57769e2a21b636e2a456"
+        },
+        "before": {
+          "count": 96,
+          "raw_multiset_sha256": "4e8992c735931376a2e44d22154cd25b2f5e67b1e3cf57769e2a21b636e2a456"
+        }
+      },
+      "src/cli.zig": {
+        "after": {
+          "count": 21,
+          "raw_multiset_sha256": "5dceaf619fec1ebe1f25475b14f90dd7ed0599bcfc38e1be3cce7068144138a1"
+        },
+        "before": {
+          "count": 21,
+          "raw_multiset_sha256": "5dceaf619fec1ebe1f25475b14f90dd7ed0599bcfc38e1be3cce7068144138a1"
+        }
+      },
+      "src/cli_projection.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "86f42aad17dee64e73b5bd34ff2f192a882c8019cd8d81e8c9e14ef9cf6175d7"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "86f42aad17dee64e73b5bd34ff2f192a882c8019cd8d81e8c9e14ef9cf6175d7"
+        }
+      },
+      "src/cli_stdout.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "3326632c8c540ff63b08d86328603b93ac08e0d0f18d5d0f57113d9620758137"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "3326632c8c540ff63b08d86328603b93ac08e0d0f18d5d0f57113d9620758137"
+        }
+      },
+      "src/command_program.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "8436f7003f8879e01d27568c24218263d8ddd006abbf32eaf535e12a2858de25"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "8436f7003f8879e01d27568c24218263d8ddd006abbf32eaf535e12a2858de25"
+        }
+      },
+      "src/compression.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "56173933265502fd68900702525d9e3bb4f86f154c037818f145a5aef0cc6658"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "56173933265502fd68900702525d9e3bb4f86f154c037818f145a5aef0cc6658"
+        }
+      },
+      "src/eval.zig": {
+        "after": {
+          "count": 577,
+          "raw_multiset_sha256": "e9cf9fdd56f72fd3ad7e67b4590994a0aebbe6c4de0e8d48f6c322d3e37a4795"
+        },
+        "before": {
+          "count": 577,
+          "raw_multiset_sha256": "e9cf9fdd56f72fd3ad7e67b4590994a0aebbe6c4de0e8d48f6c322d3e37a4795"
+        }
+      },
+      "src/glob_literal.zig": {
+        "after": {
+          "count": 0,
+          "raw_multiset_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "b9d40d8a65bec0a47ac9d19f93a44633be662ebcb100eb52f9c5fe242f9ea53c"
+        }
+      },
+      "src/handler_tools.zig": {
+        "after": {
+          "count": 5,
+          "raw_multiset_sha256": "aa1b561d8b3b136092eba940cf3aa2ae5b8ef212cbea2968458fbe6783dde79e"
+        },
+        "before": {
+          "count": 14,
+          "raw_multiset_sha256": "8698e446d07382c2dc364208a555c78db7379f7a52abf5da0f04ef00cf2af18b"
+        }
+      },
+      "src/host.zig": {
+        "after": {
+          "count": 11,
+          "raw_multiset_sha256": "8e733c8846160b29777930103710cdbbfdf0ee0b7223101f2019f9e8d17290c6"
+        },
+        "before": {
+          "count": 11,
+          "raw_multiset_sha256": "8e733c8846160b29777930103710cdbbfdf0ee0b7223101f2019f9e8d17290c6"
+        }
+      },
+      "src/host_http.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "dd43886d11b9c115831f5b92b2c21b6e3d0af32696184cfab9c51bebcc5ae191"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "dd43886d11b9c115831f5b92b2c21b6e3d0af32696184cfab9c51bebcc5ae191"
+        }
+      },
+      "src/host_linux_net.zig": {
+        "after": {
+          "count": 5,
+          "raw_multiset_sha256": "46a2708323a03edaffd398428edf98dc9232a01f812348cd0dbc84da5ae116fb"
+        },
+        "before": {
+          "count": 5,
+          "raw_multiset_sha256": "46a2708323a03edaffd398428edf98dc9232a01f812348cd0dbc84da5ae116fb"
+        }
+      },
+      "src/host_linux_privileges.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "81ce67e30f4c2387819ba895a1bd168b9e9a1ef4e79bee741e738e8f10c5305e"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "81ce67e30f4c2387819ba895a1bd168b9e9a1ef4e79bee741e738e8f10c5305e"
+        }
+      },
+      "src/host_net.zig": {
+        "after": {
+          "count": 6,
+          "raw_multiset_sha256": "6b39c53eeadf21de87512ffaa25961d5053fa9e299fc7aca4b8ecdd9fc0108d0"
+        },
+        "before": {
+          "count": 6,
+          "raw_multiset_sha256": "6b39c53eeadf21de87512ffaa25961d5053fa9e299fc7aca4b8ecdd9fc0108d0"
+        }
+      },
+      "src/host_partitions.zig": {
+        "after": {
+          "count": 5,
+          "raw_multiset_sha256": "7379c4287759b5d0e39605d1e1b7d94e0059ab7b19abee09be332f3760d0b310"
+        },
+        "before": {
+          "count": 5,
+          "raw_multiset_sha256": "7379c4287759b5d0e39605d1e1b7d94e0059ab7b19abee09be332f3760d0b310"
+        }
+      },
+      "src/host_process_control.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "cb2ae8fef3dd0c6f857333b927dc170d54024094746eab76e7054b5a724e1bcd"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "cb2ae8fef3dd0c6f857333b927dc170d54024094746eab76e7054b5a724e1bcd"
+        }
+      },
+      "src/host_scalar.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "21ee9faecbcea5b585539829e92e4e8b9de8226be6d5d926bba85e88fb34aef7"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "21ee9faecbcea5b585539829e92e4e8b9de8226be6d5d926bba85e88fb34aef7"
+        }
+      },
+      "src/infer.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "dd9be50fa1c72523f486b4d426bc6b1719686ed2a3d03dca31fcde577580dc9a"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "dd9be50fa1c72523f486b4d426bc6b1719686ed2a3d03dca31fcde577580dc9a"
+        }
+      },
+      "src/lexer.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "bafab2c441b8383fca8d5e94bfcf1327cc8a8e54d1493982ce0f8e358caae349"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "bafab2c441b8383fca8d5e94bfcf1327cc8a8e54d1493982ce0f8e358caae349"
+        }
+      },
+      "src/loader.zig": {
+        "after": {
+          "count": 32,
+          "raw_multiset_sha256": "cd3e06c5c29b31b324f1f00116bcb8188e573d0bf38daa68ae4e5b2265a84f12"
+        },
+        "before": {
+          "count": 32,
+          "raw_multiset_sha256": "cd3e06c5c29b31b324f1f00116bcb8188e573d0bf38daa68ae4e5b2265a84f12"
+        }
+      },
+      "src/lower.zig": {
+        "after": {
+          "count": 31,
+          "raw_multiset_sha256": "671c573f462fdb0816d3f5c2cafb766df8e9bb131e9fa1fe116bf1861f9bdd2c"
+        },
+        "before": {
+          "count": 31,
+          "raw_multiset_sha256": "671c573f462fdb0816d3f5c2cafb766df8e9bb131e9fa1fe116bf1861f9bdd2c"
+        }
+      },
+      "src/main.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "ea7a64bd4bc658c3b0b5b9f8c836eb17b97ff2773673e3c3a401da5f6928b632"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "ea7a64bd4bc658c3b0b5b9f8c836eb17b97ff2773673e3c3a401da5f6928b632"
+        }
+      },
+      "src/main_xsht.zig": {
+        "after": {
+          "count": 67,
+          "raw_multiset_sha256": "f7a3acd5f8349c50bc4df0f218ca80edcc36dd7cc6c9baf60190c4e9bcf37c4a"
+        },
+        "before": {
+          "count": 67,
+          "raw_multiset_sha256": "f7a3acd5f8349c50bc4df0f218ca80edcc36dd7cc6c9baf60190c4e9bcf37c4a"
+        }
+      },
+      "src/parser.zig": {
+        "after": {
+          "count": 32,
+          "raw_multiset_sha256": "e8a803665b960e4cb2a8e5b122476441be2faa8483d4a6b87dc8b5ad49a09ce8"
+        },
+        "before": {
+          "count": 32,
+          "raw_multiset_sha256": "e8a803665b960e4cb2a8e5b122476441be2faa8483d4a6b87dc8b5ad49a09ce8"
+        }
+      },
+      "src/prep_profile.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "0628e711b76cca14fa66b23699bc2983146d7d69f39bfe4d61f72c81415a2b7f"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "0628e711b76cca14fa66b23699bc2983146d7d69f39bfe4d61f72c81415a2b7f"
+        }
+      },
+      "src/prepared_cache.zig": {
+        "after": {
+          "count": 42,
+          "raw_multiset_sha256": "ed0004220ad73d64cc8c11b1a0affb573937a0ce830fbea3e8de35a455353f1a"
+        },
+        "before": {
+          "count": 42,
+          "raw_multiset_sha256": "ed0004220ad73d64cc8c11b1a0affb573937a0ce830fbea3e8de35a455353f1a"
+        }
+      },
+      "src/regex_literal.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "0659fabb16a0b82b098fbb5e132bf581fb61095d81fc25957c7f89645ec5bf32"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "0659fabb16a0b82b098fbb5e132bf581fb61095d81fc25957c7f89645ec5bf32"
+        }
+      },
+      "src/request_head.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "7a967e78225390d5a655137bc8b744743c66b9b054dfe0d4b7ad0ca1ecc819a6"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "7a967e78225390d5a655137bc8b744743c66b9b054dfe0d4b7ad0ca1ecc819a6"
+        }
+      },
+      "src/source.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "1055688b2552f53d604e38b363d5b52c92412273b8b2801588033fc3f86f10af"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "1055688b2552f53d604e38b363d5b52c92412273b8b2801588033fc3f86f10af"
+        }
+      },
+      "src/ssh_client.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "4fbd9e8e638ad4aa978c3bbb1fda9c2ba54cfb764c5fca24cf699c41f0c4f544"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "4fbd9e8e638ad4aa978c3bbb1fda9c2ba54cfb764c5fca24cf699c41f0c4f544"
+        }
+      },
+      "src/temp_root.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "588302a93758cd9c9186cd803acf443fe9430898d133aa7e450733b2dd26bc6c"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "588302a93758cd9c9186cd803acf443fe9430898d133aa7e450733b2dd26bc6c"
+        }
+      },
+      "src/test_cli_timeout.zig": {
+        "after": {
+          "count": 21,
+          "raw_multiset_sha256": "e728469fe8e774a552b8c715e527928e103e48d91c632884b361bc010c20bef8"
+        },
+        "before": {
+          "count": 21,
+          "raw_multiset_sha256": "e728469fe8e774a552b8c715e527928e103e48d91c632884b361bc010c20bef8"
+        }
+      },
+      "src/test_helper.zig": {
+        "after": {
+          "count": 14,
+          "raw_multiset_sha256": "94c464df8fd34b0fa0aea4d111cc3f3df4313c326fcd9f05333b78905fbbff15"
+        },
+        "before": {
+          "count": 14,
+          "raw_multiset_sha256": "94c464df8fd34b0fa0aea4d111cc3f3df4313c326fcd9f05333b78905fbbff15"
+        }
+      },
+      "src/test_linux_fake.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "3696fd51dba43f2d1a662fe40bdf26a5064e6ceb64d20feee06b857ff851674d"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "3696fd51dba43f2d1a662fe40bdf26a5064e6ceb64d20feee06b857ff851674d"
+        }
+      },
+      "src/test_linux_storage.zig": {
+        "after": {
+          "count": 0,
+          "raw_multiset_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "count": 23,
+          "raw_multiset_sha256": "a375b261a8d353860e67568c71588dfb3f672001e4150c38a6f5cef5db0bdf22"
+        }
+      },
+      "src/test_mock.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "4e486879a13925c109760035db2e180bac6153e1938c0a7ce2ce45181f1b33e9"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "4e486879a13925c109760035db2e180bac6153e1938c0a7ce2ce45181f1b33e9"
+        }
+      },
+      "src/test_select.zig": {
+        "after": {
+          "count": 0,
+          "raw_multiset_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "count": 9,
+          "raw_multiset_sha256": "c474e6bbe4d74dbefc6fd125758e7b2c868dc809780ccb6d5f38a3d12c66a6a1"
+        }
+      },
+      "src/test_unix_fake.zig": {
+        "after": {
+          "count": 9,
+          "raw_multiset_sha256": "6ed971a6ce4c2e3989d66ccd6f7fb3b3eafe6c22260301b9e720de2245d06628"
+        },
+        "before": {
+          "count": 9,
+          "raw_multiset_sha256": "6ed971a6ce4c2e3989d66ccd6f7fb3b3eafe6c22260301b9e720de2245d06628"
+        }
+      },
+      "src/tests.zig": {
+        "after": {
+          "count": 447,
+          "raw_multiset_sha256": "4cfdba49b1343faede770a4a3c12d02973af818764452c0a3d9c3d879fe88e04"
+        },
+        "before": {
+          "count": 447,
+          "raw_multiset_sha256": "4cfdba49b1343faede770a4a3c12d02973af818764452c0a3d9c3d879fe88e04"
+        }
+      },
+      "src/types.zig": {
+        "after": {
+          "count": 9,
+          "raw_multiset_sha256": "6cfe402e5d5baeb955a12e7aa013a8188f179205da2fd54791b04c7b8f16e839"
+        },
+        "before": {
+          "count": 9,
+          "raw_multiset_sha256": "6cfe402e5d5baeb955a12e7aa013a8188f179205da2fd54791b04c7b8f16e839"
+        }
+      },
+      "src/unicode_width/width.zig": {
+        "after": {
+          "count": 6,
+          "raw_multiset_sha256": "eac385506398faafa4cd294d9e4b145316475c113b9bf1b814897512ca6a7f31"
+        },
+        "before": {
+          "count": 6,
+          "raw_multiset_sha256": "eac385506398faafa4cd294d9e4b145316475c113b9bf1b814897512ca6a7f31"
+        }
+      },
+      "src/verify.zig": {
+        "after": {
+          "count": 11,
+          "raw_multiset_sha256": "240cd341c644566c003ee2f69d468c508fad62deb8bdc5339e3aba4a048a8eac"
+        },
+        "before": {
+          "count": 11,
+          "raw_multiset_sha256": "240cd341c644566c003ee2f69d468c508fad62deb8bdc5339e3aba4a048a8eac"
+        }
+      },
+      "src/worker_retirement.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "c1c8d71f74e9a3f872093133c92045b08b03def954a394de13fc21b5802d9d97"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "c1c8d71f74e9a3f872093133c92045b08b03def954a394de13fc21b5802d9d97"
+        }
+      },
+      "src/xsht_discovery.zig": {
+        "after": {
+          "count": 27,
+          "raw_multiset_sha256": "b47deb262c62b88911832c3fa0a052108f3b4f3939e77e025e29f054453d1db1"
+        },
+        "before": {
+          "count": 27,
+          "raw_multiset_sha256": "b47deb262c62b88911832c3fa0a052108f3b4f3939e77e025e29f054453d1db1"
+        }
+      },
+      "src/xsht_fix.zig": {
+        "after": {
+          "count": 4,
+          "raw_multiset_sha256": "5a8b07d431a1fcaa260587e9e4b2302d873dbdda8e105427b99059db77443e12"
+        },
+        "before": {
+          "count": 4,
+          "raw_multiset_sha256": "5a8b07d431a1fcaa260587e9e4b2302d873dbdda8e105427b99059db77443e12"
+        }
+      },
+      "src/xsht_grep.zig": {
+        "after": {
+          "count": 3,
+          "raw_multiset_sha256": "eadded80379a2aff3a8110a752ad0e2226f14796d1aca66e1af1311f7cdb442a"
+        },
+        "before": {
+          "count": 3,
+          "raw_multiset_sha256": "eadded80379a2aff3a8110a752ad0e2226f14796d1aca66e1af1311f7cdb442a"
+        }
+      },
+      "src/xsht_layout.zig": {
+        "after": {
+          "count": 11,
+          "raw_multiset_sha256": "815cbf4344dd1e0206558447f1d428558d1188d4c43ff68344a6fbcd7e33f9e7"
+        },
+        "before": {
+          "count": 11,
+          "raw_multiset_sha256": "815cbf4344dd1e0206558447f1d428558d1188d4c43ff68344a6fbcd7e33f9e7"
+        }
+      },
+      "src/xsht_lint.zig": {
+        "after": {
+          "count": 441,
+          "raw_multiset_sha256": "00c73f0f0f8460013b1d08f61385cfa5a6abe97a8569ace87e14313837be678c"
+        },
+        "before": {
+          "count": 441,
+          "raw_multiset_sha256": "00c73f0f0f8460013b1d08f61385cfa5a6abe97a8569ace87e14313837be678c"
+        }
+      },
+      "src/xsht_reference.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "941878396c61f5be0298b4bdff8b8eecd41ce9ffa52041ecb1d0072da47e2301"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "941878396c61f5be0298b4bdff8b8eecd41ce9ffa52041ecb1d0072da47e2301"
+        }
+      },
+      "src/xsht_scopes.zig": {
+        "after": {
+          "count": 1,
+          "raw_multiset_sha256": "c057395064f272cd1035f12d4b123b36df46b274ec0a89b86ddc8d0da3d2bbb4"
+        },
+        "before": {
+          "count": 1,
+          "raw_multiset_sha256": "c057395064f272cd1035f12d4b123b36df46b274ec0a89b86ddc8d0da3d2bbb4"
+        }
+      },
+      "src/xsht_syntax.zig": {
+        "after": {
+          "count": 19,
+          "raw_multiset_sha256": "7106b0322242b71a8f561dfe2e5e30895c924b2f1c0f3e7051afe0e52bb7fa62"
+        },
+        "before": {
+          "count": 19,
+          "raw_multiset_sha256": "7106b0322242b71a8f561dfe2e5e30895c924b2f1c0f3e7051afe0e52bb7fa62"
+        }
+      },
+      "src/xsht_trace.zig": {
+        "after": {
+          "count": 19,
+          "raw_multiset_sha256": "bcd8016de090169ef27fdc8e84d8a9df9fba4daa25bd29862064cc2f658d07db"
+        },
+        "before": {
+          "count": 19,
+          "raw_multiset_sha256": "bcd8016de090169ef27fdc8e84d8a9df9fba4daa25bd29862064cc2f658d07db"
+        }
+      },
+      "src/zxsh.zig": {
+        "after": {
+          "count": 2,
+          "raw_multiset_sha256": "a454f3adb7be1d0b99b89d9f5260958475ec8c21161a79a074a0fe3f6ad6b19d"
+        },
+        "before": {
+          "count": 2,
+          "raw_multiset_sha256": "a454f3adb7be1d0b99b89d9f5260958475ec8c21161a79a074a0fe3f6ad6b19d"
+        }
+      }
+    },
+    "removed_count": 43,
+    "removed_exact_raw_multiset": {
+      "Z011: src/glob_literal.zig:15: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.": 1,
+      "Z011: src/glob_literal.zig:35: 'indexOfAny' is deprecated: Deprecated in favor of `findAny`.": 1,
+      "Z011: src/handler_tools.zig:216: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/handler_tools.zig:238: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.": 1,
+      "Z011: src/handler_tools.zig:245: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.": 1,
+      "Z011: src/handler_tools.zig:326: 'path' is deprecated: Deprecated, use `std.Io.Dir.path`.": 1,
+      "Z011: src/handler_tools.zig:357: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/handler_tools.zig:369: 'path' is deprecated: Deprecated, use `std.Io.Dir.path`.": 1,
+      "Z011: src/handler_tools.zig:404: 'path' is deprecated: Deprecated, use `std.Io.Dir.path`.": 1,
+      "Z011: src/handler_tools.zig:422: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/handler_tools.zig:423: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_linux_storage.zig:124: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:141: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:222: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:337: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:346: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.": 1,
+      "Z011: src/test_linux_storage.zig:355: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:386: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:392: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:402: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:410: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:412: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:417: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:433: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:436: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:472: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:474: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:476: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:478: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:480: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:483: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:490: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:93: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_linux_storage.zig:99: 'allocPrint' is deprecated: Deprecated in favor of `Allocator.print`.": 1,
+      "Z011: src/test_select.zig:141: 'indexOfPos' is deprecated: Deprecated in favor of `findPos`.": 1,
+      "Z011: src/test_select.zig:16: 'lastIndexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_select.zig:181: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_select.zig:182: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_select.zig:183: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_select.zig:184: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_select.zig:185: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_select.zig:186: 'indexOf' is deprecated: Deprecated in favor of `find`.": 1,
+      "Z011: src/test_select.zig:44: 'indexOfScalar' is deprecated: Deprecated in favor of `findScalar`.": 1
+    },
+    "result_manifest": {
+      "bytes": 10098,
+      "sha256": "cadf1092b6490925e9e307556164b06f874ae98c28cf05263603c8ee89dbda5a"
+    }
+  },
+  "baseline": {
+    "revision": "41da9ed14ce32cef9a22068d332bbcdfc0dc22c2",
+    "tracked_entries": 20658,
+    "tree": "07629f1ebc23df7f44632adf93790123f456c541"
+  },
+  "candidate": {
+    "revision": "82303d202335ddb8a63b009c2f433a861469a9ee",
+    "tracked_entries": 20658,
+    "tree": "4ec10de9f24f8dc6c51ab003c3c065bb28dad7e0"
+  },
+  "disposition": "ACTUAL_FULL_RULE_LINT_PASS_43_REMOVALS_NATIVE_APP_UNQUALIFIED",
+  "linter": {
+    "all_rules": true,
+    "arguments": [
+      "--zig-lib-path",
+      "<verified pinned Zig archive lib/zig>",
+      "--verbose",
+      "src"
+    ],
+    "artifact": 18174666287,
+    "cwd": "apps/zxsh",
+    "elf_bytes": 1003096,
+    "elf_sha256": "1e885050ab75de3b0d5408de6a4392e3d3673260a07bfeda1a85427997e74530",
+    "environment": {
+      "NO_COLOR": "1"
+    },
+    "gzip_bytes": 408007,
+    "gzip_sha256": "b5462ceb80251f7d377da78c58c05600f401a94633dd3c0910f9a6e56b55a3b4",
+    "native_elf": "ELF64 x86-64 ET_EXEC no PT_INTERP or DT_NEEDED",
+    "producer_driver": "8d7801f97c501a37f5859778ea3166122b1c0767",
+    "producer_run": 52590562213,
+    "version": "ziglint 0.9.0",
+    "zip_bytes": 459953,
+    "zip_crc_members": 32,
+    "zip_sha256": "66e79be15e3222ae81d808bf726a8b5aa74a53350afb878d11404f46b994e242"
+  },
+  "prior_baseline": {
+    "actual_raw_diagnostic_multiset_equal": true,
+    "prior_raw_log_sha256": "a44b898d8e12eaade95b5e5803cab9b03b5ba59fc9a49671f6e3c974a8af51f6",
+    "receipt_blob": "159a7b19a7840d93aafa06b904fb647cafe7c689"
+  },
+  "proof": {
+    "artifact": {
+      "bytes": 914529,
+      "crc_all": true,
+      "id": 18220582769,
+      "sha256": "7e91b5e04afe3ef7353e89f2933a82dfa497367cae6d4aca318281c18377c7cd",
+      "unique_members": 23
+    },
+    "conclusion": "success",
+    "driver": "b698a9fd6ca4466cb981a1569c4e9e7cdb6704ae",
+    "job": 163106096666,
+    "native_platform": "Linux x86_64",
+    "run": 52702825257,
+    "tree": "33f2df16582f9c8ec417c175efd5122bba5f1201"
+  },
+  "qualification_limits": "One matched native static full-rule lint pair only. No compiler execution, app/device/host/SSH tests, feature/ABI/runtime qualification, debt exemptions, release, pin or claim changes. Ordinary native CI is separate; BPOZ-17 remains open.",
+  "schema_version": 1,
+  "scope": {
+    "complete_app_source_entries_each": 144,
+    "exact_source_changes": {
+      "src/glob_literal.zig": {
+        "lines": [
+          15,
+          35
+        ],
+        "postimage": "00b26bce699bdb69faeb6318deeca343d43ad90e",
+        "preimage": "0dc59a86c8064b598d2db2a22ebd3df6dd412e9f"
+      },
+      "src/handler_tools.zig": {
+        "lines": [
+          216,
+          238,
+          245,
+          326,
+          357,
+          369,
+          404,
+          422,
+          423
+        ],
+        "postimage": "53d35c657a681675adde1520de445fb77e99a40f",
+        "preimage": "a5f864552828dd835074d496cbee518f99926056"
+      },
+      "src/test_linux_storage.zig": {
+        "lines": [
+          93,
+          99,
+          124,
+          141,
+          222,
+          337,
+          346,
+          355,
+          386,
+          392,
+          402,
+          410,
+          412,
+          417,
+          433,
+          436,
+          472,
+          474,
+          476,
+          478,
+          480,
+          483,
+          490
+        ],
+        "postimage": "3f126ec4f335ecdccb1fe8011fe3caf6496e8f85",
+        "preimage": "039515cd383bc0638c6175c590587778ff19a946"
+      },
+      "src/test_select.zig": {
+        "lines": [
+          16,
+          44,
+          141,
+          181,
+          182,
+          183,
+          184,
+          185,
+          186
+        ],
+        "postimage": "ae2552240887bce6669fb7a434a83107afe19eaa",
+        "preimage": "3daf9a7ae6bed97edb9f48c96c9f7a4db50f749c"
+      }
+    },
+    "linter_reported_files_each": 121,
+    "source_blob_inventory_baseline": {
+      "bytes": 9197,
+      "sha256": "1b15e807cd5d143d3e57523062746ebb5406398852536bf3cceb4f2470d55126"
+    },
+    "source_blob_inventory_candidate": {
+      "bytes": 9197,
+      "sha256": "58107d6084c4e0239b8179d5a0d9ce898f89f572dc0e9111823cbafbffd2ab42"
+    }
+  },
+  "toolchain": {
+    "archive_bytes": 51465500,
+    "archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+    "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "payload_manifest": {
+      "bytes": 2288908,
+      "sha256": "aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051"
+    },
+    "regular_payload_files": 19529,
+    "version": "0.17.1"
+  }
+}
