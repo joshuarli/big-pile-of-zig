@@ -100,22 +100,22 @@ const Query = struct {
     group: bool,
 
     fn parse(arena: Allocator, err: *Writer, raw: Str) !?Query {
-        const colon = std.mem.indexOfScalar(u8, raw, ':') orelse return invalid(err, raw, "expected KIND:VALUE");
+        const colon = std.mem.findScalar(u8, raw, ':') orelse return invalid(err, raw, "expected KIND:VALUE");
         const value = trim(raw[colon + 1 ..]);
         if (value.len == 0) return invalid(err, raw, "selector value is empty");
         const kind = std.meta.stringToEnum(Kind, raw[0..colon]) orelse {
             try err.print("xsht api: invalid API query '{s}'; unknown selector kind '{s}'\n", .{ raw, raw[0..colon] });
             return null;
         };
-        const dot = std.mem.indexOfScalar(u8, value, '.');
+        const dot = std.mem.findScalar(u8, value, '.');
         if (kind == .api or (kind == .method and dot != null)) {
-            if (dot == null or dot.? == 0 or dot.? == value.len - 1 or std.mem.lastIndexOfScalar(u8, value, '.') != dot)
+            if (dot == null or dot.? == 0 or dot.? == value.len - 1 or std.mem.findScalarLast(u8, value, '.') != dot)
                 return invalid(err, raw, "expected NAME.MEMBER");
         }
         return .{
             .raw = raw,
             .kind = kind,
-            .id = if (kind == .search) value else try std.fmt.allocPrint(arena, "{s}.{s}", .{ if (kind == .api) "module" else @tagName(kind), value }),
+            .id = if (kind == .search) value else try arena.print("{s}.{s}", .{ if (kind == .api) "module" else @tagName(kind), value }),
             .group = switch (kind) {
                 .module, .language => true,
                 .method, .@"enum" => dot == null,
@@ -237,7 +237,7 @@ pub fn run(arena: Allocator, io: std.Io, out: *Writer, err: *Writer, args: []con
         } else if (eql(arg, "--stdin")) {
             stdin = true;
         } else if (std.mem.startsWith(u8, arg, "-")) {
-            const name = arg[0 .. std.mem.indexOfScalar(u8, arg, '=') orelse arg.len];
+            const name = arg[0 .. std.mem.findScalar(u8, arg, '=') orelse arg.len];
             const label: Str = if (eql(name, "--format")) "FORMAT" else if (eql(name, "--details")) "LEVEL" else if (eql(name, "--query-file")) "PATH" else {
                 try err.print("xsht: unknown `xsht api` option '{s}'\n", .{arg});
                 return 2;

@@ -56,7 +56,7 @@ fn paint(arena: std.mem.Allocator, source: []const u8, kinds: []Kind, recursion:
         var cursor = covered;
         while (cursor < token.span.start) : (cursor += 1) {
             if (source[cursor] != '#') continue;
-            const end = std.mem.indexOfScalarPos(u8, source, cursor, '\n') orelse source.len;
+            const end = std.mem.findScalarPos(u8, source, cursor, '\n') orelse source.len;
             const kind: Kind = if (std.mem.startsWith(u8, source[cursor..], "##")) .@"doc-comment" else .comment;
             @memset(kinds[cursor..end], kind);
             cursor = end;
@@ -121,7 +121,7 @@ fn nameHasOperand(word: []const u8) bool {
 }
 
 fn literalKind(word: []const u8) Kind {
-    const quote = std.mem.indexOfScalar(u8, word, '"') orelse return .string;
+    const quote = std.mem.findScalar(u8, word, '"') orelse return .string;
     const prefix = word[0..quote];
     if (std.mem.eql(u8, prefix, "rx")) return .regex;
     if (std.mem.eql(u8, prefix, "e")) return .variable;
@@ -130,7 +130,7 @@ fn literalKind(word: []const u8) Kind {
 }
 
 fn paintInterpolations(arena: std.mem.Allocator, word: []const u8, kinds: []Kind, recursion: u8) std.mem.Allocator.Error!void {
-    var index = (std.mem.indexOfScalar(u8, word, '"') orelse return) + 1;
+    var index = (std.mem.findScalar(u8, word, '"') orelse return) + 1;
     while (index < word.len) : (index += 1) {
         if (word[index] == '\\' or (word[index] == '{' and index + 1 < word.len and word[index + 1] == '{')) {
             index += 1;
