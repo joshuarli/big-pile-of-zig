@@ -2525,7 +2525,7 @@ test "nested empty scope source programs match canonical evaluator" {
                 try testing.expect(probe.specialized > 0);
                 try testing.expectEqual(reference_reports, probe.reports);
                 try testing.expect(probe.specialized <= probe.reports);
-                std.debug.print("D1_SCOPE_COUNTS case={d} reference_reports={d} candidate_reports={d} specialized={d}\\n", .{ case_index, reference_reports, probe.reports, probe.specialized });
+                std.debug.print("\nD1_SCOPE_COUNTS case={d} reference_reports={d} candidate_reports={d} specialized={d}\n", .{ case_index, reference_reports, probe.reports, probe.specialized });
             }
         }
     }
