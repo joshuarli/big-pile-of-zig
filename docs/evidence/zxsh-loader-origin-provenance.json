@@ -1,0 +1,47 @@
+{
+  "classification": "loader-only source provenance foundation, no runtime signature admission or product qualification; actual pinned Rust private filesystem fixtures with no scripted process/network; source AST-only on pinned Zig, native link not run",
+  "source": "26ffb0e39f0cefc906f12740a7df70a181f977a9",
+  "tree": "9a453ae54bf57cbbd0ce5da556121af332dfba96",
+  "parent": "6ff15e0a42c781acea5779f165cac2c041a8508c",
+  "loader_preimage": "507dfa92540b8efd15fd9c8068b2835691ff3f66",
+  "loader_postimage": "299dbf2d80ea3cc0331666f4cf1bf3ffa91ac92e",
+  "zig_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "ast_status": 0,
+  "existing_native_hold_evidence": {
+    "run": 52698452904,
+    "artifact": 18219580313,
+    "receipt": "53a44dbc3df8a9d385cc4bab6dbde9b3f0a3b454",
+    "native_id": "tests/xsh/module-load-prepared-cache.xsh::test_a_contract_family_does_not_meet_a_loaded_module_family_of_the_same_name"
+  },
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "oracle_cases": 14,
+  "oracle_files": {
+    "docs/evidence/zxsh-module-origin-rust-oracle.json": {
+      "blob": "0e616679bd7977ea5f835038f2943efcdc5feef5",
+      "sha256": "98242f5b1db005fa08a9a5113fa60356f6ae9f69e31e0d4f9061bb0a95bc217f"
+    },
+    "docs/evidence/zxsh-module-origin-privacy-oracle.json": {
+      "blob": "89c4068ea47a49c5863e0d170e22d5f562bc4c57",
+      "sha256": "70d97952cfc42f45fdf577dcf08c6af041533d2e37f54458a5026949b6c18b2d"
+    }
+  },
+  "origin_semantics": {
+    "synthetic": "caller-supplied/pseudo path; no proof",
+    "realpath_observed": "existing ordinary path canonicalization; no held inode authority; read can race",
+    "lexical_fallback": "existing normalized spelling on canonicalization failure",
+    "descriptor": "existing root-confined regular file descriptor realPath after successful bounded read only",
+    "builtin": "embedded/library pseudo identity"
+  },
+  "scope_limits": [
+    "First acquisition per graph File, not independent evidence per alias edge. Existing canonical key/dedup/search/cycle/privacy/root authority unchanged. No new source reads or syscall/permission changes.",
+    "Existing loader fingerprint now includes explicit evidence tag; this is the module image/dynamic prepared-module key only. Whole-script prepared cache and checked-leaf cache identities/wire/authentication remain separate hold before origin is consumed.",
+    "Runtime ErrorFamily still has only local module index/name; no origin in runtime descriptor, signature comparability, cache format, transport or error identity change. Existing unsupported dynamic signatures and projections remain held.",
+    "Same canonical origin and symlink alias can satisfy contract and preserve typed result identity in Rust; distinct same-basename files must refuse even when display strings match. Qualified private type annotation can check, but private constructor and qualified/unqualified value access remain refused. Do not broaden private visibility.",
+    "No linked app graph, no promotion, no source selection or canonical ratchet update."
+  ],
+  "new_unit_selectors": [
+    "module graph origin evidence preserves alias identity and distinct acquisition kinds",
+    "module graph fingerprint and file closure retain origin evidence"
+  ],
+  "existing_strengthened_unit": "root-bound source refuses external and replaced roots before consuming bytes"
+}

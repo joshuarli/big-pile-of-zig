@@ -1,0 +1,154 @@
+{
+  "reference_source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_sha256": {
+    "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+  },
+  "classification": "private-fixture check-only qualified private type/value and ordinary direct module call with no scripted process/network",
+  "cases": {
+    "private-qualified-annotation": {
+      "files": {
+        "private_family.xsh": {
+          "source": "##! Private.\nerror Hidden = A\n",
+          "sha256": "191b4761c4fdb15647f33acbf3d7549f8c398d761403969a2cab0111a8c99bf2"
+        },
+        "loader.xsh": {
+          "source": "use private_family\nlet result: Result[Int, private_family.Hidden] = Ok(1)\n",
+          "sha256": "b230305c875045c2ed3311374b7ec526a0b4754537a99edde0be0cdb267f1383"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsht",
+        "check",
+        "--format",
+        "json",
+        "loader.xsh"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s, lower 0.00s)\n"
+    },
+    "private-qualified-constructor": {
+      "files": {
+        "private_family.xsh": {
+          "source": "##! Private.\nerror Hidden = A\n",
+          "sha256": "191b4761c4fdb15647f33acbf3d7549f8c398d761403969a2cab0111a8c99bf2"
+        },
+        "loader.xsh": {
+          "source": "use private_family\nlet failure = private_family.Hidden.A(\"x\")\nprint $failure.message\n",
+          "sha256": "5016aa4fe3669e6a5f6acd7f83a3d6b00663776920afe4f5b346940704cd053e"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsht",
+        "check",
+        "--format",
+        "json",
+        "loader.xsh"
+      ],
+      "status": 2,
+      "stdout": "{\"code\":\"check.unknown-field\",\"severity\":\"error\",\"message\":\"unknown export on known module contract\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":15,\"end_line\":2,\"end_column\":36,\"labels\":[{\"style\":\"primary\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":15,\"end_line\":2,\"end_column\":36,\"text\":\"unknown export on known module contract\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+    },
+    "private-qualified-variant-test": {
+      "files": {
+        "private_family.xsh": {
+          "source": "##! Private.\nerror Hidden = A\n",
+          "sha256": "191b4761c4fdb15647f33acbf3d7549f8c398d761403969a2cab0111a8c99bf2"
+        },
+        "loader.xsh": {
+          "source": "use private_family\nlet failure: Error = error.fail(\"x\")\nprint (failure is private_family.Hidden.A)\n",
+          "sha256": "b8e093c659fb9876b6e6050ec14f4dac138dba88e8900170712c295a3505a9f4"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsht",
+        "check",
+        "--format",
+        "json",
+        "loader.xsh"
+      ],
+      "status": 2,
+      "stdout": "{\"code\":\"check.type-mismatch\",\"severity\":\"error\",\"message\":\"type mismatch\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":22,\"end_line\":2,\"end_column\":37,\"labels\":[{\"style\":\"primary\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":22,\"end_line\":2,\"end_column\":37,\"text\":\"expected Error, found Result[Unit, Error]\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unknown-namespace\",\"severity\":\"error\",\"message\":\"unknown type namespace\",\"file\":\"loader.xsh\",\"start_line\":3,\"start_column\":19,\"end_line\":3,\"end_column\":42,\"labels\":[{\"style\":\"primary\",\"file\":\"loader.xsh\",\"start_line\":3,\"start_column\":19,\"end_line\":3,\"end_column\":42,\"text\":\"unknown type namespace\"}],\"notes\":[\"no module is loaded as `private_family.Hidden`; add `use private_family.Hidden` at the top of the file, or write the name that its `use` gives it\"],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-type\",\"severity\":\"error\",\"message\":\"type patterns require a dynamic value\",\"file\":\"loader.xsh\",\"start_line\":3,\"start_column\":19,\"end_line\":3,\"end_column\":42,\"labels\":[{\"style\":\"primary\",\"file\":\"loader.xsh\",\"start_line\":3,\"start_column\":19,\"end_line\":3,\"end_column\":42,\"text\":\"type patterns require a dynamic value\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+    },
+    "shared-origin-call": {
+      "files": {
+        "common.xsh": {
+          "source": "##! Public.\n## Family.\nexport error E = A\n",
+          "sha256": "ba06103171cc7f699a0183cb2d8497844d23b00292af9debee6712c8ce009401"
+        },
+        "plugin.xsh": {
+          "source": "##! Plugin.\nuse common\n## Fails with shared family.\nexport pure f() -> Result[Int, common.E] { Err(common.E.A(\"x\")) }\n",
+          "sha256": "f4d454750c54c838099b134e9fd1490311191ff3c49584b50deaf6eb5caaf7c6"
+        },
+        "loader.xsh": {
+          "source": "use common\ntype P = module { export pure f() -> Result[Int, common.E] }\nlet loaded = module.load(Path(args[0]))?.require(P)?\nmatch loaded.f() { Ok(_) => print \"ok\"; Err(failure) => print (failure is common.E.A) }\n",
+          "sha256": "681b2effaf5ea9c69a440662653ca46464cbf1ab426f4dfffa8054d2fdebf231"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "plugin.xsh"
+      ],
+      "status": 0,
+      "stdout": "true\n",
+      "stderr": ""
+    },
+    "shared-alias-origin-call": {
+      "files": {
+        "common.xsh": {
+          "source": "##! Public.\n## Family.\nexport error E = A\n",
+          "sha256": "ba06103171cc7f699a0183cb2d8497844d23b00292af9debee6712c8ce009401"
+        },
+        "plugin.xsh": {
+          "source": "##! Plugin.\nuse common_alias\n## Fails with shared family.\nexport pure f() -> Result[Int, common_alias.E] { Err(common_alias.E.A(\"x\")) }\n",
+          "sha256": "7c92db1bc8ff92ae8dd860c3757c391dcce7563eba9f657022db91003aee200c"
+        },
+        "loader.xsh": {
+          "source": "use common\ntype P = module { export pure f() -> Result[Int, common.E] }\nlet loaded = module.load(Path(args[0]))?.require(P)?\nmatch loaded.f() { Ok(_) => print \"ok\"; Err(failure) => print (failure is common.E.A) }\n",
+          "sha256": "681b2effaf5ea9c69a440662653ca46464cbf1ab426f4dfffa8054d2fdebf231"
+        }
+      },
+      "relative_symlinks": {
+        "common_alias.xsh": "common.xsh"
+      },
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "plugin.xsh"
+      ],
+      "status": 0,
+      "stdout": "true\n",
+      "stderr": ""
+    },
+    "private-qualified-variant-isolated": {
+      "files": {
+        "private_family.xsh": {
+          "source": "##! Private.\nerror Hidden = A\n",
+          "sha256": "191b4761c4fdb15647f33acbf3d7549f8c398d761403969a2cab0111a8c99bf2"
+        },
+        "loader.xsh": {
+          "source": "use private_family\npure witness(failure: Error) -> Bool { failure is private_family.Hidden.A }\n",
+          "sha256": "52ed6fa8674d3996f7c3c375c9cccce3af669e602d656d0cf33d5801e4ec8792"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsht",
+        "check",
+        "--format",
+        "json",
+        "loader.xsh"
+      ],
+      "status": 2,
+      "stdout": "{\"code\":\"check.unknown-namespace\",\"severity\":\"error\",\"message\":\"unknown type namespace\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":74,\"labels\":[{\"style\":\"primary\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":74,\"text\":\"unknown type namespace\"}],\"notes\":[\"no module is loaded as `private_family.Hidden`; add `use private_family.Hidden` at the top of the file, or write the name that its `use` gives it\"],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-type\",\"severity\":\"error\",\"message\":\"type patterns require a dynamic value\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":74,\"labels\":[{\"style\":\"primary\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":51,\"end_line\":2,\"end_column\":74,\"text\":\"type patterns require a dynamic value\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)\n"
+    }
+  }
+}

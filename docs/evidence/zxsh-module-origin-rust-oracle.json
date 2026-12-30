@@ -1,0 +1,205 @@
+{
+  "classification": "actual pinned Rust native AMD64 direct isolated module source controls, no XSH subprocess/network or host changes; module filesystem fixtures only, no candidate execution or qualification",
+  "reference_source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "fixture_blob": "db747d19aacf3b9c8a7fda589f367399436bfc33",
+  "reference_sha256": {
+    "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+  },
+  "cases": {
+    "distinct-local-same-name": {
+      "files": {
+        "fam.xsh": {
+          "source": "##! A module that exports its own error family.\n\n## Family.\nexport error E = A\n\n## Fails with the module's family.\nexport pure f() -> Result[Int, E] {\n  Err(E.A(\"x\"))\n}\n",
+          "sha256": "f68bb857e9dc9922099c2d134ba2a0728360e4458cf15f89a9d9ee43115c7b29"
+        },
+        "loader.xsh": {
+          "source": "error E = A\ntype P = module {\n  export pure f() -> Result[Int, E]\n}\n\nmatch module.load(Path(args[0]))?.require(P) {\n  Ok(_) => print \"required\"\n  Err(failure) => print $failure.message\n}\n",
+          "sha256": "1ab7f98171d6cdb9d9904a29d9d9ed520ba1f636454280377ed58df595968ffa"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "fam.xsh"
+      ],
+      "status": 0,
+      "stdout": "schema check failed at $: module does not satisfy its contract: mismatched export `f`: expected `export pure f() -> Result[Int, E]`, found `export pure f() -> Result[Int, fam.E]` (the return type is Result[Int, fam.E], the contract declares Result[Int, E])\n",
+      "stderr": ""
+    },
+    "shared-origin": {
+      "files": {
+        "common.xsh": {
+          "source": "##! A module that exports its own error family.\n\n## Family.\nexport error E = A\n",
+          "sha256": "2b162230ad5e1d5b754faba1bf42f6d8e9453a178087f3b30d5ccc560eded8d4"
+        },
+        "plugin.xsh": {
+          "source": "##! Plugin.\nuse common\n## Fails with the declared family.\nexport pure f() -> Result[Int, common.E] {\n  Err(common.E.A(\"x\"))\n}\n",
+          "sha256": "6700647a894557d7c2cd6d5040c11fe8f5adffd20ef9b283a321cd25ef34e7cb"
+        },
+        "loader.xsh": {
+          "source": "use common\ntype P = module {\n  export pure f() -> Result[Int, common.E]\n}\nmatch module.load(Path(args[0]))?.require(P) {\n  Ok(_) => print \"required\"\n  Err(failure) => print $failure.message\n}\n",
+          "sha256": "c046f22a1fc20ede1d5431d0bf7e8d85e9034ec6e848b85f8c6d9ea58d06f836"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "plugin.xsh"
+      ],
+      "status": 0,
+      "stdout": "required\n",
+      "stderr": ""
+    },
+    "shared-symlink-alias": {
+      "files": {
+        "common.xsh": {
+          "source": "##! A module that exports its own error family.\n\n## Family.\nexport error E = A\n",
+          "sha256": "2b162230ad5e1d5b754faba1bf42f6d8e9453a178087f3b30d5ccc560eded8d4"
+        },
+        "plugin.xsh": {
+          "source": "##! Plugin.\nuse common_alias\n## Fails with the declared family.\nexport pure f() -> Result[Int, common_alias.E] {\n  Err(common_alias.E.A(\"x\"))\n}\n",
+          "sha256": "8d34581438096d6a9814a2c6ec72e127bbcbe421eae27d58a00d3fc8fc37a722"
+        },
+        "loader.xsh": {
+          "source": "use common\ntype P = module {\n  export pure f() -> Result[Int, common.E]\n}\nmatch module.load(Path(args[0]))?.require(P) {\n  Ok(_) => print \"required\"\n  Err(failure) => print $failure.message\n}\n",
+          "sha256": "c046f22a1fc20ede1d5431d0bf7e8d85e9034ec6e848b85f8c6d9ea58d06f836"
+        }
+      },
+      "relative_symlinks": {
+        "common_alias.xsh": "common.xsh"
+      },
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "plugin.xsh"
+      ],
+      "status": 0,
+      "stdout": "required\n",
+      "stderr": ""
+    },
+    "distinct-same-basename": {
+      "files": {
+        "left/common.xsh": {
+          "source": "##! A module that exports its own error family.\n\n## Family.\nexport error E = A\n",
+          "sha256": "2b162230ad5e1d5b754faba1bf42f6d8e9453a178087f3b30d5ccc560eded8d4"
+        },
+        "right/common.xsh": {
+          "source": "##! A module that exports its own error family.\n\n## Family.\nexport error E = A\n",
+          "sha256": "2b162230ad5e1d5b754faba1bf42f6d8e9453a178087f3b30d5ccc560eded8d4"
+        },
+        "plugin.xsh": {
+          "source": "##! Plugin.\nuse right.common\n## Fails with the declared family.\nexport pure f() -> Result[Int, common.E] {\n  Err(common.E.A(\"x\"))\n}\n",
+          "sha256": "b05fb0b53388385f95f8754b5320ba1ff666bd0bd7a71aa8b931e39cdee6ebfd"
+        },
+        "loader.xsh": {
+          "source": "use left.common\ntype P = module {\n  export pure f() -> Result[Int, common.E]\n}\nmatch module.load(Path(args[0]))?.require(P) {\n  Ok(_) => print \"required\"\n  Err(failure) => print $failure.message\n}\n",
+          "sha256": "0af54a44a4070ff9518a8b6791ebb9b344b85911d32f2be4a79880e8352ef3c8"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "plugin.xsh"
+      ],
+      "status": 0,
+      "stdout": "schema check failed at $: module does not satisfy its contract: mismatched export `f`: expected `export pure f() -> Result[Int, common.E]`, found `export pure f() -> Result[Int, common.E]` (the return type is Result[Int, common.E], the contract declares Result[Int, common.E])\n",
+      "stderr": ""
+    },
+    "private-import-type": {
+      "files": {
+        "private_family.xsh": {
+          "source": "##! Private.\nerror Hidden = A\n",
+          "sha256": "191b4761c4fdb15647f33acbf3d7549f8c398d761403969a2cab0111a8c99bf2"
+        },
+        "loader.xsh": {
+          "source": "use private_family\ntype P = module { export pure f() -> Result[Int, private_family.Hidden] }\nlet loaded = module.load(Path(args[0]))?.require(P)?\n",
+          "sha256": "0a61f22aa55ae8ffc17ccec7fdf1ad167a0cd7339a914410932c63befeb42eac"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsht",
+        "check",
+        "--format",
+        "json",
+        "loader.xsh"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.10s (thread time by stage: discover 0.00s, load 0.01s, check 0.06s, lower 0.03s)\n"
+    },
+    "cycle": {
+      "files": {
+        "cyclea.xsh": {
+          "source": "##! A.\nuse cycleb\n## Value.\nexport const value = 1\n",
+          "sha256": "1b6afd7cd91639f906c37c0b92992e38473c698ce5224803d3dc2c9680be208b"
+        },
+        "cycleb.xsh": {
+          "source": "##! B.\nuse cyclea\n## Value.\nexport const value = 2\n",
+          "sha256": "3d2bd2c1d4937e1b90fb8c2efce3e3cb9b7b5f193838edf00c1c70a0c474304d"
+        },
+        "loader.xsh": {
+          "source": "match module.load(Path(args[0])) {\n  Ok(_) => print \"loaded\"\n  Err(failure) => print $failure.message\n}\n",
+          "sha256": "bc5ac6e9aca93596f8c01c4dd32bc52a8f5d8da0ebdf22a9f629d1eea59a9c07"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "cyclea.xsh"
+      ],
+      "status": 0,
+      "stdout": "module `<fixture>/cyclea.xsh` failed to parse: <fixture>/cyclea.xsh:2:1: parse.module-cycle: cyclic module import (module import cycle starts here)\n",
+      "stderr": ""
+    },
+    "missing-import": {
+      "files": {
+        "broken.xsh": {
+          "source": "##! Missing.\nuse isolated_absent_module\n## Value.\nexport const value = 1\n",
+          "sha256": "8a84fd69c7ef6d7dfe5c19ca90fefa2d1992c5a0476715b5a9723c4730f124a4"
+        },
+        "loader.xsh": {
+          "source": "match module.load(Path(args[0])) {\n  Ok(_) => print \"loaded\"\n  Err(failure) => print $failure.message\n}\n",
+          "sha256": "bc5ac6e9aca93596f8c01c4dd32bc52a8f5d8da0ebdf22a9f629d1eea59a9c07"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsh",
+        "loader.xsh",
+        "broken.xsh"
+      ],
+      "status": 0,
+      "stdout": "module `<fixture>/broken.xsh` failed to check: <fixture>/broken.xsh:2:1: check.unknown-module: only standard modules can be imported (unknown module)\n",
+      "stderr": ""
+    },
+    "private-unqualified-no-import": {
+      "files": {
+        "private_family.xsh": {
+          "source": "##! Private.\nerror Hidden = A\n",
+          "sha256": "191b4761c4fdb15647f33acbf3d7549f8c398d761403969a2cab0111a8c99bf2"
+        },
+        "loader.xsh": {
+          "source": "use private_family\nlet result: Result[Int, Hidden] = Ok(1)\n",
+          "sha256": "a9f18659b2e473fd114f26a271612cd54a7db948924aa553ab6287800751bf7c"
+        }
+      },
+      "relative_symlinks": {},
+      "argv": [
+        "xsht",
+        "check",
+        "--format",
+        "json",
+        "loader.xsh"
+      ],
+      "status": 2,
+      "stdout": "{\"code\":\"check.unknown-type\",\"severity\":\"error\",\"message\":\"unknown type\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":25,\"end_line\":2,\"end_column\":31,\"labels\":[{\"style\":\"primary\",\"file\":\"loader.xsh\",\"start_line\":2,\"start_column\":25,\"end_line\":2,\"end_column\":31,\"text\":\"unknown type\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+    }
+  }
+}
